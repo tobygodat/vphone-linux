@@ -243,6 +243,7 @@ struct Node {
     var disabled: Bool?
     var font: Font?
     var bold: Bool?
+    var isSymbol = false
     var foreground: Color?
     var background: Color?
     var padding: Double?
@@ -255,7 +256,6 @@ struct Node {
     var autocapitalization: UITextAutocapitalizationType?
     var maxWidth: Double?
     var edgePadding: [String: Double]?
-    var isSymbol = false
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
 }
@@ -328,26 +328,28 @@ public struct Image: View, Primitive {
 
 private extension Node {
     func controlLabel(for control: String) -> Node? {
-        if kind == "text" { return !isSymbol || control == "button" ? self : nil }
+        if kind == "text" { return isSymbol && control != "button" ? nil : self }
         guard control == "button", kind == "row", let children else { return nil }
-        let parts = children.filter { $0.kind != "spacer" }
-        guard parts.allSatisfy({ $0.kind == "text" }) else { return nil }
         var label = self
-        if parts.count == 1 {
-            label.title = parts[0].title
-        } else if parts.count == 2, let text = parts.first(where: { !$0.isSymbol }),
-                  let symbol = parts.first(where: \.isSymbol) {
-            label.title = text.title
-            label.value = symbol.title
-        } else {
-            return nil
+        var symbol: String?
+        for child in children where child.kind != "spacer" {
+            guard child.kind == "text" else { return nil }
+            if child.isSymbol {
+                guard symbol == nil else { return nil }
+                symbol = child.title
+            } else {
+                guard label.title == nil else { return nil }
+                label.title = child.title
+            }
+            if child.disabled == true { label.disabled = true }
+            if identifier == nil, let id = child.identifier {
+                guard label.identifier == nil else { return nil }
+                label.identifier = id
+            }
         }
-        if label.identifier == nil {
-            let ids = parts.compactMap(\.identifier)
-            guard ids.count <= 1 else { return nil }
-            label.identifier = ids.first
-        }
-        if parts.contains(where: { $0.disabled == true }) { label.disabled = true }
+        if label.title == nil { label.title = symbol }
+        else { label.value = symbol }
+        guard label.title != nil else { return nil }
         label.children = nil
         label.gap = nil
         return label
