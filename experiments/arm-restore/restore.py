@@ -15,8 +15,16 @@ def prepare(methods):
         return []
     with machine(ram=f"{BASE},share=on") as vm:
         vm.incoming(ZSTD)
-        vm.ignore_ram()
-        vm.save("file:devices")
+        save_devices(vm)
+    return seal()
+
+
+def save_devices(vm):
+    vm.ignore_ram()
+    vm.save("file:devices")
+
+
+def seal():
     subprocess.run(["fallocate", "--dig-holes", "base"], check=True)
     files = [Path("base"), Path("devices")]
     for path in files:
