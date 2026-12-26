@@ -74,6 +74,7 @@ jobs:
         run: bash setup/test/vphone-cli.sh
       - name: vphone developer commands
         run: |
+          sudo apt-get update && sudo apt-get install -y qemu-utils zstd
           python3 -m unittest discover -s tests -p 'test_vphone_d*.py' -v
           python3 -m unittest discover -s tests -p 'test_panic_record.py' -v
           python3 -m unittest discover -s tests -p 'test_get_firmware.py' -v

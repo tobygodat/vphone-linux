@@ -1,0 +1,338 @@
+"""Run host checks on disposable, headless copies of a saved phone."""
+import argparse
+import base64
+import json
+import multiprocessing
+import os
+from pathlib import Path
+import plistlib
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import vphone_dev as dev
+import vphone_snapshot as snap
+from vphone_debug import Monitor
+from vphone_guest import Guest, GuestError
+
+
+ROOT = Path(dev.ROOT)
+
+
+def inventory(save):
+    vm = save.parent.parent
+    if save.parent.name != "saves" or not (save / "how.json").is_file():
+        raise GuestError("--golden must point to VM/saves/NAME from vphone save")
+    if (save / "Disk.qcow2").exists():
+        raise GuestError("use a save from a raw Disk.img, not a chain of overlays")
+    images = plistlib.loads((vm / "config.plist").read_bytes()).get("romImages") or {}
+    roms = [images.get(key) or name for key, name in (
+        ("avpBooter", "AVPBooter.vresearch1.bin"), ("avpSEPBooter", "AVPSEPBooter.vresearch1.bin"))]
+    if any(not name or Path(name).name != name or "," in name for name in roms):
+        raise GuestError("expected ROM filenames in config.plist")
+    files = [vm / name for name in ["config.plist", "ecid", *roms]]
+    files += [vm / name for name in ("serial", "gfx-res") if (vm / name).exists()]
+    files += [save / name for name in ("how.json", snap.STATE, "Disk.img", "nvram.bin")]
+    if (save / "SEPStorage").exists():
+        files.append(save / "SEPStorage")
+    for path in files:
+        if not path.is_file():
+            raise GuestError(f"missing golden file: {path}")
+    return files
+
+
+def machine(argv):
+    """Compare the saved and running hardware, allowing relocated paths and the disposable root."""
+    directory = str(Path(argv[argv.index("-bios") + 1]).parent) + "/"
+    args = []
+    for arg in snap.comparable(argv):
+        arg = arg.replace(directory, "vm/")
+        if arg == "file=vm/Disk.img,if=pflash,format=raw,file.locking=off":
+            arg = "file=vm/Disk.img,if=pflash,format=raw,readonly=on,file.locking=off"
+        if arg == "file=vm/Disk.img,if=none,id=root-pci,format=raw,file.locking=off":
+            arg = "file=vm/Disk.qcow2,if=none,id=root-pci,format=qcow2"
+        if re.fullmatch(r"virtio-vsock-uds-pci,guest-cid=\d+,uds-path=[^,]+", arg):
+            arg = "virtio-vsock-uds-pci"
+        if re.fullmatch(r"tcg,tb-size=\d+", arg):
+            arg = "tcg"
+        args.append(arg)
+    return args
+
+
+def prepare(args, how):
+    argv = how["argv"]
+    if "virtio-vsock-uds-pci" not in machine(argv) or "tcg" not in machine(argv):
+        raise GuestError("save a TCG phone with VSOCK=uds")
+    if how["env"].get("GFX") != "1":
+        raise GuestError("save a phone with GFX=1 (headless uses WINDOW=0)")
+    qemu = os.environ.get("QEMU") or str(ROOT / "qemu/build/qemu-system-aarch64")
+    for command in (qemu, "qemu-img", "zstd"):
+        if not shutil.which(command):
+            raise GuestError(f"missing executable: {command}")
+    if not os.environ.get("VK_DRIVER_FILES"):
+        icds = Path("/usr/share/vulkan/icd.d")
+        icd = next((icds / name for name in ("lvp_icd.x86_64.json", "lvp_icd.json") if (icds / name).is_file()), None)
+        if not icd:
+            raise GuestError("install mesa-vulkan-drivers (lavapipe) or set VK_DRIVER_FILES")
+        os.environ["VK_DRIVER_FILES"] = str(icd)
+    available = snap.available_memory()
+    cgroup = Path("/sys/fs/cgroup")
+    if (cgroup / "memory.max").is_file():
+        limit = (cgroup / "memory.max").read_text().strip()
+        if limit.isdecimal():
+            available = min(available, int(limit) - int((cgroup / "memory.current").read_text()))
+    if args.parallel * snap.memory_of(argv) >= available:
+        raise GuestError("requested guest RAM alone exceeds available RAM; reduce --parallel or use a smaller save")
+
+
+def overlay(save, files, vm):
+    vm.mkdir()
+    for path in files:
+        if path.parent != save:
+            (vm / path.name).symlink_to(path)
+        elif path.name in ("nvram.bin", "SEPStorage"):
+            shutil.copyfile(path, vm / path.name)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
+                    "-b", save / "Disk.img", vm / "Disk.qcow2"], check=True)
+    (vm / "Disk.img").symlink_to(save / "Disk.img")
+
+
+def wait_socket(qemu, path):
+    while not path.is_socket():
+        if qemu.poll() is not None:
+            raise GuestError(f"QEMU exited before opening {path.name}; see serial.log")
+        time.sleep(.05)
+
+
+def resume(qemu, save, argv, vm):
+    wait_socket(qemu, vm / "monitor")
+    monitor = Monitor(qemu.pid)
+    try:
+        running = snap.read_proc(qemu.pid, "cmdline")
+        if machine(running[running.index("-M") - 1:]) != machine(argv):
+            raise GuestError("machine differs from the saved phone; check the launcher and golden files")
+        monitor.call("migrate-incoming", uri=f"exec:exec zstd -q -dc {shlex.quote(str(save / snap.STATE))}")
+        snap.wait_state(monitor, 300)
+        monitor.call("cont")
+    finally:
+        monitor.file.close()
+        monitor.sock.close()
+
+
+def collect_log(guest, process, out, done):
+    with (out / "app.log").open("w") as log:
+        while not done.is_set():
+            try:
+                events = guest.rpc("logs.syslog", 15, process=process, seconds=1, max_lines=5000)
+                for event in events.get("entries") or []:
+                    print(dev.log_line(event), file=log, flush=True)
+            except GuestError as e:
+                print(e, file=log)
+                return
+
+
+def crashes(guest, process):
+    return {(c["path"], c["mtime"]) for c in guest.rpc("logs.crashes")["crashes"] if c["process"] == process}
+
+
+def exercise(args, guest, out, result):
+    info = dev.install(guest, args.app)
+    bundle, process = info["CFBundleIdentifier"], info["CFBundleExecutable"]
+    before = crashes(guest, process)
+    done = threading.Event()
+    logger = threading.Thread(target=collect_log, args=(guest, process, out, done), daemon=True)
+    logger.start()
+    pid = None
+    try:
+        launched = guest.rpc("apps.launch", 180, bundle_id=bundle)
+        pid = launched.get("pid")
+        if not pid or launched.get("frontmost_verified") is False:
+            raise GuestError(f"could not verify launch of {bundle}")
+        with (out / "checks.log").open("wb") as log:
+            check = subprocess.run([args.checks], cwd=out, stdout=log, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.DEVNULL)
+        result["exit_code"] = check.returncode
+        if check.returncode:
+            result["error"] = f"checks exited {check.returncode}"
+    finally:
+        signal.alarm(20)
+        done.set()
+        try:
+            data = base64.b64decode(guest.rpc("screen.screenshot", 8)["data"], validate=True)
+            (out / "final.jpg").write_bytes(data)
+        finally:
+            if not pid or not any(p.get("pid") == pid for p in dev.processes(guest)):
+                time.sleep(2)
+                result.setdefault("error", "app exited")
+            for path, _ in crashes(guest, process) - before:
+                result.setdefault("error", "app crashed")
+                folder = out / "crashes"
+                folder.mkdir(exist_ok=True)
+                (folder / Path(path).name).write_bytes(guest.download(path))
+            logger.join(timeout=3)
+
+
+class Deadline(Exception):
+    pass
+
+
+def deadline(signum, frame):
+    raise Deadline("phone timed out")
+
+
+def phone(args, how, files, vm, index):
+    os.setsid()
+    signal.signal(signal.SIGALRM, deadline)
+    signal.alarm(args.timeout)
+    start = time.monotonic()
+    out = args.output / str(index)
+    out.mkdir()
+    cid = os.getpid() + 3
+    result = {"index": index, "cid": cid}
+    qemu = None
+    try:
+        overlay(args.golden, files, vm)
+        argv = how["argv"]
+        for key in ("LOG", "GDB", "TRACE", "DFLAGS", "GFX_PPI", "GFX_RES", "GFX_MODES", "GFX_ISOLATION"):
+            os.environ.pop(key, None)
+        for key in ("GFX_PPI", "GFX_RES", "GFX_MODES", "GFX_ISOLATION", "VPHONE_TARGET_PAGE_BITS"):
+            if key in how["env"]:
+                os.environ[key] = how["env"][key]
+        os.environ.update(MEM=argv[argv.index("-m") + 1], SMP=argv[argv.index("-smp") + 1].split(",")[0],
+                          ACCEL="tcg", WINDOW="0", GFX="1", VSOCK="uds", VSOCK_DIR=str(vm), CID=str(cid),
+                          REIMS_VGPU_CENSUS_DIR=str(out / "census"), LP_NUM_THREADS=os.getenv("LP_NUM_THREADS", "1"),
+                          VPHONE_VM=str(vm), VPHONE_INDEX=str(index), VPHONE_COUNT=str(args.parallel),
+                          VPHONE_CID=str(cid), PATH=str(ROOT) + os.pathsep + os.environ["PATH"])
+        with (out / "serial.log").open("wb") as log:
+            qemu = subprocess.Popen([snap.RUN, vm, "-incoming", "defer", "-qmp",
+                                     f"unix:{vm}/monitor,server=on,wait=off"],
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        resume(qemu, args.golden, argv, vm)
+        wait_socket(qemu, vm / f"{cid}.sock")
+        guest = Guest(cid)
+        guest.wait_ready(60)
+        result["ready_seconds"] = round(time.monotonic() - start, 3)
+        exercise(args, guest, out, result)
+        if qemu.poll() is not None:
+            raise GuestError("QEMU exited during checks")
+    except KeyboardInterrupt:
+        result.update(exit_code=130, error="cancelled")
+    except Deadline as e:
+        result.update(exit_code=124, error=str(e))
+    except (GuestError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+        result["error"] = str(e)
+    finally:
+        signal.alarm(0)
+        if qemu is not None:
+            qemu.kill()
+            qemu.wait()
+    if "error" in result and not result.get("exit_code"):
+        result["exit_code"] = 1
+    result["seconds"] = round(time.monotonic() - start, 3)
+    (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+def run_phones(args, how, files):
+    ctx = multiprocessing.get_context("fork")
+    jobs = []
+    with tempfile.TemporaryDirectory(prefix="vp-") as tmp:
+        if "," in tmp or len(os.fsencode(tmp)) > 70:
+            raise GuestError("set TMPDIR to a short path without commas, such as /tmp")
+        try:
+            for i in range(1, args.parallel + 1):
+                p = ctx.Process(target=phone, args=(args, how, files, Path(tmp) / str(i), i))
+                p.start()
+                jobs.append(p)
+            end = time.monotonic() + args.timeout + 25
+            for p in jobs:
+                p.join(max(0, end - time.monotonic()))
+        finally:
+            for p in jobs:
+                if p.is_alive():
+                    p.terminate()
+            for p in jobs:
+                p.join(1)
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                if p.is_alive():
+                    p.kill()
+                    p.join()
+    results = []
+    for i, p in enumerate(jobs, 1):
+        if p.exitcode:
+            results.append({"index": i, "exit_code": 1, "error": f"worker exited {p.exitcode}"})
+        else:
+            results.append(json.loads((args.output / str(i) / "result.json").read_bytes()))
+    return results
+
+
+def build(project, output):
+    with (output / "build.log").open("wb") as log:
+        subprocess.run(["xtool", "dev", "build", "--ipa"], cwd=project, stdout=log,
+                       stderr=subprocess.STDOUT, check=True)
+    ipas = list((project / "xtool").glob("*.ipa"))
+    if len(ipas) != 1:
+        raise GuestError("expected one xtool/*.ipa after building; pass an explicit IPA instead")
+    return ipas[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="vphone test", description=__doc__)
+    parser.add_argument("app", nargs="?", type=Path, help=".ipa file or xtool project directory")
+    parser.add_argument("checks", nargs="?", type=Path, help="executable host script, run once per phone")
+    parser.add_argument("--golden", type=Path, default=os.environ.get("VPHONE_GOLDEN"),
+                        help="VM/saves/NAME directory (or set VPHONE_GOLDEN)")
+    parser.add_argument("--manifest", action="store_true", help="list the required private files and sizes, then exit")
+    parser.add_argument("--parallel", type=int, default=1, help="number of simultaneous phones")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds per phone, excluding final diagnostics")
+    parser.add_argument("--output", type=Path, help="new results directory (default: runs/test-...)")
+    args = parser.parse_args()
+    if not args.golden:
+        parser.error("provide --golden VM/saves/NAME or VPHONE_GOLDEN")
+    args.golden = args.golden.resolve()
+    files = inventory(args.golden)
+    how = json.loads((args.golden / "how.json").read_bytes())
+    if args.manifest:
+        print(json.dumps({"files": [{"path": str(p.relative_to(args.golden.parent.parent)),
+                                    "bytes": p.stat().st_size, "allocated": p.stat().st_blocks * 512}
+                                   for p in files], "guest_bytes": snap.memory_of(how["argv"])}, indent=2))
+        return 0
+    if not args.app or not args.checks or args.parallel < 1 or args.timeout < 1:
+        parser.error("pass APP CHECKS and positive --parallel and --timeout values")
+    args.checks = args.checks.resolve()
+    if not args.checks.is_file() or not os.access(args.checks, os.X_OK):
+        parser.error(f"checks must be executable: {args.checks}")
+    started = time.monotonic()
+    prepare(args, how)
+    args.output = (args.output or Path("runs") / f"test-{time.time_ns()}").resolve()
+    args.output.mkdir(parents=True)
+    dev.note(f"results: {args.output}")
+    args.app = args.app.resolve()
+    if args.app.is_dir():
+        args.app = build(args.app, args.output)
+    dev.ipa_info(args.app)
+    phones = run_phones(args, how, files)
+    summary = {"phones": phones, "seconds": round(time.monotonic() - started, 3)}
+    (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    for result in phones:
+        print(f"phone {result['index']}: {result.get('error', 'passed')}")
+    return int(any(result["exit_code"] for result in phones))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        with snap.stop_signals_raise():
+            sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (GuestError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit(f"vphone test: {error}")
