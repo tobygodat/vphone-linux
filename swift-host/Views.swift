@@ -327,9 +327,9 @@ public struct Image: View, Primitive {
 }
 
 private extension Node {
-    var buttonLabel: Node? {
-        if kind == "text" { return self }
-        guard kind == "row", let children else { return nil }
+    func controlLabel(for control: String) -> Node? {
+        if kind == "text" { return !isSymbol || control == "button" ? self : nil }
+        guard control == "button", kind == "row", let children else { return nil }
         let parts = children.filter { $0.kind != "spacer" }
         guard parts.allSatisfy({ $0.kind == "text" }) else { return nil }
         var label = self
@@ -342,6 +342,11 @@ private extension Node {
         } else {
             return nil
         }
+        if label.identifier == nil {
+            let ids = parts.compactMap(\.identifier)
+            guard ids.count <= 1 else { return nil }
+            label.identifier = ids.first
+        }
         if parts.contains(where: { $0.disabled == true }) { label.disabled = true }
         label.children = nil
         label.gap = nil
@@ -352,9 +357,7 @@ private extension Node {
 private extension Group {
     func control(_ kind: String, value: String? = nil, tap: @escaping () -> Void) -> Group {
         map { children in
-            guard children.count == 1, let child = children.first,
-                  var label = kind == "button" ? child.buttonLabel : child,
-                  kind == "button" || (label.kind == "text" && !label.isSymbol) else {
+            guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
                 Host.unsupported = kind == "button"
                     ? "Use Text, Image or a simple HStack of those as the button or tap label."
                     : "Use a single Text as the \(kind) label."
@@ -460,6 +463,10 @@ public struct List: View, Primitive {
 
     public init(@ViewBuilder content: () -> Group) {
         body = VStack(alignment: .leading, content: content).body
+    }
+
+    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
+        self.init { ForEach(data, content: rowContent) }
     }
 
     public init<Data: RandomAccessCollection>(

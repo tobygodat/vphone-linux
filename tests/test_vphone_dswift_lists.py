@@ -47,20 +47,19 @@ class SwiftLists(unittest.TestCase):
         frames = json.loads((path / "trace.json").read_text())["frames"]
         self.assertEqual([f["step"] for f in frames], [0, 3, 7, 9, 12, 14, 15])
 
-        def strips(nodes):
+        def strips(nodes, disabled=False):
             for node in nodes:
+                blocked = disabled or node.get("disabled", False)
                 if node.get("identifier", "").startswith("channel-"):
-                    yield node
-                yield from strips(node.get("children", []))
+                    yield node["title"], node["value"], blocked
+                yield from strips(node.get("children", []), blocked)
 
         names = ["Vocals", "Bass", "Keys", "Guitar", "Drums", "Room"]
         for frame, muted in zip(frames, [{5}, {0, 5}, {0, 5}, {0}, {0}, {0}, set()], strict=True):
             step = frame["step"]
             order = list(range(6)) if step < 7 else list(reversed(range(6)))
             expected = [(names[i], "speaker.slash" if i in muted else "speaker.wave.2") for i in order]
-            rows = list(strips(frame["tree"]))
-            self.assertEqual([(n["title"], n["value"]) for n in rows], expected)
-            self.assertEqual([n["disabled"] for n in rows], [step == 12] * 6)
+            self.assertEqual(list(strips(frame["tree"])), [(n, v, step == 12) for n, v in expected])
             labels = ET.parse(path / f"{step:03}.svg").findall(".//{*}text")
             self.assertEqual([tuple(t.itertext()) for t in labels[-6:]], expected)
 
@@ -139,6 +138,44 @@ struct Desk: View {
 """, status=1)
         self.assertEqual(failed["failed_step"], 2)
         self.assertIn("label", failed["error"])
+
+    def test_symbol_identity_and_unsupported_layouts(self):
+        good, columns, images, nested = self.check({
+            "escape": [["tap", "first"], ["value", "first", 'out & <aux> "A"'], ["expect", "A&B"]],
+            "columns": [["expect", "Split"], ["tap", "Split"]],
+            "multiple labels": [["expect", "Join"], ["tap", "Join"]],
+            "multiple gestures": [["expect", "Again"], ["tap", "Again"]],
+        }, r"""
+struct Desk: View {
+    @State private var mode = ""
+    var body: some View {
+        Button("Split") { mode = "split" }
+        Button("Join") { mode = "join" }
+        Button("Again") { mode = "again" }
+        if mode == "split" {
+            NavigationView { Text("Left"); Text("Right") }
+        } else if mode == "join" {
+            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture {}
+        } else if mode == "again" {
+            Text("Ambiguous").onTapGesture {}.onTapGesture {}
+        } else {
+            List(0..<1) { _ in
+                HStack {
+                    Text("A&B").accessibilityIdentifier("first")
+                    Image(systemName: mode == "edited" ? "out & <aux> \"A\"" : "in")
+                }.onTapGesture { mode = "edited" }
+            }
+        }
+    }
+}
+""", status=1)
+        self.assertTrue(good["ok"])
+        root = ET.parse(self.host / good["directory"] / "001.svg")
+        self.assertEqual([t.text for t in root.findall(".//{*}tspan")], ["A&B", 'out & <aux> "A"'])
+        self.assertIn("single root", columns["error"])
+        for result in (images, nested):
+            self.assertEqual(result["failed_step"], 2)
+            self.assertIn("label", result["error"])
 
 
 if __name__ == "__main__":

@@ -21,22 +21,26 @@ struct MixingDesk: View {
 
     var body: some View {
         NavigationView {
-            List(reversed ? Array(channels.reversed()) : channels) { channel in
-                Strip(channel: channel, muted: channel.id == 5) { edits += 1 }
-                    .disabled(locked)
-            }
-            .navigationTitle("Sound check")
-            .toolbar {
-                ToolbarItemGroup(placement: .navigationBarLeading) {
-                    Text("Edits: \(edits)").fontWeight(.black)
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Sound check").font(.largeTitle).bold()
+                Text(locked ? "Channels locked" : "Tap a channel to mute or unmute it.")
+                    .foregroundStyle(.secondary)
+                List(reversed ? Array(channels.reversed()) : channels) { channel in
+                    Strip(channel: channel, muted: channel.id == 5) { edits += 1 }
                 }
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Button("Reverse") { reversed.toggle() }
-                    Button(locked ? "Unlock" : "Lock") { locked.toggle() }
+                .disabled(locked)
+                .toolbar {
+                    ToolbarItemGroup(placement: .navigationBarLeading) {
+                        Text("Edits: \(edits)").fontWeight(.black)
+                    }
+                    ToolbarItemGroup(placement: .navigationBarTrailing) {
+                        Button("Reverse") { reversed.toggle() }
+                        Button(locked ? "Unlock" : "Lock") { locked.toggle() }
+                    }
                 }
             }
         }
-        .padding()
+        .padding(24)
     }
 }
 
@@ -55,6 +59,7 @@ struct Strip: View {
             muted.toggle()
             edited()
         }
+        .tint(muted ? .red : .green)
         .accessibilityIdentifier("channel-\(channel.id)")
     }
 }
