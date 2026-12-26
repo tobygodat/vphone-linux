@@ -58,6 +58,11 @@ The controller boots Linux once per command and stops it before any app runs.
 It saves device state and the small shared bank, then opens the main bank privately for each worker.
 Workers cannot reuse earlier app state. The controller checks both backing files again after all workers exit.
 
+The Swift guest exchanges steps and complete traces over a dedicated virtio serial port.
+The Linux driver moves blocks instead of sending each byte through an emulated UART.
+Each QEMU has its own socket. The app's stdout and stderr stay in the guest.
+The catalog still uses the UART.
+
 The command prints one JSON report. `--output` also saves it to a **new file**.
 `results` contains the original steps, worker number, container-local QEMU PID, process exits, and decoded Arm `trace`.
 `native_match` compares that trace to the native result. On a mismatch, inspect `native_trace` too.
@@ -105,7 +110,7 @@ The first build downloads the pinned Swift 6.2.3 compiler image and the [Static 
 
 1. The controller boots the same Linux kernel and QEMU machine as the catalog test. A new initramfs contains the Arm executable and a small `/init`.
 2. The controller checks the initial $24 view on both architectures. It stops Linux between app launches and prepares the private RAM base once.
-3. Each restored worker receives the [recorded steps](market.json) over the serial console. Its `/init` runs a fresh Arm process and returns `trace.json`. The controller compares every decoded frame and assertion with a fresh native process, then checks the receipt independently.
+3. Each restored worker receives the [recorded steps](market.json) over its virtio port. Its `/init` runs a fresh Arm process and returns `trace.json`. The controller compares every decoded frame and assertion with a fresh native process, then checks the receipt independently.
 
 `ARM_WORKERS` accepts 1 (default), 2, 4 or 8. The first worker replays Mara's order. Other workers use distinct names and matching receipt expectations. Each output line contains a worker number, seven steps, and five view trees. `--regression` changes only the delivery fee calculation in a temporary source copy. Both apps must still return the same trace, but the fourth step fails.
 

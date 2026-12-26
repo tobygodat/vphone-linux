@@ -1,7 +1,7 @@
-from contextlib import contextmanager
-from pathlib import Path
 import subprocess
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 from vm import RAM_MB, WINDOW_MB, machine
 
@@ -33,13 +33,13 @@ def seal():
 
 
 @contextmanager
-def worker(method):
+def worker(method, *, virtio_serial=False):
     started = time.monotonic()
     anonymous = method in ("anon", "raw-anon")
     options = {"ram": "memory-backend-ram"} if anonymous else {}
     if method == "cow":
         options["ram"] = f"{BASE},share=off,readonly=on,rom=off"
-    with machine(**options) as vm:
+    with machine(virtio_serial=virtio_serial, **options) as vm:
         launched = time.monotonic()
         if method == "cow":
             vm.ignore_ram()
