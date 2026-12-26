@@ -182,7 +182,7 @@ do_phase sources && {
     log " Cloning vphone-linux ($VPHONE_LINUX_BRANCH) into $VSETUP_SRC"
     mkdir -p "$(dirname "$VSETUP_SRC")"
     git clone --branch "$VPHONE_LINUX_BRANCH" \
-      https://github.com/YahiaAngelo/vphone-linux.git "$VSETUP_SRC"
+      https://github.com/tobygodat/vphone-linux.git "$VSETUP_SRC"
   fi
   log " Fetching submodules (single level — NOT --recursive)"
   fetch_emulator

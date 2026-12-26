@@ -7,7 +7,7 @@ The details [SETUP.md](SETUP.md) leaves out.
 `./build.sh` runs these steps.
 
 ```sh
-git clone https://github.com/YahiaAngelo/vphone-linux.git
+git clone https://github.com/tobygodat/vphone-linux.git
 cd vphone-linux
 git submodule update --init            # qemu, reims-vgpu, metal2vulkan
 git -C qemu submodule update --init util/mlib
@@ -16,13 +16,10 @@ git -C qemu submodule update --init util/mlib
 Do **not** use `--recursive`. reims-vgpu has its own `vendor/qemu` submodule, a separate QEMU tree that
 vphone-linux does not use, and QEMU's `roms/` submodules are not needed for this machine.
 
-The submodules are pinned to these commits (each fork's `vphone` branch):
-
-| Submodule | Fork | Upstream | Fork branch | Commit |
-|---|---|---|---|---|
-| `qemu` | [YahiaAngelo/qemu-vphone](https://github.com/YahiaAngelo/qemu-vphone) | [ChefKissInc/QEMUAppleSilicon](https://github.com/ChefKissInc/QEMUAppleSilicon) `master` @ `cc4302a9`, plus Inferno's native A64 FP/NEON (`2eed395`, ported) | `vphone` | `74a7cda52b41843da77fc1091c439c03dd56104d` |
-| `reims-vgpu` | [YahiaAngelo/reims-vgpu](https://github.com/YahiaAngelo/reims-vgpu) | [steelbrain/reims-vgpu](https://github.com/steelbrain/reims-vgpu) `development` @ `dabc7cf8` | `vphone-next4` | `310da076ade2ef2a008b287b5bb001e59637878c` |
-| `metal2vulkan` | [YahiaAngelo/metal2vulkan](https://github.com/YahiaAngelo/metal2vulkan) | [steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan) `development` @ `b10227d0` | `vphone-next4` | `82797567b123ed53710000a5dff0aa2d9b90e16b` |
+`git submodule status --cached` shows the commits pinned in this checkout.
+The [fork URLs](../.gitmodules) matter: the build uses the Linux `--static-only`
+option in this fork of reims-vgpu. Minimal build images also need the `bzip2`
+executable, not just the library headers, for QEMU configure.
 
 reims-vgpu's `Cargo.toml` has a `[patch]` section that takes metal2vulkan from `../metal2vulkan`, so the
 `vphone` metal2vulkan is used only when both submodules sit side by side, as they do here.
