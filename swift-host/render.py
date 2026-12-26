@@ -61,6 +61,8 @@ def measure(node, parent):
         node["label"] = label or node["title"]
         w = size * text_width(node["label"])
         h = size * 1.3
+        if kind == "button" and "value" in node:
+            w += 16 + 14 * text_width(node["value"])
         if kind != "text":
             w = max(w + (66 if kind == "toggle" else 32), 44)
             h = max(h + 16, 44)
@@ -71,6 +73,33 @@ def measure(node, parent):
 
 def rect(x, y, w, h, color, radius=0):
     return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{radius:g}" fill="{color}"/>'
+
+
+def printable(label):
+    if not label.isprintable():
+        label = "".join(c if c.isprintable() else "\ufffd" for c in label)
+    return escape(label)
+
+
+def symbol_label(title, symbol, x, y, width, size, color):
+    room = max(2, width - 40)
+    value_width = min(room * 0.55, 14 * text_width(symbol))
+
+    def span(text, at, anchor, weight, font, available):
+        fit = ""
+        if text_width(text) * font > available:
+            fit = f' textLength="{available:g}" lengthAdjust="spacingAndGlyphs"'
+        return (
+            f'<tspan x="{at:g}" text-anchor="{anchor}" font-size="{font}" '
+            f'font-weight="{weight}"{fit}>{printable(text)}</tspan>'
+        )
+
+    return (
+        f'<text y="{y:g}" fill="{color}">'
+        + span(title, x + 14, "start", 700, size, room - value_width)
+        + span(symbol, x + width - 14, "end", 400, 14, value_width)
+        + "</text>"
+    )
 
 
 def draw(node, x, y, width, emit):
@@ -112,6 +141,11 @@ def draw(node, x, y, width, emit):
             prominent = node.get("style") == "borderedProminent"
             emit(rect(x, y, width, h, tint if prominent else "#e6eee9", 12))
             color, weight = ("#fff" if prominent else tint), 700
+            if "value" in node:
+                emit(symbol_label(node["label"], node["value"], x, y + h / 2 + size * 0.35, width, size, color))
+                if node.get("disabled"):
+                    emit("</g>")
+                return
             anchor, x = "middle", x + width / 2
             width -= 16
         elif kind == "field":
@@ -126,12 +160,9 @@ def draw(node, x, y, width, emit):
         fit = ""
         if len(node["label"]) * size * 0.58 > width:
             fit = f' textLength="{max(1, width):g}" lengthAdjust="spacingAndGlyphs"'
-        label = node["label"]
-        if not label.isprintable():
-            label = "".join(c if c.isprintable() else "\ufffd" for c in label)
         emit(
             f'<text x="{x:g}" y="{y + h / 2 + size * 0.35:g}" fill="{color}" font-size="{size}" '
-            f'font-weight="{weight}" text-anchor="{anchor}"{fit}>{escape(label)}</text>'
+            f'font-weight="{weight}" text-anchor="{anchor}"{fit}>{printable(node["label"])}</text>'
         )
         if node.get("disabled"):
             emit("</g>")
