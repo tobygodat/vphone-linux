@@ -22,6 +22,7 @@ ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "val
 
 
 def scenarios(pairs):
+    arity = {**ARITY, "eventually": 3}
     suite = {}
     for name, steps in pairs:
         if not name.strip() or name in suite:
@@ -33,11 +34,15 @@ def scenarios(pairs):
                 not isinstance(step, list)
                 or not step
                 or not all(isinstance(s, str) for s in step)
-                or ARITY.get(step[0]) != len(step)
+                or arity.get(step[0]) != len(step)
             ):
                 raise ValueError(f"{name} step {i}: invalid operation or arguments: {step!r}")
-        if not any(s[0] in ("expect", "value") for s in steps):
-            raise ValueError(f"{name}: include an expect or value assertion")
+            if step[0] == "eventually" and not (
+                re.fullmatch(r"[1-9][0-9]{0,4}", step[2]) and int(step[2]) <= 60000
+            ):
+                raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
+        if not any(s[0] in ("expect", "value", "eventually") for s in steps):
+            raise ValueError(f"{name}: include an expect, value or eventually assertion")
         suite[name] = steps
     return suite
 
@@ -65,7 +70,7 @@ def toolchain(compiler, clang):
     return identity
 
 
-def build(args):
+def build(args, *, eventual=False):
     compiler = shutil.which("swiftc")
     if not compiler:
         raise ValueError("Install Swift for Linux and put swiftc on PATH")
@@ -80,6 +85,7 @@ def build(args):
     module = [HERE / "Views.swift", HERE / "Host.swift"]
     batch = HERE / "Batch.c"
     flags = [compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library"]
+    host_flags = ["-D", "VPHONE_EVENTUALLY"] if eventual else []
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -89,7 +95,7 @@ def build(args):
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch], "SwiftUI", version)
+        host = key([*module, batch], ["SwiftUI", host_flags], version)
         return cache / host, cache / key(sources, [host, args.view], version)
 
     with (cache / "lock").open("a") as lock:
@@ -105,6 +111,7 @@ def build(args):
                 compile_source([clang, "-O2", "-c", batch, "-o", staging / "Batch.o"])
                 compile_source(
                     flags
+                    + host_flags
                     + [
                         "-module-name",
                         "SwiftUI",
@@ -256,7 +263,10 @@ def main():
     if args.binary:
         app, build_state = args.binary.resolve(strict=True), "prepared"
     else:
-        app, build_state = build(args)
+        eventual = args.prepare is not None or any(
+            step[0] == "eventually" for steps in suite.values() for step in steps
+        )
+        app, build_state = build(args, eventual=eventual)
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
     if args.prepare:
         if args.jobs != 1 or args.repeat != 1:
