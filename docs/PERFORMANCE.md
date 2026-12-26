@@ -211,12 +211,20 @@ Environment variables read by `run-vphone.sh`:
 
 ## Build switches
 
-Environment variables read by `build.sh` and `setup/setup.sh`. All default to `0`, keeping QEMU debug info, asserts, and hardening flags unchanged from upstream. `qemu/build/.vphone-build-flags` records both the active build switches and the SHA-256 hash of `reims-vgpu/target/dist-vulkan/include/reims_vgpu.h`; when either changes, `qemu/build` is removed and configured from scratch so Meson's cached header checks do not go stale.
+`build.sh` and `setup/setup.sh` share the emulator build. The release profile keeps
+QEMU's optimizations, debug info, asserts, and hardening flags. Each QEMU build
+directory has its own `.vphone-build-flags`. A change to the configure options,
+compiler flags, GPU header, or pkg-config file triggers a fresh configure. A
+changed static library alone requires a relink, not a clean build.
 
 | Variable | Default | What it does |
 |---|---|---|
+| `VPHONE_BUILD_PROFILE` | `release` | `dev` builds an unoptimized GPU library and a smaller set of QEMU machines without debug info. Use `QEMU=$PWD/.build/qemu-dev/qemu-system-aarch64` for local checks. Don't use it for performance measurements or to resume release snapshots. |
+| `VPHONE_BUILD_JOBS` | unset | Positive concurrency limit for Cargo and Ninja. Leave unset for their own defaults. |
+| `VPHONE_CCACHE` | `0` | `1` uses an installed `ccache` for QEMU. Use a persistent cache for repeated clean builds. |
+| `VPHONE_LINKER` | `auto` | On x86-64, use LLD when available unless QEMU LTO or `-fuse-ld` in `LDFLAGS` is set. `default` keeps the compiler default. `lld`, `mold`, and `bfd` select a linker explicitly. |
 | `VPHONE_NATIVE_OPT` | `0` | `1` adds `-O3 -march=native` to QEMU `--extra-cflags` (keeping debug info and asserts on) and `-C target-cpu=native` to `RUSTFLAGS` for `reims-vgpu` (unless `target-cpu=` is already set). Builds are tuned for the build host CPU; copying or sharing the build tree onto a host with an older CPU can fail with `SIGILL` |
-| `VPHONE_LTO` | `0` | `1` passes `--enable-lto` to QEMU configure. Every rebuild relinks against the ~800 MB `libreims_vgpu.a` with LTO, which slows link times and increases memory usage (can OOM on 16 GB or WSL2 hosts) |
+| `VPHONE_LTO` | `0` | `1` passes `--enable-lto` to QEMU configure. LTO increases link time and memory usage (can OOM on 16 GB or WSL2 hosts) |
 | `VPHONE_NDEBUG` | `0` | `1` adds `-DNDEBUG -DG_DISABLE_ASSERT` to QEMU `--extra-cflags` while keeping debug info intact. Disables `assert()` and `g_assert()`; avoid when reproducing or reporting bugs |
 
 ## QEMU switches (fork, environment)

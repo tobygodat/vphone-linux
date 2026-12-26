@@ -32,19 +32,20 @@ The order matters, because QEMU links reims-vgpu **statically**.
 **1. reims-vgpu** (also builds the patched metal2vulkan through the Cargo patch):
 
 ```sh
-make -C reims-vgpu
+(cd reims-vgpu && cargo xtask dist --static-only --out "$PWD/target/dist-release")
 ```
 
-On Linux this runs `cargo xtask dist` for the Vulkan platform. The output is
-`reims-vgpu/target/dist-vulkan/` (`lib/libreims_vgpu.a`, `include/reims_vgpu.h`,
-`lib/pkgconfig/reims-vgpu.pc`). The static library is about 800 MB, so expect a long first build.
+On Linux this builds the Vulkan platform once, without building a shared library.
+The output is `reims-vgpu/target/dist-release/` (`lib/libreims_vgpu.a`,
+`include/reims_vgpu.h`, `lib/pkgconfig/reims-vgpu.pc`). Use `make -C reims-vgpu`
+for the separate full distribution in `target/dist-vulkan/`.
 
 **2. QEMU**, configured once against that pkg-config file. This is the configure line the test host
 uses (from `qemu/build/config.log`):
 
 ```sh
 mkdir -p qemu/build && cd qemu/build
-PKG_CONFIG_PATH=$(realpath ../../reims-vgpu/target/dist-vulkan/lib/pkgconfig) \
+PKG_CONFIG_PATH=$(realpath ../../reims-vgpu/target/dist-release/lib/pkgconfig) \
   ../configure --target-list=aarch64-softmmu --enable-pvg --enable-lzfse --enable-slirp \
   --enable-libssh --enable-zstd --enable-nettle --enable-gnutls --enable-gtk --enable-sdl \
   --disable-werror --disable-qom-cast-debug
@@ -55,14 +56,9 @@ ninja -C qemu/build qemu-system-aarch64
 `--enable-pvg` builds the `apple-gfx-mmio` device on reims-vgpu's C API. Meson reads `reims-vgpu.pc`
 only at configure time, so run configure again if that file changes.
 
-**After every reims-vgpu rebuild, relink QEMU**, or the VM runs the old GPU code:
-
-```sh
-make -C reims-vgpu && ninja -C qemu/build qemu-system-aarch64
-```
-
-If ninja does not notice the new archive, remove the binary first:
-`rm qemu/build/qemu-system-aarch64 && ninja -C qemu/build qemu-system-aarch64`.
+Use `./build.sh` for subsequent builds. It checks Cargo's dependencies and
+relinks QEMU if the GPU archive changes, even if Ninja misses the change.
+See [Build switches](PERFORMANCE.md#build-switches) for the dev profile.
 
 ## A VM made on a Mac
 
