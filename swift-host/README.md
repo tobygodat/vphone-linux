@@ -4,6 +4,8 @@ Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles yo
 
 To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
 
+To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swift-host/replay` with its output directory.
+
 ## Try the examples
 
 Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 on Ubuntu 22.04 and 24.04 x86-64. Run from the repository root:
@@ -20,6 +22,24 @@ Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+
 ```
 
 Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
+
+## Inspect a finished run offline
+
+Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. Run this command from the checkout, even if another machine ran the checks:
+
+```sh
+./swift-host/replay runs/kit
+```
+
+Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewhere, add `--output review.html`. Choose a new filename each time.
+
+The file opens on the first failure. Choose a numbered run to inspect a repeat. Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
+
+The command needs Python 3.10+, not Swift or a server. It reads `report.json` and redraws the recorded `trace.json` trees with the Linux host renderer. It ignores SVG files and absolute paths in the report. The browser runs no app code. Missing or inconsistent traces leave the worker verdict visible. A crash or timeout can leave only an error and a log.
+
+**Keep the HTML private.** It contains scenario names, steps, entered values, screens, and error messages. For failures without a completion count, it includes up to the last 4 KiB of `app.log`. Review these before sharing. The command neither uploads results nor collects sources or environment variables.
+
+Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. If the suite exceeds a total limit, run fewer scenarios.
 
 ## Check your own code
 
