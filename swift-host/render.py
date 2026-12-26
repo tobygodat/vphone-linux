@@ -35,12 +35,17 @@ def text_width(label):
 
 def measure(node, parent):
     kind = node["kind"]
+    pad = node.get("padding", 0)
     for key in ("font", "bold", "foreground", "tint", "style"):
         if key in parent:
             node.setdefault(key, parent[key])
     if parent.get("disabled"):
         node["disabled"] = True
-    if kind in ("row", "column"):
+    if kind == "overlay":
+        child, = node["children"]
+        measure(child, node)
+        w, h = child["w"], child["h"]
+    elif kind in ("row", "column"):
         children = node["children"]
         for child in children:
             measure(child, node)
@@ -63,16 +68,20 @@ def measure(node, parent):
         h = size * 1.3
         if kind == "button" and "value" in node:
             w += 16 + 14 * text_width(node["value"])
-        if kind != "text":
+        if "labelBackground" in node:
+            w, h = max(w, 44 - 2 * pad), max(h, 44 - 2 * pad)
+        elif kind != "text":
             w = max(w + (66 if kind == "toggle" else 32), 44)
             h = max(h + 16, 44)
-    pad = node.get("padding", 0)
     node["w"] = w + pad * 2
     node["h"] = h + pad * 2
 
 
-def rect(x, y, w, h, color, radius=0):
-    return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{radius:g}" fill="{color}"/>'
+def rect(x, y, w, h, color, radius=0, shadow=0):
+    effect = ""
+    if shadow > 0:
+        effect = f' filter="drop-shadow(0px 2px {min(16, shadow):g}px rgba(0,0,0,0.3))"'
+    return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{radius:g}" fill="{color}"{effect}/>'
 
 
 def printable(label):
@@ -105,10 +114,14 @@ def symbol_label(title, symbol, x, y, width, size, color):
 def draw(node, x, y, width, emit):
     kind, h = node["kind"], node["h"]
     if "background" in node:
-        emit(rect(x, y, width, h, COLORS[node["background"]], node.get("radius", 0)))
-    pad = node.get("padding", 0)
+        emit(rect(x, y, width, h, COLORS[node["background"]], node.get("radius", 0), node.get("shadowRadius", 0)))
+    pad = 0 if "labelBackground" in node else node.get("padding", 0)
     x, y, width, h = x + pad, y + pad, width - pad * 2, h - pad * 2
-    if kind == "column":
+    if kind == "overlay":
+        child, = node["children"]
+        w = min(width, child["w"])
+        draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit)
+    elif kind == "column":
         align = {"leading": 0, "center": 0.5, "trailing": 1}[node["alignment"]]
         for child in node["children"]:
             w = min(child["w"], width) if child["kind"] == "text" else width
@@ -138,16 +151,21 @@ def draw(node, x, y, width, emit):
         if node.get("disabled"):
             emit('<g opacity="0.44">')
         if kind == "button":
-            prominent = node.get("style") == "borderedProminent"
-            emit(rect(x, y, width, h, tint if prominent else "#e6eee9", 12))
-            color, weight = ("#fff" if prominent else tint), 700
+            if "labelBackground" in node:
+                emit(rect(x, y, width, h, COLORS[node["labelBackground"]], node.get("radius", 0),
+                          node.get("shadowRadius", 0)))
+            else:
+                prominent = node.get("style") == "borderedProminent"
+                emit(rect(x, y, width, h, tint if prominent else "#e6eee9", 12))
+                color = "#fff" if prominent else tint
+            weight = 700
             if "value" in node:
                 emit(symbol_label(node["label"], node["value"], x, y + h / 2 + size * 0.35, width, size, color))
                 if node.get("disabled"):
                     emit("</g>")
                 return
             anchor, x = "middle", x + width / 2
-            width -= 16
+            width -= 2 * node.get("padding", 0) if "labelBackground" in node else 16
         elif kind == "field":
             emit(rect(x, y, width, h, "#edf1ef", 10))
             color = color if node["value"] else COLORS["secondary"]
@@ -172,6 +190,8 @@ def render(tree):
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
     measure(root, {})
     height = max(680, round(root["h"]) + 1)
+    if len(tree) == 1 and tree[0]["kind"] == "overlay":
+        tree[0]["h"] = height
     lines = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{height}" '
