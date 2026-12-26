@@ -71,11 +71,14 @@ extension Node {
                     break
                 }
             } else {
+                let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.title == target)
+                        && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
-                    trace.failure = "Expected one control named \(target.debugDescription), found \(matches.count)"
+                    let kind = enabledOnly ? "enabled control" : "control"
+                    trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)"
                     break
                 }
                 if op == "value" {
@@ -90,7 +93,7 @@ extension Node {
                     }
                     if op == "tap", let tap = control.tap {
                         tap()
-                    } else if op == "enter", let enter = control.enter {
+                    } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
                     } else {
                         trace.failure = "\(target) does not support \(op)"

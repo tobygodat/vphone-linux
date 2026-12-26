@@ -20,7 +20,7 @@ from pathlib import Path
 from render import render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "value": 3}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3}
 
 
 def scenarios(pairs):
