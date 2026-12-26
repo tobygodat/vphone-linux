@@ -315,7 +315,9 @@ def main():
         elapsed_ms=round((time.monotonic() - start) * 1000),
         output=str(output),
     )
-    (output / "report.json").write_text(json.dumps(dict(report, results=results)) + "\n")
+    with (output / "report.json").open("w") as file:
+        json.dump(dict(report, results=results), file)
+        file.write("\n")
     if failed:
         report["first_failure"] = next(result for result in results if not result["ok"])
     print(json.dumps(report))
