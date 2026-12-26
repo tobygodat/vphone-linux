@@ -3,6 +3,7 @@ import argparse
 import base64
 import json
 import multiprocessing
+from multiprocessing.connection import wait
 import os
 from pathlib import Path
 import plistlib
@@ -67,7 +68,8 @@ def machine(argv):
 
 def prepare(args, how):
     argv = how["argv"]
-    if "virtio-vsock-uds-pci" not in machine(argv) or "tcg" not in machine(argv):
+    hardware = machine(argv)
+    if "virtio-vsock-uds-pci" not in hardware or "tcg" not in hardware:
         raise GuestError("save a TCG phone with VSOCK=uds")
     if how["env"].get("GFX") != "1":
         raise GuestError("save a phone with GFX=1 (headless uses WINDOW=0)")
@@ -87,7 +89,8 @@ def prepare(args, how):
         limit = (cgroup / "memory.max").read_text().strip()
         if limit.isdecimal():
             available = min(available, int(limit) - int((cgroup / "memory.current").read_text()))
-    if args.parallel * snap.memory_of(argv) >= available:
+    memory = snap.memory_of(argv)
+    if not memory or args.parallel * memory >= available:
         raise GuestError("requested guest RAM alone exceeds available RAM; reduce --parallel or use a smaller save")
 
 
@@ -142,14 +145,14 @@ def crashes(guest, process):
 
 
 def exercise(args, guest, out, result):
-    info = dev.install(guest, args.app)
-    bundle, process = info["CFBundleIdentifier"], info["CFBundleExecutable"]
-    before = crashes(guest, process)
+    bundle, process = args.bundle, args.process
     done = threading.Event()
     logger = threading.Thread(target=collect_log, args=(guest, process, out, done), daemon=True)
-    logger.start()
-    pid = None
+    before = pid = None
     try:
+        dev.install(guest, args.app)
+        before = crashes(guest, process)
+        logger.start()
         launched = guest.rpc("apps.launch", 180, bundle_id=bundle)
         pid = launched.get("pid")
         if not pid or launched.get("frontmost_verified") is False:
@@ -167,15 +170,16 @@ def exercise(args, guest, out, result):
             data = base64.b64decode(guest.rpc("screen.screenshot", 8)["data"], validate=True)
             (out / "final.jpg").write_bytes(data)
         finally:
-            if not pid or not any(p.get("pid") == pid for p in dev.processes(guest)):
-                time.sleep(2)
-                result.setdefault("error", "app exited")
-            for path, _ in crashes(guest, process) - before:
-                result.setdefault("error", "app crashed")
-                folder = out / "crashes"
-                folder.mkdir(exist_ok=True)
-                (folder / Path(path).name).write_bytes(guest.download(path))
-            logger.join(timeout=3)
+            if before is not None:
+                if not pid or not any(p.get("pid") == pid for p in dev.processes(guest)):
+                    time.sleep(2)
+                    result.setdefault("error", "app exited")
+                for path, _ in crashes(guest, process) - before:
+                    result.setdefault("error", "app crashed")
+                    folder = out / "crashes"
+                    folder.mkdir(exist_ok=True)
+                    (folder / Path(path).name).write_bytes(guest.download(path))
+                logger.join(timeout=3)
 
 
 class Deadline(Exception):
@@ -199,9 +203,10 @@ def phone(args, how, files, vm, index):
     try:
         overlay(args.golden, files, vm)
         argv = how["argv"]
-        for key in ("LOG", "GDB", "TRACE", "DFLAGS", "GFX_PPI", "GFX_RES", "GFX_MODES", "GFX_ISOLATION"):
+        for key in ("LOG", "GDB", "TRACE", "DFLAGS"):
             os.environ.pop(key, None)
         for key in ("GFX_PPI", "GFX_RES", "GFX_MODES", "GFX_ISOLATION", "VPHONE_TARGET_PAGE_BITS"):
+            os.environ.pop(key, None)
             if key in how["env"]:
                 os.environ[key] = how["env"][key]
         os.environ.update(MEM=argv[argv.index("-m") + 1], SMP=argv[argv.index("-smp") + 1].split(",")[0],
@@ -238,9 +243,20 @@ def phone(args, how, files, vm, index):
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
+def reap(p):
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    if p.is_alive():
+        p.kill()
+    p.join()
+
+
 def run_phones(args, how, files):
     ctx = multiprocessing.get_context("fork")
     jobs = []
+    active = {}
     with tempfile.TemporaryDirectory(prefix="vp-") as tmp:
         if "," in tmp or len(os.fsencode(tmp)) > 70:
             raise GuestError("set TMPDIR to a short path without commas, such as /tmp")
@@ -249,22 +265,21 @@ def run_phones(args, how, files):
                 p = ctx.Process(target=phone, args=(args, how, files, Path(tmp) / str(i), i))
                 p.start()
                 jobs.append(p)
+                active[p.sentinel] = p
             end = time.monotonic() + args.timeout + 25
-            for p in jobs:
-                p.join(max(0, end - time.monotonic()))
+            while active:
+                ready = wait(active, timeout=max(0, end - time.monotonic()))
+                if not ready:
+                    break
+                for fd in ready:
+                    reap(active.pop(fd))
         finally:
-            for p in jobs:
+            for p in active.values():
                 if p.is_alive():
                     p.terminate()
-            for p in jobs:
+            for p in active.values():
                 p.join(1)
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                if p.is_alive():
-                    p.kill()
-                    p.join()
+                reap(p)
     results = []
     for i, p in enumerate(jobs, 1):
         if p.exitcode:
@@ -318,7 +333,9 @@ def main():
     args.app = args.app.resolve()
     if args.app.is_dir():
         args.app = build(args.app, args.output)
-    dev.ipa_info(args.app)
+    info = dev.ipa_info(args.app)
+    args.bundle = info["CFBundleIdentifier"]
+    args.process = info["CFBundleExecutable"]
     phones = run_phones(args, how, files)
     summary = {"phones": phones, "seconds": round(time.monotonic() - started, 3)}
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
