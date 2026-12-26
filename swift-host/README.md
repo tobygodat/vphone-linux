@@ -14,6 +14,9 @@ Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+
 
 ./swift-host/run swift-host/examples/Notebook.swift --view Notebook \
   --checks swift-host/examples/notes.json --output runs/notes
+
+./vphone swift swift-host/examples/TrailKit/*.swift \
+  --checks swift-host/examples/TrailKit/checks.json --output runs/kit
 ```
 
 Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
@@ -97,13 +100,21 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 | Supported | Limits |
 | --- | --- |
-| Custom `View` bodies, `if`, `if let`, `ForEach(data, id:)`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. No reconciliation by identity. |
-| Root `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Put state on the retained root view. Pass bindings to children. App-level and dynamically created child state are rejected. |
+| Custom `View` bodies, `if`, `if let`, `ForEach(data, id:)`, `ForEach` over `Identifiable` elements, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
+| Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | String `Text`, `Button`, `Toggle`, `TextField`, `disabled`, `accessibilityIdentifier` | No gestures, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. Assertions inspect the tree, not text clipping or pixels. |
 
 Unsupported APIs normally fail at compile time. No UIKit, images, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+
+### Child state
+
+Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
+
+The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+
+Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
 ### Control labels and form metadata
 

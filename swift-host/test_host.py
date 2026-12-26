@@ -115,12 +115,18 @@ struct Child: View {
     }
 }
 struct Example: View { var body: some View { Child() } }
+struct Shared: View {
+    var body: some View {
+        let child = Child()
+        child
+        child
+    }
+}
 """)
         self.checks.write_text('{"test":[["expect","Hello"],["tap","Change"],["expect","Goodbye"],["absent","Hello"]]}')
         self.assertEqual(self.invoke(*args, "--view", "Example")[0]["completed"], 4)
         self.output = self.work / "shared"
-        self.source.write_text(self.source.read_text().replace("{ Child() }", "{ let child = Child(); child; child }"))
-        self.assertIn("@State", self.invoke(*args, "--view", "Example", status=1)[0]["error"])
+        self.assertIn("@State", self.invoke(*args, "--view", "Shared", status=1)[0]["error"])
         self.output = self.work / "static"
         self.source.write_text("""import SwiftUI
 @main struct Example: App {
@@ -129,6 +135,45 @@ struct Example: View { var body: some View { Child() } }
 }
 """)
         self.assertIn("root", self.invoke(*args, status=1)[0]["error"])
+
+    def test_identifiable_row_keeps_state_but_updates_input(self):
+        self.source.write_text("""import SwiftUI
+struct Item: Identifiable {
+    let id: Int
+    let name: String
+}
+struct Editor: View {
+    let item: Item
+    @State private var draft: String
+
+    init(item: Item) {
+        self.item = item
+        _draft = State(initialValue: item.name)
+    }
+
+    var body: some View {
+        Text(item.name)
+        TextField("Draft", text: $draft)
+        Button("Reset") { draft = item.name }
+    }
+}
+struct Example: View {
+    @State private var item = Item(id: 1, name: "First")
+    var body: some View {
+        ForEach([item]) { row in Editor(item: row) }
+        Button("Rename") { item = Item(id: 1, name: "Renamed") }
+        Button("Replace") { item = Item(id: 2, name: "Second") }
+    }
+}
+""")
+        steps = [
+            ["value", "Draft", "First"], ["enter", "Draft", "My note"], ["tap", "Rename"],
+            ["expect", "Renamed"], ["value", "Draft", "My note"], ["tap", "Reset"],
+            ["value", "Draft", "Renamed"], ["tap", "Replace"], ["value", "Draft", "Second"],
+        ]
+        self.checks.write_text(json.dumps({"editor": steps}))
+        result, = self.invoke(self.source, "--view", "Example", "--checks", self.checks)
+        self.assertEqual(result["completed"], len(steps))
 
     def test_worker(self):
         worker = self.work / "prepared app"
