@@ -23,6 +23,8 @@ def unix_path(cid):
 def connect(cid, timeout=None, port=VPHONED):
     """A connected stream socket to PORT in the guest; OSError when it does not answer."""
     path = unix_path(cid)
+    if not path and os.environ.get("VSOCK") == "uds":
+        raise FileNotFoundError(f"no Unix socket for vsock CID {cid}")
     s = socket.socket(socket.AF_UNIX if path else socket.AF_VSOCK, socket.SOCK_STREAM)
     try:
         s.settimeout(timeout)
