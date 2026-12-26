@@ -46,7 +46,8 @@ static void prepare(int index, const char *steps, size_t size) {
 }
 
 int __wrap_main(int argc, char **argv) {
-    if (argc != 4 || strcmp(argv[1], "--swift-host-batch")) return __real_main(argc, argv);
+    if (argc != 5 || strcmp(argv[1], "--swift-host-batch")) return __real_main(argc, argv);
+    if (atoi(argv[4])) unsetenv("LD_BIND_NOW");
     swift_host_load_codecs();
     if (!__libc_single_threaded) return 75;
     int jobs = atoi(argv[2]);
