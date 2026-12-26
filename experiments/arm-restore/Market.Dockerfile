@@ -4,6 +4,7 @@ ADD --checksum=sha256:f30ec724d824ef43b5546e02ca06a8682dafab4b26a99fbb0e858c347e
 RUN tar xf /sdk.tar.gz
 WORKDIR /src
 COPY Host.swift Views.swift examples/Market.swift ./
+COPY --chmod=755 preview_macro.py ./
 ARG REGRESSION=0
 RUN --network=none bash -eu <<'BUILD'
 if [[ $REGRESSION == 1 ]]; then
@@ -15,7 +16,7 @@ for arch in aarch64 x86_64; do
     sdk=$(echo /*.artifactbundle/*/swift-linux-musl/musl-*.sdk/"$arch")
     flags=(-swift-version 6 -O -wmo -parse-as-library -target "$arch-swift-linux-musl"
            -sdk "$sdk" -resource-dir "$sdk/usr/lib/swift_static" -static-executable -static-stdlib
-           -module-alias Glibc=Musl)
+           -module-alias Glibc=Musl -load-plugin-executable "/src/preview_macro.py#VPhonePreviews")
     swiftc "${flags[@]}" -module-name SwiftUI -emit-object -emit-module \
         -emit-module-path SwiftUI.swiftmodule Host.swift Views.swift -o SwiftUI.o
     swiftc "${flags[@]}" -Xclang-linker -resource-dir="$sdk/usr/lib/swift/clang" \
