@@ -79,7 +79,7 @@ extension Set where Element == Edge {
     public static var all: Self { [.top, .bottom, .leading, .trailing] }
 }
 
-struct Node: Encodable {
+struct Node {
     var kind: String
     var title: String?
     var value: String?
@@ -101,12 +101,6 @@ struct Node: Encodable {
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
-
-    enum CodingKeys: CodingKey {
-        case kind, title, value, children, gap, alignment, identifier, disabled
-        case font, bold, foreground, background, padding, radius, style, tint
-        case navigationTitle, keyboardType, edgePadding
-    }
 }
 
 extension View {

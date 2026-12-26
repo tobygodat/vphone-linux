@@ -7,7 +7,7 @@ dest=${1:?usage: tools/package-runner.sh [--linux-only] FILE.tar.gz}
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Already exists: $dest" >&2; exit 1; }
 if [[ $linux_only == 1 ]]; then
-    extra=(tools/vphone_swift.py swift-host/{README.md,run,render.py,Views.swift,Host.swift}
+    extra=(tools/vphone_swift.py swift-host/{README.md,run,render.py,Views.swift,Host.swift,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
 else
     qemu=${QEMU:-$root/qemu/build/qemu-system-aarch64}
