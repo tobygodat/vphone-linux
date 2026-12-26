@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+image=$(docker build -q - < Dockerfile)
+exec docker run --rm --network=none --memory=2g --memory-swap=2g --shm-size=2g \
+    --cpuset-cpus="${ARM_CPUS:-0,1}" -v "$PWD:/lab:ro" "$image" python3 -B /lab/bench.py "$@"
