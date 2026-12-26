@@ -19,6 +19,9 @@ Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+
 
 ./vphone swift swift-host/examples/TrailKit/*.swift \
   --checks swift-host/examples/TrailKit/checks.json --output runs/kit
+
+./vphone swift swift-host/examples/Mixer.swift \
+  --checks swift-host/examples/mixer.json --output runs/mixer
 ```
 
 Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
@@ -60,9 +63,9 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 }
 ```
 
-- `tap` invokes a button or toggles a switch. `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `tap` invokes a button, toggles a switch, or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
-- `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field or switch (`on` or `off`).
+- `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
 The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup, actions, and eventual assertions, and SVGs named by step. Crashes and process timeouts may leave only the log.
@@ -120,13 +123,25 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 | Supported | Limits |
 | --- | --- |
-| Custom `View` bodies, `if`, `if let`, `ForEach(data, id:)`, `ForEach` over `Identifiable` elements, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
+| Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| String `Text`, `Button`, `Toggle`, `TextField`, `disabled`, `accessibilityIdentifier` | No gestures, keyboard events, coordinate hit testing, or accessibility service. |
+| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. Assertions inspect the tree, not text clipping or pixels. |
 
-Unsupported APIs normally fail at compile time. No UIKit, images, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No UIKit, image assets, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+
+### List rows and taps
+
+Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then **Reverse**. In **Inspect**, choose `channel-0 = "speaker.slash"`. Tap **Vocals** again and check `channel-0 = "speaker.wave.2"`. Checking the channel title alone would miss a broken tap.
+
+`List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. The host draws a static column. There is no virtualization, scrolling model, selection, or swipe action.
+
+`NavigationView` accepts one root and does not navigate. `.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. The buttons run their Swift callbacks. Navigation titles remain metadata.
+
+The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, or a flat `HStack` with at most one of each and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
+
+An image alone displays its symbol name as text. With both text and an image, the text selects the button and the symbol name is its `value`. The SVG shows both. The recorder exposes the name as the button description and as a check in **Inspect**. The host does not load or validate symbols.
 
 ### Child state
 
@@ -146,7 +161,7 @@ Button(action: { editing = false }) { Text("Finish") }
     .disabled(!editing)
 ```
 
-The label becomes the control's visible title and updates after each action. Empty labels, multiple views, and containers such as `HStack` fail the scenario.
+The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.font(.system(size:))` and `.fontWeight` approximate the requested style with the host's font sizes and two weights.
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. The SVG does not draw these hints. Navigation titles do not match `expect`. The host does not navigate, show a keyboard, or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
@@ -154,7 +169,7 @@ The label becomes the control's visible title and updates after each action. Emp
 
 ### Preview declarations
 
-Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews or implement preview traits.
+Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout(.fixed(width:height:))`, or implement preview traits.
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 

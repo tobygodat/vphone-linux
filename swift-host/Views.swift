@@ -14,6 +14,7 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
 
 @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildExpression(_ view: some View) -> Group { view.group }
+    public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
     public static func buildBlock(_ groups: Group...) -> Group {
         if groups.count == 1 { return groups[0] }
@@ -45,6 +46,7 @@ public struct Group: View, Primitive {
     fileprivate let content: Content
     fileprivate init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
     fileprivate init(_ children: [Node]) { content = .ready(children) }
+    public init(@ViewBuilder content: () -> Group) { self = content() }
 
     fileprivate func branch(_ first: Bool) -> Group {
         if case .ready = content { return self }
@@ -187,7 +189,23 @@ private enum Identity: Hashable {
     public var projectedValue: Self { self }
 }
 
-public enum Font: String, Sendable, Encodable { case largeTitle, title, title2, headline, body, subheadline, caption }
+public enum Font: String, Sendable, Encodable {
+    case largeTitle, title, title2, headline, body, subheadline, caption
+    public enum Weight: Sendable { case regular, medium, semibold, bold, heavy, black }
+
+    public static func system(size: Double) -> Font {
+        switch size {
+        case ..<13: .caption
+        case ..<15: .subheadline
+        case ..<17: .body
+        case ..<20: .headline
+        case ..<25: .title2
+        case ..<30: .title
+        default: .largeTitle
+        }
+    }
+}
+public enum PreviewLayout: Sendable { case fixed(width: Double, height: Double) }
 public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedProminent }
 public enum Color: String, Sendable, Encodable {
@@ -225,6 +243,7 @@ struct Node {
     var disabled: Bool?
     var font: Font?
     var bold: Bool?
+    var isSymbol = false
     var foreground: Color?
     var background: Color?
     var padding: Double?
@@ -259,6 +278,9 @@ extension View {
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
     public func font(_ font: Font) -> some View { modify { $0.font = font } }
+    public func fontWeight(_ weight: Font.Weight) -> some View {
+        modify { $0.bold = weight != .regular && weight != .medium }
+    }
     public func bold() -> some View { modify { $0.bold = true } }
     public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = color } }
     public func foregroundColor(_ color: Color) -> some View { foregroundStyle(color) }
@@ -286,6 +308,10 @@ extension View {
         modify { $0.autocapitalization = type }
     }
     public func frame(maxWidth: Double) -> some View { modify { $0.maxWidth = maxWidth } }
+    public func previewLayout(_ layout: PreviewLayout) -> some View { self }
+    public func onTapGesture(perform action: @escaping () -> Void) -> some View {
+        group.control("button", tap: action)
+    }
 }
 
 public struct Text: View, Primitive {
@@ -294,15 +320,53 @@ public struct Text: View, Primitive {
     public var body: Group { return Group([Node(kind: "text", title: title)]) }
 }
 
+public struct Image: View, Primitive {
+    private let name: String
+    public init(systemName: String) { name = systemName }
+    public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true)]) }
+}
+
+private extension Node {
+    func controlLabel(for control: String) -> Node? {
+        if kind == "text" { return isSymbol && control != "button" ? nil : self }
+        guard control == "button", kind == "row", let children else { return nil }
+        var label = self
+        var symbol: String?
+        for child in children where child.kind != "spacer" {
+            guard child.kind == "text" else { return nil }
+            if child.isSymbol {
+                guard symbol == nil else { return nil }
+                symbol = child.title
+            } else {
+                guard label.title == nil else { return nil }
+                label.title = child.title
+            }
+            if child.disabled == true { label.disabled = true }
+            if identifier == nil, let id = child.identifier {
+                guard label.identifier == nil else { return nil }
+                label.identifier = id
+            }
+        }
+        if label.title == nil { label.title = symbol }
+        else { label.value = symbol }
+        guard label.title != nil else { return nil }
+        label.children = nil
+        label.gap = nil
+        return label
+    }
+}
+
 private extension Group {
     func control(_ kind: String, value: String? = nil, tap: @escaping () -> Void) -> Group {
         map { children in
-            guard children.count == 1, var label = children.first, label.kind == "text" else {
-                Host.unsupported = "Use a single Text as the \(kind) label."
+            guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
+                Host.unsupported = kind == "button"
+                    ? "Use Text, Image or a simple HStack of those as the button or tap label."
+                    : "Use a single Text as the \(kind) label."
                 return []
             }
             label.kind = kind
-            label.value = value
+            if let value { label.value = value }
             label.tap = tap
             return [label]
         }
@@ -366,6 +430,10 @@ public struct Divider: View, Primitive {
 public struct ForEach: View, Primitive {
     public let body: Group
 
+    public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
+        self.init(data, id: \.self, content: content)
+    }
+
     public init<Data: RandomAccessCollection>(
         _ data: Data, @ViewBuilder content: (Data.Element) -> Group
     ) where Data.Element: Identifiable {
@@ -388,6 +456,82 @@ public struct ForEach: View, Primitive {
         }
         body = Group { tree in
             rows.flatMap { key, row in tree.render(row, at: .item(AnyHashable(key))) }
+        }
+    }
+}
+
+public struct List: View, Primitive {
+    public let body: Group
+
+    public init(@ViewBuilder content: () -> Group) {
+        body = VStack(alignment: .leading, content: content).body
+    }
+
+    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
+        self.init { ForEach(data, content: rowContent) }
+    }
+
+    public init<Data: RandomAccessCollection>(
+        _ data: Data, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init { ForEach(data, content: rowContent) }
+    }
+
+    public init<Data: RandomAccessCollection, ID: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) {
+        self.init { ForEach(data, id: id, content: rowContent) }
+    }
+}
+
+public struct NavigationView: View, Primitive {
+    public let body: Group
+
+    public init(@ViewBuilder content: () -> Group) {
+        body = content().map { nodes in
+            guard nodes.count == 1 else {
+                Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
+                return []
+            }
+            return nodes
+        }
+    }
+}
+
+public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigationBarTrailing }
+
+@MainActor public struct ToolbarItemGroup {
+    fileprivate let placement: ToolbarItemPlacement
+    fileprivate let content: Group
+
+    public init(placement: ToolbarItemPlacement, @ViewBuilder content: () -> Group) {
+        self.placement = placement
+        self.content = content()
+    }
+}
+
+@MainActor @resultBuilder public enum ToolbarContentBuilder {
+    public static func buildBlock(_ groups: ToolbarItemGroup...) -> Group {
+        Group { tree in
+            var leading: [Node] = []
+            var trailing: [Node] = []
+            for (index, group) in groups.enumerated() {
+                let nodes = tree.render(group.content, at: .position(index))
+                switch group.placement {
+                case .navigationBarLeading: leading += nodes
+                case .navigationBarTrailing: trailing += nodes
+                }
+            }
+            return leading + [Node(kind: "spacer")] + trailing
+        }
+    }
+}
+
+extension View {
+    public func toolbar(@ToolbarContentBuilder content: () -> Group) -> some View {
+        VStack(alignment: .leading) {
+            HStack(content: content)
+            self
         }
     }
 }
