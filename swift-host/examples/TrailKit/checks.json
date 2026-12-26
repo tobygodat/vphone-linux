@@ -1,0 +1,26 @@
+{
+  "pack and filter": [
+    ["tap", "pack-shell"],
+    ["enter", "note-shell", "Outer pocket"],
+    ["tap", "reverse"],
+    ["value", "pack-shell", "on"],
+    ["value", "note-shell", "Outer pocket"],
+    ["value", "pack-lamp", "off"],
+    ["value", "note-lamp", ""],
+    ["tap", "pack-lamp"],
+    ["enter", "note-lamp", "Spare batteries"],
+    ["tap", "log-lamp"],
+    ["expect", "Headlamp: Spare batteries"],
+    ["value", "note-shell", "Outer pocket"],
+    ["tap", "filter"],
+    ["absent", "Rain jacket"],
+    ["tap", "reverse"],
+    ["tap", "filter"],
+    ["value", "pack-shell", "off"],
+    ["value", "note-shell", ""],
+    ["value", "pack-lamp", "on"],
+    ["value", "note-lamp", "Spare batteries"],
+    ["value", "pack-water", "off"],
+    ["expect", "Headlamp: Spare batteries"]
+  ]
+}
