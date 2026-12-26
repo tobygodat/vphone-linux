@@ -42,7 +42,7 @@ Each tab keeps its own steps in session storage for this server session. Reloadi
 4. Choose **Inspect**, then select `delivery = "on"` to check the switch with `value`.
 5. Tap **Place order** and select **For Mara** on the receipt.
 6. Choose **Replay** to run every step from a fresh start. **Undo** removes the last step. **Reset** clears the recording.
-7. Choose **JSON** to review the steps. **Export JSON** downloads `checks.json` once the recording includes an `expect` or `value` check.
+7. Choose **JSON** to review the steps. **Export JSON** downloads `checks.json` once the recording includes an `expect`, `value`, or `eventually` check.
 
 Run the downloaded file on another Linux machine with the same sources, or locally:
 
@@ -52,6 +52,36 @@ Run the downloaded file on another Linux machine with the same sources, or local
 ```
 
 Use a new output directory each time. To see a failure, copy `Market.swift` and change `delivery ? 6 : 0` to `delivery ? 9 : 0`. Run the same checks against that copy. Step 4 should report `$57` instead of `$54` and exit with status 1.
+
+## Wait for a delayed update
+
+Try the [proof press fixture](fixtures/Press.swift). Its **Print proof** button starts a main-actor task that sleeps for 450 ms.
+
+```sh
+./swift-host/preview swift-host/fixtures/Press.swift --watch
+```
+
+1. Type `North Wind` in **Book title**. The disabled **Last print** field has the same `Title` placeholder. **Steps** shows one `enterEnabled` edit.
+2. Tap **Print proof**. Select **Queued** on the screen to check the immediate result.
+3. Choose **Inspect**. Type `Printed` in **Exact text**. Leave **Limit (ms)** at `2000` and choose **Wait for text**.
+4. Check that **Last print** shows `North Wind`. **Steps** shows how long Swift waited and the limit.
+5. Tap **Reset press** on the Swift screen. Select **Draft**, then choose **Export JSON**.
+
+Run the downloaded test or reopen it in the recorder:
+
+```sh
+./vphone swift swift-host/fixtures/Press.swift --checks ~/Downloads/checks.json
+./swift-host/preview swift-host/fixtures/Press.swift --watch --checks ~/Downloads/checks.json
+```
+
+To see a failure at step 4, choose **Check now** instead, or set a wait limit of `20` ms. The check fails with **Queued** still visible. **Inspect** lets you replace that check explicitly and replay the remaining steps. You can also export the failure unchanged.
+
+### What the recording checks
+
+- Selecting screen text, selecting a row in **Inspect**, and choosing **Check now** all check the current frame. Time spent in the browser doesn't advance the Swift task.
+- **Wait for text** records `["eventually","Printed","2000"]`. Swift checks for the exact visible text and services the main run loop only if needed. It doesn't repeat the tap during the wait. Each subsequent replay starts over, including the wait.
+- The limit is 1 to 60000 milliseconds, without leading zeros. The separate `--timeout` limit covers the entire replay in seconds. Allow time for all the waits. If the process times out, there's no final frame.
+- The recorder uses `enter` for unique fields. For a shared title or identifier, it uses `enterEnabled` only when exactly one matching control is enabled. Two enabled matches still fail. A disabled parent counts. A `value` check can't disambiguate a shared target, so that row is unavailable in **Inspect**.
 
 ## Choose another view
 
@@ -73,7 +103,7 @@ Type a new note, choose **Save note**, then select its text. Use those same sour
 
 ## Verify the recorder
 
-Run `python3 swift-host/test_preview.py -v` for the API tests. With the Python Playwright package and `chromium` on `PATH`, the same command also drives both examples, downloads and runs their checks, and tests saves, build errors, refresh, and recovery. For example, with `uv` and a locally installed Chromium:
+Run `python3 swift-host/test_preview.py -v` for the API tests. With the Python Playwright package and `chromium` on `PATH`, the same command also drives Market, Notebook, and Press. It checks downloads, waits, timeouts, saves, build errors, refresh, and recovery. For example, with `uv` and a locally installed Chromium:
 
 ```sh
 uv run --with playwright python swift-host/test_preview.py -v

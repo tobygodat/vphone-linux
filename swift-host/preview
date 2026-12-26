@@ -35,12 +35,11 @@ def validate(steps):
     if not isinstance(steps, list) or len(steps) > MAX_STEPS:
         raise ValueError(f"Record up to {MAX_STEPS} steps per test.")
     for step in steps:
-        if (
-            not isinstance(step, list)
-            or not step
-            or not all(isinstance(arg, str) for arg in step)
-            or RUN["ARITY"].get(step[0]) != len(step)
-        ):
+        if not isinstance(step, list) or not step or not all(isinstance(arg, str) for arg in step):
+            raise ValueError("Invalid step.")
+        if step[0] == "eventually":
+            RUN["scenarios"]([("Recording", [step])])
+        elif RUN["ARITY"].get(step[0]) != len(step):
             raise ValueError("Invalid step.")
         for arg in step:
             arg.encode("utf-8")
@@ -90,6 +89,7 @@ def frame(app, steps, timeout):
         raise ValueError(trace["failure"])
     tree = trace["frames"][-1]["tree"]
     result = {"items": list(leaves(tree)), "svg": render(tree)}
+    result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1
         result.update(failed=failed, error=f"Step {failed}: {trace['failure']}")
@@ -136,7 +136,7 @@ class Watch:
                     cleanup.callback(copy.unlink)
                     snapshot.write(source.read_bytes())
                 copies.append(copy)
-            return RUN["build"](argparse.Namespace(sources=copies, view=self.view))[0]
+            return RUN["build"](argparse.Namespace(sources=copies, view=self.view), eventual=True)[0]
 
     def replay(self, revision, steps, timeout):
         if revision != self.revision():
@@ -317,7 +317,7 @@ def main():
             }
             print("Watch mode reruns your Swift code on every save and refresh.", file=sys.stderr)
         else:
-            server.app, _ = RUN["build"](args)
+            server.app, _ = RUN["build"](args, eventual=True)
             server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
         server.daemon_threads = False
         print(f"http://{server.host}/", flush=True)

@@ -18,6 +18,9 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 MARKET = HERE / "examples" / "Market.swift"
 NOTEBOOK = [HERE / "examples" / "Notebook.swift", "--view", "Notebook"]
+PRESS = HERE / "fixtures" / "Press.swift"
+PRINT = [["enterEnabled", "Title", "Dune"], ["tap", "Print proof"], ["expect", "Queued"]]
+WAIT = ["eventually", "Printed", "2000"]
 CHECKOUT = [
     ["tap", "more"],
     ["tap", "delivery"],
@@ -85,6 +88,27 @@ class PreviewTests(unittest.TestCase):
         ]:
             self.request(400, steps)
         self.request(413, [["enter", "First name", "x" * 32768]])
+        for limit in [1, "", "-1", "0", "01", "1.0", "1e2", "１", "60001"]:
+            self.request(400, [["eventually", "$24", limit]])
+        self.request(200, [["eventually", "$24", "60000"]])
+
+    def test_wait_and_enabled_field(self):
+        self.origin = self.serve(PRESS)
+        self.assertIn(b"found 2", self.request(422, [["enter", "Title", "Dune"]]))
+        immediate = json.loads(self.request(422, PRINT + [["expect", "Printed"]]))
+        self.assertEqual(immediate["failed"], 4)
+        self.assertIn("Queued", immediate["svg"])
+        expired = json.loads(self.request(422, PRINT + [["eventually", "Printed", "20"]]))
+        self.assertEqual(expired["failed"], 4)
+        self.assertIn("20 ms", expired["error"])
+        self.assertIn("Queued", expired["svg"])
+        printed = json.loads(self.request(200, PRINT + [WAIT]))
+        self.assertGreaterEqual(printed["waited"]["4"], 450)
+        self.assertIn("Printed", printed["svg"])
+        self.assertEqual([i["value"] for i in printed["items"] if i["kind"] == "field"], ["Dune", "Dune"])
+        self.assertIn(
+            b"Draft", self.request(200, PRINT + [WAIT, ["tap", "Reset press"], ["expect", "Draft"]])
+        )
 
     def test_swift_frames_are_independent(self):
         first = json.loads(self.request(200, path="/initial"))
@@ -241,6 +265,102 @@ class PreviewTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, int(failed), result.stderr + result.stdout)
         return json.loads(result.stdout)
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_wait_is_a_check_and_process_timeout_keeps_the_recording(self):
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            page.goto(self.serve(PRESS, "--timeout", "1"))
+            inspect = page.get_by_role("button", name="Inspect")
+            inspect.click()
+            page.get_by_label("Exact text").fill("Missing")
+            page.get_by_role("button", name="Wait for text").click()
+            expect(page.locator("#message")).to_contain_text("timed out")
+            expect(page.locator("#count")).to_have_text("1")
+            expect(page.locator("#export")).to_be_enabled()
+            page.locator("#undo").click()
+            expect(page.locator("#count")).to_have_text("0")
+            inspect.click()
+            page.get_by_label("Exact text").fill("Draft")
+            page.get_by_role("button", name="Wait for text").click()
+            expect(page.locator("#message")).to_have_text("1 check passed.")
+            self.replay(page, "draft", PRESS)
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_record_wait_and_recheck(self):
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page(viewport={"width": 360, "height": 800})
+            page.goto(self.serve(PRESS))
+            page.locator("#controls input:enabled").press_sequentially("Dune")
+            expect(page.locator("li")).to_have_count(1)
+            expect(page.locator("li")).to_contain_text("enterEnabled")
+            page.get_by_role("button", name="Print proof").click()
+            page.locator(".label").filter(has_text="Queued").click()
+            expect(page.locator("#count")).to_have_text("3")
+            inspect = page.get_by_role("button", name="Inspect")
+            inspect.click()
+            page.get_by_label("Exact text").fill("Printed")
+            page.get_by_role("button", name="Check now").click()
+            expect(page.locator("li.failed")).to_contain_text("expect")
+            expect(page.locator("#picture")).to_contain_text("Queued")
+            inspect.click()
+            expect(page.get_by_label("Exact text")).to_have_value("Printed")
+            limit = page.get_by_label("Limit (ms)")
+            wait = page.get_by_role("button", name="Wait for text")
+            limit.fill("01")
+            wait.click()
+            self.assertFalse(limit.evaluate("input => input.validity.valid"))
+            limit.fill("20")
+            wait.click()
+            expect(page.locator("li.failed")).to_contain_text("eventually")
+            expect(page.locator("#message")).to_contain_text("20 ms")
+            failure = self.replay(page, "expired", PRESS, failed=True)["first_failure"]
+            self.assertEqual(failure["failed_step"], 4)
+            inspect.click()
+            limit.fill("2000")
+            with page.expect_request("**/frame") as sent:
+                wait.click()
+            self.assertEqual(sent.value.post_data_json, PRINT + [WAIT])
+            expect(page.locator("#message")).to_contain_text("Printed")
+            expect(page.locator("#export")).to_be_disabled()
+            expect(page.locator("#message")).to_have_text("2 checks passed.")
+            expect(page.locator("#controls input:disabled")).to_have_value("Dune")
+            page.get_by_role("button", name="Reset press").click()
+            expect(page.locator("#picture")).to_contain_text("Draft")
+            page.locator(".label").filter(has_text="Draft").click()
+            expect(page.locator("#message")).to_have_text("3 checks passed.")
+            steps = PRINT + [WAIT, ["tap", "Reset press"], ["expect", "Draft"]]
+            self.assertEqual(json.loads(page.locator("#json").text_content()), {"Press.swift": steps})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            self.replay(page, "printed", PRESS)
+
+            source = self.base / "Press.swift"
+            original = PRESS.read_text()
+            source.write_text(original)
+            page.goto(self.serve(source, "--watch", "--checks", self.base / "printed.json"))
+            expect(page.locator("#message")).to_have_text("3 checks passed.")
+            with page.expect_request("**/frame"):
+                page.locator("#replay").click()
+            source.write_text(original.replace('"Printed"', '"Published"'))
+            expect(page.locator("#timing")).to_have_text("Step 4 failed")
+            expect(page.locator("#picture")).to_contain_text("Published")
+            expect(page.locator("li.skipped")).to_have_count(2)
+            self.assertEqual(json.loads(page.locator("#json").text_content()), {"Press.swift": steps})
+            source.write_text(original.replace(".disabled(true)", ".disabled(false)"))
+            expect(page.locator("#timing")).to_have_text("Step 1 failed")
+            expect(page.locator("#message")).to_contain_text("found 2")
+            source.write_text(original)
+            expect(page.locator("#message")).to_have_text("3 checks passed.")
+            page.reload()
+            expect(page.locator("#message")).to_have_text("3 checks passed.")
+            self.replay(page, "restored", source)
+            self.assertEqual(
+                (self.base / "printed.json").read_bytes(), (self.base / "restored.json").read_bytes()
+            )
+            browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_record_export_replay(self):

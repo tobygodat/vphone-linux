@@ -38,7 +38,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 ```
 
 - `tap` invokes a button or toggles a switch. `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
-- If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses plain `enter`.
+- If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field or switch (`on` or `off`).
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
@@ -64,9 +64,9 @@ If a button starts a main-actor task, add `eventually` to the JSON you pass to `
 
 `eventually` checks exact visible text like `expect`. The last string is a limit in milliseconds (`"1"` to `"60000"`, no leading zeros). A match returns immediately. Otherwise the host services the Linux main run loop and rebuilds the same root until it observes a match or reaches the deadline. It never repeats the tap. A brief intermediate state can escape observation.
 
-Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. The browser recorder does not create `eventually` steps.
+Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
 
-The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Ordinary suites keep the smaller host. Prepared wrappers include wait support because you can change their checks without rebuilding.
+The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
 
 The assertion's frame includes `waited_ms` in `trace.json`. On an assertion timeout, the command exits `1` and reports the last visible strings and SVG. Set `--timeout` in **seconds** above the total time needed for the scenario. That independent process limit can stop a blocked app before it writes a trace.
 

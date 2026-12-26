@@ -34,12 +34,19 @@
           <div id="start">
             <h2>Record a test</h2>
             <p>Tap a control or edit a field on the screen. Each action runs in Swift.</p>
-            <p>Select any text to check that it appears. Use <strong>Inspect</strong> to check a field or switch value.</p>
+            <p>Select text to check it now. Use <strong>Inspect</strong> to wait for text or check a field or switch value.</p>
           </div>
           <ol></ol>
         </div>
         <div id="inspect" hidden>
-          <p>Select a row to check its text or value.</p>
+          <p id="replace" hidden></p>
+          <form id="assertion" autocomplete="off">
+            <label>Exact text<input id="exact" required spellcheck="false" autocapitalize="off"></label>
+            <label>Limit (ms)<input id="limit" value="2000" inputmode="numeric" required></label>
+            <button id="now" type="button">Check now</button>
+            <button id="wait">Wait for text</button>
+          </form>
+          <p id="row-tip">Select a row to check it immediately.</p>
           <div id="items"></div>
         </div>
         <pre id="json" tabindex="0" hidden></pre>
