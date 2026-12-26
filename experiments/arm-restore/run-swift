@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Compare recorded Swift checks in fresh Arm Linux guests and native x86-64 processes."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import swift_lab
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sources", type=Path, nargs="+", help="Trusted .swift files")
+    parser.add_argument("--checks", required=True, type=Path, help="Named JSON scenarios from swift-host")
+    parser.add_argument("--view", help="Root View type if the sources have no @main")
+    parser.add_argument("--parallel", type=int, default=1, help="Independent copies per scenario (1–16)")
+    parser.add_argument("--output", type=Path, help="Also write the full report to a new JSON file")
+    args = parser.parse_args()
+    if not 1 <= args.parallel <= 16:
+        raise ValueError("Use 1–16 parallel workers")
+    if args.output and args.output.exists():
+        raise ValueError(f"Choose a new output file: {args.output} already exists")
+    checks = args.checks.read_text()
+    suite = swift_lab.recording(checks)
+    cases = [
+        {"name": name, "steps": steps, "worker": i}
+        for name, steps in suite.items()
+        for i in range(1, args.parallel + 1)
+    ]
+    report = swift_lab.launch(args.sources, cases, args.parallel, view=args.view)
+    if args.checks.read_text() != checks:
+        raise ValueError(f"{args.checks} changed during the run; rerun")
+    data = json.dumps(report)
+    if args.output:
+        with args.output.open("x") as output:
+            print(data, file=output)
+    print(data)
+    return swift_lab.exit_code(report)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError) as error:
+        print(json.dumps({"ok": False, "error": str(error)}))
+        sys.exit(2)
