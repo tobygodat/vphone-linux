@@ -24,19 +24,25 @@ static void replay(const char *steps, unsigned sequence)
     if (!child) {
         if (!freopen("steps.json", "r", stdin))
             fail("stdin");
-        execl("/market", "market", NULL);
+        if (!freopen("app.log", "w", stdout) || dup2(STDOUT_FILENO, STDERR_FILENO) < 0)
+            fail("log");
+        execl("/app", "app", NULL);
         fail("exec");
     }
     int status;
     if (waitpid(child, &status, 0) != child)
         fail("wait");
-    if (!WIFEXITED(status) || WEXITSTATUS(status)) {
-        fprintf(stderr, "market status %d\n", status);
-        exit(1);
-    }
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status);
     FILE *trace = fopen("trace.json", "r");
-    if (!trace || unlink("trace.json"))
+    if (trace && unlink("trace.json"))
         fail("trace");
+    if (code || !trace) {
+        if (trace)
+            fclose(trace);
+        printf("TRACE %u %d\n", sequence, code);
+        fflush(stdout);
+        return;
+    }
     printf("TRACE %u\n", sequence);
     char block[4096];
     size_t n;
@@ -57,7 +63,7 @@ int main(void)
         fail("init");
     puts("READY");
     fflush(stdout);
-    char steps[4096];
+    char steps[32768 + 2];
     unsigned sequence = 0;
     while (fgets(steps, sizeof(steps), stdin) && strchr(steps, '\n'))
         replay(steps, ++sequence);

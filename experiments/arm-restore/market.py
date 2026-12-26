@@ -1,93 +1,13 @@
-import json
+import argparse
 import os
-import shutil
-import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import chdir
 from pathlib import Path
 
 import bench
-import restore
-import vm
+import swift_lab
+from swift_guest import replay
 
-HERE = Path(__file__).resolve().parent
-APPS = Path("/apps")
-START = [["expect", "$24"]]
-
-
-def build():
-    Path("proc").mkdir()
-    Path("tmp").mkdir()
-    shutil.copy(APPS / "aarch64", "market")
-    subprocess.run(
-        [
-            "aarch64-linux-gnu-gcc",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-O2",
-            "-static",
-            "-s",
-            HERE / "market.c",
-            "-o",
-            "init",
-        ],
-        check=True,
-    )
-    with open("root.cpio", "wb") as archive:
-        subprocess.run(
-            ["cpio", "--quiet", "-o", "-H", "newc"],
-            check=True,
-            input=b"init\nproc\ntmp\nmarket\n",
-            stdout=archive,
-        )
-
-
-def native(steps):
-    with tempfile.TemporaryDirectory() as work:
-        subprocess.run(
-            [APPS / "x86_64"],
-            cwd=work,
-            check=True,
-            timeout=30,
-            input=json.dumps(steps).encode(),
-        )
-        return json.loads((Path(work) / "trace.json").read_bytes())
-
-
-def replay(guest, sequence, steps, reference):
-    request = json.dumps(steps)
-    if len(request) > 4094:
-        raise ValueError("scenario exceeds console buffer")
-    guest.send(request)
-    bench.expect(guest.receive("TRACE"), (sequence,))
-    data = guest.console.readline(1 << 20)
-    if not data.endswith(b"\n"):
-        raise ValueError("missing or incomplete guest trace")
-    trace = json.loads(data)
-    if trace != reference:
-        raise ValueError("Arm view trace differs from x86-64 Linux")
-    if "failure" in trace:
-        raise ValueError(
-            f"both targets failed step {trace['completed'] + 1}: {trace['failure']}"
-        )
-    bench.expect(trace["completed"], len(steps))
-    if not steps or not trace["frames"]:
-        raise ValueError("empty Market scenario or trace")
-    return trace
-
-
-def snapshot():
-    build()
-    reference = native(START)
-    with vm.machine(boot=True) as guest:
-        bench.expect(guest.receive("READY"), ())
-        replay(guest, 1, START, reference)
-        guest.command("stop")
-        guest.save("file:state")
-    subprocess.run(["zstd", "-q", "-1", "-T0", "state", "-o", "state.zst"], check=True)
-    return bench.digests(restore.prepare(["cow"]))
+__all__ = ["check_receipt", "replay", "run"]
 
 
 def titles(nodes):
@@ -112,32 +32,37 @@ def check_receipt(trace, name):
             raise ValueError(f"expected {title!r} on receipt, got {receipt}")
 
 
-def worker(index):
-    name = "Mara" if index == 1 else f"Guest {index}"
-    recording = json.loads((HERE / "market.json").read_bytes())["Market.swift"]
-    steps = [[s.replace("Mara", name) for s in step] for step in recording]
-    reference = native(steps)
-    with restore.worker("cow") as (guest, *_):
-        trace = replay(guest, 2, steps, reference)
-    check_receipt(trace, name)
-    return dict(worker=index, steps=steps, native_match=True, **trace)
-
-
 def run():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--regression", action="store_true")
+    args = parser.parse_args()
     count = int(os.environ.get("ARM_WORKERS", "1"))
     if count not in (1, 2, 4, 8):
         raise ValueError("ARM_WORKERS must be 1, 2, 4 or 8")
-    before = snapshot()
-    with ThreadPoolExecutor(max_workers=count) as pool:
-        results = list(pool.map(worker, range(1, count + 1)))
-    bench.expect(bench.digests(before), before)
-    for result in results:
-        bench.output(**result)
+    recording = swift_lab.recording((swift_lab.HERE / "market.json").read_text())["Market.swift"]
+    cases = []
+    for index in range(1, count + 1):
+        name = "Mara" if index == 1 else f"Guest {index}"
+        steps = [[s.replace("Mara", name) for s in step] for step in recording]
+        cases.append({"worker": index, "name": name, "steps": steps})
+    with tempfile.TemporaryDirectory() as tmp:
+        app = swift_lab.HOST / "examples/Market.swift"
+        if args.regression:
+            original = app.read_text()
+            bench.expect(original.count("delivery ? 6 : 0"), 1)
+            app = Path(tmp) / "Market.swift"
+            app.write_text(original.replace("delivery ? 6 : 0", "delivery ? 9 : 0"))
+        report = swift_lab.launch([app], cases, count, start=[["expect", "$24"]])
+    for result in report["results"]:
+        if not result["ok"]:
+            raise ValueError(result["error"])
+        check_receipt(result["trace"], result["name"])
+    for result in report["results"]:
+        bench.output(worker=result["worker"], steps=result["steps"], native_match=True, **result["trace"])
 
 
 if __name__ == "__main__":
     try:
-        with tempfile.TemporaryDirectory(dir="/dev/shm") as folder, chdir(folder):
-            run()
-    except ValueError as exc:
+        run()
+    except (ValueError, OSError) as exc:
         raise SystemExit(str(exc))
