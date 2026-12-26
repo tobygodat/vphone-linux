@@ -1,0 +1,15 @@
+{
+  "save": [
+    ["enter", "Filter or add", "Fir & pine"],
+    ["absent", "Cathedral Trail"],
+    ["tap", "Save note"],
+    ["value", "Filter or add", ""],
+    ["expect", "Fir & pine"],
+    ["enter", "Filter or add", "Trail"],
+    ["expect", "Cathedral Trail"],
+    ["absent", "Fir & pine"],
+    ["tap", "Clear"],
+    ["expect", "Saffron crocus"],
+    ["expect", "Fir & pine"]
+  ]
+}

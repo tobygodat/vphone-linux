@@ -1,0 +1,71 @@
+# Check Swift views on Linux
+
+Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles your source against a small, independent `SwiftUI` module. **It does not run iOS or an IPA.** Use it for synchronous logic and interaction tests, not pixel comparisons.
+
+## Try the examples
+
+Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. We tested Swift 6.2.3 on Ubuntu 24.04 x86-64. Run from the repository root:
+
+```sh
+./swift-host/run swift-host/examples/Market.swift \
+  --checks swift-host/examples/market.json --jobs 2 --output runs/market
+
+./swift-host/run swift-host/examples/Notebook.swift --view Notebook \
+  --checks swift-host/examples/notes.json --output runs/notes
+```
+
+Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
+
+## Check your own code
+
+Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGroup { MyView() }`, or omit the app and pass `--view MyView`. The root must be a custom view with a zero-argument initializer for `--view`. No source rewriting, package resolution, or Xcode project loading takes place.
+
+Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect` or `value` assertion.
+
+```json
+{
+  "two boxes": [
+    ["tap", "more"],
+    ["expect", "$48"],
+    ["enter", "First name", "Mara"],
+    ["value", "First name", "Mara"],
+    ["tap", "Place order"],
+    ["absent", "Place order"]
+  ]
+}
+```
+
+- `tap` invokes a button or toggles a switch. `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field or switch (`on` or `off`).
+- `--repeat 32 --jobs 2` runs the suite 32 times, at most two processes at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
+
+The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup and each action, and SVGs named by step. Crashes and timeouts may leave only the log.
+
+Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
+
+## Use the Linux backend of `vphone test`
+
+If your checkout includes `vphone test --backend linux`, prepare the executable once on the same machine. The wrapper runs the checks itself, so `/usr/bin/true` suffices as the outer post-check.
+
+```sh
+mkdir -p runs
+./swift-host/run swift-host/examples/Market.swift \
+  --checks swift-host/examples/market.json --prepare runs/market-app
+./vphone test --backend linux ./runs/market-app /usr/bin/true --parallel 2 --output runs/fanout
+```
+
+Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wrapper references this checkout, the checks file, and the cached app. Prepare a new wrapper after editing Swift.
+
+## Compatibility
+
+| Supported | Limits |
+| --- | --- |
+| Custom `View` bodies, `if`, `if let`, `ForEach(data, id:)`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. No reconciliation by identity. |
+| Root `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Put state on the retained root view. Pass bindings to children. App-level and dynamically created child state are rejected. |
+| String `Text`, `Button`, `Toggle`, `TextField`, `disabled`, `accessibilityIdentifier` | No gestures, keyboard events, coordinate hit testing, or accessibility service. |
+| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
+| Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. Assertions inspect the tree, not text clipping or pixels. |
+
+Unsupported APIs normally fail at compile time. No UIKit, images, animation, lifecycle callbacks, asynchronous updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+
+Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.

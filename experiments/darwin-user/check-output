@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+printf '%s\n' 'checkout: 6/6 passed' | cmp - "${VPHONE_ARTIFACTS:-.}/app.log"
