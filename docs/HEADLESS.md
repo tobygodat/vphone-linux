@@ -1,4 +1,29 @@
-# Run app checks on a saved phone
+# Run headless checks
+
+## Try the Linux demo without a phone
+
+Run these commands with Bash and Python 3.10+ on Linux. This synthetic example tests a bill splitter, **not iOS**.
+
+```sh
+./vphone test --demo --parallel 2 --output runs/pass
+SPLIT_DEMO_BUG=1 ./vphone test --demo --parallel 2 --output runs/fail
+```
+
+The first command exits 0. The second exits 1 because the app drops a cent on worker 2.
+`runs/fail/2/checks.log` shows `Wrong total: expected 1000 cents, got 999`.
+
+To check your own command-line app instead, run:
+
+```sh
+./vphone test --backend linux ./app ./checks --parallel 2 --output runs/local
+```
+
+Each worker runs the executable to completion and saves stdout and stderr in `app.log`.
+If the app exits 0, the worker runs `checks` in the same directory. Use a wrapper for arguments.
+The Linux backend does not run IPAs, boot a phone or simulate iOS APIs.
+To take it to another Linux host without QEMU, run `tools/package-runner.sh --linux-only /tmp/runner.tar.gz`.
+
+## Test an iOS app on a saved phone
 
 Give `vphone test` an IPA and an executable host script. It returns zero only if every phone passes.
 Each worker resumes a fresh copy of the same private save. There is no cold boot fallback.
@@ -27,15 +52,22 @@ vphone shot home.jpg
 ```
 
 The script runs on the host in its phone's output directory. Use trusted scripts and inputs only.
-`vphone` on `PATH` targets that phone. `VPHONE_INDEX` starts at 1 and `VPHONE_COUNT` is the parallel count.
-Use them to split checks across phones. Without branching, each phone runs the same checks.
+`vphone` on `PATH` targets that phone.
+
+## Read the results
+
+Both backends set `VPHONE_BACKEND`, `VPHONE_ARTIFACTS` (absolute worker directory),
+`VPHONE_INDEX` (starting at 1) and `VPHONE_COUNT`. Use the index to split checks across workers.
 
 `--output` must name a new directory. The default is `runs/test-<timestamp>`.
-`summary.json` has total time in seconds, per-phone readiness and exit codes.
-Each numbered directory holds `serial.log`, `app.log`, `checks.log`, `final.jpg`, and any new app reports in `crashes/`.
-Diagnostics depend on the guest still responding. Keep results private.
-The app must stay alive. An app crash fails the run even if the script returns zero.
-`--timeout` defaults to 600 seconds per phone, plus up to 20 seconds for final diagnostics.
+`summary.json` has `backend`, `demo`, elapsed `seconds` and a `phones` array for both backends.
+Each item includes `index`, `seconds`, `exit_code` and an `error` on failure.
+The corresponding numbered directory holds `result.json`, `app.log` and `checks.log` if checks ran.
+`--timeout` defaults to 600 seconds per worker. A timeout has exit code 124 in the summary.
+
+Phone runs also record `ready_seconds`, `serial.log`, `final.jpg`, and new app reports in `crashes/`.
+Allow up to 20 seconds for final diagnostics. They require a responsive guest. Keep results private.
+The iOS app must stay alive. A crash fails the run even if the checks pass.
 
 ## Prepare the private input
 

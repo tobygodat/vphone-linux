@@ -57,7 +57,7 @@ Commands:
   list                List VMs and their state
   logs [VM]           Follow the VM's serial log (ctrl-C to stop)
   install             Link this CLI into ~/.local/bin (or $VPHONE_BIN_DIR)
-  test APP CHECKS     Run checks on disposable headless phones (test --help)
+  test APP CHECKS     Test a saved phone or a Linux program (test --demo)
   help                Show this help
 
 Apps (on the running VM):

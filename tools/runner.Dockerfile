@@ -10,6 +10,7 @@ WORKDIR /opt/vphone
 COPY vphone run-vphone.sh LICENSE ./
 COPY tools/ ./tools/
 COPY docs/ ./docs/
+COPY examples/ ./examples/
 COPY qemu/build/qemu-system-aarch64 ./qemu/build/
 RUN if ldd qemu/build/qemu-system-aarch64 2>/dev/null | grep 'not found'; then exit 1; fi
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1

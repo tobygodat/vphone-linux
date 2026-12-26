@@ -1,4 +1,4 @@
-"""Run host checks on disposable, headless copies of a saved phone."""
+"""Check a saved phone, or run a Linux program without a phone."""
 import argparse
 import base64
 import json
@@ -144,6 +144,15 @@ def crashes(guest, process):
     return {(c["path"], c["mtime"]) for c in guest.rpc("logs.crashes")["crashes"] if c["process"] == process}
 
 
+def run_script(path, out, name, result):
+    with (out / f"{name}.log").open("wb") as log:
+        p = subprocess.run([path], cwd=out, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    result["exit_code"] = p.returncode
+    if p.returncode:
+        result["error"] = f"{name} exited {p.returncode}; see {result['index']}/{name}.log"
+    return p.returncode == 0
+
+
 def exercise(args, guest, out, result):
     bundle, process = args.bundle, args.process
     done = threading.Event()
@@ -157,12 +166,7 @@ def exercise(args, guest, out, result):
         pid = launched.get("pid")
         if not pid or launched.get("frontmost_verified") is False:
             raise GuestError(f"could not verify launch of {bundle}")
-        with (out / "checks.log").open("wb") as log:
-            check = subprocess.run([args.checks], cwd=out, stdout=log, stderr=subprocess.STDOUT,
-                                   stdin=subprocess.DEVNULL)
-        result["exit_code"] = check.returncode
-        if check.returncode:
-            result["error"] = f"checks exited {check.returncode}"
+        run_script(args.checks, out, "checks", result)
     finally:
         signal.alarm(20)
         done.set()
@@ -187,37 +191,29 @@ class Deadline(Exception):
 
 
 def deadline(signum, frame):
-    raise Deadline("phone timed out")
+    raise Deadline("worker timed out")
 
 
-def phone(args, how, files, vm, index):
-    os.setsid()
-    signal.signal(signal.SIGALRM, deadline)
-    signal.alarm(args.timeout)
-    start = time.monotonic()
-    out = args.output / str(index)
-    out.mkdir()
+def phone(args, how, files, vm, out, result, start):
     cid = os.getpid() + 3
-    result = {"index": index, "cid": cid}
-    qemu = None
+    result["cid"] = cid
+    overlay(args.golden, files, vm)
+    argv = how["argv"]
+    for key in ("LOG", "GDB", "TRACE", "DFLAGS"):
+        os.environ.pop(key, None)
+    for key in ("GFX_PPI", "GFX_RES", "GFX_MODES", "GFX_ISOLATION", "VPHONE_TARGET_PAGE_BITS"):
+        os.environ.pop(key, None)
+        if key in how["env"]:
+            os.environ[key] = how["env"][key]
+    os.environ.update(MEM=argv[argv.index("-m") + 1], SMP=argv[argv.index("-smp") + 1].split(",")[0],
+                      ACCEL="tcg", WINDOW="0", GFX="1", VSOCK="uds", VSOCK_DIR=str(vm), CID=str(cid),
+                      REIMS_VGPU_CENSUS_DIR=str(out / "census"), LP_NUM_THREADS=os.getenv("LP_NUM_THREADS", "1"),
+                      VPHONE_VM=str(vm), VPHONE_CID=str(cid), PATH=str(ROOT) + os.pathsep + os.environ["PATH"])
+    with (out / "serial.log").open("wb") as log:
+        qemu = subprocess.Popen([snap.RUN, vm, "-incoming", "defer", "-qmp",
+                                 f"unix:{vm}/monitor,server=on,wait=off"],
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     try:
-        overlay(args.golden, files, vm)
-        argv = how["argv"]
-        for key in ("LOG", "GDB", "TRACE", "DFLAGS"):
-            os.environ.pop(key, None)
-        for key in ("GFX_PPI", "GFX_RES", "GFX_MODES", "GFX_ISOLATION", "VPHONE_TARGET_PAGE_BITS"):
-            os.environ.pop(key, None)
-            if key in how["env"]:
-                os.environ[key] = how["env"][key]
-        os.environ.update(MEM=argv[argv.index("-m") + 1], SMP=argv[argv.index("-smp") + 1].split(",")[0],
-                          ACCEL="tcg", WINDOW="0", GFX="1", VSOCK="uds", VSOCK_DIR=str(vm), CID=str(cid),
-                          REIMS_VGPU_CENSUS_DIR=str(out / "census"), LP_NUM_THREADS=os.getenv("LP_NUM_THREADS", "1"),
-                          VPHONE_VM=str(vm), VPHONE_INDEX=str(index), VPHONE_COUNT=str(args.parallel),
-                          VPHONE_CID=str(cid), PATH=str(ROOT) + os.pathsep + os.environ["PATH"])
-        with (out / "serial.log").open("wb") as log:
-            qemu = subprocess.Popen([snap.RUN, vm, "-incoming", "defer", "-qmp",
-                                     f"unix:{vm}/monitor,server=on,wait=off"],
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         resume(qemu, args.golden, argv, vm)
         wait_socket(qemu, vm / f"{cid}.sock")
         guest = Guest(cid)
@@ -226,6 +222,27 @@ def phone(args, how, files, vm, index):
         exercise(args, guest, out, result)
         if qemu.poll() is not None:
             raise GuestError("QEMU exited during checks")
+    finally:
+        qemu.kill()
+        qemu.wait()
+
+
+def worker(args, how, files, vm, index):
+    os.setsid()
+    signal.signal(signal.SIGALRM, deadline)
+    signal.alarm(args.timeout)
+    start = time.monotonic()
+    out = args.output / str(index)
+    out.mkdir()
+    os.environ.update(VPHONE_BACKEND=args.backend, VPHONE_ARTIFACTS=str(out),
+                      VPHONE_INDEX=str(index), VPHONE_COUNT=str(args.parallel))
+    result = {"index": index}
+    try:
+        if args.backend == "linux":
+            if run_script(args.app, out, "app", result):
+                run_script(args.checks, out, "checks", result)
+        else:
+            phone(args, how, files, vm, out, result, start)
     except KeyboardInterrupt:
         result.update(exit_code=130, error="cancelled")
     except Deadline as e:
@@ -234,9 +251,6 @@ def phone(args, how, files, vm, index):
         result["error"] = str(e)
     finally:
         signal.alarm(0)
-        if qemu is not None:
-            qemu.kill()
-            qemu.wait()
     if "error" in result and not result.get("exit_code"):
         result["exit_code"] = 1
     result["seconds"] = round(time.monotonic() - start, 3)
@@ -258,11 +272,11 @@ def run_phones(args, how, files):
     jobs = []
     active = {}
     with tempfile.TemporaryDirectory(prefix="vp-") as tmp:
-        if "," in tmp or len(os.fsencode(tmp)) > 70:
+        if args.backend == "phone" and ("," in tmp or len(os.fsencode(tmp)) > 70):
             raise GuestError("set TMPDIR to a short path without commas, such as /tmp")
         try:
             for i in range(1, args.parallel + 1):
-                p = ctx.Process(target=phone, args=(args, how, files, Path(tmp) / str(i), i))
+                p = ctx.Process(target=worker, args=(args, how, files, Path(tmp) / str(i), i))
                 p.start()
                 jobs.append(p)
                 active[p.sentinel] = p
@@ -301,20 +315,33 @@ def build(project, output):
 
 def main():
     parser = argparse.ArgumentParser(prog="vphone test", description=__doc__)
-    parser.add_argument("app", nargs="?", type=Path, help=".ipa file or xtool project directory")
-    parser.add_argument("checks", nargs="?", type=Path, help="executable host script, run once per phone")
+    parser.add_argument("app", nargs="?", type=Path, help=".ipa file, xtool project directory or Linux executable")
+    parser.add_argument("checks", nargs="?", type=Path, help="executable host script, run once per worker")
+    parser.add_argument("--backend", choices=["phone", "linux"], default="phone")
+    parser.add_argument("--demo", action="store_true", help="exercise the synthetic Linux example, not iOS")
     parser.add_argument("--golden", type=Path, default=os.environ.get("VPHONE_GOLDEN"),
                         help="VM/saves/NAME directory (or set VPHONE_GOLDEN)")
     parser.add_argument("--manifest", action="store_true", help="list the required private files and sizes, then exit")
-    parser.add_argument("--parallel", type=int, default=1, help="number of simultaneous phones")
-    parser.add_argument("--timeout", type=int, default=600, help="seconds per phone, excluding final diagnostics")
+    parser.add_argument("--parallel", type=int, default=1, help="number of simultaneous workers")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds per worker, excluding final diagnostics")
     parser.add_argument("--output", type=Path, help="new results directory (default: runs/test-...)")
     args = parser.parse_args()
-    if not args.golden:
-        parser.error("provide --golden VM/saves/NAME or VPHONE_GOLDEN")
-    args.golden = args.golden.resolve()
-    files = inventory(args.golden)
-    how = json.loads((args.golden / "how.json").read_bytes())
+    if args.demo:
+        if args.app or args.checks:
+            parser.error("--demo supplies both APP and CHECKS")
+        args.backend = "linux"
+        args.app = ROOT / "examples/headless/split.py"
+        args.checks = ROOT / "examples/headless/checks.py"
+        dev.note("Synthetic Linux demo: no iOS or VM")
+    how = files = None
+    if args.backend == "phone":
+        if not args.golden:
+            parser.error("provide --golden VM/saves/NAME or VPHONE_GOLDEN")
+        args.golden = args.golden.resolve()
+        files = inventory(args.golden)
+        how = json.loads((args.golden / "how.json").read_bytes())
+    elif args.manifest:
+        parser.error("--manifest requires the phone backend")
     if args.manifest:
         print(json.dumps({"files": [{"path": str(p.relative_to(args.golden.parent.parent)),
                                     "bytes": p.stat().st_size, "allocated": p.stat().st_blocks * 512}
@@ -326,21 +353,26 @@ def main():
     if not args.checks.is_file() or not os.access(args.checks, os.X_OK):
         parser.error(f"checks must be executable: {args.checks}")
     started = time.monotonic()
-    prepare(args, how)
+    args.app = args.app.resolve()
+    if args.backend == "phone":
+        prepare(args, how)
+    elif not args.app.is_file() or not os.access(args.app, os.X_OK):
+        parser.error(f"Linux app must be executable: {args.app}")
     args.output = (args.output or Path("runs") / f"test-{time.time_ns()}").resolve()
     args.output.mkdir(parents=True)
     dev.note(f"results: {args.output}")
-    args.app = args.app.resolve()
-    if args.app.is_dir():
-        args.app = build(args.app, args.output)
-    info = dev.ipa_info(args.app)
-    args.bundle = info["CFBundleIdentifier"]
-    args.process = info["CFBundleExecutable"]
+    if args.backend == "phone":
+        if args.app.is_dir():
+            args.app = build(args.app, args.output)
+        info = dev.ipa_info(args.app)
+        args.bundle = info["CFBundleIdentifier"]
+        args.process = info["CFBundleExecutable"]
     phones = run_phones(args, how, files)
-    summary = {"phones": phones, "seconds": round(time.monotonic() - started, 3)}
+    summary = {"backend": args.backend, "demo": args.demo, "phones": phones,
+               "seconds": round(time.monotonic() - started, 3)}
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     for result in phones:
-        print(f"phone {result['index']}: {result.get('error', 'passed')}")
+        print(f"{args.backend} {result['index']}: {result.get('error', 'passed')}")
     return int(any(result["exit_code"] for result in phones))
 
 
