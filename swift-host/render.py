@@ -1,5 +1,6 @@
 """Draw an approximate, vertically fitting SVG from a Swift host frame."""
 
+from functools import lru_cache
 from html import escape
 
 COLORS = {
@@ -27,6 +28,11 @@ SIZES = {
 }
 
 
+@lru_cache(maxsize=256)
+def text_width(label):
+    return sum(0.34 if c in " i.,l!I" else 0.69 for c in label)
+
+
 def measure(node, parent):
     kind = node["kind"]
     for key in ("font", "bold", "foreground", "tint", "style"):
@@ -34,16 +40,17 @@ def measure(node, parent):
             node.setdefault(key, parent[key])
     if parent.get("disabled"):
         node["disabled"] = True
-    children = node.get("children", [])
-    for child in children:
-        measure(child, node)
-    gap = node.get("gap", 0) * max(0, len(children) - 1)
-    width = [c["w"] for c in children]
-    height = [c["h"] for c in children]
-    if kind == "row":
-        w, h = sum(width) + gap, max(height, default=0)
-    elif kind == "column":
-        w, h = max(width, default=0), sum(height) + gap
+    if kind in ("row", "column"):
+        children = node["children"]
+        for child in children:
+            measure(child, node)
+        gap = node.get("gap", 0) * max(0, len(children) - 1)
+        width = [c["w"] for c in children]
+        height = [c["h"] for c in children]
+        if kind == "row":
+            w, h = sum(width) + gap, max(height, default=0)
+        else:
+            w, h = max(width, default=0), sum(height) + gap
     elif kind == "spacer":
         w = h = 0
     elif kind == "divider":
@@ -52,30 +59,31 @@ def measure(node, parent):
         size = SIZES[node.get("font", "body")]
         label = node.get("value") if kind == "field" else None
         node["label"] = label or node["title"]
-        w = size * sum(0.34 if c in " i.,l!I" else 0.69 for c in node["label"])
+        w = size * text_width(node["label"])
         h = size * 1.3
         if kind != "text":
             w = max(w + (66 if kind == "toggle" else 32), 44)
             h = max(h + 16, 44)
     pad = node.get("padding", 0)
-    node.update(w=w + pad * 2, h=h + pad * 2)
+    node["w"] = w + pad * 2
+    node["h"] = h + pad * 2
 
 
 def rect(x, y, w, h, color, radius=0):
     return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{radius:g}" fill="{color}"/>'
 
 
-def draw(node, x, y, width):
+def draw(node, x, y, width, emit):
     kind, h = node["kind"], node["h"]
     if "background" in node:
-        yield rect(x, y, width, h, COLORS[node["background"]], node.get("radius", 0))
+        emit(rect(x, y, width, h, COLORS[node["background"]], node.get("radius", 0)))
     pad = node.get("padding", 0)
     x, y, width, h = x + pad, y + pad, width - pad * 2, h - pad * 2
     if kind == "column":
         align = {"leading": 0, "center": 0.5, "trailing": 1}[node["alignment"]]
         for child in node["children"]:
             w = min(child["w"], width) if child["kind"] == "text" else width
-            yield from draw(child, x + (width - w) * align, y, w)
+            draw(child, x + (width - w) * align, y, w, emit)
             y += child["h"] + node["gap"]
     elif kind == "row":
         children = node["children"]
@@ -88,10 +96,10 @@ def draw(node, x, y, width):
             w = child["w"] * min(1, room / used) if used else 0
             if child["kind"] == "spacer":
                 w = max(0, room - used) / spacers
-            yield from draw(child, x, y + (h - child["h"]) / 2, w)
+            draw(child, x, y + (h - child["h"]) / 2, w, emit)
             x += w + node["gap"]
     elif kind == "divider":
-        yield rect(x, y, width, 1, "#becac4")
+        emit(rect(x, y, width, 1, "#becac4"))
     elif kind != "spacer":
         size = SIZES[node.get("font", "body")]
         color = COLORS[node.get("foreground", "primary")]
@@ -99,46 +107,45 @@ def draw(node, x, y, width):
         weight = 700 if node.get("bold") or node.get("font") == "headline" else 400
         anchor = "start"
         if node.get("disabled"):
-            yield '<g opacity="0.44">'
+            emit('<g opacity="0.44">')
         if kind == "button":
             prominent = node.get("style") == "borderedProminent"
-            yield rect(x, y, width, h, tint if prominent else "#e6eee9", 12)
+            emit(rect(x, y, width, h, tint if prominent else "#e6eee9", 12))
             color, weight = ("#fff" if prominent else tint), 700
             anchor, x = "middle", x + width / 2
             width -= 16
         elif kind == "field":
-            yield rect(x, y, width, h, "#edf1ef", 10)
+            emit(rect(x, y, width, h, "#edf1ef", 10))
             color = color if node["value"] else COLORS["secondary"]
             x, width = x + 12, width - 24
         elif kind == "toggle":
             on = node["value"] == "on"
-            yield rect(x + width - 48, y + h / 2 - 14, 48, 28, tint if on else "#b9c5c1", 14)
-            yield f'<circle cx="{x + width - (14 if on else 34):g}" cy="{y + h / 2:g}" r="11" fill="white"/>'
+            emit(rect(x + width - 48, y + h / 2 - 14, 48, 28, tint if on else "#b9c5c1", 14))
+            emit(f'<circle cx="{x + width - (14 if on else 34):g}" cy="{y + h / 2:g}" r="11" fill="white"/>')
             width -= 56
         fit = ""
         if len(node["label"]) * size * 0.58 > width:
             fit = f' textLength="{max(1, width):g}" lengthAdjust="spacingAndGlyphs"'
-        label = "".join(c if c.isprintable() else "\ufffd" for c in node["label"])
-        yield (
+        label = node["label"]
+        if not label.isprintable():
+            label = "".join(c if c.isprintable() else "\ufffd" for c in label)
+        emit(
             f'<text x="{x:g}" y="{y + h / 2 + size * 0.35:g}" fill="{color}" font-size="{size}" '
             f'font-weight="{weight}" text-anchor="{anchor}"{fit}>{escape(label)}</text>'
         )
         if node.get("disabled"):
-            yield "</g>"
+            emit("</g>")
 
 
 def render(tree):
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
     measure(root, {})
     height = max(680, round(root["h"]) + 1)
-    return "\n".join(
-        [
-            (
-                f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{height}" '
-                f'viewBox="0 0 390 {height}" font-family="Inter, DejaVu Sans, sans-serif">'
-            ),
-            rect(0, 0, 390, height, "#fffefa"),
-            *draw(root, 0, 0, 390),
-            "</svg>",
-        ]
-    )
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{height}" '
+        f'viewBox="0 0 390 {height}" font-family="Inter, DejaVu Sans, sans-serif">',
+        rect(0, 0, 390, height, "#fffefa"),
+    ]
+    draw(root, 0, 0, 390, lines.append)
+    lines.append("</svg>")
+    return "\n".join(lines)
