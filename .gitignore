@@ -8,8 +8,8 @@ runs*/
 *.img
 *.qcow2
 *.ipa
-saves/*/state.zst
-saves/*/how.json
+**/saves/*/state.zst
+**/saves/*/how.json
 runner.tar.gz
 OpenAVB.bin
 OpenSEP.bin
