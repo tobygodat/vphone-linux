@@ -2,13 +2,11 @@
 """Compile trusted Swift sources and check a fresh app process per scenario."""
 
 import argparse
-import concurrent.futures
 import fcntl
 import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -178,11 +176,11 @@ def capture(directory, result):
     return dict(result, ok=True)
 
 
-def batch(app, output, cases, jobs, timeout):
+def batch(app, output, cases, suite, jobs, timeout):
     results = [None] * len(cases)
     with tempfile.TemporaryFile() as inputs:
-        for _, steps in cases:
-            inputs.write(json.dumps(steps).encode() + b"\n")
+        records = {name: json.dumps(steps).encode() + b"\n" for name, steps in suite.items()}
+        inputs.writelines(records[name] for name, _ in cases)
         inputs.seek(0)
         env = os.environ.copy()
         bind = "LD_BIND_NOW" not in env
@@ -209,6 +207,8 @@ def batch(app, output, cases, jobs, timeout):
 
 
 def prepare(path, app, args):
+    import shlex
+
     invocation = shlex.join(
         [
             str(HERE / "run"),
@@ -260,8 +260,10 @@ def main():
     cases = list(suite.items()) * args.repeat
     results = None
     if not args.binary and len(cases) > 1 and args.timeout <= 2**31 - 1:
-        results = batch(app, output, cases, args.jobs, args.timeout)
+        results = batch(app, output, cases, suite, args.jobs, args.timeout)
     if results is None:
+        import concurrent.futures
+
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             futures = [
                 pool.submit(scenario, app, output, i, name, steps, args.timeout)
@@ -277,7 +279,7 @@ def main():
         elapsed_ms=round((time.monotonic() - start) * 1000),
         output=str(output),
     )
-    (output / "report.json").write_text(json.dumps(dict(report, results=results), indent=2) + "\n")
+    (output / "report.json").write_text(json.dumps(dict(report, results=results)) + "\n")
     if failed:
         report["first_failure"] = next(result for result in results if not result["ok"])
     print(json.dumps(report))
