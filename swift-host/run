@@ -18,11 +18,24 @@ from pathlib import Path
 from render import render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3}
+
+
+def validate_step(name, i, step):
+    if (
+        not isinstance(step, list)
+        or not step
+        or not all(isinstance(s, str) for s in step)
+        or ARITY.get(step[0]) != len(step)
+    ):
+        raise ValueError(f"{name} step {i}: invalid operation or arguments: {step!r}")
+    if step[0] == "eventually" and not (
+        re.fullmatch(r"[1-9][0-9]{0,4}", step[2]) and int(step[2]) <= 60000
+    ):
+        raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
 
 
 def scenarios(pairs):
-    arity = {**ARITY, "eventually": 3}
     suite = {}
     for name, steps in pairs:
         if not name.strip() or name in suite:
@@ -30,17 +43,7 @@ def scenarios(pairs):
         if not isinstance(steps, list) or not steps:
             raise ValueError(f"{name}: expected a list of steps")
         for i, step in enumerate(steps, 1):
-            if (
-                not isinstance(step, list)
-                or not step
-                or not all(isinstance(s, str) for s in step)
-                or arity.get(step[0]) != len(step)
-            ):
-                raise ValueError(f"{name} step {i}: invalid operation or arguments: {step!r}")
-            if step[0] == "eventually" and not (
-                re.fullmatch(r"[1-9][0-9]{0,4}", step[2]) and int(step[2]) <= 60000
-            ):
-                raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
+            validate_step(name, i, step)
         if not any(s[0] in ("expect", "value", "eventually") for s in steps):
             raise ValueError(f"{name}: include an expect, value or eventually assertion")
         suite[name] = steps
@@ -150,13 +153,10 @@ def build(args, *, eventual=False, portable=False):
         return target / "app", "built"
 
 
-def scenario(app, output, index, name, steps, timeout):
-    directory = output / f"{index:04d}"
-    directory.mkdir()
-    result = {"name": name, "directory": directory.name, "steps": steps, "ok": False}
+def launch(app, directory, steps, timeout, *, save_log=True):
     env = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory))
     with (
-        (directory / "app.log").open("wb") as log,
+        open(directory / "app.log" if save_log else os.devnull, "wb") as log,
         subprocess.Popen(
             [app],
             cwd=directory,
@@ -167,15 +167,95 @@ def scenario(app, output, index, name, steps, timeout):
             start_new_session=True,
         ) as process,
     ):
-        result["pid"] = process.pid
         try:
             process.communicate(json.dumps(steps).encode(), timeout=timeout)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
-            return dict(result, error=f"Timed out after {timeout}s")
+            return process.pid, f"Timed out after {timeout}s"
         if process.returncode:
-            return dict(result, error=f"App exited {process.returncode}; see app.log")
+            return process.pid, f"App exited {process.returncode}" + ("; see app.log" if save_log else "")
+    return process.pid, None
+
+
+def scenario(app, output, index, name, steps, timeout):
+    directory = output / f"{index:04d}"
+    directory.mkdir()
+    result = {"name": name, "directory": directory.name, "steps": steps, "ok": False}
+    result["pid"], error = launch(app, directory, steps, timeout)
+    if error:
+        return dict(result, error=error)
     return capture(directory, result)
+
+
+def screen(tree):
+    import unicodedata
+    from collections import Counter
+
+    def leaves(nodes, disabled=False):
+        for node in nodes:
+            blocked = disabled or node.get("disabled", False)
+            if "children" in node:
+                yield from leaves(node["children"], blocked)
+            elif "title" in node:
+                yield node, blocked
+
+    items = []
+    controls = []
+    matches, enabled = Counter(), Counter()
+    for node, disabled in leaves(tree):
+        item = {"kind": node["kind"], "title": node["title"]}
+        items.append(item)
+        if node["kind"] not in ("button", "toggle", "field"):
+            continue
+        item["disabled"] = disabled
+        if "value" in node:
+            item["value"] = node["value"]
+        keys = [node[k] for k in ("identifier", "title") if k in node]
+        candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
+        controls.append((item, candidates))
+        aliases = set(candidates.values())
+        matches.update(aliases)
+        if not disabled:
+            enabled.update(aliases)
+
+    for item, candidates in controls:
+        target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
+        action = "enter" if item["kind"] == "field" else "tap"
+        if target is None and not item["disabled"] and action == "enter":
+            target = next((key for key, alias in candidates.items() if enabled[alias] == 1), None)
+            action = "enterEnabled"
+        item["target"] = target
+        if target is not None and not item["disabled"]:
+            item["action"] = action
+    return items
+
+
+def inspect_prefix(app, steps, timeout, previous):
+    with tempfile.TemporaryDirectory(prefix="swift-explore-") as temp:
+        directory = Path(temp)
+        _, error = launch(app, directory, steps, timeout, save_log=False)
+        if error:
+            raise ValueError(error)
+        path = directory / "trace.json"
+        if not path.is_file():
+            raise ValueError("No Swift trace. Check the app entry point or use --view.")
+        trace = json.loads(path.read_bytes())
+    frames = trace["frames"]
+    failed = "failure" in trace
+    if failed and trace["completed"] >= len(steps):
+        raise ValueError(trace["failure"])
+    if not frames or (not failed and trace["completed"] != len(steps)):
+        raise ValueError("Incomplete Swift trace")
+    trees = [frame["tree"] for frame in frames]
+    if not failed and trees[: len(previous)] != previous:
+        raise ValueError("Stale screen: earlier frames changed during replay. Restart exploration.")
+    step = trace["completed"] + int(failed)
+    reply = {"ok": not failed, "step": step, "items": screen(trees[-1])}
+    if frames[-1]["step"] == step and "waited_ms" in frames[-1]:
+        reply["waited_ms"] = frames[-1]["waited_ms"]
+    if failed:
+        reply["error"] = trace["failure"]
+    return reply, trees
 
 
 def capture(directory, result):

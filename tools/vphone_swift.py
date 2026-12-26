@@ -26,6 +26,7 @@ def run_options(parser):
 def options(worker):
     if worker:
         parser = argparse.ArgumentParser(description="Replay a trusted Linux bundle, not an iOS app or sandbox.",
+                                         epilog="Inspect screens and record checks: ./run explore --help",
                                          allow_abbrev=False)
         parser.set_defaults(pack=None)
         parser.add_argument("--checks", type=Path, default=worker / "checks.json", help="replace the bundled suite")
@@ -38,6 +39,7 @@ def options(worker):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples:
   ./vphone swift --demo --docker
+  ./vphone swift explore App.swift --record checks.json  # JSON lines, local Swift
   ./vphone swift --demo --docker --pack runs/market.tar.xz
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
   ./vphone swift Notes.swift --view Notes --checks notes.json --output runs/notes
@@ -67,6 +69,102 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     if any(path.suffix != ".swift" for path in args.sources):
         parser.error("expected Swift source files, not a project directory or IPA")
     return args
+
+
+def explore_options(worker):
+    parser = argparse.ArgumentParser(
+        prog="./run explore" if worker else "vphone swift explore",
+        description="Read the initial screen, then send one JSON check step per line. "
+                    "Each step replays all previous steps. Use trusted, deterministic apps only: "
+                    "external effects can repeat.",
+        epilog='Example input: ["tap","Add"] then ["expect","Added"] on the next line. '
+               'Close stdin to finish. The first failure stops recording.',
+        allow_abbrev=False,
+    )
+    if not worker:
+        parser.add_argument("sources", nargs="*", type=Path, metavar="FILE.swift")
+        parser.add_argument("--view", help="root View type for sources without an @main App")
+        parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
+    parser.add_argument("--timeout", type=int, default=10, help="seconds per full replay (default 10)")
+    parser.add_argument("--record", type=Path, metavar="JSON", help="save a new checks file on clean EOF; "
+                        "requires an expect, value or eventually assertion")
+    return parser.parse_args(sys.argv[2:])
+
+
+def explore(worker):
+    import runpy
+    import tempfile
+
+    args = explore_options(worker)
+    host = worker / "swift-host" if worker else HOST
+    sys.path.insert(0, str(host))
+    runner = runpy.run_path(str(host / "run"))
+    max_bytes = 32 * 1024
+
+    def revision():
+        return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, inputs)]
+
+    def check_revision():
+        if initial != revision():
+            raise ValueError("Stale input: files changed. Restart exploration.")
+
+    def emit(message):
+        try:
+            print(json.dumps(message, separators=(",", ":")), flush=True)
+        except BrokenPipeError:
+            with open(os.devnull, "wb") as sink:
+                os.dup2(sink.fileno(), sys.stdout.fileno())
+            raise SystemExit(2) from None
+
+    steps, previous = [], []
+    index = 0
+    try:
+        if not 1 <= args.timeout <= 86400:
+            raise ValueError("Use a --timeout from 1 to 86400 seconds")
+        if args.record and (args.record.exists() or args.record.is_symlink()):
+            raise ValueError(f"Already exists: {args.record}")
+        if not worker:
+            if args.demo:
+                if args.sources or args.view:
+                    raise ValueError("--demo supplies the sources and app entry point")
+                args.sources = [HOST / "examples/Market.swift"]
+            if not args.sources or any(p.suffix != ".swift" for p in args.sources):
+                raise ValueError("Pass one or more Swift source files or --demo")
+        inputs = [worker / "app"] if worker else args.sources
+
+        initial = revision()
+        app = inputs[0] if worker else runner["build"](args, eventual=True)[0]
+        while True:
+            check_revision()
+            reply, previous = runner["inspect_prefix"](app, steps, args.timeout, previous)
+            check_revision()
+            emit(reply)
+            if not reply["ok"]:
+                return 1
+            line = sys.stdin.buffer.readline(max_bytes + 1)
+            if not line:
+                break
+            index += 1
+            if index > 128 or len(line) > max_bytes:
+                raise ValueError("Record up to 128 steps and 32 KiB per line")
+            step = json.loads(line.decode("utf-8"))
+            runner["validate_step"]("Recording", index, step)
+            steps.append(step)
+            if len(json.dumps(steps, separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
+                raise ValueError("Recording exceeds 32 KiB")
+        if args.record:
+            suite = runner["scenarios"]([("Recording", steps)])
+            check_revision()
+            args.record.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=args.record.parent) as temp:
+                checks = Path(temp) / "checks.json"
+                checks.write_text(json.dumps(suite, indent=2) + "\n")
+                os.link(checks, args.record)
+            emit({"ok": True, "recorded": str(args.record), "step": len(steps)})
+        return 0
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
+        emit({"ok": False, "step": index, "error": str(error)})
+        return 2
 
 
 def mount(path, *, target=None, readonly=False):
@@ -184,6 +282,8 @@ def show(summary):
 
 
 def main(worker=None):
+    if sys.argv[1:2] == ["explore"]:
+        return explore(worker)
     args = options(worker)
     try:
         status, summary = pack(args) if args.pack else run(args, worker)
