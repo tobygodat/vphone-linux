@@ -1,0 +1,116 @@
+#define _GNU_SOURCE
+#include <errno.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdio_ext.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/single_threaded.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+extern int __real_main(int, char **);
+
+static void fail(const char *what) {
+    perror(what);
+    _exit(2);
+}
+
+static long long now(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t)) fail("clock");
+    return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static void prepare(int index, const char *steps, size_t size) {
+    char directory[32];
+    snprintf(directory, sizeof directory, "%04d", index);
+    if (setsid() < 0 || mkdir(directory, 0777) || chdir(directory)) fail("scenario");
+    char *path = getcwd(NULL, 0);
+    if (!path || setenv("HOME", path, 1) || setenv("TMPDIR", path, 1) ||
+        setenv("XDG_CACHE_HOME", path, 1)) fail("environment");
+    free(path);
+    if (!freopen("app.log", "w", stdout) || dup2(1, 2) < 0) fail("app.log");
+    int input = memfd_create("steps", MFD_CLOEXEC);
+    __fpurge(stdin);
+    clearerr(stdin);
+    if (input < 0 || write(input, steps, size) != (ssize_t)size ||
+        lseek(input, 0, SEEK_SET) < 0 || dup2(input, 0) < 0) fail("steps");
+    close(input);
+}
+
+int __wrap_main(int argc, char **argv) {
+    if (argc != 4 || strcmp(argv[1], "--swift-host-batch")) return __real_main(argc, argv);
+    if (!__libc_single_threaded) return 75;
+    int jobs = atoi(argv[2]);
+    long timeout = atol(argv[3]);
+    if (jobs < 1 || jobs > 64 || timeout < 1 || timeout > INT_MAX) return 2;
+    argv[1] = NULL;
+    sigset_t child, saved;
+    sigemptyset(&child);
+    sigaddset(&child, SIGCHLD);
+    if (sigprocmask(SIG_BLOCK, &child, &saved)) fail("sigprocmask");
+    struct worker {
+        pid_t pid;
+        int index;
+        long long deadline;
+    } active[64];
+    int count = 0, index = 0;
+    char *steps = NULL;
+    size_t capacity = 0;
+    pid_t parent = getpid();
+    for (;;) {
+        while (count < jobs) {
+            ssize_t size = getline(&steps, &capacity, stdin);
+            if (size < 0) {
+                if (ferror(stdin)) fail("read batch");
+                break;
+            }
+            ++index;
+            pid_t pid = fork();
+            if (pid < 0) fail("fork");
+            if (pid == 0) {
+                if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
+                if (sigprocmask(SIG_SETMASK, &saved, NULL)) fail("sigprocmask");
+                prepare(index, steps, size - 1);
+                return __real_main(1, argv);
+            }
+            active[count++] = (struct worker){pid, index, now() + timeout * 1000000000LL};
+        }
+        if (!count) break;
+        long long deadline = LLONG_MAX;
+        for (int i = count - 1; i >= 0; --i) {
+            struct worker w = active[i];
+            int status;
+            pid_t done = waitpid(w.pid, &status, WNOHANG);
+            if (done < 0) fail("waitpid");
+            if (!done && now() < w.deadline) {
+                if (w.deadline < deadline) deadline = w.deadline;
+                continue;
+            }
+            if (!done) {
+                kill(-w.pid, SIGKILL);
+                kill(w.pid, SIGKILL);
+                if (waitpid(w.pid, &status, 0) < 0) fail("waitpid");
+            }
+            printf("%d %d %d %d\n", w.index, w.pid,
+                   WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status), !done);
+            fflush(stdout);
+            active[i] = active[--count];
+        }
+        if (count && (count == jobs || feof(stdin))) {
+            long long left = deadline - now();
+            if (left <= 0) continue;
+            struct timespec wait = {left / 1000000000, left % 1000000000};
+            if (sigtimedwait(&child, NULL, &wait) < 0 && errno != EAGAIN && errno != EINTR)
+                fail("sigtimedwait");
+        }
+    }
+    free(steps);
+    return 0;
+}

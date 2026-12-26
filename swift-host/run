@@ -62,6 +62,7 @@ def build(args):
         raise ValueError("--view requires a type name, e.g. ContentView")
     sources = [p.resolve(strict=True) for p in args.sources]
     module = [HERE / "Views.swift", HERE / "Host.swift"]
+    batch = HERE / "Batch.c"
     flags = [compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library"]
     version = subprocess.check_output([compiler, "--version"], text=True)
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
@@ -72,7 +73,7 @@ def build(args):
         return hashlib.sha256(json.dumps([flags, version, config, files]).encode()).hexdigest()
 
     def entries():
-        host = key(module, "SwiftUI")
+        host = key([*module, batch], "SwiftUI")
         return cache / host, cache / key(sources, [host, args.view])
 
     with (cache / "lock").open("a") as lock:
@@ -85,6 +86,7 @@ def build(args):
             if not library.exists():
                 staging = tmp / "module"
                 staging.mkdir()
+                compile_swift(["clang", "-O2", "-c", batch, "-o", staging / "Batch.o"])
                 compile_swift(
                     flags
                     + [
@@ -110,7 +112,8 @@ def build(args):
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
                 inputs.append(entry)
-            compile_swift(flags + ["-I", library, library / "SwiftUI.o", *inputs, "-o", tmp / "app"])
+            compile_swift(flags + ["-I", library, library / "SwiftUI.o", library / "Batch.o",
+                                   "-Xlinker", "--wrap=main", *inputs, "-o", tmp / "app"])
             if (library, target) != entries():
                 raise ValueError("Source changed during compilation; rerun")
             tmp.rename(target)
@@ -142,6 +145,10 @@ def scenario(app, output, index, name, steps, timeout):
             return dict(result, error=f"Timed out after {timeout}s")
         if process.returncode:
             return dict(result, error=f"App exited {process.returncode}; see app.log")
+    return capture(directory, result)
+
+
+def capture(directory, result):
     path = directory / "trace.json"
     if not path.is_file():
         return dict(result, error="App did not run the Swift host; check @main or use --view")
@@ -154,9 +161,36 @@ def scenario(app, output, index, name, steps, timeout):
         result["frames"].append(svg)
     if "failure" in trace:
         return dict(result, error=trace["failure"], failed_step=trace["completed"] + 1)
-    if trace["completed"] != len(steps) or not result["frames"]:
+    if trace["completed"] != len(result["steps"]) or not result["frames"]:
         return dict(result, error="Incomplete trace")
     return dict(result, ok=True)
+
+
+def batch(app, output, cases, jobs, timeout):
+    results = [None] * len(cases)
+    with tempfile.TemporaryFile() as inputs:
+        for _, steps in cases:
+            inputs.write(json.dumps(steps).encode() + b"\n")
+        inputs.seek(0)
+        command = [app, "--swift-host-batch", str(jobs), str(timeout)]
+        with subprocess.Popen(command, stdin=inputs, stdout=subprocess.PIPE, cwd=output) as parent:
+            for line in parent.stdout:
+                index, pid, status, expired = map(int, line.split())
+                name, steps = cases[index - 1]
+                directory = output / f"{index:04d}"
+                result = {"name": name, "directory": directory.name, "steps": steps, "ok": False, "pid": pid}
+                if expired:
+                    result["error"] = f"Timed out after {timeout}s"
+                elif status:
+                    result["error"] = f"App exited {status}; see app.log"
+                else:
+                    result = capture(directory, result)
+                results[index - 1] = result
+        if parent.returncode == 75 and not any(results):
+            return None
+        if parent.returncode or None in results:
+            raise ValueError(f"Swift host batch incomplete (exit {parent.returncode})")
+    return results
 
 
 def prepare(path, app, args):
@@ -208,12 +242,17 @@ def main():
         return 0
     output = args.output.resolve()
     output.mkdir(parents=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [
-            pool.submit(scenario, app, output, i, name, steps, args.timeout)
-            for i, (name, steps) in enumerate(list(suite.items()) * args.repeat, 1)
-        ]
-        results = [future.result() for future in futures]
+    cases = list(suite.items()) * args.repeat
+    results = None
+    if not args.binary and len(cases) > 1 and args.timeout <= 2**31 - 1:
+        results = batch(app, output, cases, args.jobs, args.timeout)
+    if results is None:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futures = [
+                pool.submit(scenario, app, output, i, name, steps, args.timeout)
+                for i, (name, steps) in enumerate(cases, 1)
+            ]
+            results = [future.result() for future in futures]
     failed = sum(not result["ok"] for result in results)
     report.update(
         ok=not failed,
