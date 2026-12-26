@@ -8,6 +8,10 @@
     @ViewBuilder static var previews: Previews { get }
 }
 
+@freestanding(declaration)
+public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> Group) =
+    #externalMacro(module: "VPhonePreviews", type: "Preview")
+
 @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildExpression(_ view: some View) -> Group { view.group }
 
@@ -190,6 +194,11 @@ public enum Color: String, Sendable, Encodable {
     case primary, secondary, white, black, blue, red, orange, green, purple, yellow, indigo, mint
 }
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
+public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
+public struct RoundedBorderTextFieldStyle: Sendable {
+    public init() {}
+    public static var roundedBorder: Self { Self() }
+}
 public enum Edge: String, Sendable {
     case top, bottom, leading, trailing
     public typealias Set = Swift.Set<Edge>
@@ -224,6 +233,9 @@ struct Node {
     var tint: Color?
     var navigationTitle: String?
     var keyboardType: UIKeyboardType?
+    var textFieldStyle: RoundedBorderTextFieldStyle?
+    var autocapitalization: UITextAutocapitalizationType?
+    var maxWidth: Double?
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
@@ -267,6 +279,13 @@ extension View {
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
+    public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
+        modify { $0.textFieldStyle = style }
+    }
+    public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
+        modify { $0.autocapitalization = type }
+    }
+    public func frame(maxWidth: Double) -> some View { modify { $0.maxWidth = maxWidth } }
 }
 
 public struct Text: View, Primitive {
