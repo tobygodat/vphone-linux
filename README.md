@@ -27,6 +27,8 @@ No submodules, VM setup, GPU or Apple SDK are required.
 The demo builds Market once, checks delivery and pickup in separate processes, and prints the paths to the screens and report.
 This tests a synchronous SwiftUI-compatible subset, **not iOS or IPAs**.
 [Run your own source and exported JSON checks](docs/HEADLESS.md#check-swift-views-on-linux).
+To replay them on an offline x86-64 Linux worker without Swift or Docker,
+[build a private bundle with `--pack`](docs/HEADLESS.md#pack-checks-for-an-offline-worker).
 
 ## Run a virtual iPhone
 

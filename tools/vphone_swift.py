@@ -15,7 +15,22 @@ HOST = Path(__file__).resolve().parents[1] / "swift-host"
 IMAGE = "swift:6.2.3-jammy@sha256:33c73fc133767cdaafde26f0f9967c96ab25ff77618b7df1eabf46140bf2b6e6"
 
 
-def options():
+def run_options(parser):
+    parser.add_argument("--parallel", "--jobs", type=int, help="simultaneous scenarios (default 2)")
+    parser.add_argument("--repeat", type=int, help="run the whole suite N times (default 1)")
+    parser.add_argument("--timeout", type=int, help="seconds per scenario (default 10)")
+    parser.add_argument("--output", type=Path, help="new results directory (default runs/swift-<timestamp>)")
+    parser.add_argument("--json", action="store_true", help="print the JSON summary instead of readable results")
+
+
+def options(worker):
+    if worker:
+        parser = argparse.ArgumentParser(description="Replay a trusted Linux bundle, not an iOS app or sandbox.",
+                                         allow_abbrev=False)
+        parser.set_defaults(pack=None)
+        parser.add_argument("--checks", type=Path, default=worker / "checks.json", help="replace the bundled suite")
+        run_options(parser)
+        return parser.parse_args()
     parser = argparse.ArgumentParser(
         prog="vphone swift",
         description=__doc__,
@@ -23,6 +38,7 @@ def options():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples:
   ./vphone swift --demo --docker
+  ./vphone swift --demo --docker --pack runs/market.tar.xz
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
   ./vphone swift Notes.swift --view Notes --checks notes.json --output runs/notes
 
@@ -35,12 +51,12 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--view", help="root View type for sources without an @main App")
     parser.add_argument("--demo", action="store_true", help="use the Market app and its two scenarios")
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.2.3 (pulls 1.23 GB if missing)")
-    parser.add_argument("--parallel", "--jobs", type=int, default=2, help="simultaneous scenarios (default 2)")
-    parser.add_argument("--repeat", type=int, default=1, help="run the whole suite N times (default 1)")
-    parser.add_argument("--timeout", type=int, default=10, help="seconds per scenario (default 10)")
-    parser.add_argument("--output", type=Path, help="new results directory (default runs/swift-<timestamp>)")
-    parser.add_argument("--json", action="store_true", help="print the JSON summary instead of readable results")
+    parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
+                        help="build a private x86-64 Linux worker instead of running the suite")
+    run_options(parser)
     args = parser.parse_args()
+    if args.pack and any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout)):
+        parser.error("pass --output, --jobs, --repeat and --timeout to the extracted worker, not --pack")
     if args.demo:
         if args.sources or args.checks or args.view:
             parser.error("--demo supplies the sources, app entry point and checks")
@@ -87,35 +103,70 @@ def host_command(args, output):
             raise ValueError(f"expected a file: {path}")
     command = []
     if args.docker:
-        command = docker([*sources, checks], output)
+        extra = [HOST.parent / "LICENSE", Path(__file__).resolve()] if args.pack else []
+        command = docker([*sources, checks, *extra], output)
     elif not shutil.which("swiftc"):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
-    command.extend([
-        HOST / "run", *sources, "--checks", checks, "--output", output / "swift-host",
-        "--jobs", str(args.parallel), "--repeat", str(args.repeat), "--timeout", str(args.timeout),
-    ])
+    command.extend([HOST / "run", *sources, "--checks", checks])
     if args.view is not None:
         command.extend(["--view", args.view])
     return command
 
 
-def run(args):
-    output = args.output or Path("runs") / f"swift-{time.time_ns()}"
-    command = host_command(args, output.resolve())
-    output.mkdir(parents=True, mode=0o700)
-    if args.docker:
+def invoke(command):
+    if command[0] == "docker":
         print("Docker: pinned Swift 6.2.3 (1.23 GB download if missing)", file=sys.stderr)
     process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
     if not process.stdout or process.returncode not in (0, 1, 2):
         raise ValueError(f"{command[0]} exited {process.returncode} without a Swift host result")
-    summary = json.loads(process.stdout)
+    return process.returncode, json.loads(process.stdout)
+
+
+def pack(args):
+    import tempfile
+
+    if not args.pack.name.endswith(".tar.xz"):
+        raise ValueError("--pack needs a new .tar.xz file")
+    if args.pack.exists() or args.pack.is_symlink():
+        raise FileExistsError(f"Already exists: {args.pack}")
+    args.pack.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.pack.parent.resolve()) as tmp:
+        archive = Path(tmp) / "bundle.tar.xz"
+        command = host_command(args, Path(tmp))
+        status, summary = invoke([*command, "--portable", "--prepare", archive])
+        if not status:
+            archive.chmod(0o600)
+            os.link(archive, args.pack)
+            summary["archive"] = str(args.pack)
+        return status, summary
+
+
+def run(args, worker):
+    output = args.output or Path("runs") / f"swift-{time.time_ns()}"
+    if worker:
+        command = [sys.executable, "-B", worker / "swift-host/run", "--portable", "--binary", worker / "app",
+                   "--checks", args.checks.resolve(strict=True)]
+    else:
+        command = host_command(args, output.resolve())
+    output.mkdir(parents=True, mode=0o700)
+    status, summary = invoke([
+        *command, "--output", output.resolve() / "swift-host",
+        "--jobs", str(2 if args.parallel is None else args.parallel),
+        "--repeat", str(1 if args.repeat is None else args.repeat),
+        "--timeout", str(10 if args.timeout is None else args.timeout),
+    ])
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    return process.returncode, summary
+    return status, summary
 
 
 def show(summary):
     if "error" in summary:
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
+        return
+    if "archive" in summary:
+        print(f"Private bundle: {summary['archive']} ({summary['bytes']} bytes, Linux x86-64)")
+        print("SHA-256:", summary["sha256"])
+        print("Checks not run. Extract in an empty directory, then run ./vphone-check/run")
         return
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
@@ -132,10 +183,10 @@ def show(summary):
     print("Report:", path / "report.json")
 
 
-def main():
-    args = options()
+def main(worker=None):
+    args = options(worker)
     try:
-        status, summary = run(args)
+        status, summary = pack(args) if args.pack else run(args, worker)
     except (OSError, ValueError) as error:
         status, summary = 2, {"ok": False, "error": str(error)}
     if args.json:

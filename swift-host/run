@@ -70,7 +70,7 @@ def toolchain(compiler, clang):
     return identity
 
 
-def build(args, *, eventual=False):
+def build(args, *, eventual=False, portable=False):
     compiler = shutil.which("swiftc")
     if not compiler:
         raise ValueError("Install Swift for Linux and put swiftc on PATH")
@@ -90,6 +90,8 @@ def build(args, *, eventual=False):
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
     host_flags = ["-D", "VPHONE_EVENTUALLY"] if eventual else []
+    if portable:
+        flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -254,11 +256,18 @@ def main():
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--portable", action="store_true", help=argparse.SUPPRESS)
     dest = parser.add_mutually_exclusive_group(required=True)
     dest.add_argument("--output", type=Path, help="New directory for report, traces and SVGs")
     dest.add_argument("--prepare", type=Path, help="Write an executable wrapper for vphone test")
     args = parser.parse_args()
     start = time.monotonic()
+    if args.portable and bool(args.binary) == bool(args.prepare):
+        parser.error("--portable requires either --prepare or --binary")
+    if args.portable and args.prepare:
+        from pack import fingerprint, write_bundle
+
+        inputs = fingerprint(args)
     suite = json.loads(args.checks.read_text(), object_pairs_hook=scenarios)
     if not isinstance(suite, dict) or not suite:
         raise ValueError("Expected a nonempty JSON object of named scenarios")
@@ -270,19 +279,23 @@ def main():
         eventual = args.prepare is not None or any(
             step[0] == "eventually" for steps in suite.values() for step in steps
         )
-        app, build_state = build(args, eventual=eventual)
+        app, build_state = build(args, eventual=eventual, portable=args.portable)
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
     if args.prepare:
         if args.jobs != 1 or args.repeat != 1:
             raise ValueError("Use vphone test --parallel for prepared apps")
-        prepare(args.prepare, app, args)
-        print(json.dumps(dict(report, ok=True, prepared=str(args.prepare))))
+        if args.portable:
+            report.update(write_bundle(app, args, inputs))
+        else:
+            prepare(args.prepare, app, args)
+            report["prepared"] = str(args.prepare)
+        print(json.dumps(dict(report, ok=True)))
         return 0
     output = args.output.resolve()
     output.mkdir(parents=True)
     cases = list(suite.items()) * args.repeat
     results = None
-    if not args.binary and len(cases) > 1 and args.timeout <= 2**31 - 1:
+    if (not args.binary or args.portable) and len(cases) > 1 and args.timeout <= 2**31 - 1:
         results = batch(app, output, cases, suite, args.jobs, args.timeout)
     if results is None:
         import concurrent.futures
