@@ -30,21 +30,80 @@ public struct WindowGroup: Scene {
     public func run() throws { try Host.run(root) }
 }
 
-private struct Frame: Encodable {
+private struct Frame {
     let step: Int
     let tree: [Node]
 }
 
-private struct Trace: Encodable {
+private struct Trace {
     var frames: [Frame] = []
     var completed = 0
     var failure: String?
+
+    func encoded() throws -> Data {
+        var json = "{\"completed\":\(completed),\"frames\":["
+        for (index, frame) in frames.enumerated() {
+            if index != 0 { json += "," }
+            json += "{\"step\":\(frame.step),\"tree\":"
+            try json.appendNodes(frame.tree)
+            json += "}"
+        }
+        json += "]"
+        if let failure { json += ",\"failure\":" + (try quoted(failure)) }
+        json += "}"
+        return Data(json.utf8)
+    }
+}
+
+private func quoted(_ text: String) throws -> String {
+    if text.utf8.allSatisfy({ $0 >= 32 && $0 != 34 && $0 != 92 }) {
+        return "\"\(text)\""
+    }
+    return String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+}
+
+private extension String {
+    mutating func appendNumber(_ key: String, _ value: Double) throws {
+        self += ",\"\(key)\":"
+        if let integer = Int(exactly: value) {
+            self += String(integer)
+        } else {
+            self += String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        }
+    }
+
+    mutating func appendNodes(_ nodes: [Node]) throws {
+        self += "["
+        for (index, node) in nodes.enumerated() {
+            if index != 0 { self += "," }
+            self += "{\"kind\":\"\(node.kind)\""
+            if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
+            if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
+            if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
+            if let children = node.children {
+                self += ",\"children\":"
+                try appendNodes(children)
+            }
+            if let gap = node.gap { try appendNumber("gap", gap) }
+            if let padding = node.padding { try appendNumber("padding", padding) }
+            if let radius = node.radius { try appendNumber("radius", radius) }
+            if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
+            if let bold = node.bold { self += ",\"bold\":\(bold)" }
+            if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
+            if let font = node.font { self += ",\"font\":\"\(font.rawValue)\"" }
+            if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
+            if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
+            if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
+            if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
+            self += "}"
+        }
+        self += "]"
+    }
 }
 
 @_cdecl("swift_host_load_codecs")
 func loadCodecs() {
     _ = try? JSONDecoder().decode([[String]].self, from: Data("[[\"\"]]".utf8))
-    _ = try? JSONEncoder().encode(Trace(frames: [Frame(step: 0, tree: [Node(kind: "")])]))
 }
 
 extension Node {
@@ -114,7 +173,7 @@ extension Node {
         let fd = open("trace.json", O_WRONLY | O_CREAT | O_TRUNC, 0o666)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        try file.write(contentsOf: JSONEncoder().encode(trace))
+        try file.write(contentsOf: trace.encoded())
         try file.close()
     }
 }

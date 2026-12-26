@@ -59,7 +59,7 @@ public enum Color: String, Sendable, Encodable {
     case primary, secondary, white, black, blue, red, orange, green, purple, yellow, indigo, mint
 }
 
-struct Node: Encodable {
+struct Node {
     let kind: String
     var title: String?
     var value: String?
@@ -79,10 +79,6 @@ struct Node: Encodable {
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
 
-    enum CodingKeys: CodingKey {
-        case kind, title, value, children, gap, alignment, identifier, disabled
-        case font, bold, foreground, background, padding, radius, style, tint
-    }
 }
 
 extension View {
