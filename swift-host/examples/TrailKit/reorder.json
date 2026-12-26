@@ -1,0 +1,8 @@
+{
+  "TrailKit.swift": [
+    ["enter","note-shell","Outer pocket"],
+    ["tap","reverse"],
+    ["tap","log-shell"],
+    ["expect","Rain jacket: Outer pocket"]
+  ]
+}

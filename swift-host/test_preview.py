@@ -363,6 +363,32 @@ class PreviewTests(unittest.TestCase):
             browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_record_symbol_values_and_disabled_rows(self):
+        mixer = HERE / "examples/Mixer.swift"
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page(viewport={"width": 360, "height": 800}, has_touch=True, is_mobile=True)
+            page.goto(self.serve(mixer))
+            vocals = page.get_by_role("button", name="Vocals", exact=True)
+            expect(vocals).to_have_attribute("aria-description", "speaker.wave.2")
+            vocals.tap()
+            expect(vocals).to_have_attribute("aria-description", "speaker.slash")
+            page.get_by_role("button", name="Reverse", exact=True).tap()
+            expect(page.locator("#controls button").last).to_have_attribute("aria-label", "Vocals")
+            page.get_by_role("button", name="Lock", exact=True).tap()
+            expect(vocals).to_be_disabled()
+            page.get_by_role("button", name="Inspect", exact=True).tap()
+            page.locator("#items button").filter(has_text='channel-0 = "speaker.slash"').tap()
+            expect(page.locator("#message")).to_have_text("1 check passed.")
+            page.get_by_role("button", name="Unlock", exact=True).tap()
+            vocals.tap()
+            expect(vocals).to_have_attribute("aria-description", "speaker.wave.2")
+            page.locator(".label").filter(has_text="Edits: 2").tap()
+            expect(page.locator("#message")).to_have_text("2 checks passed.")
+            self.replay(page, "mixer", mixer)
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_record_export_replay(self):
         with sync_playwright() as api:
             browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)

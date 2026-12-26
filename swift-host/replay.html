@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Linux Swift replay</title>
+<style>
+* { box-sizing: border-box; min-width: 0; }
+:root {
+  --ink: #182e28; --muted: #53675e; --accent: #14634a; --rule: #c4cfc5;
+  --paper: #fffefa; --tint: #dbe6dc; --error: #9b351d;
+  background: #edf0e9; color: var(--ink);
+  font: 16px/1.45 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+}
+body, h1, h2, p, figure, ol, pre { margin: 0; }
+body { overflow-wrap: anywhere; }
+::selection { background: #c1e2ca; color: var(--ink); }
+main {
+  max-width: 990px; margin: auto; padding: 32px;
+  display: grid; grid-template-columns: minmax(320px, 390px) 1fr;
+  grid-template-rows: auto auto 1fr; column-gap: clamp(32px, 5vw, 72px);
+}
+header, section { grid-column: 2; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+h1 { font-size: 1.625rem; letter-spacing: -.03em; }
+h2 { font-size: 1.25rem; letter-spacing: -.016em; }
+p, summary, #position { color: var(--muted); font-size: .875rem; }
+#totals { display: flex; gap: 14px; font-weight: 600; }
+.failed { color: var(--error); }
+.passed { color: var(--accent); }
+header > p:last-child { width: 100%; }
+select, button, summary {
+  touch-action: manipulation; cursor: pointer; min-height: 44px;
+  -webkit-tap-highlight-color: transparent;
+}
+button, select {
+  border: 0; color: inherit; font: inherit; background: none; border-radius: 8px;
+  user-select: none; padding: 0 12px;
+}
+select {
+  flex: 1; background: var(--paper); border: 1px solid var(--rule); font-weight: 600;
+  text-overflow: ellipsis;
+}
+button { font-weight: 600; font-size: .875rem; }
+button:disabled { cursor: default; opacity: .48; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+@media (hover: hover) and (pointer: fine) {
+  button:enabled:hover, summary:hover { background: var(--tint); }
+}
+button:enabled:active, summary:active { background: #ccdbd0; }
+#verdict { margin-top: 22px; }
+#picker { display: flex; align-items: center; gap: 4px; }
+#jump { color: var(--error); flex-shrink: 0; }
+#name { font-size: .9375rem; margin: 8px 0; }
+#message { margin-top: 16px; }
+#message p { margin-top: 8px; }
+#message b { display: block; font-size: 1rem; white-space: pre-wrap; }
+#message .observed { max-height: 7rem; overflow: auto; font-weight: 500; }
+pre { font: .8125rem/1.55 ui-monospace, monospace; white-space: pre-wrap; max-height: 14rem; overflow: auto; }
+summary { line-height: 44px; color: var(--accent); font-weight: 600; }
+figure { grid-column: 1; grid-row: 1 / 4; align-self: start; }
+figcaption, nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+figcaption { margin-bottom: 12px; }
+figcaption p { white-space: pre-wrap; }
+#compare { display: flex; border-radius: 10px; background: var(--tint); padding: 3px; flex-shrink: 0; }
+[hidden] { display: none !important; }
+#compare button { min-height: 38px; }
+#compare button[aria-pressed=true] { background: var(--paper); }
+img { width: 100%; border-radius: 16px; border: 1px solid var(--rule); }
+#missing { margin: 24px 0; border-block: 1px solid var(--rule); padding: 24px 0; }
+nav { margin-top: 18px; border-block: 1px solid var(--rule); padding-block: 4px; }
+nav button { color: var(--accent); }
+#timeline { margin-top: 10px; }
+ol { position: relative; list-style: none; max-height: 308px; overflow: auto; padding: 0; scrollbar-color: var(--rule) transparent; }
+li button { display: grid; width: 100%; grid-template-columns: 2em 1fr auto; gap: 8px; text-align: left; align-items: center; }
+li span { font-weight: 400; white-space: pre-wrap; }
+li small { color: var(--muted); font-weight: 500; font-size: .8125rem; }
+li button[aria-current] { background: var(--tint); }
+li button.failed[aria-current] { background: #f6e1d6; }
+li button[aria-current] span { font-weight: 650; }
+li button:disabled { opacity: 1; color: var(--muted); }
+@media (max-width: 790px) {
+  main { max-width: 458px; grid-template-columns: 1fr; padding: 20px 16px; }
+  header, section, figure { grid-column: 1; grid-row: auto; }
+  h1 { font-size: 1.375rem; }
+  #verdict, #message, nav, figure { margin-top: 12px; }
+  #timeline { order: 1; }
+  figcaption { margin-bottom: 8px; }
+  #compare button { min-height: 44px; }
+}
+</style>
+<main>
+  <header>
+    <h1>Swift replay</h1>
+    <p id="totals"></p>
+    <p>Recorded on Linux. No app is running.</p>
+  </header>
+  <section id="verdict">
+    <div id="picker">
+      <select id="run" aria-label="Recorded run"></select>
+      <button id="jump" hidden>Next failure</button>
+    </div>
+    <div aria-live="polite">
+      <p id="name"></p>
+      <div id="message"></div>
+    </div>
+    <nav aria-label="Recorded steps">
+      <button id="previous">Previous</button>
+      <strong id="position" aria-live="polite"></strong>
+      <button id="next">Next</button>
+    </nav>
+  </section>
+  <figure>
+    <figcaption>
+      <div><strong id="caption"></strong><p id="action"></p></div>
+      <div id="compare" role="group" aria-label="Compare recorded screens">
+        <button id="before">Before</button>
+        <button id="after">After</button>
+      </div>
+    </figcaption>
+    <img hidden alt="Recorded Swift screen">
+    <p id="missing" hidden>No saved screen is available for this step.</p>
+  </figure>
+  <section id="timeline" aria-label="Steps">
+    <ol></ol>
+  </section>
+  <noscript>Enable JavaScript to inspect the saved results offline.</noscript>
+</main>
+<script id="report" type="application/json">REPORT_JSON</script>
+<script>
+const $ = selector => document.querySelector(selector);
+const {cases, images, runs, failed} = JSON.parse($("#report").textContent);
+$("#report").remove();
+const run = $("#run");
+const list = $("ol");
+const message = $("#message");
+const image = $("img");
+const verbs = {tap: "Tap", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
+               expect: "Expect", absent: "Expect absent", eventually: "Wait for"};
+let current, selected, last;
+
+function add(parent, tag, text, type = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = type;
+  parent.append(node);
+  return node;
+}
+
+function describe(i) {
+  if (!i) return "Launch";
+  const [op, target, value] = current.steps[i - 1];
+  let label = `${verbs[op]} ${target}`;
+  if (op === "eventually") label += ` within ${value} ms`;
+  else if (value !== undefined) label += ` = ${JSON.stringify(value)}`;
+  return label;
+}
+
+function showScreen(before) {
+  const frames = (current.frames || []).filter(frame => frame.step <= selected);
+  $("#compare").hidden = frames.length < 2;
+  $("#before").setAttribute("aria-pressed", String(before));
+  $("#after").setAttribute("aria-pressed", String(!before));
+  const frame = frames.at(before ? -2 : -1);
+  image.hidden = !frame;
+  $("#missing").hidden = !!frame;
+  $("#caption").textContent = !frame ? "Screen unavailable" :
+    frame.step ? `Screen after step ${frame.step}` : "Launch screen";
+  $("#action").textContent = frame?.step ? describe(frame.step) : "";
+  if (!frame) return;
+  if (frame.wait !== null) $("#action").textContent += ` (waited ${frame.wait} ms)`;
+  image.alt = `${$("#caption").textContent}: ${$("#action").textContent}`;
+  image.src = `data:image/svg+xml;base64,${images[frame.image]}`;
+}
+
+function selectStep(i) {
+  selected = i;
+  $("#previous").disabled = i <= 0;
+  $("#next").disabled = i >= last;
+  $("#position").textContent = i ? `Step ${i} of ${current.steps.length}` : "Launch";
+  list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  const row = list.children[i].firstChild;
+  row.setAttribute("aria-current", "step");
+  list.scrollTop = list.children[Math.max(0, i - 3)].offsetTop;
+  showScreen(false);
+}
+
+function selectRun() {
+  current = cases[runs[run.selectedIndex]];
+  const {steps, ok, completed, failed_step: failure, warning, log, error} = current;
+  last = failure ?? completed ?? -1;
+  $("#name").hidden = current.name.length <= 16;
+  $("#name").textContent = current.name;
+  message.replaceChildren();
+  const pass = completed === 1 ? "1 step passed" : `All ${completed} steps passed`;
+  const title = ok ? (warning ? "Worker reported a pass" : pass) : failure ? `Step ${failure} failed` : "Run failed";
+  add(message, "h2", title, ok ? "passed" : "failed");
+  if (failure) {
+    const [op, target] = steps[failure - 1];
+    if (op === "expect") add(message, "p", "Expected");
+    add(message, "b", op === "expect" ? JSON.stringify(target) : describe(failure));
+  }
+  if (current.text?.length) {
+    add(message, "p", "Text on screen");
+    add(message, "b", current.text.join("\n"), "observed");
+  }
+  if (warning) add(message, "p", warning, "failed");
+  if (!ok) {
+    const target = current.text?.length ? add(message, "details", "") : message;
+    if (target !== message) add(target, "summary", "Host message");
+    add(target, "pre", error);
+  }
+  if (log !== undefined) {
+    add(message, "p", log ? "End of app.log (up to 4 KiB)" : "No app log available.");
+    if (log) add(message, "pre", log);
+  }
+  list.replaceChildren();
+  $("nav").hidden = last < 0;
+  $("#timeline").hidden = last < 0;
+  if (last < 0) {
+    selected = -1;
+    showScreen(false);
+    return;
+  }
+  for (let i = 0; i <= steps.length; i++) {
+    const row = add(add(list, "li", ""), "button", "", i === failure ? "failed" : "");
+    add(row, "small", String(i).padStart(2, "0"));
+    add(row, "span", describe(i));
+    if (i === failure) add(row, "small", "Failed", "failed");
+    if (i > last) add(row, "small", "Not run");
+    row.disabled = i > last;
+    row.onclick = () => {
+      selectStep(i);
+      if (matchMedia("(max-width: 790px)").matches) $("nav").scrollIntoView();
+    };
+  }
+  selectStep(last);
+}
+
+add($("#totals"), "span", `${failed} failed`, failed ? "failed" : "");
+add($("#totals"), "span", `${runs.length - failed} passed`, "passed");
+const options = document.createDocumentFragment();
+runs.forEach((id, i) => {
+  const item = cases[id];
+  add(options, "option", `${String(i + 1).padStart(4, "0")}   ${item.ok ? "Passed" : "Failed"}   ${item.name}`);
+});
+run.append(options);
+run.selectedIndex = failed ? runs.findIndex(id => !cases[id].ok) : 0;
+run.onchange = selectRun;
+$("#jump").hidden = failed < 2;
+$("#jump").onclick = () => {
+  let next = run.selectedIndex;
+  do {
+    next = (next + 1) % runs.length;
+  } while (cases[runs[next]].ok);
+  run.selectedIndex = next;
+  selectRun();
+};
+$("#before").onclick = () => showScreen(true);
+$("#after").onclick = () => showScreen(false);
+$("#previous").onclick = () => selectStep(selected - 1);
+$("#next").onclick = () => selectStep(selected + 1);
+selectRun();
+</script>
+</html>

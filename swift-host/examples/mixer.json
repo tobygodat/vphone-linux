@@ -1,0 +1,21 @@
+{
+  "sound check": [
+    ["value", "Vocals", "speaker.wave.2"],
+    ["value", "Room", "speaker.slash"],
+    ["tap", "channel-0"],
+    ["expect", "Edits: 1"],
+    ["value", "Vocals", "speaker.slash"],
+    ["value", "Bass", "speaker.wave.2"],
+    ["tap", "Reverse"],
+    ["value", "Vocals", "speaker.slash"],
+    ["tap", "Room"],
+    ["expect", "Edits: 2"],
+    ["value", "Room", "speaker.wave.2"],
+    ["tap", "Lock"],
+    ["value", "Vocals", "speaker.slash"],
+    ["tap", "Unlock"],
+    ["tap", "Vocals"],
+    ["expect", "Edits: 3"],
+    ["value", "channel-0", "speaker.wave.2"]
+  ]
+}
