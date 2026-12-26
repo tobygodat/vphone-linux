@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 
 fetch_emulator() {
+  if [[ -e $VSETUP_SRC/qemu/.git && -e $VSETUP_SRC/qemu/util/mlib/.git &&
+        -e $VSETUP_SRC/reims-vgpu/.git && -e $VSETUP_SRC/metal2vulkan/.git ]] &&
+      git -C "$VSETUP_SRC" diff-files --quiet --ignore-submodules=dirty -- qemu reims-vgpu metal2vulkan &&
+      git -C "$VSETUP_SRC/qemu" diff-files --quiet --ignore-submodules=dirty -- util/mlib; then
+    return 0
+  fi
   git -C "$VSETUP_SRC" submodule update --init --jobs 3 --depth 1 qemu reims-vgpu metal2vulkan
   git -C "$VSETUP_SRC/qemu" submodule update --init --depth 1 util/mlib
 }
@@ -17,7 +23,7 @@ build_emulator() (
     dev)
       build_dir="$PWD/.build/qemu-dev"
       export CARGO_PROFILE_DEV_DEBUG=0
-      opts+=(--disable-debug-info -Doptimization=0 --disable-tools --disable-install-blobs
+      opts+=(--disable-debug-info -Doptimization=1 --disable-tools --disable-install-blobs
         --without-default-devices --with-devices-aarch64=../../../../setup/vphone)
       ;;
     *) die "VPHONE_BUILD_PROFILE must be release or dev" ;;

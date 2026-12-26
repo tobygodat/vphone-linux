@@ -13,7 +13,7 @@
 FEDORA_PKGS=(git gcc gcc-c++ clang lld binutils make cmake ninja-build meson
   python3 python3-pillow rsync glib2-devel pixman-devel lzfse-devel libslirp-devel
   libssh-devel libzstd-devel nettle-devel gnutls-devel gtk3-devel
-  sdl2-compat-devel bzip2-devel libX11-devel libXScrnSaver-devel wayland-devel libxkbcommon-devel
+  sdl2-compat-devel bzip2 bzip2-devel libX11-devel libXScrnSaver-devel wayland-devel libxkbcommon-devel
   vulkan-loader vulkan-loader-devel vulkan-tools
   socat gdb perf unzip curl zstd
   usbip fuse-sshfs fuse3 7zip kernel-devel
@@ -32,7 +32,7 @@ DEBIAN_PKGS=(git gcc g++ clang lld binutils make cmake ninja-build meson
   python3 python3-pil python3-setuptools pkg-config rsync unzip curl zstd
   libglib2.0-dev libpixman-1-dev liblzfse-dev libslirp-dev libssh-dev
   libzstd-dev nettle-dev libgnutls28-dev libgtk-3-dev libsdl2-dev
-  libbz2-dev libx11-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols
+  bzip2 libbz2-dev libx11-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols
   libvulkan-dev mesa-vulkan-drivers vulkan-tools
   socat gdb hwdata
   sshfs fuse3 7zip bc flex bison libelf-dev
