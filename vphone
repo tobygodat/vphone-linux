@@ -109,6 +109,7 @@ VM selection:
 
 Examples:
   ./vphone swift --demo --docker  # no VM setup; pulls pinned Swift if missing
+  ./vphone swift --demo --docker --pack runs/market.tar.xz  # private offline worker
   ./vphone
   ./vphone --fast                 # same as: ./vphone start --fast
   ./vphone start --fast my-vm

@@ -9,6 +9,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 if [[ $linux_only == 1 ]]; then
     extra=(tools/vphone_swift.py swift-host/{README.md,run,render.py,preview_macro.py,Views.swift,Host.swift,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
+    extra+=(swift-host/{pack.py,notices/Foundation.txt,notices/ICU.txt})
 else
     qemu=${QEMU:-$root/qemu/build/qemu-system-aarch64}
     [[ -f "$qemu" && -x "$qemu" ]] || { echo "Missing QEMU executable: $qemu" >&2; exit 1; }
