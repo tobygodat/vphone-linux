@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+regression=0
+if [[ ${1:-} == --regression ]]; then
+    regression=1
+    shift
+fi
+if (( $# )); then
+    echo "usage: ./run-market [--regression]" >&2
+    exit 2
+fi
+apps=$(mktemp -d)
+trap 'rm -rf -- "$apps"' EXIT
+chmod 755 "$apps"
+docker build -q -f Market.Dockerfile --build-arg REGRESSION="$regression" \
+    --output "type=local,dest=$apps" ../../swift-host >&2
+image=$(docker build -q - < Dockerfile)
+limit=${ARM_MEMORY:-2g}
+docker run --rm --network=none --memory="$limit" --memory-swap="$limit" --shm-size="$limit" \
+    --cpuset-cpus="${ARM_CPUS:-0,1}" -e ARM_WORKERS="${ARM_WORKERS:-1}" \
+    -v "$PWD:/lab:ro" -v "$apps:/apps:ro" \
+    "$image" python3 -B /lab/market.py

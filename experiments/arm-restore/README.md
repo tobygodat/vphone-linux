@@ -29,7 +29,28 @@ python3 -B -m unittest -v test_bench  # Python 3.11+
 
 The default compares `zstd` and `cow` at 1, 2, and 4 workers. It reverses method order each round and runs five rounds per workload. Each worker gets a fresh seed, identical across methods in a round. A wrong result, failed migration, timeout, idle worker, or failed isolation check stops the run. Eight workers require `--methods cow`. Eight full copies would exceed the default RAM budget.
 
-## What runs
+## Replay a Swift checkout in Arm Linux
+
+Run these commands from `experiments/arm-restore` in a full checkout of this fork. This optional check uses Docker BuildKit. It needs no local Swift installation.
+
+```sh
+./run-market > checkout.json
+ARM_WORKERS=4 ./run-market > receipts.jsonl
+./run-market --regression  # must exit 1: both targets expect $54 and see $57
+python3 -B -m unittest -v test_market test_bench
+```
+
+The first build downloads the pinned Swift 6.2.3 compiler image and the [Static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html). Allow several GB of local Docker storage. The build checks the SDK archive against the [published checksum](https://github.com/swiftlang/swift-org-website/blob/main/_data/builds/swift_releases.yml). It compiles the same [Market.swift](../../swift-host/examples/Market.swift) and [Swift host](../../swift-host/) for x86-64 and Arm64. Both executables use musl. The compiler maps the host's `Glibc` import to `Musl` without editing the sources.
+
+1. The controller boots the same Linux kernel and QEMU machine as the catalog test. A new initramfs contains the Arm executable and a small `/init`.
+2. The controller checks the initial $24 view on both architectures. It stops Linux between app launches and prepares the private RAM base once.
+3. Each restored worker receives the [recorded steps](market.json) over the serial console. Its `/init` runs a fresh Arm process and returns `trace.json`. The controller compares every decoded frame and assertion with a fresh native process, then checks the receipt independently.
+
+`ARM_WORKERS` accepts 1 (default), 2, 4 or 8. The first worker replays Mara's order. Other workers use distinct names and matching receipt expectations. Each output line contains a worker number, seven steps, and five view trees. `--regression` changes only the delivery fee calculation in the build container. Both apps must still return the same trace, but the fourth step fails.
+
+Use this for trusted **Linux** app logic. It does not use an Apple runtime, verify screen pixels, or emulate iOS. It uses `cow`, not the optional translated-code cache. Each invocation builds its own guest state and removes it on exit. The end-to-end command includes setup, not just warm restore.
+
+## What the catalog runs
 
 Linux boots directly on QEMU `virt` with one Cortex-A72 vCPU, TCG, and 272 MiB of RAM. The static `/init` program builds a 64 MiB catalog of 8,388,608 products. It prices a cart **before** the save. The host verifies the total and stops the VM. Every new worker must observe the saved sequence number and both saved mailbox values.
 

@@ -1,0 +1,11 @@
+{
+  "Market.swift": [
+    ["tap","more"],
+    ["tap","delivery"],
+    ["enter","First name","Mara"],
+    ["expect","$54"],
+    ["value","delivery","on"],
+    ["tap","Place order"],
+    ["expect","For Mara"]
+  ]
+}
