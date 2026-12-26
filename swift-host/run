@@ -86,10 +86,12 @@ def build(args, *, eventual=False, portable=False):
     batch = HERE / "Batch.c"
     plugin = HERE / "preview_macro.py"
     flags = [
-        compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library",
+        compiler, "-swift-version", "6", "-O", "-parse-as-library",
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
-    host_flags = ["-D", "VPHONE_EVENTUALLY"] if eventual else []
+    host_flags = ["-j", "2", "-no-emit-module-separately"]
+    if eventual:
+        host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
@@ -115,6 +117,10 @@ def build(args, *, eventual=False, portable=False):
                 staging = tmp / "module"
                 staging.mkdir()
                 compile_source([clang, "-O2", "-c", batch, "-o", staging / "Batch.o"])
+                outputs = tmp / "outputs.json"
+                outputs.write_text(json.dumps({
+                    str(p): {"object": str(staging / p.with_suffix(".o").name)} for p in module
+                }))
                 compile_source(
                     flags
                     + host_flags
@@ -125,9 +131,9 @@ def build(args, *, eventual=False, portable=False):
                         "-emit-module",
                         "-emit-module-path",
                         staging / "SwiftUI.swiftmodule",
+                        "-output-file-map",
+                        outputs,
                         *module,
-                        "-o",
-                        staging / "SwiftUI.o",
                     ]
                 )
                 if (library, target) != entries():
@@ -141,9 +147,9 @@ def build(args, *, eventual=False, portable=False):
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
                 inputs.append(entry)
-            objects = [library / "SwiftUI.o", library / "Batch.o"]
+            objects = [library / p.with_suffix(".o").name for p in [*module, batch]]
             link = ["-Xlinker", "--wrap=main"]
-            compile_source(flags + ["-I", library, *objects, *link, *inputs, "-o", tmp / "app"])
+            compile_source(flags + ["-wmo", "-I", library, *objects, *link, *inputs, "-o", tmp / "app"])
             if (library, target) != entries():
                 raise ValueError("Source changed during compilation; rerun")
             tmp.rename(target)
