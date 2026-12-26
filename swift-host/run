@@ -90,7 +90,8 @@ def build(args, *, eventual=False, portable=False):
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
     parallel = len(os.sched_getaffinity(0)) > 1
-    host_flags = ["-Osize", "-j", "2", "-no-emit-module-separately"] if parallel else ["-O", "-wmo"]
+    host_flags = ["-Osize" if parallel else "-O"]
+    object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     app_flags = ["-O", "-wmo", "-Xlinker", "--wrap=main"]
     if eventual:
@@ -106,7 +107,7 @@ def build(args, *, eventual=False, portable=False):
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch, plugin], ["SwiftUI", host_flags, host_objects], version)
+        host = key([*module, batch, plugin], ["SwiftUI", host_flags, object_flags, host_objects], version)
         return cache / host, cache / key(sources, [host, args.view, app_flags], version)
 
     with (cache / "lock").open("a") as lock:
@@ -118,23 +119,18 @@ def build(args, *, eventual=False, portable=False):
             tmp = Path(temp)
             if not library.exists():
                 staging = tmp / "module"
-                (staging / "include").mkdir(parents=True)
+                interface = staging / "include" / "SwiftUI.swiftmodule"
+                interface.parent.mkdir(parents=True)
                 compile_source([clang, "-O2", "-c", batch, "-o", staging / "Batch.o"])
-                compile_source(
-                    flags
-                    + host_flags
-                    + [
-                        "-module-name",
-                        "SwiftUI",
-                        "-emit-object",
-                        "-emit-module",
-                        "-emit-module-path",
-                        staging / "include" / "SwiftUI.swiftmodule",
-                        "-working-directory",
-                        staging,
-                        *module,
-                    ]
-                )
+                emit = [
+                    "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
+                    "-working-directory", staging, *module,
+                ]
+                compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
+                if not interface.is_file():
+                    compile_source(flags + host_flags + ["-wmo"] + emit)
+                if not interface.is_file():
+                    raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
                 if (library, target) != entries():
                     raise ValueError("Host changed during compilation; rerun")
                 staging.rename(library)
