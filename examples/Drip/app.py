@@ -80,7 +80,12 @@ def capture(app, root, log, step, previous):
 def run(work):
     for resource in ("touchHLE_fonts", "touchHLE_default_options.txt", "touchHLE_options.txt"):
         (work / resource).symlink_to(HLE / resource)
-    os.environ.update(SDL_VIDEODRIVER="x11", LIBGL_ALWAYS_SOFTWARE="1", ALSOFT_DRIVERS="null")
+    os.environ.update(
+        SDL_VIDEODRIVER="x11",
+        SDL_MOUSE_FOCUS_CLICKTHROUGH="1",
+        LIBGL_ALWAYS_SOFTWARE="1",
+        ALSOFT_DRIVERS="null",
+    )
     started = time.monotonic()
     log = work / "touchHLE_log.txt"
     with (
