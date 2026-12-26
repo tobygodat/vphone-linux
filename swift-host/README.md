@@ -2,6 +2,8 @@
 
 Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles your source against a small, independent `SwiftUI` module. **It does not run iOS or an IPA.** Use it for synchronous logic and interaction tests, not pixel comparisons.
 
+To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
+
 ## Try the examples
 
 Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. We tested Swift 6.2.3 on Ubuntu 24.04 x86-64. Run from the repository root:
