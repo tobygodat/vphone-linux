@@ -169,14 +169,7 @@ extension Node {
     }
     #endif
 
-    static func run(_ view: any View) throws {
-        var input = ""
-        while let line = readLine(strippingNewline: false) { input += line }
-        let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
-        var trace = Trace()
-        let root = ViewTree(view)
-        var tree = root.nodes
-        trace.frames.append(Frame(step: 0, tree: tree))
+    private static func apply(_ steps: [[String]], on root: ViewTree, tree: inout [Node], trace: inout Trace) {
         for step in steps {
             if unsupported != nil { break }
             let op = step[0]
@@ -233,6 +226,65 @@ extension Node {
             trace.completed += 1
         }
         if let unsupported { trace.failure = unsupported }
+    }
+
+    #if VPHONE_EVENTUALLY
+    private static func sameScreen(_ previous: [Node], _ current: [Node]) -> Bool {
+        previous.flatMap { $0.leaves() }.elementsEqual(current.flatMap { $0.leaves() }) {
+            $0.kind == $1.kind && $0.title == $1.title && $0.identifier == $1.identifier &&
+            $0.value == $1.value && $0.disabled == $1.disabled
+        }
+    }
+
+    private static func live(_ root: ViewTree, requests: Int32, replies: Int32) throws {
+        guard let input = fdopen(requests, "r") else { throw POSIXError(.EIO) }
+        var line: UnsafeMutablePointer<CChar>?
+        var capacity = 0
+        defer { free(line); fclose(input) }
+        let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
+        var tree = root.nodes
+        var trace = Trace(frames: [Frame(step: 0, tree: tree)], failure: unsupported)
+        while true {
+            try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
+            let size = getline(&line, &capacity, input)
+            if size < 0 {
+                guard feof(input) != 0 else { throw POSIXError(.EIO) }
+                try output.write(contentsOf: Data("done\n".utf8))
+                return
+            }
+            guard trace.failure == nil, let line else { throw POSIXError(.EIO) }
+            let step = try JSONDecoder().decode([String].self, from: Data(bytes: line, count: size))
+            guard let op = step.first else { throw POSIXError(.EINVAL) }
+            let current = root.nodes
+            trace.frames.removeAll(keepingCapacity: true)
+            if ["tap", "enter", "enterEnabled"].contains(op), !sameScreen(tree, current) {
+                trace.failure = "Stale screen: content changed before the action. Restart exploration."
+            } else {
+                tree = current
+                apply([step], on: root, tree: &tree, trace: &trace)
+            }
+            if trace.frames.isEmpty {
+                trace.frames.append(Frame(step: trace.completed, tree: current))
+            }
+        }
+    }
+    #endif
+
+    static func run(_ view: any View) throws {
+        let root = ViewTree(view)
+        #if VPHONE_EVENTUALLY
+        let args = CommandLine.arguments
+        if args.count == 4, args[1] == "--swift-host-live",
+           let requests = Int32(args[2]), let replies = Int32(args[3]) {
+            return try live(root, requests: requests, replies: replies)
+        }
+        #endif
+        var input = ""
+        while let line = readLine(strippingNewline: false) { input += line }
+        let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
+        var tree = root.nodes
+        var trace = Trace(frames: [Frame(step: 0, tree: tree)])
+        apply(steps, on: root, tree: &tree, trace: &trace)
         let json = try trace.encoded()
         guard let file = fopen("trace.json", "w") else { throw POSIXError(.EIO) }
         let written = fputs(json, file)
