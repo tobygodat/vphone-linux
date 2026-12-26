@@ -3,6 +3,10 @@ const tabs = document.querySelectorAll("nav button");
 const controls = $("#controls");
 const timing = $("#timing");
 const message = $("#message");
+const exact = $("#exact");
+const limit = $("#limit");
+const isEntry = op => op === "enter" || op === "enterEnabled";
+const isCheck = op => op === "expect" || op === "value" || op === "eventually";
 let steps = [];
 let pending = steps;
 let running = false;
@@ -27,6 +31,7 @@ function selectPane(id) {
     const row = $("li.failed");
     $("#steps").scrollTop = row ? row.offsetTop - $("#steps").clientHeight / 2 : $("#steps").scrollHeight;
   }
+  if (id === "inspect") $("#inspect").scrollTop = 0;
 }
 
 for (const tab of tabs) {
@@ -41,9 +46,23 @@ function record(step) {
     return;
   }
   const previous = pending.at(-1);
-  const replacing = step[0] === "enter" && previous?.[0] === "enter" && previous[1] === step[1];
+  const replacing = isEntry(step[0]) && previous?.[0] === step[0] && previous[1] === step[1];
   run([...(replacing ? pending.slice(0, -1) : pending), step]);
 }
+
+$("#now").onclick = () => {
+  if (exact.reportValidity()) record(["expect", exact.value]);
+};
+limit.oninput = () => limit.setCustomValidity("");
+$("#assertion").onsubmit = event => {
+  event.preventDefault();
+  if (!/^[1-9][0-9]{0,4}$/.test(limit.value) || Number(limit.value) > 60000) {
+    limit.setCustomValidity("Enter 1 to 60000 milliseconds without leading zeros.");
+    limit.reportValidity();
+    return;
+  }
+  record(["eventually", exact.value, limit.value]);
+};
 
 function position(control, label, kind, box) {
   const toggle = kind === "toggle";
@@ -56,8 +75,32 @@ function position(control, label, kind, box) {
   control.style.height = `${100 * (rect.height.baseVal.value + (toggle ? 16 : 0)) / box.height}%`;
 }
 
+function controlCounts(items) {
+  const counts = new Map();
+  for (const {kind, title, target, disabled} of items) {
+    if (kind === "text") continue;
+    for (const key of new Set([title.normalize(), target.normalize()])) {
+      const count = counts.get(key) ?? {all: 0, enabled: 0};
+      count.all++;
+      if (!disabled) count.enabled++;
+      counts.set(key, count);
+    }
+  }
+  return counts;
+}
+
 function draw({svg, items, failed}) {
-  const correction = failed && steps[failed - 1]?.[0] === "expect";
+  const missed = failed ? steps[failed - 1] : null;
+  const correction = missed?.[0] === "expect";
+  const editText = correction || missed?.[0] === "eventually";
+  $("#assertion").hidden = !!failed && !editText;
+  $("#replace").hidden = !editText;
+  if (editText) $("#replace").textContent = `Replace the check at step ${failed}`;
+  $("#row-tip").hidden = !!failed;
+  $("#wait").textContent = "Wait for text";
+  exact.value = editText ? missed[1] : "";
+  limit.value = missed?.[0] === "eventually" ? missed[2] : "2000";
+  limit.setCustomValidity("");
   $("#problem").hidden = true;
   $("#screen").inert = false;
   controls.inert = !!failed;
@@ -66,16 +109,22 @@ function draw({svg, items, failed}) {
   const labels = picture.querySelectorAll("text");
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
+  const counts = controlCounts(items);
   let index = 0;
   items.forEach(({kind, title, target, value, disabled}, i) => {
     const label = labels[i];
+    const field = kind === "field";
+    const matches = counts.get(target.normalize());
+    const shared = field && matches.all > 1;
     const check = value === null ? ["expect", title] : ["value", target, value];
     const row = element("button", "");
     const description = value === null ? title : `${target} = ${JSON.stringify(value)}`;
-    const detail = disabled ? "disabled" : kind === "button" && target !== title ? target : "";
+    let detail = kind === "button" && target !== title ? target : "";
+    if (shared) detail = "shared title";
+    if (disabled) detail = "disabled";
     row.append(element("small", kind), element("span", description), element("small", detail));
     row.onclick = () => record(check);
-    row.disabled = !!failed && !(correction && check[0] === "expect");
+    row.disabled = shared || (!!failed && !(correction && check[0] === "expect"));
     inspector.append(row);
 
     if (kind === "text") {
@@ -89,7 +138,6 @@ function draw({svg, items, failed}) {
       return;
     }
 
-    const field = kind === "field";
     const tag = field ? "input" : "button";
     let control = controls.children[index++];
     if (control?.dataset.kind !== kind || control.dataset.target !== target) {
@@ -104,14 +152,16 @@ function draw({svg, items, failed}) {
     control.disabled = disabled;
     position(control, label, kind, picture.viewBox.baseVal);
     if (field) {
+      const op = shared && matches.enabled === 1 ? "enterEnabled" : "enter";
+      const edit = () => record([op, target, control.value]);
       if (control.value !== value) control.value = value;
       control.placeholder = title;
       control.enterKeyHint = "done";
       control.autocomplete = "off";
       control.oninput = event => {
-        if (!event.isComposing) record(["enter", target, control.value]);
+        if (!event.isComposing) edit();
       };
-      control.oncompositionend = () => record(["enter", target, control.value]);
+      control.oncompositionend = edit;
       control.onkeydown = event => {
         if (event.key === "Enter" && !event.isComposing) control.blur();
       };
@@ -129,16 +179,22 @@ function draw({svg, items, failed}) {
 }
 
 function checks() {
-  return steps.filter(([op]) => op === "expect" || op === "value").length;
+  return steps.filter(([op]) => isCheck(op)).length;
 }
 
-function displaySteps(failed) {
+function displaySteps({failed, waited} = {}) {
   $("#start").hidden = steps.length > 0;
   $("#count").textContent = steps.length;
   $("ol").replaceChildren(...steps.map(([op, ...args], i) => {
     const row = document.createElement("li");
-    if (op === "expect" || op === "value") row.className = "check";
-    row.append(element("strong", op), element("span", args.map(arg => JSON.stringify(arg)).join("  ")));
+    if (isCheck(op)) row.className = "check";
+    const detail = element("span", args.map(arg => JSON.stringify(arg)).join("  "));
+    if (op === "eventually") {
+      const ms = waited?.[i + 1];
+      detail.textContent = JSON.stringify(args[0]);
+      detail.append(element("small", ms == null ? `Up to ${args[1]} ms` : `${ms} ms · limit ${args[1]} ms`));
+    }
+    row.append(element("strong", op), detail);
     if (i + 1 === failed) {
       row.className = "failed";
       row.append(element("small", "Failed"));
@@ -155,7 +211,7 @@ function displaySteps(failed) {
 
 function disableTools() {
   const busy = running || (watch && !revision);
-  $("#undo").disabled = $("#reset").disabled = busy || !steps.length || !lastFrame;
+  $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
   $("#export").disabled = running || !checks();
@@ -184,17 +240,21 @@ function unavailable(label, detail, hint) {
 
 function show(frame, elapsed, replay) {
   draw(frame);
-  displaySteps(frame.failed);
+  displaySteps(frame);
   if (frame.failed) {
     const step = steps[frame.failed - 1];
-    const hint = step?.[0] === "expect" && frame.error.includes(": expect ") ?
-      `Expected ${JSON.stringify(step[1])}. Select replacement text on the screen or save a fix.` : frame.error;
+    let hint = frame.error;
+    if (step?.[0] === "expect" && frame.error.includes(": expect ")) {
+      hint = `Expected ${JSON.stringify(step[1])}. Select replacement text or edit in Inspect.`;
+    } else if (step?.[0] === "eventually" && frame.error.includes("timed out after")) {
+      hint = `Timed out after ${step[2]} ms waiting for ${JSON.stringify(step[1])}. Edit in Inspect.`;
+    }
     setStatus(`Step ${frame.failed} failed`, hint, "error");
     return;
   }
   const count = checks();
   const result = count ? `${count} ${count === 1 ? "check" : "checks"} passed.` :
-    "Select text or inspect a value to enable export.";
+    "Select text or use Inspect to add a check.";
   const label = watch ? "Watching" : "Live";
   setStatus(elapsed ? `${label} · ${elapsed} ms` : label, (replay ? "Replayed. " : "") + result, "live");
   if (elapsed) timing.title = "Time from request to updated screen, before browser paint";
@@ -206,11 +266,22 @@ async function run(next, replay = false) {
   running = true;
   disableTools();
   const slow = setTimeout(() => {
-    if (lastFrame) setStatus("Running…", "Replaying the recording…");
+    if (lastFrame && !pending.some(([op]) => op === "eventually")) {
+      setStatus("Running…", "Replaying the recording…");
+    }
   }, 200);
   while (!watch || revision) {
     const attempt = pending;
     const requested = revision;
+    const waits = attempt.filter(([op]) => op === "eventually");
+    if (waits.length) {
+      $("#inspect").inert = true;
+      $("#wait").textContent = "Waiting…";
+      if (!isEntry(attempt.at(-1)[0])) $("#screen").inert = true;
+      const [, text, ms] = waits[0];
+      setStatus("Replaying…", waits.length === 1 ?
+        `Waiting for ${JSON.stringify(text)} (up to ${ms} ms).` : `Replaying ${waits.length} text waits…`);
+    }
     try {
       const start = performance.now();
       const headers = {"Content-Type": "application/json"};
@@ -226,13 +297,7 @@ async function run(next, replay = false) {
         building();
         break;
       }
-      if (frame.buildError) {
-        pending = steps;
-        unavailable("Build failed", frame.buildError, "Fix the Swift error and save to replay.");
-        break;
-      }
-      if (!response.ok && !(watch && frame.failed)) throw new Error(frame.error);
-      lastFrame = frame;
+      if (!response.ok && response.status !== 422) throw new Error(frame.error);
       steps = attempt;
       if (watch) {
         try {
@@ -241,6 +306,18 @@ async function run(next, replay = false) {
           $("#storage").hidden = false;
         }
       }
+      if (frame.buildError) {
+        pending = steps;
+        unavailable("Build failed", frame.buildError, "Fix the Swift error and save to replay.");
+        break;
+      }
+      if (frame.error && !frame.failed) {
+        pending = steps;
+        unavailable("Replay failed", frame.error, `${frame.error} Undo a step or try Replay.`);
+        break;
+      }
+      lastFrame = frame;
+      if (frame.failed) pending = steps;
       if (pending !== attempt) continue;
       show(frame, Math.round(performance.now() - start), replay && steps === next);
     } catch (error) {
@@ -248,7 +325,7 @@ async function run(next, replay = false) {
       pending = steps;
       if (lastFrame) {
         draw(lastFrame);
-        displaySteps(lastFrame.failed);
+        displaySteps(lastFrame);
         setStatus("Failed", error.message + " Try Replay or reset the test.", "error");
       } else {
         unavailable("Replay failed", error.message, "Check the source and try Replay.");
@@ -263,7 +340,7 @@ async function run(next, replay = false) {
 
 function building() {
   revision = null;
-  if (lastFrame?.failed) displaySteps();
+  if (lastFrame?.failed || steps.some(([op]) => op === "eventually")) displaySteps();
   lastFrame = null;
   $("#screen").inert = $("#inspect").inert = true;
   setStatus("Building…", "Checking the saved source…");
@@ -300,7 +377,9 @@ async function start() {
       clearTimeout(timer);
       if (!data.startsWith(watch + ":")) {
         events.close();
+        revision = null;
         unavailable("Preview restarted", "Reload to open the new session.", "Export your steps before reloading.");
+        disableTools();
         return;
       }
       building();
