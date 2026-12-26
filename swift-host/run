@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Compile trusted Swift sources and check a fresh app process per scenario."""
+
+import argparse
+import concurrent.futures
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from render import render
+
+HERE = Path(__file__).resolve().parent
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "value": 3}
+
+
+def scenarios(pairs):
+    suite = {}
+    for name, steps in pairs:
+        if not name.strip() or name in suite:
+            raise ValueError(f"Missing or duplicate scenario name: {name!r}")
+        if not isinstance(steps, list) or not steps:
+            raise ValueError(f"{name}: expected a list of steps")
+        for i, step in enumerate(steps, 1):
+            if (
+                not isinstance(step, list)
+                or not step
+                or not all(isinstance(s, str) for s in step)
+                or ARITY.get(step[0]) != len(step)
+            ):
+                raise ValueError(f"{name} step {i}: invalid operation or arguments: {step!r}")
+        if not any(s[0] in ("expect", "value") for s in steps):
+            raise ValueError(f"{name}: include an expect or value assertion")
+        suite[name] = steps
+    return suite
+
+
+def compile_swift(command):
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    if result.returncode:
+        raise ValueError(f"swiftc exited {result.returncode}\n{result.stdout}")
+    if result.stdout:
+        print(result.stdout, file=sys.stderr)
+
+
+def build(args):
+    compiler = shutil.which("swiftc")
+    if not compiler:
+        raise ValueError("Install Swift for Linux and put swiftc on PATH")
+    if not args.sources:
+        raise ValueError("Provide one or more Swift source files")
+    if args.view and not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
+        raise ValueError("--view requires a type name, e.g. ContentView")
+    sources = [p.resolve(strict=True) for p in args.sources]
+    module = [HERE / "Views.swift", HERE / "Host.swift"]
+    flags = [compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library"]
+    version = subprocess.check_output([compiler, "--version"], text=True)
+    cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def key():
+        files = [(str(p), hashlib.sha256(p.read_bytes()).hexdigest()) for p in module + sources]
+        return hashlib.sha256(json.dumps([flags, version, args.view, files]).encode()).hexdigest()
+
+    with (cache / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        target = cache / key()
+        if (target / "app").is_file():
+            return target / "app", "hit"
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            tmp = Path(temp)
+            compile_swift(
+                flags
+                + [
+                    "-module-name",
+                    "SwiftUI",
+                    "-emit-object",
+                    "-emit-module",
+                    "-emit-module-path",
+                    tmp / "SwiftUI.swiftmodule",
+                    *module,
+                    "-o",
+                    tmp / "SwiftUI.o",
+                ]
+            )
+            inputs = sources.copy()
+            if args.view:
+                entry = tmp / "HostEntry.swift"
+                entry.write_text(
+                    "import SwiftUI\n@main struct HostEntry: App {\n"
+                    "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
+                )
+                inputs.append(entry)
+            compile_swift(flags + ["-I", tmp, tmp / "SwiftUI.o", *inputs, "-o", tmp / "app"])
+            if target != cache / key():
+                raise ValueError("Source changed during compilation; rerun")
+            tmp.rename(target)
+        return target / "app", "built"
+
+
+def scenario(app, output, index, name, steps, timeout):
+    directory = output / f"{index:04d}"
+    directory.mkdir()
+    result = {"name": name, "directory": directory.name, "steps": steps, "ok": False}
+    env = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory))
+    with (
+        (directory / "app.log").open("wb") as log,
+        subprocess.Popen(
+            [app],
+            cwd=directory,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+        ) as process,
+    ):
+        result["pid"] = process.pid
+        try:
+            process.communicate(json.dumps(steps).encode(), timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            return dict(result, error=f"Timed out after {timeout}s")
+        if process.returncode:
+            return dict(result, error=f"App exited {process.returncode}; see app.log")
+    path = directory / "trace.json"
+    if not path.is_file():
+        return dict(result, error="App did not run the Swift host; check @main or use --view")
+    trace = json.loads(path.read_text())
+    result["completed"] = trace["completed"]
+    result["frames"] = []
+    for frame in trace["frames"]:
+        svg = f"{frame['step']:03d}.svg"
+        (directory / svg).write_text(render(frame["tree"]))
+        result["frames"].append(svg)
+    if "failure" in trace:
+        return dict(result, error=trace["failure"], failed_step=trace["completed"] + 1)
+    if trace["completed"] != len(steps) or not result["frames"]:
+        return dict(result, error="Incomplete trace")
+    return dict(result, ok=True)
+
+
+def prepare(path, app, args):
+    invocation = shlex.join(
+        [
+            str(HERE / "run"),
+            "--binary",
+            str(app),
+            "--checks",
+            str(args.checks.resolve()),
+            "--timeout",
+            str(args.timeout),
+        ]
+    )
+    with path.open("x") as wrapper:
+        wrapper.write(f'#!/bin/sh\nexec {invocation} --output "${{VPHONE_ARTIFACTS:?}}/swift-host"\n')
+    path.chmod(0o700)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sources", type=Path, nargs="*")
+    parser.add_argument("--view", help="Root View type for sources without an @main App")
+    parser.add_argument("--checks", type=Path, required=True)
+    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
+    parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
+    dest = parser.add_mutually_exclusive_group(required=True)
+    dest.add_argument("--output", type=Path, help="New directory for report, traces and SVGs")
+    dest.add_argument("--prepare", type=Path, help="Write an executable wrapper for vphone test")
+    args = parser.parse_args()
+    start = time.monotonic()
+    suite = json.loads(args.checks.read_text(), object_pairs_hook=scenarios)
+    if not isinstance(suite, dict) or not suite:
+        raise ValueError("Expected a nonempty JSON object of named scenarios")
+    if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) <= 10000 or args.timeout <= 0:
+        raise ValueError("Use 1–64 jobs, 1–10000 total scenarios and a positive timeout")
+    if args.binary:
+        app, build_state = args.binary.resolve(strict=True), "prepared"
+    else:
+        app, build_state = build(args)
+    report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
+    if args.prepare:
+        if args.jobs != 1 or args.repeat != 1:
+            raise ValueError("Use vphone test --parallel for prepared apps")
+        prepare(args.prepare, app, args)
+        print(json.dumps(dict(report, ok=True, prepared=str(args.prepare))))
+        return 0
+    output = args.output.resolve()
+    output.mkdir(parents=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futures = [
+            pool.submit(scenario, app, output, i, name, steps, args.timeout)
+            for i, (name, steps) in enumerate(list(suite.items()) * args.repeat, 1)
+        ]
+        results = [future.result() for future in futures]
+    failed = sum(not result["ok"] for result in results)
+    report.update(
+        ok=not failed,
+        failed=failed,
+        scenarios=len(results),
+        jobs=args.jobs,
+        elapsed_ms=round((time.monotonic() - start) * 1000),
+        output=str(output),
+    )
+    (output / "report.json").write_text(json.dumps(dict(report, results=results), indent=2) + "\n")
+    if failed:
+        report["first_failure"] = next(result for result in results if not result["ok"])
+    print(json.dumps(report))
+    return int(bool(failed))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(json.dumps({"ok": False, "error": str(error)}))
+        sys.exit(2)

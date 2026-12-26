@@ -1,0 +1,28 @@
+{
+  "delivery": [
+    ["expect", "$24"],
+    ["tap", "more"],
+    ["expect", "$48"],
+    ["tap", "delivery"],
+    ["value", "delivery", "on"],
+    ["expect", "$54"],
+    ["enter", "First name", "Mara"],
+    ["tap", "Place order"],
+    ["expect", "For Mara"],
+    ["expect", "Delivery · 2–5 pm"],
+    ["expect", "2 garden boxes"],
+    ["expect", "$54"],
+    ["absent", "Place order"]
+  ],
+  "pickup-and-reset": [
+    ["expect", "$24"],
+    ["enter", "First name", "Lee"],
+    ["tap", "Place order"],
+    ["expect", "For Lee"],
+    ["expect", "Pickup · 9 am–noon"],
+    ["tap", "New order"],
+    ["value", "First name", ""],
+    ["value", "delivery", "off"],
+    ["absent", "For Lee"]
+  ]
+}
