@@ -66,6 +66,40 @@ def machine(argv):
     return args
 
 
+def memory_budget(root, membership):
+    """Respect cgroup v2 limits on this process and its ancestors, including a container root."""
+    available = snap.available_memory()
+    path = next((line[3:] for line in membership.splitlines() if line.startswith("0::")), "/")
+    group = root / os.path.normpath(path).lstrip("/")
+    while group.is_relative_to(root):
+        if (group / "memory.max").is_file():
+            limit = (group / "memory.max").read_text().strip()
+            if limit.isdecimal():
+                current = int((group / "memory.current").read_text())
+                stats = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+                available = min(available, int(limit) - current + int(stats.get("inactive_file", 0)))
+        group = group.parent
+    return available
+
+
+def cache_mib(memory, available, parallel):
+    per_phone = available // parallel
+    spare = (per_phone - memory) >> 20
+    if not memory or spare <= 0:
+        raise GuestError("requested guest RAM alone exceeds available RAM; reduce --parallel or use a smaller save")
+    override = os.getenv("TB_SIZE")
+    if override:
+        if not override.isdecimal() or not 0 < int(override) < spare:
+            raise GuestError("TB_SIZE must be positive and fit alongside the guest RAM for every phone")
+        return int(override)
+    cache = 8192 if per_phone >= 60 << 30 else 4096 if per_phone >= 30 << 30 else 2048
+    while 2 * cache > spare:
+        cache //= 2
+    if cache < 64:
+        raise GuestError("insufficient room for TCG and graphics; reduce --parallel or use a smaller save")
+    return cache
+
+
 def prepare(args, how):
     argv = how["argv"]
     hardware = machine(argv)
@@ -83,15 +117,8 @@ def prepare(args, how):
         if not icd:
             raise GuestError("install mesa-vulkan-drivers (lavapipe) or set VK_DRIVER_FILES")
         os.environ["VK_DRIVER_FILES"] = str(icd)
-    available = snap.available_memory()
-    cgroup = Path("/sys/fs/cgroup")
-    if (cgroup / "memory.max").is_file():
-        limit = (cgroup / "memory.max").read_text().strip()
-        if limit.isdecimal():
-            available = min(available, int(limit) - int((cgroup / "memory.current").read_text()))
-    memory = snap.memory_of(argv)
-    if not memory or args.parallel * memory >= available:
-        raise GuestError("requested guest RAM alone exceeds available RAM; reduce --parallel or use a smaller save")
+    available = memory_budget(Path("/sys/fs/cgroup"), Path("/proc/self/cgroup").read_text())
+    args.cache = cache_mib(snap.memory_of(argv), available, args.parallel)
 
 
 def overlay(save, files, vm):
@@ -197,6 +224,7 @@ def deadline(signum, frame):
 def phone(args, how, files, vm, out, result, start):
     cid = os.getpid() + 3
     result["cid"] = cid
+    result["tb_size_mib"] = args.cache
     overlay(args.golden, files, vm)
     argv = how["argv"]
     for key in ("LOG", "GDB", "TRACE", "DFLAGS"):
@@ -206,7 +234,8 @@ def phone(args, how, files, vm, out, result, start):
         if key in how["env"]:
             os.environ[key] = how["env"][key]
     os.environ.update(MEM=argv[argv.index("-m") + 1], SMP=argv[argv.index("-smp") + 1].split(",")[0],
-                      ACCEL="tcg", WINDOW="0", GFX="1", VSOCK="uds", VSOCK_DIR=str(vm), CID=str(cid),
+                      ACCEL="tcg", TB_SIZE=str(args.cache), WINDOW="0", GFX="1",
+                      VSOCK="uds", VSOCK_DIR=str(vm), CID=str(cid),
                       REIMS_VGPU_CENSUS_DIR=str(out / "census"), LP_NUM_THREADS=os.getenv("LP_NUM_THREADS", "1"),
                       VPHONE_VM=str(vm), VPHONE_CID=str(cid), PATH=str(ROOT) + os.pathsep + os.environ["PATH"])
     with (out / "serial.log").open("wb") as log:

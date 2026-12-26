@@ -97,6 +97,10 @@ The save contains device identity, files and memory in clear text.
 | `saves/ready/SEPStorage` | 512 KiB if present |
 
 No live disk, restore tree, IPSW or SDK belongs in that copy.
+`vphone clone` skips saves. `vphone resume` expects the original launch paths.
+The test runner reads the save directly and compares the new command with the saved one before loading state.
+It allows different paths, control sockets, guest CID, translation cache size and the read-only base with a writable overlay.
+It rejects hardware changes and existing overlay chains.
 
 ## Set up the runner
 
@@ -132,6 +136,10 @@ The GPU helpers share the worker's RAM through a sealed memfd, not `/dev/shm`.
 The compressed save streams into a new mapping per phone. Budget the saved `MEM` per phone plus room for
 the emulator, translation cache, lavapipe and host. `MEM` and `SMP` must match the save.
 To try a smaller configuration, save a phone that already runs with those settings.
+
+The runner divides available RAM across workers, respecting visible cgroup v2 limits.
+It caps the default TCG cache at half the space left after guest RAM and records `tb_size_mib`.
+Set `TB_SIZE` in MiB to override it. This check cannot predict how much memory your app or driver will use.
 
 The runner defaults to `LP_NUM_THREADS=1` and picks lavapipe unless you set `VK_DRIVER_FILES`.
 The container pins Mesa 26.0.8 with LLVM 21. Ubuntu 26.04 updates can select a different version.
