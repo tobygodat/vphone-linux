@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 extern int __real_main(int, char **);
+extern void swift_host_load_codecs(void);
 
 static void fail(const char *what) {
     perror(what);
@@ -46,6 +47,7 @@ static void prepare(int index, const char *steps, size_t size) {
 
 int __wrap_main(int argc, char **argv) {
     if (argc != 4 || strcmp(argv[1], "--swift-host-batch")) return __real_main(argc, argv);
+    swift_host_load_codecs();
     if (!__libc_single_threaded) return 75;
     int jobs = atoi(argv[2]);
     long timeout = atol(argv[3]);

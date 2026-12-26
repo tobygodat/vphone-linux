@@ -40,6 +40,12 @@ private struct Trace: Encodable {
     var failure: String?
 }
 
+@_cdecl("swift_host_load_codecs")
+func loadCodecs() {
+    _ = try? JSONDecoder().decode([[String]].self, from: Data("[[\"\"]]".utf8))
+    _ = try? JSONEncoder().encode(Trace(frames: [Frame(step: 0, tree: [Node(kind: "")])]))
+}
+
 extension Node {
     fileprivate func leaves(disabled parent: Bool = false) -> [Node] {
         let disabled = parent || self.disabled == true
