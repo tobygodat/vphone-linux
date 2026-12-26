@@ -86,12 +86,12 @@ def labels(tree):
     for node in tree:
         if not isinstance(node, dict):
             raise TypeError("Invalid node")
-        for key in ("padding", "gap", "radius"):
+        for key in ("padding", "gap", "radius", "shadowRadius"):
             number = node.get(key, 0)
             if type(number) not in (int, float) or not -100000 <= number <= 100000:
                 raise ValueError("Invalid layout")
         kind = node["kind"]
-        if kind in ("row", "column"):
+        if kind in ("row", "column", "overlay"):
             yield from labels(node["children"])
         elif kind in ("text", "button", "field", "toggle"):
             if not isinstance(node["title"], str) or not isinstance(node.get("value", ""), str):
