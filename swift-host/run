@@ -162,12 +162,14 @@ def capture(directory, result):
     path = directory / "trace.json"
     if not path.is_file():
         return dict(result, error="App did not run the Swift host; check @main or use --view")
-    trace = json.loads(path.read_text())
+    trace = json.loads(path.read_bytes())
     result["completed"] = trace["completed"]
     result["frames"] = []
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
-        (directory / svg).write_text(render(frame["tree"]))
+        data = render(frame["tree"]).encode()
+        with open(f"{directory}/{svg}", "wb") as file:
+            file.write(data)
         result["frames"].append(svg)
     if "failure" in trace:
         return dict(result, error=trace["failure"], failed_step=trace["completed"] + 1)
