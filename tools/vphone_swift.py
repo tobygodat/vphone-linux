@@ -39,6 +39,7 @@ def options(worker):
         epilog="""Examples:
   ./vphone swift --demo --docker
   ./vphone swift --demo --docker --pack runs/market.tar.xz
+  ./vphone swift Store.xcodeproj --checks checkout.json
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
   ./vphone swift Notes.swift --view Notes --checks notes.json --output runs/notes
 
@@ -46,7 +47,8 @@ By default, use swiftc on PATH and download nothing. Each scenario runs in
 a fresh process. See swift-host/README.md for the synchronous SwiftUI subset
 and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host error.""",
     )
-    parser.add_argument("sources", nargs="*", type=Path, metavar="FILE.swift", help="one or more Swift files")
+    parser.add_argument("sources", nargs="*", type=Path, metavar="SOURCE",
+                        help="Swift files or one local .xcodeproj (app sources only, not an Xcode build)")
     parser.add_argument("--checks", type=Path, metavar="JSON", help="named scenarios exported for swift-host")
     parser.add_argument("--view", help="root View type for sources without an @main App")
     parser.add_argument("--demo", action="store_true", help="use the Market app and its two scenarios")
@@ -63,9 +65,7 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         args.sources = [HOST / "examples/Market.swift"]
         args.checks = HOST / "examples/market.json"
     elif not args.sources or not args.checks:
-        parser.error("pass FILE.swift [FILE.swift ...] --checks JSON, or --demo")
-    if any(path.suffix != ".swift" for path in args.sources):
-        parser.error("expected Swift source files, not a project directory or IPA")
+        parser.error("pass Swift files or an .xcodeproj with --checks JSON, or --demo")
     return args
 
 
@@ -113,13 +113,16 @@ def host_command(args, output):
     return command
 
 
-def invoke(command):
+def invoke(command, project):
     if command[0] == "docker":
         print("Docker: pinned Swift 6.2.3 (1.23 GB download if missing)", file=sys.stderr)
     process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
     if not process.stdout or process.returncode not in (0, 1, 2):
         raise ValueError(f"{command[0]} exited {process.returncode} without a Swift host result")
-    return process.returncode, json.loads(process.stdout)
+    summary = json.loads(process.stdout)
+    if project:
+        summary["project"] = project
+    return process.returncode, summary
 
 
 def pack(args):
@@ -133,7 +136,7 @@ def pack(args):
     with tempfile.TemporaryDirectory(dir=args.pack.parent.resolve()) as tmp:
         archive = Path(tmp) / "bundle.tar.xz"
         command = host_command(args, Path(tmp))
-        status, summary = invoke([*command, "--portable", "--prepare", archive])
+        status, summary = invoke([*command, "--portable", "--prepare", archive], args.project)
         if not status:
             archive.chmod(0o600)
             os.link(archive, args.pack)
@@ -154,12 +157,14 @@ def run(args, worker):
         "--jobs", str(2 if args.parallel is None else args.parallel),
         "--repeat", str(1 if args.repeat is None else args.repeat),
         "--timeout", str(10 if args.timeout is None else args.timeout),
-    ])
+    ], args.project)
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return status, summary
 
 
 def show(summary):
+    if project := summary.get("project"):
+        print(f"Target {project['target']!r}: {len(project['sources'])} Swift files only (not an Xcode build)")
     if "error" in summary:
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
         return
@@ -185,7 +190,14 @@ def show(summary):
 
 def main(worker=None):
     args = options(worker)
+    args.project = None
     try:
+        if not worker and any(path.suffix != ".swift" for path in args.sources):
+            if len(args.sources) != 1 or args.sources[0].suffix != ".xcodeproj" or args.view is not None:
+                raise ValueError("pass only Swift files or one .xcodeproj without --view")
+            from xcode_sources import resolve
+
+            args.sources, args.project = resolve(args.sources[0])
         status, summary = pack(args) if args.pack else run(args, worker)
     except (OSError, ValueError) as error:
         status, summary = 2, {"ok": False, "error": str(error)}

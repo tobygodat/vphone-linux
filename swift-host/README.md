@@ -46,7 +46,9 @@ Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per r
 
 ## Check your own code
 
-Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGroup { MyView() }`, or omit the app and pass `--view MyView`. The root must be a custom view with a zero-argument initializer for `--view`. No source rewriting, package resolution, or Xcode project loading takes place.
+Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGroup { MyView() }`, or omit the app and pass `--view MyView`. The root must be a custom view with a zero-argument initializer for `--view`.
+
+To select files from a [single-app Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project), use `./vphone swift App.xcodeproj --checks checks.json`. Only the CLI reads project metadata. The host runs Swift source without rewriting files, resolving packages, or invoking Xcode.
 
 Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, or `eventually` assertion.
 

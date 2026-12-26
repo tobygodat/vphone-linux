@@ -101,6 +101,36 @@ For example, save this as `checkout.json` and pass it in place of `market.json`:
 {"delivery":[["tap","more"],["tap","delivery"],["value","delivery","on"],["expect","$54"]]}
 ```
 
+### Run checks from an Xcode app project
+
+Pass one trusted local `.xcodeproj` instead of a file list. Keep your usual `--checks` file.
+
+```sh
+./vphone swift "My Store.xcodeproj" --checks checkout.json --json
+```
+
+Check `project.target` and `project.sources` in the JSON result.
+The paths are relative to the directory that contains the project.
+You can also use `--docker` or `--pack`. The CLI resolves the files locally before either step.
+
+This runs **Swift source on Linux**, not an Xcode build.
+The CLI reads `project.pbxproj` without changing it. It does not apply Xcode build settings,
+load resources, run scripts or plugins from the project, or build the test targets.
+The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
+
+The project must have one app target. Separate unit and UI test targets are fine.
+The app must use group-relative paths inside the project directory and one of these layouts:
+
+- **Explicit sources:** The Sources phase lists Swift files without per-file settings or platform filters.
+- **Synchronized folder:** The app owns one folder and its Sources phase is empty.
+  The CLI includes nested Swift files, skips asset catalogs, and honors the app's file exclusions (`membershipExceptions`).
+  It rejects overlapping folders, other packages, custom file types, and other exception sets.
+  It accepts only [known resource extensions](../tools/xcode_sources.py) alongside Swift files.
+
+Mixed layouts, symlinks in source paths, configuration-based file filters, `.xcconfig` files,
+package or target dependencies, linked frameworks, and custom build phases return exit `2`.
+For a standalone view from an unsupported project, pass its Swift files with `--view` instead.
+
 ### Read the evidence
 
 `--output` must be a new directory. The default is `runs/swift-<timestamp>`.

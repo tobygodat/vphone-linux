@@ -1,0 +1,54 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    objectVersion = 77;
+    objects = {
+        project = {
+            isa = PBXProject;
+            mainGroup = main;
+            targets = (tests, app,);
+            buildConfigurationList = configs;
+        };
+        main = {isa = PBXGroup; children = (book, specs); sourceTree = "<group>"; };
+        book = {
+            isa = PBXFileSystemSynchronizedRootGroup;
+            exceptions = (skip,);
+            path = "Lap Book";
+            sourceTree = "<group>";
+        };
+        skip = {
+            isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+            membershipExceptions = ("Views/Old Timer.swift",);
+            target = app;
+        };
+        specs = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+        app /* Comments aren't paths: Bad.swift */ = {
+            isa = PBXNativeTarget;
+            name = "Lap Book";
+            productType = "com.apple.product-type.application";
+            fileSystemSynchronizedGroups = (book,);
+            buildConfigurationList = configs;
+            dependencies = ();
+            buildRules = ();
+            buildPhases = (sources, frameworks, resources);
+        };
+        tests = {
+            isa = PBXNativeTarget;
+            name = Tests;
+            productType = "com.apple.product-type.bundle.unit-test";
+            fileSystemSynchronizedGroups = (specs,);
+            dependencies = (dependency,);
+        };
+        dependency = {isa = PBXTargetDependency; target = app; };
+        sources = {isa = PBXSourcesBuildPhase; files = (); };
+        frameworks = {isa = PBXFrameworksBuildPhase; files = (); };
+        resources = {isa = PBXResourcesBuildPhase; files = (); };
+        configs = {isa = XCConfigurationList; buildConfigurations = (debug,); };
+        debug = {
+            isa = XCBuildConfiguration;
+            name = Debug;
+            buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; WEBSITE = "https://example.org/a/*b*/"; };
+        };
+    };
+    rootObject = project;
+}

@@ -1,0 +1,155 @@
+"""Exercise Xcode target membership through the Linux Swift CLI."""
+
+import csv
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests/fixtures/SwiftProject"
+BUNDLE = "Lap Book.xcodeproj"
+METADATA = Path(BUNDLE) / "project.pbxproj"
+SYNC = (FIXTURE / METADATA).read_text()
+EXPLICIT = SYNC[:SYNC.index("        book =")] + """
+        book = {isa = PBXGroup; path = "Lap Book"; children = (views, entry); sourceTree = "<group>"; };
+        views = {isa = PBXGroup; path = Views; children = (screen, old); sourceTree = "<group>"; };
+        screen = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Lap Count.swift"; sourceTree = "<group>"; };
+        old = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Old Timer.swift"; sourceTree = "<group>"; };
+        entry = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LapBook.swift; sourceTree = "<group>"; };
+        a = {isa = PBXBuildFile; fileRef = entry; };
+        b = {isa = PBXBuildFile; fileRef = screen; };
+""" + SYNC[SYNC.index("        specs ="):].replace("fileSystemSynchronizedGroups = (book,);", "").replace(
+    "PBXSourcesBuildPhase; files = ()", "PBXSourcesBuildPhase; files = (b, a)"
+)
+TOOLCHAIN = ["--docker"] if os.getenv("VPHONE_TEST_SWIFT_DOCKER") == "1" else []
+
+
+class SwiftProject(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.root = shutil.copytree(FIXTURE, self.work / "local, project")
+        self.cli = ROOT / "vphone"
+        self.env = dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache"))
+
+    def invoke(self, *flags, status=2):
+        result = subprocess.run([self.cli, "swift", BUNDLE, *flags, "--checks", "checks.json", "--json"],
+                                env=self.env, cwd=self.root, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    def test_both_shapes_in_linux_archive(self):
+        archive = self.work / "runner.tar.gz"
+        subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
+        subprocess.run(["tar", "xf", archive], cwd=self.work, check=True)
+        self.cli = self.work / "vphone"
+        assets = self.root / "Lap Book/Assets.xcassets"
+        assets.mkdir()
+        (assets / "NotCode.swift").write_text('#error("Asset")')
+        traces = []
+        names = ["Lap Book/LapBook.swift", "Lap Book/Views/Lap Count.swift"]
+        for text in (SYNC, EXPLICIT):
+            (self.root / METADATA).write_text(text)
+            summary = self.invoke(*TOOLCHAIN, status=0)
+            self.assertEqual(summary["project"]["target"], "Lap Book")
+            self.assertCountEqual(summary["project"]["sources"], names)
+            host = Path(summary["output"])
+            self.assertEqual(summary, json.loads((host.parent / "summary.json").read_bytes()))
+            traces.append(json.loads((host / "0001/trace.json").read_bytes()))
+            self.assertEqual((self.root / METADATA).read_text(), text)
+        self.assertEqual(*traces)
+        self.assertEqual(traces[0]["completed"], 3)
+        (self.root / names[1]).write_text((self.root / names[1]).read_text().replace("+= 1", "+= 2"))
+        failed = self.invoke(*TOOLCHAIN, status=1)["first_failure"]
+        self.assertEqual(failed["failed_step"], 3)
+        self.assertIn("Laps: 2", failed["error"])
+
+    def test_docker_receives_only_the_selected_app_files(self):
+        docker = self.work / "docker"
+        docker.write_text('#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps({"args": sys.argv}))\nsys.exit(2)\n')
+        docker.chmod(0o700)
+        self.env["PATH"] = f"{self.work}:{self.env['PATH']}"
+        for text in (SYNC, EXPLICIT):
+            (self.root / METADATA).write_text(text)
+            for flags in ([], ["--pack", "worker.tar.xz"]):
+                result = self.invoke("--docker", *flags)
+                args = result["args"]
+                mounts = [next(csv.reader([a])) for a in args if a.startswith("type=bind,")]
+                inputs = [m[1] for m in mounts if m[1].startswith(f"src={self.root}/") and "readonly" in m]
+                names = ["Lap Book/LapBook.swift", "Lap Book/Views/Lap Count.swift"]
+                self.assertCountEqual(inputs, [f"src={self.root / name}" for name in [*names, "checks.json"]])
+                self.assertCountEqual(result["project"]["sources"], names)
+                self.assertEqual("--portable" in args, bool(flags))
+
+    def test_invalid_membership_never_runs(self):
+        for source, old, new, diagnostic in [
+            (SYNC, "bundle.unit-test", "application", "one app"),
+            (SYNC, "app /*", "app = {}; app /*", "duplicate"),
+            (SYNC, "rootObject = project;", "rootObject = missing;", "missing"),
+            (SYNC, "target = app;", "target = tests;", "exception"),
+            (SYNC, '"Views/Old Timer.swift"', '"Views/Missing.swift"', "exception"),
+            (SYNC, "path = Tests", 'path = "Lap Book/Tests"', "overlap"),
+            (SYNC, "exceptions = (skip,);", "explicitFolders = (Views);", "explicitFolders"),
+            (SYNC, "PBXSourcesBuildPhase;", "PBXSourcesBuildPhase; buildActionMask = 0;", "buildActionMask"),
+            (SYNC, "(book,)", "(book, specs,)", "synchronized"),
+            (SYNC, "dependencies = ();", "dependencies = (dependency);", "dependencies"),
+            (SYNC, "buildRules = ();", "packageProductDependencies = (lib);", "packageProductDependencies"),
+            (SYNC, "PBXFrameworksBuildPhase; files = ()", "PBXFrameworksBuildPhase; files = (lib)", "framework"),
+            (SYNC, "isa = PBXResourcesBuildPhase;", 'isa = PBXShellScriptBuildPhase; shellScript = "touch ran\\n";', "PBXShellScript"),
+            (SYNC, "PRODUCT_NAME", '"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]"', "EXCLUDED"),
+            (SYNC, "name = Debug;", "baseConfigurationReference = cfg;", "baseConfiguration"),
+            (SYNC, 'path = "Lap Book"', 'path = "../escape"', "path"),
+            (SYNC, 'path = "Lap Book"', 'path = "/tmp"', "path"),
+            (SYNC, "PBXSourcesBuildPhase; files = ()", "PBXSourcesBuildPhase; files = (a)", "mixed"),
+            (EXPLICIT, "files = (b, a)", "files = (b, a, b)", "duplicate"),
+            (EXPLICIT, "fileRef = screen;", "fileRef = screen; platformFilter = ios;", "platformFilter"),
+            (EXPLICIT, "path = Views", 'path = "$(SRCROOT)"', "path"),
+            (EXPLICIT, "path = LapBook.swift", 'path = "../../Other.swift"', "path"),
+            (EXPLICIT, "fileRef = entry", "fileRef = absent", "absent"),
+            (EXPLICIT, "children = (views, entry)", "children = (views, entry, screen)", "parent"),
+            (EXPLICIT, "sourcecode.swift", "sourcecode.c.objc", "Swift"),
+            (EXPLICIT, "files = (b, a)", "files = ()", "no Swift"),
+        ]:
+            with self.subTest(change=new):
+                self.assertIn(old, source)
+                (self.root / METADATA).write_text(source.replace(old, new))
+                self.assertIn(diagnostic.lower(), self.invoke()["error"].lower())
+        self.assertFalse((self.root / "runs").exists())
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_unsupported_inputs(self):
+        for more in ([BUNDLE], ["Another.swift"], ["--view", "LapCount"]):
+            self.assertIn("one .xcodeproj", self.invoke(*more)["error"])
+        for name in ("Package.swift", "Extra.swift\n.swift", "Helper.m"):
+            path = self.root / "Lap Book" / name
+            path.touch()
+            self.assertFalse(self.invoke()["ok"])
+            path.unlink()
+        for malformed in (SYNC[:-3], SYNC + "/*", SYNC.replace("tests, app", "tests app")):
+            (self.root / METADATA).write_text(malformed)
+            self.assertIn("project.pbxproj", self.invoke()["error"])
+        self.assertFalse((self.root / "runs").exists())
+
+    def test_symlinks_and_duplicate_sources(self):
+        for name in ["Lap Book/LapBook.swift", "Lap Book/Views", "Lap Book", str(METADATA), BUNDLE]:
+            with self.subTest(name=name):
+                item = self.root / name
+                item.rename(self.work / "outside")
+                item.symlink_to(self.work / "outside")
+                self.assertIn("symlink", self.invoke()["error"])
+                item.unlink()
+                (self.work / "outside").rename(item)
+        folder = self.root / "Lap Book"
+        alias = folder / "Alias.swift"
+        alias.hardlink_to(folder / "LapBook.swift")
+        self.assertIn("duplicate", self.invoke()["error"])
+        alias.unlink()
+        (folder / "Views/LapBook.swift").touch()
+        self.assertIn("duplicate", self.invoke()["error"])
+        self.assertFalse((self.root / "runs").exists())
