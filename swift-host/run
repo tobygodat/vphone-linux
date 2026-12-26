@@ -86,13 +86,13 @@ def build(args, *, eventual=False, portable=False):
     batch = HERE / "Batch.c"
     plugin = HERE / "preview_macro.py"
     flags = [
-        compiler, "-swift-version", "6", "-O", "-parse-as-library",
+        compiler, "-swift-version", "6", "-parse-as-library",
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
     parallel = len(os.sched_getaffinity(0)) > 1
-    host_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
+    host_flags = ["-Osize", "-j", "2", "-no-emit-module-separately"] if parallel else ["-O", "-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
-    app_flags = ["-wmo", "-Xlinker", "--wrap=main"]
+    app_flags = ["-O", "-wmo", "-Xlinker", "--wrap=main"]
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
