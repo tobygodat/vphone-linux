@@ -84,7 +84,11 @@ def build(args, *, eventual=False):
     sources = [p.resolve(strict=True) for p in args.sources]
     module = [HERE / "Views.swift", HERE / "Host.swift"]
     batch = HERE / "Batch.c"
-    flags = [compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library"]
+    plugin = HERE / "preview_macro.py"
+    flags = [
+        compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library",
+        "-load-plugin-executable", f"{plugin}#VPhonePreviews",
+    ]
     host_flags = ["-D", "VPHONE_EVENTUALLY"] if eventual else []
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -95,7 +99,7 @@ def build(args, *, eventual=False):
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch], ["SwiftUI", host_flags], version)
+        host = key([*module, batch, plugin], ["SwiftUI", host_flags], version)
         return cache / host, cache / key(sources, [host, args.view], version)
 
     with (cache / "lock").open("a") as lock:
