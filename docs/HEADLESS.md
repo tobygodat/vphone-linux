@@ -1,5 +1,77 @@
 # Run headless checks
 
+## Check Swift views on Linux
+
+Use trusted Swift source and JSON interaction checks. This path tests a
+[synchronous SwiftUI-compatible subset](../swift-host/README.md#compatibility).
+It does not run iOS, load an IPA or reproduce Apple's rendering.
+
+### Run the demo
+
+From a plain Linux checkout with Bash, Python 3.10+ and local Docker access, run:
+
+```sh
+./vphone swift --demo --docker
+```
+
+Open `000.svg` and `008.svg` in the printed screens directory to compare the shop with the receipt.
+If you have `swiftc` on `PATH`, omit `--docker` in any example to run natively without a download.
+To move the command and examples without a checkout, use `tools/package-runner.sh --linux-only /tmp/runner.tar.gz`.
+
+### Replay your checks
+
+Pass your `.swift` files together and use `--checks` for the exported JSON file.
+Include one `@main App`, or name a zero-argument root view with `--view`.
+
+```sh
+./vphone swift swift-host/examples/Market.swift --checks swift-host/examples/market.json \
+  --docker --parallel 2 --repeat 64 --output runs/shop --json
+./vphone swift swift-host/examples/Notebook.swift --view Notebook \
+  --checks swift-host/examples/notes.json --docker
+```
+
+The Market command runs 128 scenarios, **two at a time**, from one build.
+Each scenario starts in a fresh process with its own directory, `HOME` and temporary files.
+The defaults are two workers, one run of each scenario and a ten-second timeout per scenario.
+Use `--parallel 1` to run serially.
+
+The [check format](../swift-host/README.md#check-your-own-code) is a JSON object of named step lists.
+Each step is an array of strings. `tap` and `enter` drive controls.
+`expect`, `absent` and `value` assert results. Each scenario needs at least one `expect` or `value`.
+For example, save this as `checkout.json` and pass it in place of `market.json`:
+
+```json
+{"delivery":[["tap","more"],["tap","delivery"],["value","delivery","on"],["expect","$54"]]}
+```
+
+### Read the evidence
+
+`--output` must be a new directory. The default is `runs/swift-<timestamp>`.
+`summary.json` contains the host summary, which `--json` also prints to stdout.
+Its `output` points to `swift-host/` inside the results directory.
+`swift-host/report.json` lists the results, steps and SVG names for each numbered directory.
+Each directory contains `app.log`, a `trace.json` tree and SVGs after startup and each action.
+Crashes and timeouts may leave only the log.
+
+Exit `0` means all scenarios passed. Exit `1` means a scenario failed.
+Exit `2` signals an input, build or host error.
+To see a real failure, change `delivery ? 6` to `delivery ? 9` in a copy of `Market.swift`.
+Run that file with the original `market.json` and a new output directory.
+Step 6 expects `$54`. The message and `0001/004.svg` show `$57`, and pickup still passes.
+
+### Toolchain and storage
+
+`vphone swift` invokes `swift-host/run` once per batch. It caches builds across runs.
+Native mode uses the [host cache](../swift-host/README.md#check-your-own-code) and your environment.
+Both modes run your code. **Use trusted files only and keep the results private.**
+
+`--docker` uses the digest-pinned `swift:6.2.3-jammy` image. On x86-64, the first pull
+transfers 1.23 GB and used 5.24 GB on disk with Docker 29's containerd image store.
+Docker runs the whole batch without networking, as your numeric user and group.
+It mounts `swift-host/` and external input files read-only, plus the new output directory
+and a writable build cache at `$XDG_CACHE_HOME/vphone-swift-docker` (default `~/.cache/vphone-swift-docker`).
+The host time in the summary excludes the image pull and container startup.
+
 ## Try the Linux demo without a phone
 
 Run these commands with Bash and Python 3.10+ on Linux. This synthetic example tests a bill splitter, **not iOS**.
