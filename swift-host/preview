@@ -233,17 +233,16 @@ class Preview(BaseHTTPRequestHandler):
         if not self.local():
             return self.reply(403, {"error": "Use the printed loopback URL."})
         if self.path == "/initial":
+            if not self.same_origin():
+                return self.reply(403, {"error": "Only same-origin requests are allowed."})
             if self.server.watch:
-                if not self.same_origin():
-                    return self.reply(403, {"error": "Only same-origin requests are allowed."})
                 return self.reply(200, dict(self.server.initial, revision=self.server.watch.revision()))
             return self.reply(200, self.server.initial)
         if self.path == "/changes" and self.server.watch:
             return self.changes(self.server.watch)
-        if self.path not in ASSETS:
+        if self.path not in self.server.assets:
             return self.reply(404, {"error": "Not found."})
-        name, mime = ASSETS[self.path]
-        self.reply(200, (HERE / "recorder" / name).read_bytes(), mime)
+        self.reply(200, *self.server.assets[self.path])
 
     def do_POST(self):
         if (
@@ -286,23 +285,37 @@ class Preview(BaseHTTPRequestHandler):
         self.reply(status, dict(result, name=self.server.name))
 
 
-def main():
+def serve(app):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sources", type=Path, nargs="*", help="Swift files (default: Market example)")
-    parser.add_argument("--view", help="Root view type for sources without an @main App")
-    parser.add_argument("--watch", action="store_true", help="Replay trusted, side-effect-free code on save")
-    parser.add_argument("--checks", type=Path, help="Start --watch with one exported recording")
+    if app is None:
+        parser.add_argument("sources", type=Path, nargs="*", help="Swift files (default: Market example)")
+        parser.add_argument("--view", help="Root view type for sources without an @main App")
+        parser.add_argument("--watch", action="store_true", help="Replay trusted, side-effect-free code on save")
+        parser.add_argument("--checks", type=Path, help="Start --watch with one exported recording")
+    else:
+        parser.set_defaults(watch=False)
     parser.add_argument("--port", type=int, default=0, help="Loopback port (default: choose a free port)")
     parser.add_argument("--timeout", type=int, default=5, help="Seconds per Swift replay")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535 or args.timeout <= 0:
         parser.error("Use a port from 0 to 65535 and a positive timeout.")
-    if not args.sources:
-        args.sources = [HERE / "examples" / "Market.swift"]
-    if args.checks and not args.watch:
-        parser.error("--checks requires --watch")
+    if app is None:
+        if not args.sources:
+            args.sources = [HERE / "examples" / "Market.swift"]
+        if args.checks and not args.watch:
+            parser.error("--checks requires --watch")
+        name = args.view or args.sources[0].name
+    else:
+        name = "Packed app"
+        if args.timeout > 86400:
+            parser.error("Use a timeout of 1 to 86400 seconds.")
+        if not app.is_file() or not os.access(app, os.X_OK):
+            parser.error("Missing or non-executable bundled app. Extract the complete archive again.")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Preview) as server:
-        server.name = args.view or args.sources[0].name
+        server.assets = {
+            url: ((HERE / "recorder" / file).read_bytes(), mime) for url, (file, mime) in ASSETS.items()
+        }
+        server.name = name
         server.host = f"127.0.0.1:{server.server_port}"
         server.deadline = args.timeout
         server.lock = threading.Lock()
@@ -317,7 +330,7 @@ def main():
             }
             print("Watch mode reruns your Swift code on every save and refresh.", file=sys.stderr)
         else:
-            server.app, _ = RUN["build"](args, eventual=True)
+            server.app = app if app is not None else RUN["build"](args, eventual=True)[0]
             server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
         server.daemon_threads = False
         print(f"http://{server.host}/", flush=True)
@@ -329,10 +342,14 @@ def main():
                 server.watch.stopped = True
 
 
-if __name__ == "__main__":
+def main(app=None):
     try:
-        main()
+        serve(app)
     except KeyboardInterrupt:
         pass
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()

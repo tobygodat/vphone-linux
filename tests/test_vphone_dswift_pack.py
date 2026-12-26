@@ -1,9 +1,11 @@
 """Build a real private recording, relocate it and compare with the source runner."""
 
 import hashlib
+import http.client
 import json
 import os
 import platform
+import select
 import shutil
 import subprocess
 import tempfile
@@ -49,7 +51,10 @@ class SwiftBundle(unittest.TestCase):
         (self.work / "vphone-check").rename(bundle)
         manifest = json.loads((bundle / "manifest.json").read_bytes())
         paths = {"app", "run", "README.txt", "LICENSE", "checks.json", "vphone_swift.py", "swift-host/run",
-                 "swift-host/render.py", "notices/Swift.txt", "notices/Foundation.txt", "notices/ICU.txt"}
+                 "swift-host/render.py", "notices/Swift.txt", "notices/Foundation.txt", "notices/ICU.txt",
+                 "preview", "replay", "swift-host/preview", "swift-host/replay", "swift-host/replay.html",
+                 "swift-host/recorder/index.html", "swift-host/recorder/preview.css",
+                 "swift-host/recorder/preview.js"}
         self.assertEqual(set(manifest["files_sha256"]), paths)
         files = {str(p.relative_to(bundle)) for p in bundle.rglob("*") if p.is_file()}
         self.assertEqual(files, paths | {"manifest.json"})
@@ -61,6 +66,73 @@ class SwiftBundle(unittest.TestCase):
         plugin = ROOT / "swift-host/preview_macro.py"
         self.assertEqual(manifest["inputs_sha256"]["host"][plugin.name], hashlib.sha256(plugin.read_bytes()).hexdigest())
         return bundle
+
+    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    def test_private_viewers(self):
+        archive = self.work / "runner.tar.gz"
+        subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
+        subprocess.run(["tar", "xf", archive], cwd=self.work, check=True)
+        builder = [self.work / "vphone", "swift", *DOCKER]
+        bundle = self.unpack(self.invoke(*builder, "--demo", "--pack", "live.tar.xz"))
+        (self.work / "python3").symlink_to(shutil.which("python3"))
+        env = {"PATH": str(self.work)}
+        preview = bundle / "preview"
+        for flags in (["--watch"], ["Other.swift"], ["--checks", "checks.json"], ["--binary", "app"],
+                      ["--timeout", "86401"]):
+            result = subprocess.run([preview, *flags], env=env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2, result.stderr)
+
+        server = subprocess.Popen([preview], env=env, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait, 10)
+        self.addCleanup(server.terminate)
+        self.assertTrue(select.select([server.stdout], [], [], 10)[0], "no preview URL")
+        url = server.stdout.readline().strip()
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/$")
+        origin = url.rstrip("/")
+
+        def request(path, status, steps=None, site=origin):
+            conn = http.client.HTTPConnection(origin.removeprefix("http://"), timeout=10)
+            self.addCleanup(conn.close)
+            headers = {"Origin": site, "Content-Type": "application/json"}
+            conn.request("GET" if steps is None else "POST", path,
+                         None if steps is None else json.dumps(steps), headers)
+            response = conn.getresponse()
+            self.assertEqual(response.status, status)
+            return response.read()
+
+        for path in ("/", "/preview.js", "/preview.css"):
+            self.assertTrue(request(path, 200))
+        for path in ("/changes", "/app", "/checks.json", "/../manifest.json"):
+            request(path, 404)
+        request("/initial", 403, site="null")
+        request("/frame", 403, [], site="null")
+        request("/frame", 400, {"sources": ["Other.swift"]})
+        request("/frame", 413, [["enter", "First name", "x" * 32768]])
+        self.assertIn(b"$24", request("/initial", 200))
+        steps = [["tap", "more"], ["enter", "First name", "Lee"], ["tap", "Place order"],
+                 ["expect", "For Lee"]]
+        self.assertIn(b"For Lee", request("/frame", 200, steps))
+        steps[-1] = ["expect", "For Mara"]
+        failure = json.loads(request("/frame", 422, steps))
+        self.assertEqual(failure["failed"], 4)
+        server.terminate()
+        server.wait(10)
+
+        checks = self.work / "other.json"
+        checks.write_text(json.dumps({"receipt": steps}))
+        result = self.invoke(bundle / "run", "--checks", checks, env=env, status=1)
+        host = Path(result["output"])
+        frame = host / "0001" / result["first_failure"]["frames"][-1]
+        self.assertEqual(frame.read_text(), failure["svg"])
+        (bundle / "app").unlink()
+        result = subprocess.run([preview], env=env, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"bundled app", result.stderr)
+        subprocess.run([bundle / "replay", host.parent], env=env, check=True)
+        page = host.parent / "replay.html"
+        self.assertEqual(page.stat().st_mode & 0o777, 0o600)
+        self.assertIn("For Mara", page.read_text())
 
     def compare(self, source, replay):
         dirs = [Path(s["output"]) for s in (source, replay)]

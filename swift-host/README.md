@@ -88,11 +88,13 @@ For a packed Market worker, replace the command in `Popen` with `["./vphone-chec
 
 ## Inspect a finished run offline
 
-Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. Run this command from the checkout, even if another machine ran the checks:
+Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. From a checkout, run:
 
 ```sh
 ./swift-host/replay runs/kit
 ```
+
+With a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker), use `./vphone-check/replay runs/kit` instead. No checkout is required.
 
 Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewhere, add `--output review.html`. Choose a new filename each time.
 
