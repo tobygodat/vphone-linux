@@ -149,6 +149,8 @@ function draw({svg, items, failed}) {
       control = next;
     }
     control.setAttribute("aria-label", title || target);
+    if (kind === "button" && value !== null) control.setAttribute("aria-description", value);
+    else control.removeAttribute("aria-description");
     control.disabled = disabled;
     position(control, label, kind, picture.viewBox.baseVal);
     if (field) {

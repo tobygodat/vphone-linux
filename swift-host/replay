@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Save a private, offline HTML replay of an existing Linux Swift run."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+
+from render import render
+
+MIB = 1024 * 1024
+ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3}
+CAPTURES = {"tap", "enter", "enterEnabled", "eventually"}
+
+
+@contextmanager
+def directory(name, parent=None):
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read(parent, name, limit, *, tail=False):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Expected a private regular file: {name}")
+        if tail:
+            file.seek(max(0, info.st_size - limit))
+        data = file.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError(f"{name} exceeds {limit} bytes")
+        return data
+
+
+def validate(result, index):
+    steps = result["steps"]
+    if (
+        result["directory"] != f"{index:04d}"
+        or not isinstance(result["name"], str)
+        or not result["name"].strip()
+        or not isinstance(result["ok"], bool)
+        or not isinstance(steps, list)
+        or not 1 <= len(steps) <= 4096
+    ):
+        raise ValueError(f"Invalid result {index} or too many steps")
+    for step in steps:
+        if (
+            not isinstance(step, list)
+            or not step
+            or not all(isinstance(x, str) for x in step)
+            or ARITY.get(step[0]) != len(step)
+        ):
+            raise ValueError(f"Invalid step in result {index}")
+    done = result.get("completed")
+    failed = result.get("failed_step")
+    if (
+        ("completed" in result and (type(done) is not int or not 0 <= done <= len(steps)))
+        or (result["ok"] and (done != len(steps) or "error" in result or failed is not None))
+        or (not result["ok"] and not isinstance(result.get("error"), str))
+        or (failed is not None and (type(failed) is not int or failed > len(steps) or done != failed - 1))
+    ):
+        raise ValueError(f"Inconsistent outcome for result {index}")
+
+
+def evidence(root, result):
+    try:
+        with directory(result["directory"], root) as worker:
+            if "completed" not in result:
+                return read(worker, "app.log", 4096, tail=True)
+            return read(worker, "trace.json", 2 * MIB)
+    except (OSError, ValueError):
+        return b""
+
+
+def labels(tree):
+    if not isinstance(tree, list):
+        raise TypeError("Invalid tree")
+    for node in tree:
+        if not isinstance(node, dict):
+            raise TypeError("Invalid node")
+        for key in ("padding", "gap", "radius"):
+            number = node.get(key, 0)
+            if type(number) not in (int, float) or not -100000 <= number <= 100000:
+                raise ValueError("Invalid layout")
+        kind = node["kind"]
+        if kind in ("row", "column"):
+            yield from labels(node["children"])
+        elif kind in ("text", "button", "field", "toggle"):
+            if not isinstance(node["title"], str) or not isinstance(node.get("value", ""), str):
+                raise ValueError("Invalid label")
+            if kind == "text":
+                yield node["title"]
+        elif kind not in ("spacer", "divider"):
+            raise ValueError("Unknown node")
+
+
+class Replay:
+    def __init__(self):
+        self.images = {}
+        self.cases = []
+        self.runs = []
+        self.seen = {}
+        self.remaining = 16 * MIB
+        self.input_left = 512 * MIB
+
+    def account(self, size):
+        self.remaining -= size
+        if self.remaining < 0:
+            raise ValueError("Replay exceeds 16 MiB. Use a smaller suite.")
+
+    def image(self, tree):
+        svg = render(tree).encode()
+        key = hashlib.sha256(svg).digest()
+        if key not in self.images:
+            data = base64.b64encode(svg).decode()
+            self.account(len(data) + 3)
+            self.images[key] = len(self.images), data
+        return self.images[key][0]
+
+    def frames(self, case, data):
+        trace = json.loads(data)
+        if (
+            type(trace["completed"]) is not int
+            or trace["completed"] != case["completed"]
+            or trace.get("failure") != case.get("error")
+        ):
+            raise ValueError("Trace and report disagree")
+        steps = case["steps"]
+        expected = [0] + [
+            i for i, step in enumerate(steps, 1) if i <= case["completed"] and step[0] in CAPTURES
+        ]
+        actual = [frame["step"] for frame in trace["frames"]]
+        failed = case.get("failed_step")
+        if failed and (
+            steps[failed - 1][0] == "eventually" or (steps[failed - 1][0] in CAPTURES and failed in actual)
+        ):
+            expected.append(failed)
+        if (
+            any(type(i) is not int for i in actual)
+            or actual != sorted(set(actual))
+            or set(actual) - set(expected)
+        ):
+            raise ValueError("Invalid frame sequence")
+        if actual != expected:
+            case["warning"] = "Incomplete trace. Only available screens are shown."
+        frames = []
+        for frame in trace["frames"]:
+            text = list(labels(frame["tree"]))
+            waited = frame.get("waited_ms")
+            if waited is not None and (type(waited) is not int or waited < 0):
+                raise ValueError("Invalid wait time")
+            frames.append({"step": frame["step"], "image": self.image(frame["tree"]), "wait": waited})
+        if (
+            failed
+            and actual
+            and actual[-1] == expected[-1]
+            and steps[failed - 1][0] in ("expect", "absent", "eventually")
+        ):
+            case["text"] = text
+        return frames
+
+    def add(self, root, result, index):
+        validate(result, index)
+        case = {
+            k: result[k] for k in ("name", "steps", "ok", "error", "completed", "failed_step") if k in result
+        }
+        data = evidence(root, result)
+        self.input_left -= len(data)
+        if self.input_left < 0:
+            raise ValueError("Evidence exceeds 512 MiB. Use a smaller suite.")
+        key = json.dumps(case), hashlib.sha256(data).digest()
+        if key not in self.seen:
+            if "completed" not in case:
+                case["log"] = data.decode(errors="replace")
+            else:
+                try:
+                    case["frames"] = self.frames(case, data)
+                except (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError):
+                    case["warning"] = "Missing or invalid trace. Only the worker report is available."
+            self.account(len(json.dumps(case).replace("<", "\\u003c")))
+            self.seen[key] = len(self.cases)
+            self.cases.append(case)
+        self.runs.append(self.seen[key])
+
+    def page(self, root):
+        report = json.loads(read(root, "report.json", 16 * MIB))
+        results = report["results"]
+        if (
+            not isinstance(results, list)
+            or not 1 <= len(results) <= 10000
+            or type(report["scenarios"]) is not int
+            or type(report["failed"]) is not int
+            or report["scenarios"] != len(results)
+        ):
+            raise ValueError("Invalid result count")
+        for index, result in enumerate(results, 1):
+            self.add(root, result, index)
+        failed = sum(not result["ok"] for result in results)
+        if report["failed"] != failed or report["ok"] is not (failed == 0):
+            raise ValueError("Inconsistent report totals")
+        payload = {
+            "runs": self.runs,
+            "cases": self.cases,
+            "images": [value for _, value in self.images.values()],
+            "failed": failed,
+        }
+        template = Path(__file__).with_suffix(".html").read_text()
+        script = template.split("<script>")[1].split("</script>")[0]
+        digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        page = template.replace("SCRIPT_HASH", digest).replace(
+            "REPORT_JSON", json.dumps(payload).replace("<", "\\u003c")
+        )
+        if len(page.encode()) > 16 * MIB:
+            raise ValueError("Replay exceeds 16 MiB. Use a smaller suite.")
+        return page
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "run", type=Path, help="output directory from vphone swift, a packed run or swift-host/run"
+    )
+    parser.add_argument("--output", type=Path, help="new HTML file (default: RUN/replay.html)")
+    args = parser.parse_args()
+    output = args.output or args.run / "replay.html"
+    try:
+        with directory(args.run) as root:
+            try:
+                os.stat("report.json", dir_fd=root, follow_symlinks=False)
+            except FileNotFoundError:
+                with directory("swift-host", root) as host:
+                    page = Replay().page(host)
+            else:
+                page = Replay().page(root)
+        with output.open("x", encoding="utf-8") as file:
+            file.write(page)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+        parser.error(f"Cannot save replay. Check the output path and report.json: {error}")
+    print(output)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    main()
