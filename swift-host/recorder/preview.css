@@ -58,10 +58,22 @@ header {
 }
 h1 { font-size: 1.875rem; line-height: 1.25; letter-spacing: -.035em; overflow-wrap: anywhere; }
 header p { grid-column: 1; }
+.layout {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 7px;
+  min-height: 44px;
+  font-size: .875rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+.layout input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 p, #timing { color: var(--muted); font-size: .875rem; }
 #timing {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -115,6 +127,16 @@ p, #timing { color: var(--muted); font-size: .875rem; }
 #controls input { opacity: 0; cursor: text; caret-color: var(--accent); }
 #controls input:focus { opacity: 1; background: #edf1ef; outline: 2px solid var(--accent); }
 #controls button:enabled:active { background: #14634a24; }
+main:has(#screen.phone) { grid-template-columns: minmax(0, 402px) minmax(0, 378px); }
+#screen.phone {
+  width: min(100%, max(320px, (100svh - 64px) * 402 / 874));
+  background: white;
+}
+#screen.phone, #screen.phone svg { border-radius: 12px; }
+.phone #controls button { padding: 0; }
+.phone #controls button:enabled:active { background: #0785f520; }
+.phone #controls input { padding: 0 4px; color: black; caret-color: #0785f5; }
+.phone #controls input:focus { background: white; outline-color: #0785f5; }
 #recorder { grid-row: 3; }
 nav { display: flex; gap: 24px; border-bottom: 1px solid var(--rule); }
 nav button {
@@ -232,6 +254,7 @@ pre { font: .8125rem/1.75 ui-monospace, monospace; padding: 16px 4px; }
       calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
   }
   header, #recorder, #screen { width: min(100%, 390px); }
+  #screen.phone { width: min(100%, 402px); }
   header { padding: 0 6px; margin-bottom: 16px; }
   h1 { font-size: 1.25rem; }
   #recorder { margin-top: 12px; padding: 0 4px; }
