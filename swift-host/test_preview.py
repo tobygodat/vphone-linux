@@ -18,6 +18,15 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 MARKET = HERE / "examples" / "Market.swift"
 NOTEBOOK = [HERE / "examples" / "Notebook.swift", "--view", "Notebook"]
+CHECKOUT = [
+    ["tap", "more"],
+    ["tap", "delivery"],
+    ["enter", "First name", "Mara"],
+    ["expect", "$54"],
+    ["value", "delivery", "on"],
+    ["tap", "Place order"],
+    ["expect", "For Mara"],
+]
 
 
 class PreviewTests(unittest.TestCase):
@@ -55,6 +64,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_private_routes(self):
         self.request(200, path="/")
+        self.request(404, path="/changes")
         self.request(404, path="/../Host.swift")
         self.request(403, path="/", Host="example.org")
         self.request(403, [], Host="example.org")
@@ -84,6 +94,137 @@ class PreviewTests(unittest.TestCase):
         self.assertIn("$54", json.loads(self.request(200, steps))["svg"])
         self.assertIn(b"Step 1", self.request(422, [["expect", "$54"]]))
         self.assertEqual(first, json.loads(self.request(200, [])))
+
+    def test_watch_requires_a_current_revision(self):
+        source = self.base / "Watch.swift"
+        source.write_text(MARKET.read_text())
+        self.origin = self.serve(source, "--watch")
+        self.request(403, path="/initial", Origin="https://example.org")
+        self.request(403, path="/changes", Accept="text/event-stream", **{"Sec-Fetch-Site": "cross-site"})
+        self.request(403, path="/changes", Accept="text/event-stream", Origin="https://example.org")
+        self.request(403, CHECKOUT, Origin="null")
+        self.request(400, {"sources": ["other.swift"]})
+        self.request(409, CHECKOUT)
+
+        def replay(status):
+            revision = json.loads(self.request(200, path="/initial"))["revision"]
+            return json.loads(self.request(status, CHECKOUT, **{"X-Revision": revision}))
+
+        self.assertIn("For Mara", replay(200)["svg"])
+        before = json.loads(self.request(200, path="/initial"))["revision"]
+        source.write_text(MARKET.read_text().replace("delivery ? 6", "delivery ? 9"))
+        self.request(409, CHECKOUT, **{"X-Revision": before})
+        result = replay(422)
+        self.assertEqual(result["failed"], 4)
+        self.assertIn("$57", result["svg"])
+        self.assertIn("$54", result["error"])
+        self.assertNotIn("For Mara", result["svg"])
+        source.unlink()
+        self.assertIn("buildError", replay(422))
+        source.symlink_to(MARKET)
+        self.assertIn("buildError", replay(422))
+        source.unlink()
+        source.write_text(MARKET.read_text())
+        self.assertIn("For Mara", replay(200)["svg"])
+
+    def test_watch_rejects_invalid_recordings(self):
+        checks = self.base / "invalid.json"
+        for data in [{}, {"a": CHECKOUT, "b": CHECKOUT}, {"a": [["tap", "more"]]}, {"a": CHECKOUT * 20}]:
+            checks.write_text(json.dumps(data))
+            result = subprocess.run(
+                [HERE / "preview", "--watch", "--checks", checks],
+                env=self.env,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b"Traceback", result.stderr)
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_watch_second_source_and_independent_tabs(self):
+        root = self.base / "Notebook.swift"
+        bar = self.base / "FilterBar.swift"
+        view, controls = NOTEBOOK[0].read_text().split("struct FilterBar")
+        root.write_text(view)
+        bar.write_text("import SwiftUI\nstruct FilterBar" + controls)
+        url = self.serve(root, bar, "--view", "Notebook", "--watch")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            context = browser.new_context()
+            left, right = context.new_page(), context.new_page()
+            left.goto(url)
+            right.goto(url)
+            left.get_by_role("textbox").fill("Saffron")
+            left.locator(".label").filter(has_text="Saffron crocus").click()
+            expect(left.locator("#message")).to_have_text("1 check passed.")
+            left.reload()
+            expect(left.locator("#message")).to_have_text("1 check passed.")
+            bar.write_text(bar.read_text().replace("Clear", "Clear filter"))
+            for page in (left, right):
+                expect(page.get_by_role("button", name="Clear filter")).to_be_visible()
+            expect(left.get_by_role("textbox")).to_have_value("Saffron")
+            expect(left.locator("#count")).to_have_text("2")
+            expect(right.get_by_role("textbox")).to_have_value("")
+            expect(right.locator("#count")).to_have_text("0")
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_recheck_on_save(self):
+        source = self.base / "Market.swift"
+        original = MARKET.read_text()
+        source.write_text(original)
+        changed = original.replace("delivery ? 6", "delivery ? 9")
+        checks = self.base / "checkout.json"
+        checks.write_text(json.dumps({"checkout": CHECKOUT}))
+        url = self.serve(source, "--watch", "--checks", checks)
+
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            page.goto(url)
+            message = page.locator("#message")
+            timing = page.locator("#timing")
+            picture = page.locator("#picture")
+            expect(message).to_have_text("3 checks passed.")
+            expect(picture).to_contain_text("For Mara")
+            saved = self.base / "replacement"
+            saved.write_text(changed)
+            saved.replace(source)
+            expect(timing).to_have_text("Step 4 failed")
+            expect(page.locator("li.failed")).to_contain_text("$54")
+            expect(page.locator("li.skipped")).to_have_count(3)
+            expect(picture).to_contain_text("$57")
+            expect(picture).not_to_contain_text("For Mara")
+            self.assertEqual(json.loads(page.locator("#json").text_content()), {"checkout": CHECKOUT})
+            source.write_text(original.replace("delivery ? 6", "delivery ? missingFee"))
+            expect(timing).to_have_text("Build failed")
+            expect(page.locator("#problem")).to_contain_text("Market.swift:")
+            expect(page.locator("#problem")).to_contain_text("missingFee")
+            expect(picture).to_be_empty()
+            expect(page.locator("#export")).to_be_enabled()
+            page.reload()
+            expect(timing).to_have_text("Build failed")
+            expect(page.locator("#count")).to_have_text("7")
+            source.write_text(changed.replace("delivery ? 9", "delivery ? 8"))
+            with page.expect_request("**/frame"):
+                source.write_text(changed.replace("delivery ? 9", "delivery ? 7"))
+            source.write_text(original)
+            expect(message).to_have_text("3 checks passed.")
+            expect(picture).to_contain_text("For Mara")
+            self.assertEqual(json.loads(page.locator("#json").text_content()), {"checkout": CHECKOUT})
+            source.write_text(changed)
+            expect(timing).to_have_text("Step 4 failed")
+            page.locator(".label").filter(has_text="$57").click()
+            expect(message).to_have_text("3 checks passed.")
+            page.reload()
+            expect(message).to_have_text("3 checks passed.")
+            expect(picture).to_contain_text("For Mara")
+            updated = CHECKOUT.copy()
+            updated[3] = ["expect", "$57"]
+            self.assertEqual(json.loads(page.locator("#json").text_content()), {"checkout": updated})
+            self.replay(page, "corrected", source)
+            browser.close()
 
     def replay(self, page, name, *sources, failed=False):
         path = self.base / f"{name}.json"

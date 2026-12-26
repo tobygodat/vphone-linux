@@ -2,14 +2,19 @@
 """Record checks against a trusted Swift view in a local browser."""
 
 import argparse
+import hashlib
+import itertools
 import json
 import os
 import runpy
+import secrets
+import select
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -79,12 +84,93 @@ def frame(app, steps, timeout):
         if not path.is_file():
             raise ValueError("No Swift trace. Check the app entry point or use --view.")
         trace = json.loads(path.read_text())
-    if "failure" in trace:
-        raise ValueError(f"Step {trace['completed'] + 1}: {trace['failure']}")
-    if trace["completed"] != len(steps) or not trace["frames"]:
+    if not trace["frames"] or ("failure" not in trace and trace["completed"] != len(steps)):
         raise ValueError("Incomplete Swift trace.")
+    if "failure" in trace and trace["completed"] >= len(steps):
+        raise ValueError(trace["failure"])
     tree = trace["frames"][-1]["tree"]
-    return {"items": list(leaves(tree)), "svg": render(tree)}
+    result = {"items": list(leaves(tree)), "svg": render(tree)}
+    if "failure" in trace:
+        failed = trace["completed"] + 1
+        result.update(failed=failed, error=f"Step {failed}: {trace['failure']}")
+    return result
+
+
+def stamp(path):
+    try:
+        info = path.lstat()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    except OSError as error:
+        return error.errno
+
+
+class Watch:
+    def __init__(self, args):
+        self.sources = [path.resolve(strict=True) for path in args.sources]
+        self.view = args.view
+        self.session = secrets.token_hex(16)
+        self.built = None
+        self.stopped = False
+
+    def revision(self):
+        stamps = [stamp(path) for path in self.sources]
+        return self.session + ":" + hashlib.sha256(str(stamps).encode()).hexdigest()
+
+    def build_snapshot(self):
+        cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "vphone-swift-preview"
+        with ExitStack() as cleanup:
+            for slot in itertools.count():
+                folder = cache / str(slot)
+                try:
+                    folder.mkdir(mode=0o700, parents=True)
+                except FileExistsError:
+                    continue
+                cleanup.callback(folder.rmdir)
+                break
+            copies = []
+            for source in self.sources:
+                if source.resolve(strict=True) != source or not source.is_file():
+                    raise ValueError(f"Restore {source.name} as a regular file.")
+                copy = folder / source.name
+                with copy.open("xb") as snapshot:
+                    cleanup.callback(copy.unlink)
+                    snapshot.write(source.read_bytes())
+                copies.append(copy)
+            return RUN["build"](argparse.Namespace(sources=copies, view=self.view))[0]
+
+    def replay(self, revision, steps, timeout):
+        if revision != self.revision():
+            return None
+        if revision != self.built:
+            try:
+                self.app = self.build_snapshot()
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print(error, file=sys.stderr)
+                return {"buildError": diagnostic(error)}
+            self.built = revision
+        if revision == self.revision():
+            return frame(self.app, steps, timeout)
+
+
+def diagnostic(error):
+    if isinstance(error, OSError) and error.filename:
+        return f"{Path(error.filename).name}: {error.strerror}"
+    for line in str(error).splitlines():
+        if ": error: " in line:
+            location, message = line.split(": error: ", 1)
+            return f"{Path(location).name}: {message}"[:512]
+    return str(error)[:512]
+
+
+def recording(path):
+    suite = json.loads(path.read_text(), object_pairs_hook=RUN["scenarios"])
+    if not isinstance(suite, dict) or len(suite) != 1:
+        raise ValueError("--checks expects one named recording")
+    name, steps = next(iter(suite.items()))
+    validate(steps)
+    if len(json.dumps(steps, separators=(",", ":"), ensure_ascii=False).encode()) > MAX_BYTES:
+        raise ValueError("Recording exceeds 32 KiB.")
+    return name, steps
 
 
 class Preview(BaseHTTPRequestHandler):
@@ -93,12 +179,17 @@ class Preview(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, mime="application/json"):
-        if mime == "application/json":
-            body = json.dumps(body).encode()
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def headers_for(self, status, mime, size=None):
         self.send_response(status)
         self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
+        if size is not None:
+            self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -109,16 +200,46 @@ class Preview(BaseHTTPRequestHandler):
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         )
         self.end_headers()
+
+    def reply(self, status, body, mime="application/json"):
+        if mime == "application/json":
+            body = json.dumps(body).encode()
+        self.headers_for(status, mime, len(body))
         self.wfile.write(body)
 
     def local(self):
         return self.headers.get_all("Host") == [self.server.host]
 
+    def same_origin(self):
+        origin = "http://" + self.server.host
+        origins = self.headers.get_all("Origin", [origin] if self.command == "GET" else [])
+        sites = self.headers.get_all("Sec-Fetch-Site", ["same-origin"])
+        return origins == [origin] and sites == ["same-origin"]
+
+    def changes(self, watch):
+        if not self.same_origin() or self.headers.get("Accept") != "text/event-stream":
+            return self.reply(403, {"error": "Only same-origin event streams are allowed."})
+        self.headers_for(200, "text/event-stream")
+        sent = None
+        while not watch.stopped:
+            revision = watch.revision()
+            if revision != sent:
+                self.wfile.write(f"data: {revision}\n\n".encode())
+                sent = revision
+            if select.select([self.connection], [], [], 0.05)[0]:
+                break
+
     def do_GET(self):
         if not self.local():
             return self.reply(403, {"error": "Use the printed loopback URL."})
         if self.path == "/initial":
+            if self.server.watch:
+                if not self.same_origin():
+                    return self.reply(403, {"error": "Only same-origin requests are allowed."})
+                return self.reply(200, dict(self.server.initial, revision=self.server.watch.revision()))
             return self.reply(200, self.server.initial)
+        if self.path == "/changes" and self.server.watch:
+            return self.changes(self.server.watch)
         if self.path not in ASSETS:
             return self.reply(404, {"error": "Not found."})
         name, mime = ASSETS[self.path]
@@ -127,8 +248,7 @@ class Preview(BaseHTTPRequestHandler):
     def do_POST(self):
         if (
             not self.local()
-            or self.headers.get_all("Origin") != ["http://" + self.server.host]
-            or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or not self.same_origin()
             or self.headers.get_all("Content-Type") != ["application/json"]
         ):
             return self.reply(403, {"error": "Only same-origin JSON requests are allowed."})
@@ -148,18 +268,30 @@ class Preview(BaseHTTPRequestHandler):
             validate(steps)
         except (ValueError, RecursionError) as error:
             return self.reply(400, {"error": str(error)})
+        watch = self.server.watch
+        revision = self.headers.get("X-Revision")
+        if not watch and revision is not None:
+            return self.reply(409, {"error": "Watch mode is off."})
         try:
             with self.server.lock:
-                result = frame(self.server.app, steps, self.server.deadline)
+                if watch:
+                    result = watch.replay(revision, steps, self.server.deadline)
+                else:
+                    result = frame(self.server.app, steps, self.server.deadline)
         except (ValueError, OSError) as error:
-            return self.reply(422, {"error": str(error)})
-        self.reply(200, dict(result, name=self.server.name))
+            result = {"error": str(error)}
+        if watch and (result is None or revision != watch.revision()):
+            return self.reply(409, {"error": "Source changed."})
+        status = 422 if "error" in result or "buildError" in result else 200
+        self.reply(status, dict(result, name=self.server.name))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", type=Path, nargs="*", help="Swift files (default: Market example)")
     parser.add_argument("--view", help="Root view type for sources without an @main App")
+    parser.add_argument("--watch", action="store_true", help="Replay trusted, side-effect-free code on save")
+    parser.add_argument("--checks", type=Path, help="Start --watch with one exported recording")
     parser.add_argument("--port", type=int, default=0, help="Loopback port (default: choose a free port)")
     parser.add_argument("--timeout", type=int, default=5, help="Seconds per Swift replay")
     args = parser.parse_args()
@@ -167,17 +299,34 @@ def main():
         parser.error("Use a port from 0 to 65535 and a positive timeout.")
     if not args.sources:
         args.sources = [HERE / "examples" / "Market.swift"]
+    if args.checks and not args.watch:
+        parser.error("--checks requires --watch")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Preview) as server:
-        server.app, _ = RUN["build"](args)
         server.name = args.view or args.sources[0].name
         server.host = f"127.0.0.1:{server.server_port}"
         server.deadline = args.timeout
         server.lock = threading.Lock()
-        server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
+        server.watch = Watch(args) if args.watch else None
+        if server.watch:
+            name, steps = recording(args.checks) if args.checks else (server.name, [])
+            server.initial = {
+                "name": server.name,
+                "watch": server.watch.session,
+                "scenario": name,
+                "steps": steps,
+            }
+            print("Watch mode reruns your Swift code on every save and refresh.", file=sys.stderr)
+        else:
+            server.app, _ = RUN["build"](args)
+            server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
         server.daemon_threads = False
         print(f"http://{server.host}/", flush=True)
         print("Each interaction replays all steps in Swift. Press Ctrl+C to stop.", file=sys.stderr)
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        finally:
+            if server.watch:
+                server.watch.stopped = True
 
 
 if __name__ == "__main__":

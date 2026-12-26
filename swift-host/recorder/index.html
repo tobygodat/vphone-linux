@@ -18,6 +18,10 @@
     <section id="screen" aria-label="Live Swift view">
       <div id="picture"></div>
       <div id="controls"></div>
+      <div id="problem" hidden>
+        <h2></h2>
+        <p></p>
+      </div>
     </section>
     <section id="recorder" aria-label="Recorder">
       <nav aria-label="Recording details">
@@ -55,6 +59,7 @@
         </button>
       </div>
       <p id="message" role="status"></p>
+      <p id="storage" hidden>Tab storage is unavailable. Export before reloading.</p>
       <button id="export" disabled>
         <svg viewBox="0 0 20 20"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
         Export JSON
