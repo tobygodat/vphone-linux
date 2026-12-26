@@ -1,6 +1,6 @@
 # Check Swift views on Linux
 
-Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles your source against a small, independent `SwiftUI` module. **It does not run iOS or an IPA.** Use it for synchronous logic and interaction tests, not pixel comparisons.
+Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles your source against a small, independent `SwiftUI` module. **It does not run iOS or an IPA.** Use it for logic and interaction tests, not pixel comparisons.
 
 To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
 
@@ -22,7 +22,7 @@ Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with
 
 Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGroup { MyView() }`, or omit the app and pass `--view MyView`. The root must be a custom view with a zero-argument initializer for `--view`. No source rewriting, package resolution, or Xcode project loading takes place.
 
-Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect` or `value` assertion.
+Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, or `eventually` assertion.
 
 ```json
 {
@@ -42,9 +42,35 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field or switch (`on` or `off`).
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
-The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup and each action, and SVGs named by step. Crashes and timeouts may leave only the log.
+The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup, actions, and eventual assertions, and SVGs named by step. Crashes and process timeouts may leave only the log.
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
+
+## Check a delayed update
+
+If a button starts a main-actor task, add `eventually` to the JSON you pass to `./vphone swift`. For example, check a message that starts as a draft:
+
+```json
+{
+  "send": [
+    ["expect", "Draft"],
+    ["tap", "Send"],
+    ["eventually", "Sent", "2000"],
+    ["tap", "Clear"],
+    ["expect", "Draft"]
+  ]
+}
+```
+
+`eventually` checks exact visible text like `expect`. The last string is a limit in milliseconds (`"1"` to `"60000"`, no leading zeros). A match returns immediately. Otherwise the host services the Linux main run loop and rebuilds the same root until it observes a match or reaches the deadline. It never repeats the tap. A brief intermediate state can escape observation.
+
+Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. The browser recorder does not create `eventually` steps.
+
+The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Ordinary suites keep the smaller host. Prepared wrappers include wait support because you can change their checks without rebuilding.
+
+The assertion's frame includes `waited_ms` in `trace.json`. On an assertion timeout, the command exits `1` and reports the last visible strings and SVG. Set `--timeout` in **seconds** above the total time needed for the scenario. That independent process limit can stop a blocked app before it writes a trace.
+
+Run `python3 tests/test_vphone_dswift_eventually.py -v` to check delayed updates, cancellation, and failures through the CLI.
 
 ## Run a batch
 
@@ -77,7 +103,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. Assertions inspect the tree, not text clipping or pixels. |
 
-Unsupported APIs normally fail at compile time. No UIKit, images, animation, lifecycle callbacks, asynchronous updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No UIKit, images, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Control labels and form metadata
 
@@ -93,10 +119,16 @@ The label becomes the control's visible title and updates after each action. Emp
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. The SVG does not draw these hints. Navigation titles do not match `expect`. The host does not navigate, show a keyboard, or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
-The compiler checks `PreviewProvider` declarations but the host never runs their previews. A `#Preview` macro still fails to compile.
+`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata only. `maxWidth` is a number or `"infinity"` for `.infinity`. These hints do not resize controls or change entered text.
+
+### Preview declarations
+
+Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews or implement preview traits.
+
+For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 
 ## Verify the host
 
-Run `python3 tests/test_vphone_dswift_controls.py -v` to check control behavior through `./vphone swift`.
+Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
 
 Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.
