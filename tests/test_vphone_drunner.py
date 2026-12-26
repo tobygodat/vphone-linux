@@ -39,9 +39,13 @@ class Runner(unittest.TestCase):
         (self.golden / "nvram.bin").write_text("original")
         (self.golden / "SEPStorage").write_bytes(b"test")
         (self.golden / "Disk.img").write_bytes(bytes(4096))
+        for name in ("Disk.img", "nvram.bin", "SEPStorage"):
+            shutil.copyfile(self.golden / name, self.vm / name)
         subprocess.run(["zstd", "-q", "-o", self.golden / "state.zst"], input=b"fake state", check=True)
         subprocess.run([ROOT / "run-vphone.sh", self.vm], cwd=self.home, check=True,
                        env=self.env | {"RECORD_VM": str(self.golden / "how.json")})
+        for name in ("Disk.img", "nvram.bin", "SEPStorage"):
+            (self.vm / name).unlink()
         self.vm = self.vm.rename(self.home / "imported phone's data")
         self.golden = self.vm / "saves" / "ready"
         self.ipa = self.home / "my app.ipa"
