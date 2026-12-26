@@ -87,6 +87,27 @@ class SwiftProject(unittest.TestCase):
                 self.assertCountEqual(result["project"]["sources"], names)
                 self.assertEqual("--portable" in args, bool(flags))
 
+    @unittest.skipUnless(shutil.which("swiftc"), "exploration needs Swift on PATH")
+    def test_record_project_and_reject_stale_membership(self):
+        record = self.root / "recorded.json"
+        command = [self.cli, "swift", "explore", BUNDLE, "--record", record]
+        steps = [["tap", "Finish lap"], ["expect", "Laps: 1"]]
+        result = subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True,
+                                input="".join(json.dumps(step) + "\n" for step in steps), timeout=90)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(record.read_bytes()), {"Recording": steps})
+        record.replace(self.root / "checks.json")
+        self.assertTrue(self.invoke(status=0)["ok"])
+        for name in ("Lap Book/Views/New.swift", METADATA):
+            with subprocess.Popen(command, cwd=self.root, env=self.env, text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE) as session:
+                self.assertIn("Finish lap", session.stdout.readline())
+                (self.root / name).touch()
+                output, _ = session.communicate('["expect","Laps: 0"]\n', timeout=10)
+                self.assertEqual(session.returncode, 2, output)
+                self.assertIn("Stale", json.loads(output)["error"])
+                self.assertFalse(record.exists())
+
     def test_invalid_membership_never_runs(self):
         for source, old, new, diagnostic in [
             (SYNC, "bundle.unit-test", "application", "one app"),

@@ -23,6 +23,26 @@ def run_options(parser):
     parser.add_argument("--json", action="store_true", help="print the JSON summary instead of readable results")
 
 
+def source_options(parser):
+    parser.add_argument("sources", nargs="*", type=Path, metavar="SOURCE",
+                        help="Swift files or one local .xcodeproj (app sources only, not an Xcode build)")
+    parser.add_argument("--view", help="root View type for sources without an @main App")
+
+
+def resolve_sources(args):
+    if not args.sources:
+        raise ValueError("Pass Swift files, one .xcodeproj or --demo")
+    if all(path.suffix == ".swift" for path in args.sources):
+        return None
+    if len(args.sources) != 1 or args.sources[0].suffix != ".xcodeproj" or args.view is not None:
+        raise ValueError("pass only Swift files or one .xcodeproj without --view")
+    from xcode_sources import resolve
+
+    bundle = args.sources[0]
+    args.sources, args.project = resolve(bundle)
+    return bundle
+
+
 def options(worker):
     if worker:
         parser = argparse.ArgumentParser(description="Replay a trusted Linux bundle, not an iOS app or sandbox.",
@@ -49,10 +69,8 @@ By default, use swiftc on PATH and download nothing. Each scenario runs in
 a fresh process. See swift-host/README.md for the synchronous SwiftUI subset
 and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host error.""",
     )
-    parser.add_argument("sources", nargs="*", type=Path, metavar="SOURCE",
-                        help="Swift files or one local .xcodeproj (app sources only, not an Xcode build)")
+    source_options(parser)
     parser.add_argument("--checks", type=Path, metavar="JSON", help="named scenarios exported for swift-host")
-    parser.add_argument("--view", help="root View type for sources without an @main App")
     parser.add_argument("--demo", action="store_true", help="use the Market app and its two scenarios")
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.2.3 (pulls 1.23 GB if missing)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
@@ -82,8 +100,7 @@ def explore_options(worker):
         allow_abbrev=False,
     )
     if not worker:
-        parser.add_argument("sources", nargs="*", type=Path, metavar="FILE.swift")
-        parser.add_argument("--view", help="root View type for sources without an @main App")
+        source_options(parser)
         parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
     parser.add_argument("--timeout", type=int, default=10, help="seconds per full replay (default 10)")
     parser.add_argument("--record", type=Path, metavar="JSON", help="save a new checks file on clean EOF; "
@@ -102,7 +119,14 @@ def explore(worker):
     max_bytes = 32 * 1024
 
     def revision():
-        return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, inputs)]
+        paths = inputs
+        if bundle:
+            from xcode_sources import resolve
+
+            if resolve(bundle)[0] != inputs:
+                raise ValueError("Stale input: app sources changed. Restart exploration.")
+            paths = [*inputs, bundle / "project.pbxproj"]
+        return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, paths)]
 
     def check_revision():
         if initial != revision():
@@ -123,13 +147,13 @@ def explore(worker):
             raise ValueError("Use a --timeout from 1 to 86400 seconds")
         if args.record and (args.record.exists() or args.record.is_symlink()):
             raise ValueError(f"Already exists: {args.record}")
+        bundle = None
         if not worker:
             if args.demo:
                 if args.sources or args.view:
                     raise ValueError("--demo supplies the sources and app entry point")
                 args.sources = [HOST / "examples/Market.swift"]
-            if not args.sources or any(p.suffix != ".swift" for p in args.sources):
-                raise ValueError("Pass one or more Swift source files or --demo")
+            bundle = resolve_sources(args)
         inputs = [worker / "app"] if worker else args.sources
 
         initial = revision()
@@ -292,12 +316,8 @@ def main(worker=None):
     args = options(worker)
     args.project = None
     try:
-        if not worker and any(path.suffix != ".swift" for path in args.sources):
-            if len(args.sources) != 1 or args.sources[0].suffix != ".xcodeproj" or args.view is not None:
-                raise ValueError("pass only Swift files or one .xcodeproj without --view")
-            from xcode_sources import resolve
-
-            args.sources, args.project = resolve(args.sources[0])
+        if not worker:
+            resolve_sources(args)
         status, summary = pack(args) if args.pack else run(args, worker)
     except (OSError, ValueError) as error:
         status, summary = 2, {"ok": False, "error": str(error)}

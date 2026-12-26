@@ -113,6 +113,14 @@ Check `project.target` and `project.sources` in the JSON result.
 The paths are relative to the directory that contains the project.
 You can also use `--docker` or `--pack`. The CLI resolves the files locally before either step.
 
+To discover controls before writing checks, use [explore](../swift-host/README.md#explore-a-screen-without-a-browser) with local Swift:
+
+```sh
+./vphone swift explore "My Store.xcodeproj" --record checkout.json
+```
+
+Use a new recording path. Restart exploration after an edit to the project, source files, or target membership.
+
 This runs **Swift source on Linux**, not an Xcode build.
 The CLI reads `project.pbxproj` without changing it. It does not apply Xcode build settings,
 load resources, run scripts or plugins from the project, or build the test targets.

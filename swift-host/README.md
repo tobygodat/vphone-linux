@@ -39,7 +39,7 @@ Inspect the first screen with local Swift, or use an [extracted worker](../docs/
 ./vphone-check/run explore </dev/null
 ```
 
-For your own source, replace `--demo` with `App.swift Cart.swift` or `Notes.swift --view Notes`. Leave stdin open to send steps. For example, let a Python agent find Market's input and the button it enables:
+For your own source, replace `--demo` with [an app project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) such as `Store.xcodeproj`, `App.swift Cart.swift`, or `Notes.swift --view Notes`. Leave stdin open to send steps. For example, let a Python agent find Market's input and the button it enables:
 
 ```sh
 python3 - <<'PY'
