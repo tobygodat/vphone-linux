@@ -60,6 +60,14 @@ class HostTests(unittest.TestCase):
         )
         self.assertIn("Fir &amp; pine", (self.output / "0001" / results[0]["frames"][-1]).read_text())
 
+    def test_host_build_only_exposes_swiftui(self):
+        self.source.write_text(MARKET[0].read_text() + """
+#if canImport(Host) || canImport(Views)
+#error("Host compilation intermediates leaked into the app's module search path")
+#endif
+""")
+        self.invoke(self.source, *MARKET[1:])
+
     def test_price_regression(self):
         self.source.write_text(MARKET[0].read_text())
         args = [self.source, *MARKET[1:]]
