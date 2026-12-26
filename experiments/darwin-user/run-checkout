@@ -1,4 +1,8 @@
 #!/bin/sh
 set -eu
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec "$here/build/runner" "$here/build/checkout"
+cd -- "$(dirname -- "$0")"
+if ! sha256sum --status -c build/runner.sha256 build/checkout.sha256; then
+    echo "Missing or changed checkout fixture; rebuild with make -C \"$PWD\" demo" >&2
+    exit 2
+fi
+exec ./build/runner ./build/checkout

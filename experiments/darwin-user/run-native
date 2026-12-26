@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd -- "$(dirname -- "$0")"
+if ! sha256sum --status -c build/native.sha256; then
+    echo "Missing or changed native fixture; rebuild with make -C \"$PWD\" demo" >&2
+    exit 2
+fi
+exec ./build/native

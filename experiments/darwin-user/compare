@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def case(text):
+    if re.fullmatch(r"[0-9]{1,10}=[0-9]{1,10}", text):
+        numbers = tuple(map(int, text.split("=")))
+        if max(numbers) <= 0xFFFFFFFF:
+            return numbers
+    raise argparse.ArgumentTypeError("use INPUT=EXPECTED with decimal UInt32 values")
+
+
+def build(source, work):
+    for name in ("Makefile", "guest.S", "runner.c", "RuleMain.swift"):
+        shutil.copyfile(Path(__file__).with_name(name), work / name)
+    shutil.copyfile(source, work / "Rule.swift")
+    env = os.environ.copy()
+    env.pop("MAKEFLAGS", None)
+    subprocess.run(["make", "-s", "build/rule", "build/rule-native", "build/runner"],
+                   cwd=work, env=env, check=True)
+
+
+def run(args, data, radix):
+    result = subprocess.run(args, input=data, stdout=subprocess.PIPE, check=True, timeout=15)
+    value = int(result.stdout, radix)
+    expected = f"{value}\n" if radix == 10 else f"{value:016x}\n"
+    if not 0 <= value <= 0xFFFFFFFF or result.stdout != expected.encode():
+        raise ValueError("expected exactly one UInt32 result")
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser(usage="%(prog)s source.swift INPUT=EXPECTED [INPUT=EXPECTED ...]",
+                                     description="Check a pure Swift evaluate(UInt32) -> UInt32 on Linux and arm64")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("cases", type=case, nargs=argparse.REMAINDER, metavar="INPUT=EXPECTED")
+    args = parser.parse_args()
+    if not args.source.is_file() or args.source.suffix != ".swift":
+        parser.error("provide a readable .swift source file")
+    if not args.cases:
+        parser.error("provide at least one INPUT=EXPECTED pair")
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        try:
+            build(args.source, work)
+        except OSError as error:
+            parser.error(str(error))
+        except subprocess.CalledProcessError:
+            parser.exit(2, f"Build failed for {args.source}. No tests ran. "
+                        "Use freestanding Swift without framework imports.\n")
+        failed = False
+        for value, expected in args.cases:
+            try:
+                native = run([work / "build/rule-native", str(value)], b"", 10)
+                arm = run([work / "build/runner", work / "build/rule"], struct.pack("<I", value), 16)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                parser.error(f"execution failed for input={value}: {error}")
+            passed = expected == native == arm
+            failed |= not passed
+            print("PASS" if passed else "FAIL", f"input={value} expected={expected} native={native} arm64={arm}")
+        return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -43,6 +43,24 @@ _start:
     adr x1, message
     mov x2, #21
 #else
+#ifdef RULE
+    mov x19, #0
+read_input:
+    mov x0, #0
+    add x1, sp, x19
+    mov x2, #1
+    mov x16, #3
+    svc #0x80
+    b.cs fail
+    cmp x0, #1
+    b.ne fail
+    add x19, x19, #1
+    cmp x19, #4
+    b.ne read_input
+    ldr w0, [sp]
+    bl _compare_rule
+    mov w0, w0
+#else
     mov x0, #7
     mov x1, #31337
     mov x2, #1
@@ -55,6 +73,7 @@ work:
     ror x0, x0, #7
     subs x2, x2, #1
     b.ne work
+#endif
     mov w3, #10
     strb w3, [sp, #16]
     mov x1, #16

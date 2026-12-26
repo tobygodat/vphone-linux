@@ -78,6 +78,11 @@ def main():
     options = parser.parse_args()
     if options.runs < 5:
         parser.error("use at least five runs")
+    if options.swift:
+        targets = ["runner", "checkout", "checkout-hold", "native", "native-hold"]
+        hashes = [f"build/{target}.sha256" for target in targets]
+        if subprocess.run(["sha256sum", "--status", "-c", *hashes]).returncode:
+            parser.error("missing or changed fixtures: rebuild with make bench-swift")
     print(json.dumps({"host": platform.platform(), "cpus": len(os.sched_getaffinity(0)),
                       "load": os.getloadavg(), "runs": options.runs}))
     cases = [("start", 1), ("compute", 1), ("hold", 1), ("hold", FANOUT)]
