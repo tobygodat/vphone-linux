@@ -32,6 +32,7 @@ See manifest.json for the exact ELF dependencies, symbol versions and hashes.
 The executable includes the Swift runtime and Foundation. See notices/.
 
 ./run
+./run explore --help   # inspect screens and record JSON steps without Swift
 ./run --repeat 64 --jobs 2 --output results --json
 ./run --checks another.json
 

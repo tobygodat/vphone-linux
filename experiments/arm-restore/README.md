@@ -29,7 +29,68 @@ python3 -B -m unittest -v test_bench  # Python 3.11+
 
 The default compares `zstd` and `cow` at 1, 2, and 4 workers. It reverses method order each round and runs five rounds per workload. Each worker gets a fresh seed, identical across methods in a round. A wrong result, failed migration, timeout, idle worker, or failed isolation check stops the run. Eight workers require `--methods cow`. Eight full copies would exceed the default RAM budget.
 
-## Replay a Swift checkout in Arm Linux
+## Run your own recorded Swift checks
+
+From `experiments/arm-restore`, use Python 3.11+ and local Docker with BuildKit on x86-64 Linux.
+You don't need a Swift installation or submodules.
+
+```sh
+kit=../../swift-host/examples/TrailKit
+./run-swift "$kit"/*.swift --checks "$kit/checks.json" --parallel 4 --output kit.json
+```
+
+To check your own app:
+
+1. Pass your trusted `.swift` files to the [browser recorder](../../swift-host/PREVIEW.md).
+2. Record actions and at least one `expect` or `value` assertion. Export the JSON.
+3. Pass the same files and export to `run-swift`. Include one `@main App`, or use `--view` with a zero-argument root view.
+
+```sh
+./run-swift /path/to/Mine/*.swift --checks /path/to/export.json
+./run-swift /path/to/Screen.swift --view Screen --checks /path/to/export.json
+```
+
+### Results and isolation
+
+`--parallel N` runs **N independent copies of each named scenario**, with at most N active at once.
+The default is one. Each copy gets a fresh native x86-64 process and a fresh full-system Arm Linux guest.
+The controller boots Linux once per command and stops it before any app runs.
+It saves device state and the small shared bank, then opens the main bank privately for each worker.
+Workers cannot reuse earlier app state. The controller checks both backing files again after all workers exit.
+
+The command prints one JSON report. `--output` also saves it to a **new file**.
+`results` contains the original steps, worker number, container-local QEMU PID, process exits, and decoded Arm `trace`.
+`native_match` compares that trace to the native result. On a mismatch, inspect `native_trace` too.
+Matching failed checks still fail. Look for `error` and `failed_step` (one-based), then inspect `trace.frames`.
+The first frame is step 0. Each action adds a frame.
+
+Exit 0 requires every guest to complete every check and match native Linux.
+Exit 1 means a failed check, missing trace, or mismatched result. Input, build, and infrastructure errors return 2.
+Nonzero app exits take precedence, starting with the first failed process pair and preferring Arm within that pair.
+Signals appear as negative numbers in the report and as `128 + signal` on the command line.
+
+### Limits and costs
+
+- Use deterministic, synchronous code in the [Linux Swift subset](../../swift-host/README.md#compatibility).
+  This tests app logic, not iOS, IPAs, or pixels. There is no package resolution or Apple SDK.
+- `eventually` and common async work such as `Task` are rejected. The compiler check cannot detect all background work.
+  Use `./vphone swift` from the repository root for delayed checks.
+- Each scenario fits in 32 KiB of JSON-encoded steps and a 1 MiB trace. The native timeout and guest console inactivity limit are 30 seconds.
+- The runtime container defaults to the first two available CPUs and 1 GiB without additional swap.
+  Set `ARM_CPUS=0 ARM_MEMORY=1g` for one CPU. Choose 1–16 workers according to memory.
+  Start with four. On a 1 GiB runtime, 15 copies of a 17-step TrailKit recording fit with little headroom.
+  A 16th copy exhausted memory on both one and two CPUs.
+  Reduce `--parallel` or raise `ARM_MEMORY` on memory errors. **These limits exclude Docker builds.**
+- Allow several minutes and about 10 GB of free space for first setup.
+  BuildKit downloads the compiler, static SDK, Linux kernel, and QEMU sources.
+  It caches the Swift host and app separately. Changed Swift files or `--view` rebuild the app. Checks are runtime input.
+  `build_ms` includes Docker builds and binary export. `setup_ms` includes guest boot. `replay_ms` includes both targets.
+- Use a trusted local Docker daemon. Only explicitly selected regular Swift files and build support files enter the compiler context.
+  The app compiles without networking. The runtime has no network and mounts only the temporary lab directory, read-only.
+  Docker can retain source and binaries in its local build cache. Reports contain your inputs and view contents.
+  Keep them private. This is not a sandbox for untrusted apps.
+
+## Check the Market fixture
 
 Run these commands from `experiments/arm-restore` in a full checkout of this fork. This optional check uses Docker BuildKit. It needs no local Swift installation.
 
@@ -37,7 +98,7 @@ Run these commands from `experiments/arm-restore` in a full checkout of this for
 ./run-market > checkout.json
 ARM_WORKERS=4 ./run-market > receipts.jsonl
 ./run-market --regression  # must exit 1: both targets expect $54 and see $57
-python3 -B -m unittest -v test_market test_bench
+python3 -B -m unittest -v test_swift test_market test_bench
 ```
 
 The first build downloads the pinned Swift 6.2.3 compiler image and the [Static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html). Allow several GB of local Docker storage. The build checks the SDK archive against the [published checksum](https://github.com/swiftlang/swift-org-website/blob/main/_data/builds/swift_releases.yml). It compiles the same [Market.swift](../../swift-host/examples/Market.swift) and [Swift host](../../swift-host/) for x86-64 and Arm64. Both executables use musl. The compiler maps the host's `Glibc` import to `Musl` without editing the sources.
@@ -46,7 +107,7 @@ The first build downloads the pinned Swift 6.2.3 compiler image and the [Static 
 2. The controller checks the initial $24 view on both architectures. It stops Linux between app launches and prepares the private RAM base once.
 3. Each restored worker receives the [recorded steps](market.json) over the serial console. Its `/init` runs a fresh Arm process and returns `trace.json`. The controller compares every decoded frame and assertion with a fresh native process, then checks the receipt independently.
 
-`ARM_WORKERS` accepts 1 (default), 2, 4 or 8. The first worker replays Mara's order. Other workers use distinct names and matching receipt expectations. Each output line contains a worker number, seven steps, and five view trees. `--regression` changes only the delivery fee calculation in the build container. Both apps must still return the same trace, but the fourth step fails.
+`ARM_WORKERS` accepts 1 (default), 2, 4 or 8. The first worker replays Mara's order. Other workers use distinct names and matching receipt expectations. Each output line contains a worker number, seven steps, and five view trees. `--regression` changes only the delivery fee calculation in a temporary source copy. Both apps must still return the same trace, but the fourth step fails.
 
 Use this for trusted **Linux** app logic. It does not use an Apple runtime, verify screen pixels, or emulate iOS. It uses `cow`, not the optional translated-code cache. Each invocation builds its own guest state and removes it on exit. The end-to-end command includes setup, not just warm restore.
 
