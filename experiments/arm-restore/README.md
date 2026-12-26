@@ -1,0 +1,78 @@
+# Warm Arm Linux guests on a small x86 host
+
+Run a fresh `qemu-system-aarch64` per check on x86-64 Linux. Each process resumes a full Linux guest, not a userspace emulator. All workers start from the same stopped state. The experiment never reads an existing VM or saved state.
+
+**The private RAM path needs a cooperative guest.** Only a separate 16 MiB bank supports shared writes with another process. A renderer that maps arbitrary guest pages would read stale data. Do not apply this configuration to the normal launcher.
+
+## Run the experiment
+
+Use Docker on x86-64 Linux with two available CPUs, 4 KiB pages, and access to the container's `/proc`. Allow network access for the initial image build. The build uses the pinned QEMU fork, Debian's arm64 cloud kernel, and an AArch64 cross-compiler. The kernel package follows Debian security updates. No KVM, GPU, system configuration, or guest disk is required.
+
+```sh
+cd experiments/arm-restore
+./run > trials.jsonl
+```
+
+The container runs as a non-root user, without networking, with two CPUs and a 2 GiB memory limit, including tmpfs. The image build is separate. Set `ARM_CPUS=2,3` if CPUs 0 and 1 aren't available.
+
+To reproduce specific checks:
+
+```sh
+./run --workers 2 --trials 1 --workloads c
+./run --methods zstd raw anon raw-anon cow --trials 6 > matrix.jsonl
+./run --methods raw-anon cow --workers 4 --workloads d --trials 6 > dirty.jsonl
+ARM_MEMORY=1g ./run --methods cow --workers 8 --trials 6 > eight.jsonl
+ARM_MEMORY=768m ARM_CPUS=0 ./run --methods cow --workers 4 --trials 6 > small.jsonl
+./run --methods cow --workers 2 --workloads f --trials 1  # must exit nonzero
+python3 -B -m unittest -v test_bench  # Python 3.11+
+```
+
+The default compares `zstd` and `cow` at 1, 2, and 4 workers. It reverses method order each round and runs five rounds per workload. Each worker gets a fresh seed, identical across methods in a round. A wrong result, failed migration, timeout, idle worker, or failed isolation check stops the run. Eight workers require `--methods cow`. Eight full copies would exceed the default RAM budget.
+
+## What runs
+
+Linux boots directly on QEMU `virt` with one Cortex-A72 vCPU, TCG, and 272 MiB of RAM. The static `/init` program builds a 64 MiB catalog of 8,388,608 products. It prices a cart **before** the save. The host verifies the total and stops the VM. Every new worker must observe the saved sequence number and both saved mailbox values.
+
+- `c` prices 8,192 requested items subject to stock limits.
+- `s` scans the full catalog for the value of low stock in one department. The host checks an independent sum over stock levels.
+- `d` writes, checks, and restores a price on every 4 KiB catalog page before pricing a cart. The host requires all 16,384 writes. Restoring the old value does not undo a page copy.
+- `f` adds one cent to the guest's cart total. The host still checks the correct total.
+
+| Method | What a fresh QEMU receives | Main bank |
+| --- | --- | --- |
+| `zstd` | Standard migration stream via `zstd -dc` | New shared memfd |
+| `raw` | Same stream without compression | New shared memfd |
+| `anon` | Compressed stream | New anonymous RAM |
+| `raw-anon` | Uncompressed stream | New anonymous RAM |
+| `cow` | Device state and the small shared bank | Private mapping of a read-only file |
+
+For `cow`, a staging QEMU loads the compressed stream once into a named, shared 256 MiB file and a separate, sealed 16 MiB memfd. It stays paused. QEMU's experimental `x-ignore-shared` migration option omits the named shared file but still transfers the memfd. The host releases zero-filled extents and makes the files read-only. Fresh workers open the main bank with `share=off,readonly=on,rom=off`. Linux faults in pages on demand and copies pages on write. No QEMU patches or migration-stream parsing are involved.
+
+The guest places one locked page in each bank. After the first total, the Python controller maps the available pages from outside QEMU. It reads the guest's seed and writes a distinct reply through the worker's memfd. The guest must read its own reply even after every sibling has written. A private mapping of the main file must still show the saved value. A write through that private mapping must **not** reach the guest. Anonymous main RAM has no helper mapping. The harness checks the file digests again after all trials.
+
+## Read the JSON lines
+
+1. The first row reports one-time guest compilation, boot through a checked result, save, compression, optional conversion, and initial hashing. `sizes` lists logical and allocated bytes. The harness keeps all comparison files in tmpfs until exit.
+2. Each trial reports `ms` from before worker creation through the last verified guest total. This includes process startup, migration, guest execution, and the host calculation. `launch_restore_ms` lists startup and incoming migration per worker. Concurrent times overlap.
+3. After that first result, every guest prices more carts until the host releases it. The host samples each QEMU's `smaps_rollup` during this work and verifies CPU progress, counts, totals, and mailbox replies. `pss_kb` and `private_kb` sum resident KiB across QEMUs. Private includes both clean and dirty pages. RSS double-counts shared pages. `group_current` includes the controller and cached comparison files, even unused ones. `through_exit_ms` also includes this extra work, the 100 ms sampling interval, and cleanup.
+4. Use only runs with a final `errors: 0`, `unchanged: true`, and the expected `completed` count. The default completes 140 checks. On cgroup v2, the final row also reports peak bytes across the run and memory events.
+
+The data favors read-heavy checks. Each guest pays for pages it modifies. The experiment measures warm local files, not cold disk, full-system rendering, iOS, or a shared translation cache.
+
+## Example results
+
+Four simultaneous cart checks on an AMD EPYC cloud VM, two pinned host CPUs, 2 GiB cgroup, Debian Linux 6.12.122 guest, QEMU fork `5e20777`. Medians (minimum–maximum), six rounds per method with the same inputs and snapshot:
+
+| Restore | Start to all verified totals, ms | Active QEMU PSS, MiB |
+| --- | ---: | ---: |
+| `zstd` | 1,088 (1,061–1,212) | 1,198 (1,194–1,202) |
+| `raw` | 588 (546–640) | 1,199 (1,196–1,200) |
+| `anon` | 981 (749–1,037) | 615 (610–618) |
+| `raw-anon` | 217 (191–259) | 615 (611–618) |
+| `cow` | 184 (163–195) | 249 (243–253) |
+
+The initial boot and pre-save check took 2.02 seconds. Conversion from the compressed state cost 424 ms once. The sparse base and device stream used 112 MiB together. The separate eight-worker command completed all 96 checks and peaked at 642 MiB for the entire container, including setup.
+
+Uncompressed input alone did not solve the memory problem. In a separate profile, both `zstd` and `raw` populated all 272 MiB of memfd RAM. QEMU [reads even zero pages](https://github.com/tobygodat/qemu-vphone/blob/5e2077710e9aaaaf2aa273e8f4cab1a08e594ab9/migration/ram.c#L3558-L3563) during stream restore. Anonymous memory avoided much of that cost. With `cow`, only the small bank needed a full copy.
+
+The write-heavy check raised four-worker `cow` PSS to 443 MiB (434–445). Its latency of 244 ms (230–276) overlapped `raw-anon` at 228 ms (210–269). There was no clear latency win on this workload.
