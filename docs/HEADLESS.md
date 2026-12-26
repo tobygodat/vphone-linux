@@ -128,7 +128,8 @@ ELF dependencies, symbol versions, compiler, ordered source hashes and file hash
 
 **Contents and privacy.** The bundle contains the stripped executable, unredacted
 checks, Python runner, renderer and notices. It excludes Swift files, compiler
-caches and run results. Executables can retain strings and paths such as `#filePath`.
+caches and run results. The `#Preview` plugin runs only on the builder.
+Executables can retain strings and paths such as `#filePath`.
 Keep secrets out of code and recordings. Checksums detect changes, not authorship.
 The packer rejects extra shared libraries and does not collect app assets.
 The Swift license comes from the builder. The accompanying notices cover

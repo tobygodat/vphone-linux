@@ -50,10 +50,11 @@ def digest(path):
 
 
 def fingerprint(args):
+    host = ("Batch.c", "Host.swift", "Views.swift", "preview_macro.py", "run", "pack.py")
     return {
         "sources": [digest(path) for path in args.sources],
         "checks": digest(args.checks),
-        "host": {name: digest(HERE / name) for name in ("Batch.c", "Host.swift", "Views.swift", "run", "pack.py")},
+        "host": {name: digest(HERE / name) for name in host},
     }
 
 

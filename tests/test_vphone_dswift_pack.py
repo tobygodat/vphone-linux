@@ -58,6 +58,8 @@ class SwiftBundle(unittest.TestCase):
             self.assertEqual(hashlib.sha256(data).hexdigest(), expected)
             self.assertNotIn(os.fsencode(self.work), data)
         self.assertIn("GLIBC", manifest["minimum_versions"])
+        plugin = ROOT / "swift-host/preview_macro.py"
+        self.assertEqual(manifest["inputs_sha256"]["host"][plugin.name], hashlib.sha256(plugin.read_bytes()).hexdigest())
         return bundle
 
     def compare(self, source, replay):
@@ -76,7 +78,7 @@ class SwiftBundle(unittest.TestCase):
     @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_relocate_and_rebuild(self):
         src = self.work / "Shop copy.swift"
-        src.write_bytes((EXAMPLES / "Market.swift").read_bytes())
+        src.write_text((EXAMPLES / "Market.swift").read_text() + "\n#Preview { Market() }\n")
         suite = self.work / "checkout.json"
         args = [*self.builder, src, "--checks", suite]
         suite.write_text('{"invalid":[["tap","more"]]}')
