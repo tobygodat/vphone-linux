@@ -27,7 +27,7 @@ public struct WindowGroup: Scene {
         Host.buildingRoot = true
         root = content()
         Host.buildingRoot = false
-        if root is Primitive {
+        if root is any Primitive {
             Host.unsupported = "WindowGroup needs a custom root View, not an eagerly built control or stack"
         }
     }
@@ -138,10 +138,11 @@ extension Node {
 
 @MainActor enum Host {
     static var buildingRoot = false
+    static var buildingBody = false
     static var unsupported: String?
 
     #if VPHONE_EVENTUALLY
-    private static func waitForText(_ step: [String], on root: any View, tree: inout [Node], trace: inout Trace) {
+    private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) {
         guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
             trace.failure = "Invalid eventually timeout"
             return
@@ -168,11 +169,12 @@ extension Node {
     }
     #endif
 
-    static func run(_ root: any View) throws {
+    static func run(_ view: any View) throws {
         var input = ""
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
         var trace = Trace()
+        let root = ViewTree(view)
         var tree = root.nodes
         trace.frames.append(Frame(step: 0, tree: tree))
         for step in steps {

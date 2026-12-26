@@ -15,9 +15,12 @@ SOURCE = """import SwiftUI
     var body: some Scene { WindowGroup { Outbox() } }
 }
 
-struct Unsupported: View {
+struct Detail: View {
     @State var text = "Child"
-    var body: some View { Text(text) }
+    var body: some View {
+        Text(text)
+        Button("Edit") { Task { text = "Updated" } }
+    }
 }
 
 struct Outbox: View {
@@ -39,7 +42,13 @@ struct Outbox: View {
         }
         Button("Cancel") { pending?.cancel() }
         Button("Reveal") { Task { status = "Expanded" } }
-        if status == "Expanded" { Unsupported() }
+        if status == "Expanded" { Detail() }
+        Button("Share") { Task { status = "Shared" } }
+        if status == "Shared" {
+            let detail = Detail()
+            detail
+            detail
+        }
         if status == "Sent" {
             Button("Clear") { status = "Draft" }
         }
@@ -104,11 +113,19 @@ class EventualTests(unittest.TestCase):
         immediate, = self.invoke({"now": [["tap", "Send"], ["expect", "Sent"]]}, status=1)
         self.assertIn("Queued", immediate["error"])
 
+    def test_delayed_child_state(self):
+        steps = [
+            ["tap", "Reveal"], ["eventually", "Child", "2000"], ["tap", "Edit"],
+            ["expect", "Child"], ["eventually", "Updated", "2000"], ["absent", "Child"],
+        ]
+        child, = self.invoke({"delayed child": steps})
+        self.assertEqual(child["completed"], len(steps))
+
     def test_immediate_failure_and_eventual_timeout(self):
         immediate, expired, unsupported = self.invoke({
             "immediate": [["tap", "Send"], ["expect", "Sent"]],
             "expired": [["tap", "Send"], ["tap", "Cancel"], ["eventually", "Missing", "350"]],
-            "unsupported": [["tap", "Reveal"], ["eventually", "Child", "2000"]],
+            "unsupported": [["tap", "Share"], ["eventually", "Child", "2000"]],
         }, status=1)
         self.assertEqual(immediate["failed_step"], 2)
         self.assertIn('expect "Sent"', immediate["error"])
