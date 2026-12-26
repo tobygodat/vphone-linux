@@ -21,7 +21,44 @@ HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3}
 
 
-def scenarios(pairs):
+class Script:
+    def __init__(self, steps):
+        self.data = json.dumps(steps).encode()
+        self.count = len(steps)
+        self.eventual = any(step[0] == "eventually" for step in steps)
+
+    def decode(self):
+        return json.loads(self.data)
+
+
+def scenario_pairs(text):
+    """Decode one named script at a time, leaving JSON values to the standard decoder."""
+    decode = json.JSONDecoder().raw_decode
+    space = re.compile(r"[ \r\n\t]*").match
+    pos = space(text).end()
+    if not text.startswith("{", pos):
+        raise ValueError("Expected a nonempty JSON object of named scenarios")
+    pos = space(text, pos + 1).end()
+    while True:
+        if not text.startswith('"', pos):
+            raise json.JSONDecodeError("Expected a scenario name", text, pos)
+        name, pos = decode(text, pos)
+        pos = space(text, pos).end()
+        if not text.startswith(":", pos):
+            raise json.JSONDecodeError("Expected ':'", text, pos)
+        steps, pos = decode(text, space(text, pos + 1).end())
+        yield name, steps
+        pos = space(text, pos).end()
+        if text.startswith("}", pos):
+            if space(text, pos + 1).end() != len(text):
+                raise json.JSONDecodeError("Extra data", text, pos + 1)
+            return
+        if not text.startswith(",", pos):
+            raise json.JSONDecodeError("Expected ',' or '}'", text, pos)
+        pos = space(text, pos + 1).end()
+
+
+def scenarios(pairs, *, compact=False):
     arity = {**ARITY, "eventually": 3}
     suite = {}
     for name, steps in pairs:
@@ -43,7 +80,7 @@ def scenarios(pairs):
                 raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
         if not any(s[0] in ("expect", "value", "eventually") for s in steps):
             raise ValueError(f"{name}: include an expect, value or eventually assertion")
-        suite[name] = steps
+        suite[name] = Script(steps) if compact else steps
     return suite
 
 
@@ -169,7 +206,7 @@ def scenario(app, output, index, name, steps, timeout):
     ):
         result["pid"] = process.pid
         try:
-            process.communicate(json.dumps(steps).encode(), timeout=timeout)
+            process.communicate(steps.data, timeout=timeout)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             return dict(result, error=f"Timed out after {timeout}s")
@@ -193,16 +230,15 @@ def capture(directory, result):
         result["frames"].append(svg)
     if "failure" in trace:
         return dict(result, error=trace["failure"], failed_step=trace["completed"] + 1)
-    if trace["completed"] != len(result["steps"]) or not result["frames"]:
+    if trace["completed"] != result["steps"].count or not result["frames"]:
         return dict(result, error="Incomplete trace")
     return dict(result, ok=True)
 
 
-def batch(app, output, cases, suite, jobs, timeout):
+def batch(app, output, cases, jobs, timeout):
     results = [None] * len(cases)
     with tempfile.TemporaryFile() as inputs:
-        records = {name: json.dumps(steps).encode() + b"\n" for name, steps in suite.items()}
-        inputs.writelines(records[name] for name, _ in cases)
+        inputs.writelines(steps.data + b"\n" for _, steps in cases)
         inputs.seek(0)
         env = os.environ.copy()
         bind = "LD_BIND_NOW" not in env
@@ -268,17 +304,13 @@ def main():
         from pack import fingerprint, write_bundle
 
         inputs = fingerprint(args)
-    suite = json.loads(args.checks.read_text(), object_pairs_hook=scenarios)
-    if not isinstance(suite, dict) or not suite:
-        raise ValueError("Expected a nonempty JSON object of named scenarios")
+    suite = scenarios(scenario_pairs(args.checks.read_text()), compact=True)
     if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) <= 10000 or args.timeout <= 0:
         raise ValueError("Use 1–64 jobs, 1–10000 total scenarios and a positive timeout")
     if args.binary:
         app, build_state = args.binary.resolve(strict=True), "prepared"
     else:
-        eventual = args.prepare is not None or any(
-            step[0] == "eventually" for steps in suite.values() for step in steps
-        )
+        eventual = args.prepare is not None or any(steps.eventual for steps in suite.values())
         app, build_state = build(args, eventual=eventual, portable=args.portable)
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
     if args.prepare:
@@ -296,7 +328,7 @@ def main():
     cases = list(suite.items()) * args.repeat
     results = None
     if (not args.binary or args.portable) and len(cases) > 1 and args.timeout <= 2**31 - 1:
-        results = batch(app, output, cases, suite, args.jobs, args.timeout)
+        results = batch(app, output, cases, args.jobs, args.timeout)
     if results is None:
         import concurrent.futures
 
@@ -316,11 +348,11 @@ def main():
         output=str(output),
     )
     with (output / "report.json").open("w") as file:
-        json.dump(dict(report, results=results), file)
+        json.dump(dict(report, results=results), file, default=Script.decode)
         file.write("\n")
     if failed:
         report["first_failure"] = next(result for result in results if not result["ok"])
-    print(json.dumps(report))
+    print(json.dumps(report, default=Script.decode))
     return int(bool(failed))
 
 
