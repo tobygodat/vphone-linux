@@ -2,6 +2,8 @@
 
 Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles your source against a small, independent `SwiftUI` module. **It does not run iOS or an IPA.** Use it for logic and interaction tests, not pixel comparisons.
 
+To [discover controls from the shell](#explore-a-screen-without-a-browser), run `./vphone swift explore --demo`.
+
 To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
 
 To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swift-host/replay` with its output directory.
@@ -25,6 +27,64 @@ Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+
 ```
 
 Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
+
+## Explore a screen without a browser
+
+Use a trusted, deterministic app without external side effects. **Each new step starts the app again and replays every prior step.** Writes, requests, and waits can repeat. This is Linux source testing, not a sandbox.
+
+Inspect the first screen with local Swift, or use an [extracted worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) without a compiler:
+
+```sh
+./vphone swift explore --demo </dev/null
+./vphone-check/run explore </dev/null
+```
+
+For your own source, replace `--demo` with `App.swift Cart.swift` or `Notes.swift --view Notes`. Leave stdin open to send steps. For example, let a Python agent find Market's input and the button it enables:
+
+```sh
+python3 - <<'PY'
+import json, subprocess
+
+with subprocess.Popen(["./vphone", "swift", "explore", "--demo", "--record", "order.json"],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as app:
+    def screen(*step):
+        if step:
+            print(json.dumps(step), file=app.stdin, flush=True)
+        reply = json.loads(app.stdout.readline())
+        if not reply["ok"]:
+            raise SystemExit(reply["error"])
+        return reply["items"]
+
+    start = screen()
+    field, = [i for i in start if i.get("action") == "enter"]
+    blocked = {i["target"] for i in start if i.get("disabled")}
+    edited = screen(field["action"], field["target"], "Ari")
+    buy, = [i for i in edited if i.get("action") == "tap" and i["target"] in blocked]
+    screen(buy["action"], buy["target"])
+    screen("expect", "For Ari")
+    app.stdin.close()
+    print(app.stdout.read(), end="")
+    raise SystemExit(app.wait())
+PY
+./vphone swift swift-host/examples/Market.swift --checks order.json
+```
+
+For a packed Market worker, replace the command in `Popen` with `["./vphone-check/run", "explore", "--record", "order.json"]`. Replay with `./vphone-check/run --checks order.json`. Use a new recording path each time.
+
+### JSON lines protocol
+
+`explore` emits one JSON object at startup (`step: 0`) and one per input line. Each input is a single [check step](#check-your-own-code), not a scenario or command wrapper. For example:
+
+```json
+["tap","more"]
+```
+
+- `ok` reports whether the current prefix ran, **not** whether you have a test. `items` lists semantic leaves in screen order. Each has a `kind` and `title`. For a nonempty field, `expect` sees its `value` rather than its placeholder. A switch's `value` is `"on"` or `"off"`. A text-and-image button's `value` is its symbol name.
+- Controls have `disabled` (including disabled ancestors) and `target`. The host matches both identifiers and titles across all controls. The reply prefers a unique identifier, then a unique title. A `null` target means no unambiguous selector. Only actionable controls have `action`. Send `[action,target]` for `tap`, or append a string for `enter` or `enterEnabled`. The latter target is unique **only among enabled controls**, so `value` and plain `enter` remain ambiguous.
+- The most recent screen replaces the previous one. `expect`, `value`, and `absent` never wait. Only `eventually` runs the main loop and reports `waited_ms`. Time spent between lines does not advance the app.
+- On clean EOF, `--record FILE` saves the exact steps as one scenario named `Recording`, then emits a `recorded` reply. It requires at least one `expect`, `value`, or `eventually`. Without `--record`, EOF ends inspection without saving a test.
+- The first failure stops the session without an export. A failed action or assertion exits `1` with `ok: false`, `step`, `error`, and the last items. Invalid input, a changed source or replay prefix, a build error, or a process timeout exits `2`. Restart after errors. Successful inspection or recording exits `0`.
+- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). No server, shared session, or SVG output. Keep replies and recordings private.
 
 ## Inspect a finished run offline
 
