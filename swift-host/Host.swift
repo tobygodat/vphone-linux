@@ -1,4 +1,5 @@
 import Foundation
+import Glibc
 
 @MainActor public protocol App {
     associatedtype Body: Scene
@@ -110,6 +111,10 @@ extension Node {
             trace.completed += 1
         }
         if let unsupported { trace.failure = unsupported }
-        try JSONEncoder().encode(trace).write(to: URL(fileURLWithPath: "trace.json"))
+        let fd = open("trace.json", O_WRONLY | O_CREAT | O_TRUNC, 0o666)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try file.write(contentsOf: JSONEncoder().encode(trace))
+        try file.close()
     }
 }
