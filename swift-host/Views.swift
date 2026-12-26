@@ -47,11 +47,14 @@ private enum Identity: Hashable {
 }
 
 @MainActor final class ViewTree {
+    private let root: any View
     private var path: [Identity] = []
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
 
-    func render(_ root: any View) -> [Node] {
+    init(_ root: any View) { self.root = root }
+
+    var nodes: [Node] {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
         let nodes = root.body.group.render(self)

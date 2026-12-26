@@ -1,4 +1,8 @@
+#if VPHONE_EVENTUALLY
+import Foundation
+#else
 import FoundationEssentials
+#endif
 import Glibc
 
 @MainActor public protocol App {
@@ -33,6 +37,7 @@ public struct WindowGroup: Scene {
 private struct Frame {
     let step: Int
     let tree: [Node]
+    var waitedMS: Int?
 }
 
 private struct Trace {
@@ -46,6 +51,7 @@ private struct Trace {
             if index != 0 { json += "," }
             json += "{\"step\":\(frame.step),\"tree\":"
             try json.appendNodes(frame.tree)
+            if let elapsed = frame.waitedMS { json += ",\"waited_ms\":\(elapsed)" }
             json += "}"
         }
         json += "]"
@@ -113,6 +119,8 @@ func loadCodecs() {
 }
 
 extension Node {
+    fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
+
     fileprivate func leaves(disabled parent: Bool = false) -> [Node] {
         let disabled = parent || self.disabled == true
         if let children { return children.flatMap { $0.leaves(disabled: disabled) } }
@@ -127,21 +135,57 @@ extension Node {
     static var buildingBody = false
     static var unsupported: String?
 
-    static func run(_ root: any View) throws {
+    #if VPHONE_EVENTUALLY
+    private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) {
+        guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
+            trace.failure = "Invalid eventually timeout"
+            return
+        }
+        let target = step[1]
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        var remaining = Double(milliseconds) / 1000
+        let deadline = start + remaining
+        var visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
+        while !visible.contains(target) {
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: min(remaining, 0.05)))
+            tree = root.nodes
+            if unsupported != nil { break }
+            visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
+            remaining = deadline - clock.systemUptime
+            if remaining <= 0 {
+                trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
+                break
+            }
+        }
+        let elapsed = Int((clock.systemUptime - start) * 1000)
+        trace.frames.append(Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
+    }
+    #endif
+
+    static func run(_ view: any View) throws {
         var input = ""
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
         var trace = Trace()
-        let views = ViewTree()
-        var tree = views.render(root)
+        let root = ViewTree(view)
+        var tree = root.nodes
         trace.frames.append(Frame(step: 0, tree: tree))
         for step in steps {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
+            #if VPHONE_EVENTUALLY
+            if op == "eventually" {
+                waitForText(step, on: root, tree: &tree, trace: &trace)
+                if trace.failure != nil || unsupported != nil { break }
+                trace.completed += 1
+                continue
+            }
+            #endif
             let leaves = tree.flatMap { $0.leaves() }
             if op == "expect" || op == "absent" {
-                let visible = leaves.lazy.compactMap { $0.kind == "field" && $0.value != "" ? $0.value : $0.title }
+                let visible = leaves.lazy.compactMap { $0.visibleText }
                 if visible.contains(target) != (op == "expect") {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(Array(visible))"
                     break
@@ -175,7 +219,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
-                    tree = views.render(root)
+                    tree = root.nodes
                     trace.frames.append(Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
                 }

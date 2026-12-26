@@ -3,7 +3,7 @@
 ## Check Swift views on Linux
 
 Use trusted Swift source and JSON interaction checks. This path tests a
-[synchronous SwiftUI-compatible subset](../swift-host/README.md#compatibility).
+[SwiftUI-compatible subset](../swift-host/README.md#compatibility).
 It does not run iOS, load an IPA or reproduce Apple's rendering.
 
 ### Run the demo
@@ -37,7 +37,9 @@ Use `--parallel 1` to run serially.
 
 The [check format](../swift-host/README.md#check-your-own-code) is a JSON object of named step lists.
 Each step is an array of strings. `tap` and `enter` drive controls.
-`expect`, `absent` and `value` assert results. Each scenario needs at least one `expect` or `value`.
+`expect`, `absent` and `value` check results immediately. To wait up to two seconds for visible text
+after a main-actor task, use [`["eventually","Sent","2000"]`](../swift-host/README.md#check-a-delayed-update).
+Each scenario needs at least one `expect`, `value` or `eventually`.
 For example, save this as `checkout.json` and pass it in place of `market.json`:
 
 ```json
@@ -50,8 +52,8 @@ For example, save this as `checkout.json` and pass it in place of `market.json`:
 `summary.json` contains the host summary, which `--json` also prints to stdout.
 Its `output` points to `swift-host/` inside the results directory.
 `swift-host/report.json` lists the results, steps and SVG names for each numbered directory.
-Each directory contains `app.log`, a `trace.json` tree and SVGs after startup and each action.
-Crashes and timeouts may leave only the log.
+Each directory contains `app.log`, a `trace.json` tree and SVGs after startup, actions and eventual assertions.
+Crashes and process timeouts may leave only the log.
 
 Exit `0` means all scenarios passed. Exit `1` means a scenario failed.
 Exit `2` signals an input, build or host error.
