@@ -89,7 +89,10 @@ def build(args, *, eventual=False, portable=False):
         compiler, "-swift-version", "6", "-O", "-parse-as-library",
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
-    host_flags = ["-j", "2", "-no-emit-module-separately"]
+    parallel = len(os.sched_getaffinity(0)) > 1
+    host_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
+    host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
+    app_flags = ["-wmo", "-Xlinker", "--wrap=main"]
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
@@ -103,8 +106,8 @@ def build(args, *, eventual=False, portable=False):
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch, plugin], ["SwiftUI", host_flags], version)
-        return cache / host, cache / key(sources, [host, args.view], version)
+        host = key([*module, batch, plugin], ["SwiftUI", host_flags, host_objects], version)
+        return cache / host, cache / key(sources, [host, args.view, app_flags], version)
 
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -115,12 +118,8 @@ def build(args, *, eventual=False, portable=False):
             tmp = Path(temp)
             if not library.exists():
                 staging = tmp / "module"
-                staging.mkdir()
+                (staging / "include").mkdir(parents=True)
                 compile_source([clang, "-O2", "-c", batch, "-o", staging / "Batch.o"])
-                outputs = tmp / "outputs.json"
-                outputs.write_text(json.dumps({
-                    str(p): {"object": str(staging / p.with_suffix(".o").name)} for p in module
-                }))
                 compile_source(
                     flags
                     + host_flags
@@ -130,9 +129,9 @@ def build(args, *, eventual=False, portable=False):
                         "-emit-object",
                         "-emit-module",
                         "-emit-module-path",
-                        staging / "SwiftUI.swiftmodule",
-                        "-output-file-map",
-                        outputs,
+                        staging / "include" / "SwiftUI.swiftmodule",
+                        "-working-directory",
+                        staging,
                         *module,
                     ]
                 )
@@ -147,9 +146,8 @@ def build(args, *, eventual=False, portable=False):
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
                 inputs.append(entry)
-            objects = [library / p.with_suffix(".o").name for p in [*module, batch]]
-            link = ["-Xlinker", "--wrap=main"]
-            compile_source(flags + ["-wmo", "-I", library, *objects, *link, *inputs, "-o", tmp / "app"])
+            objects = [library / name for name in [*host_objects, "Batch.o"]]
+            compile_source(flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o", tmp / "app"])
             if (library, target) != entries():
                 raise ValueError("Source changed during compilation; rerun")
             tmp.rename(target)
