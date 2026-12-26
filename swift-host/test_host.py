@@ -1,0 +1,164 @@
+"""End-to-end tests. Requires the Linux Swift compiler on PATH."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUN = HERE / "run"
+EXAMPLES = HERE / "examples"
+MARKET = [EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"]
+
+
+class HostTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.base = Path(cls.temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def setUp(self):
+        self.work = self.base / self._testMethodName
+        self.work.mkdir()
+        self.output = self.work / "out"
+        self.source = self.work / "Example.swift"
+        self.checks = self.work / "checks.json"
+
+    def invoke(self, *args, status=0):
+        result = subprocess.run(
+            [RUN, *args, "--output", self.output], env=self.env, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, status, result.stderr + result.stdout)
+        summary = json.loads(result.stdout)
+        self.assertEqual(summary["ok"], status == 0)
+        if status == 2:
+            return summary["error"]
+        return json.loads((self.output / "report.json").read_text())["results"]
+
+    def test_parallel_market(self):
+        results = self.invoke(*MARKET, "--jobs", "2", "--repeat", "3")
+        self.assertEqual(len(results), 6)
+        self.assertEqual(len({r["pid"] for r in results}), 6)
+        for r in results:
+            self.assertEqual(r["completed"], len(r["steps"]))
+            path = self.output / r["directory"]
+            self.assertEqual(len(r["frames"]), 5 if r["name"] == "delivery" else 4)
+            for frame in r["frames"]:
+                ET.parse(path / frame)
+            if r["name"] == "delivery":
+                self.assertIn("For Mara", (path / "008.svg").read_text())
+                self.assertIn("$24", (path / "000.svg").read_text())
+
+    def test_notebook(self):
+        results = self.invoke(
+            EXAMPLES / "Notebook.swift", "--view", "Notebook", "--checks", EXAMPLES / "notes.json"
+        )
+        self.assertIn("Fir &amp; pine", (self.output / "0001" / results[0]["frames"][-1]).read_text())
+
+    def test_price_regression(self):
+        self.source.write_text(MARKET[0].read_text())
+        args = [self.source, *MARKET[1:]]
+        self.invoke(*args)
+        self.source.write_text(self.source.read_text().replace("delivery ? 6", "delivery ? 9"))
+        self.output = self.work / "regression"
+        first, second = self.invoke(*args, status=1)
+        self.assertEqual(first["failed_step"], 6)
+        self.assertIn("$57", first["error"])
+        self.assertTrue(second["ok"])
+
+    def test_invalid_checks(self):
+        for bad in [
+            "{}",
+            '{"a":[["expect","a"]],"a":[["expect","a"]]}',
+            '{"a":[["tap","duplicate"]]}',
+            '{"a":[["expect","ok"],["click","x"]]}',
+        ]:
+            self.checks.write_text(bad)
+            self.assertTrue(self.invoke(MARKET[0], "--checks", self.checks, status=2))
+
+    def test_controls(self):
+        self.source.write_text("""import SwiftUI
+struct Example: View {
+    var body: some View {
+        Button("Save") {}
+        Button("Save") {}
+        VStack { Button("Blocked") {} }.disabled(true)
+    }
+}
+""")
+        self.checks.write_text(
+            json.dumps(
+                {label: [["expect", "Save"], ["tap", label]] for label in ("Save", "Blocked", "Missing")}
+            )
+        )
+        results = self.invoke(self.source, "--view", "Example", "--checks", self.checks, status=1)
+        self.assertEqual(len(results), 3)
+        for result, reason in zip(results, ("found 2", "disabled", "found 0"), strict=True):
+            self.assertIn(reason, result["error"])
+
+    def test_unsupported(self):
+        self.checks.write_text('{"test":[["expect","Hello"]]}')
+        self.source.write_text("import SwiftUI\nstruct Example: View { var body: some View { Map() } }")
+        args = [self.source, "--checks", self.checks]
+        self.assertIn("Map", self.invoke(*args, "--view", "Example", status=2))
+        self.source.write_text("""import SwiftUI
+struct Child: View {
+    @State var greeting = "Hello"
+    var body: some View { Text(greeting) }
+}
+struct Example: View { var body: some View { Child() } }
+""")
+        self.assertIn("@State", self.invoke(*args, "--view", "Example", status=1)[0]["error"])
+        self.output = self.work / "static"
+        self.source.write_text("""import SwiftUI
+@main struct Example: App {
+    @State var greeting = "Hello"
+    var body: some Scene { WindowGroup { VStack { Text(greeting) } } }
+}
+""")
+        self.assertIn("root", self.invoke(*args, status=1)[0]["error"])
+
+    def test_worker(self):
+        worker = self.work / "prepared app"
+        subprocess.run([RUN, *MARKET, "--prepare", worker], check=True, env=self.env, capture_output=True)
+        env = dict(self.env, VPHONE_ARTIFACTS=str(self.work), PATH="/usr/bin:/bin")
+        subprocess.run([worker], env=env, check=True, capture_output=True)
+        self.assertTrue(json.loads((self.work / "swift-host/report.json").read_text())["ok"])
+
+    def test_process_failures(self):
+        self.source.write_text("""import Glibc
+import SwiftUI
+struct Example: View {
+    var body: some View {
+        Button("Exit") { exit(0) }
+        Button("Crash") { exit(42) }
+        Button("Hang") { sleep(30) }
+    }
+}
+""")
+        self.checks.write_text(
+            json.dumps({label: [["expect", "Exit"], ["tap", label]] for label in ("Exit", "Crash", "Hang")})
+        )
+        results = self.invoke(
+            self.source,
+            "--view",
+            "Example",
+            "--checks",
+            self.checks,
+            "--timeout",
+            "1",
+            "--jobs",
+            "2",
+            status=1,
+        )
+        for result, reason in zip(results, ("did not run", "exited 42", "Timed out"), strict=True):
+            self.assertIn(reason, result["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
