@@ -14,21 +14,23 @@
 
 ## Check Swift views without a phone
 
-On Linux with Bash, Python 3.10+ and Docker, run this from a plain checkout of **[this fork](https://github.com/tobygodat/vphone-linux)**:
+Run trusted Swift source on Linux and inspect SVG screens and JSON traces.
+The Swift host implements a SwiftUI-compatible subset. It does **not** run iOS, load IPAs or reproduce Apple's rendering.
+
+With Git, Bash, Python 3.10+ and local Docker access, run:
 
 ```sh
+git clone --depth 1 https://github.com/tobygodat/vphone-linux.git
+cd vphone-linux
 ./vphone swift --demo --docker
 ```
 
-The first run pulls a pinned Swift image if missing (1.23 GB download, about 5.24 GB on disk on x86-64).
-If you have Swift 6 on `PATH`, omit `--docker` to avoid the download.
-No submodules, VM setup, GPU or Apple SDK are required.
+Already in the fork? Run just the last line. With Linux Swift 6 and Clang on `PATH`, omit `--docker`.
+Otherwise, Docker pulls the pinned image once (1.23 GB download, about 5.24 GB on disk on x86-64).
+The runner caches builds. You need no submodules, VM setup, GPU or Apple SDK.
 
-The demo builds Market once, checks delivery and pickup in separate processes, and prints the paths to the screens and report.
-This tests a synchronous SwiftUI-compatible subset, **not iOS or IPAs**.
-[Run your own source and exported JSON checks](docs/HEADLESS.md#check-swift-views-on-linux).
-To replay them on an offline x86-64 Linux worker without Swift or Docker,
-[build a private bundle with `--pack`](docs/HEADLESS.md#pack-checks-for-an-offline-worker).
+Expect `2/2 passed` for Market's delivery and pickup checks, then the screen and report paths.
+[Record a screen interaction, catch a regression and run the test offline](docs/HEADLESS.md#record-and-replay-trailkit).
 
 ## Run a virtual iPhone
 

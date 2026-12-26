@@ -16,7 +16,62 @@ From a plain Linux checkout with Bash, Python 3.10+ and local Docker access, run
 
 Open `000.svg` and `008.svg` in the printed screens directory to compare the shop with the receipt.
 If you have `swiftc` on `PATH`, omit `--docker` in any example to run natively without a download.
-To move the command and examples without a checkout, use `tools/package-runner.sh --linux-only /tmp/runner.tar.gz`.
+To move the demo and CLI without a checkout, use `tools/package-runner.sh --linux-only /tmp/runner.tar.gz`.
+That archive excludes the browser recorder and TrailKit.
+
+### Record and replay TrailKit
+
+Does a packing note stay with the right item when the list reverses?
+From the fork root, copy both Swift files and the [recording](../swift-host/examples/TrailKit/reorder.json) into a fresh directory:
+
+```sh
+kit=$(mktemp -d)
+cp swift-host/examples/TrailKit/*.swift "$kit/"
+cp swift-host/examples/TrailKit/reorder.json "$kit/checks.json"
+echo "$kit"
+```
+
+**Optional: make your own recording.** The [preview](../swift-host/PREVIEW.md) needs [Linux Swift and Clang](../swift-host/README.md#try-the-examples) on `PATH`, not Docker.
+Use trusted code only. Each save reruns it.
+
+```sh
+./swift-host/preview "$kit/TrailKit.swift" "$kit/GearRow.swift" --watch
+```
+
+1. Open the printed loopback URL on the same machine. Enter `Outer pocket` under **Rain jacket**.
+2. Tap **Reverse order**, then **Log** on the jacket row, now last.
+3. Select **Rain jacket: Outer pocket** below the list to check the result.
+4. Choose **Export JSON**. Replace `checks.json` in the printed directory with the download.
+   Try the edit below to see the check fail and recover on save. Press Ctrl+C to stop the preview.
+
+**Replay without a browser.** In the same shell, run:
+
+```sh
+./vphone swift "$kit"/*.swift --checks "$kit/checks.json" --docker --parallel 1
+```
+
+Expect `1/1 passed`. In the copy of `GearRow.swift`, replace the **Log** button's assignment with `log = item.name`.
+Run the same command again. Step 4 fails with exit `1`: the log omits the note.
+Open the reported `003.svg` and the [trace.json](#read-the-evidence) beside it.
+Undo the edit and rerun. Each replay creates fresh results.
+
+**Move the passing test to a small worker.** On x86-64 Linux, build a [private bundle](#pack-checks-for-an-offline-worker):
+
+```sh
+./vphone swift "$kit"/*.swift --checks "$kit/checks.json" --docker --pack "$kit/trail.tar.xz"
+```
+
+Packing compiles the app but runs no checks. Repack after source edits using a new archive path.
+Transfer `trail.tar.xz` privately to an empty directory on an Ubuntu 24.04 x86-64 worker with Python 3 and `xz-utils`.
+Compare `sha256sum trail.tar.xz` with the printed digest. Run there without Swift, Docker or a network:
+
+```sh
+tar xf trail.tar.xz && ./vphone-check/run --jobs 1 --repeat 8
+```
+
+On one CPU, start with one job. `--repeat 8` runs the whole suite eight times, here eight fresh processes in sequence.
+With two CPUs and enough memory, try `--jobs 2` to run two at a time.
+To rerun, repeat only the `./vphone-check/run` command.
 
 ### Replay your checks
 
