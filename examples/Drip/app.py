@@ -60,10 +60,8 @@ def screen(work):
 def tap(d, x, y):
     xtest.fake_input(d, X.MotionNotify, x=x, y=y)
     xtest.fake_input(d, X.ButtonPress, 1)
-    d.sync()
-    time.sleep(0.03)
     xtest.fake_input(d, X.ButtonRelease, 1)
-    d.sync()
+    d.flush()
 
 
 def capture(app, root, log, step, previous):
