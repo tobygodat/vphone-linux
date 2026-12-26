@@ -67,31 +67,41 @@ def build(args):
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    def key():
-        files = [(str(p), hashlib.sha256(p.read_bytes()).hexdigest()) for p in module + sources]
-        return hashlib.sha256(json.dumps([flags, version, args.view, files]).encode()).hexdigest()
+    def key(paths, config):
+        files = [(str(p), hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths]
+        return hashlib.sha256(json.dumps([flags, version, config, files]).encode()).hexdigest()
+
+    def entries():
+        host = key(module, "SwiftUI")
+        return cache / host, cache / key(sources, [host, args.view])
 
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        target = cache / key()
+        library, target = entries()
         if (target / "app").is_file():
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
-            compile_swift(
-                flags
-                + [
-                    "-module-name",
-                    "SwiftUI",
-                    "-emit-object",
-                    "-emit-module",
-                    "-emit-module-path",
-                    tmp / "SwiftUI.swiftmodule",
-                    *module,
-                    "-o",
-                    tmp / "SwiftUI.o",
-                ]
-            )
+            if not library.exists():
+                staging = tmp / "module"
+                staging.mkdir()
+                compile_swift(
+                    flags
+                    + [
+                        "-module-name",
+                        "SwiftUI",
+                        "-emit-object",
+                        "-emit-module",
+                        "-emit-module-path",
+                        staging / "SwiftUI.swiftmodule",
+                        *module,
+                        "-o",
+                        staging / "SwiftUI.o",
+                    ]
+                )
+                if (library, target) != entries():
+                    raise ValueError("Host changed during compilation; rerun")
+                staging.rename(library)
             inputs = sources.copy()
             if args.view:
                 entry = tmp / "HostEntry.swift"
@@ -100,8 +110,8 @@ def build(args):
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
                 inputs.append(entry)
-            compile_swift(flags + ["-I", tmp, tmp / "SwiftUI.o", *inputs, "-o", tmp / "app"])
-            if target != cache / key():
+            compile_swift(flags + ["-I", library, library / "SwiftUI.o", *inputs, "-o", tmp / "app"])
+            if (library, target) != entries():
                 raise ValueError("Source changed during compilation; rerun")
             tmp.rename(target)
         return target / "app", "built"
