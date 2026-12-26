@@ -135,6 +135,8 @@ def trial(method, op, seeds, offsets):
         guests = [worker[0] for worker in workers]
         results = []
         for guest, seed in zip(guests, seeds):
+            if op == "d":
+                expect(guest.receive("TOUCHED"), (16384,))
             answer = guest.receive("TOTAL")
             expect(answer, (2, seed, INITIAL, INITIAL, total(op, seed)))
             results.append(answer[-1])
@@ -195,14 +197,15 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--methods", choices=restore.METHODS, nargs="+",
-                        default=["zstd", restore.METHODS[-1]])
-    parser.add_argument("--workers", type=int, nargs="+", choices=(1, 2, 4), default=[1, 2, 4])
-    parser.add_argument("--workloads", choices=("c", "s", "f"), nargs="+", default=["c", "s"])
+    parser.add_argument("--methods", choices=restore.METHODS, nargs="+", default=["zstd", "cow"])
+    parser.add_argument("--workers", type=int, nargs="+", choices=(1, 2, 4, 8), default=[1, 2, 4])
+    parser.add_argument("--workloads", choices=("c", "s", "d", "f"), nargs="+", default=["c", "s"])
     parser.add_argument("--trials", type=int, default=5)
     args = parser.parse_args()
     if args.trials < 1:
         parser.error("--trials must be positive")
+    if 8 in args.workers and args.methods != ["cow"]:
+        parser.error("eight workers require --methods cow to stay within the default RAM budget")
     try:
         with tempfile.TemporaryDirectory(dir="/dev/shm") as directory, chdir(directory):
             run(args)

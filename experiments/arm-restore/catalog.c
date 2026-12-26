@@ -18,7 +18,7 @@ struct item {
     uint16_t stock;
     uint16_t department;
 };
-static struct item catalog[ITEMS];
+_Alignas(4096) static struct item catalog[ITEMS];
 
 static void fail(const char *name)
 {
@@ -72,6 +72,21 @@ static uint64_t query(char op, uint32_t seed)
     return sum;
 }
 
+static void touch_pages(uint32_t seed)
+{
+    unsigned touched = 0;
+    for (unsigned i = 0; i < ITEMS; i += 4096 / sizeof(struct item)) {
+        volatile uint32_t *price = &catalog[i].cents;
+        uint32_t old = *price;
+        *price = old ^ seed;
+        if (*price != (old ^ seed))
+            exit(1);
+        *price = old;
+        ++touched;
+    }
+    printf("TOUCHED %u\n", touched);
+}
+
 int main(void)
 {
     struct termios tty;
@@ -92,7 +107,9 @@ int main(void)
     while (fgets(line, sizeof(line), stdin)) {
         if (sscanf(line, "%c %u", &op, &seed) != 2)
             return 1;
-        if (op == 'c' || op == 's' || op == 'f') {
+        if (op == 'd')
+            touch_pages(seed);
+        if (op == 'c' || op == 's' || op == 'f' || op == 'd') {
             uint64_t sum = query(op, seed) + (op == 'f');
             uint32_t last = *local, reply = *window;
             *local = *window = seed;
