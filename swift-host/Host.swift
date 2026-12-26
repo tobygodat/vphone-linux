@@ -103,6 +103,12 @@ private extension String {
             if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
             if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
+            if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
+            if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
+            if let width = node.maxWidth {
+                if width == .infinity { self += ",\"maxWidth\":\"infinity\"" }
+                else { try appendNumber("maxWidth", width) }
+            }
             if let padding = node.edgePadding {
                 self += ",\"edgePadding\":"
                 self += String(decoding: try JSONEncoder().encode(padding), as: UTF8.self)
