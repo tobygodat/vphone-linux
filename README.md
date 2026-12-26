@@ -8,9 +8,27 @@
 [![Follow @YahiaDev on X](https://img.shields.io/badge/Follow-%40YahiaDev-000000?logo=x&logoColor=white)](https://x.com/YahiaDev)
 [![GitHub stars](https://img.shields.io/github/stars/YahiaAngelo/vphone-linux?style=flat&logo=github)](https://github.com/YahiaAngelo/vphone-linux/stargazers)
 
-[Quick start](#quick-start) · [Documentation](#documentation) · [What works](#status) · [Known limits](#known-limits)
+[Swift checks](#check-swift-views-without-a-phone) · [VM quick start](#quick-start) · [Documentation](#documentation) · [What works](#status) · [Known limits](#known-limits)
 
 </div>
+
+## Check Swift views without a phone
+
+On Linux with Bash, Python 3.10+ and Docker, run this from a plain checkout of **[this fork](https://github.com/tobygodat/vphone-linux)**:
+
+```sh
+./vphone swift --demo --docker
+```
+
+The first run pulls a pinned Swift image if missing (1.23 GB download, about 5.24 GB on disk on x86-64).
+If you have Swift 6 on `PATH`, omit `--docker` to avoid the download.
+No submodules, VM setup, GPU or Apple SDK are required.
+
+The demo builds Market once, checks delivery and pickup in separate processes, and prints the paths to the screens and report.
+This tests a synchronous SwiftUI-compatible subset, **not iOS or IPAs**.
+[Run your own source and exported JSON checks](docs/HEADLESS.md#check-swift-views-on-linux).
+
+## Run a virtual iPhone
 
 Run [vphone-cli](https://github.com/Lakr233/vphone-cli)'s virtual iPhone on a **Linux x86_64 host**, on an **Apple Silicon Mac running Linux** with KVM ([docs/KVM.md](docs/KVM.md)), or on Windows 11 under WSL2 ([docs/WSL.md](docs/WSL.md)).
 

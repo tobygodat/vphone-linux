@@ -81,6 +81,7 @@ int __wrap_main(int argc, char **argv) {
                 if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
                 if (sigprocmask(SIG_SETMASK, &saved, NULL)) fail("sigprocmask");
                 prepare(index, steps, size - 1);
+                free(steps);
                 return __real_main(1, argv);
             }
             active[count++] = (struct worker){pid, index, now() + timeout * 1000000000LL};

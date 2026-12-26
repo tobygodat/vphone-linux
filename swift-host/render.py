@@ -142,8 +142,10 @@ def render(tree):
     measure(root, {})
     height = max(680, round(root["h"]) + 1)
     lines = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{height}" '
-        f'viewBox="0 0 390 {height}" font-family="Inter, DejaVu Sans, sans-serif">',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{height}" '
+            f'viewBox="0 0 390 {height}" font-family="Inter, DejaVu Sans, sans-serif">'
+        ),
         rect(0, 0, 390, height, "#fffefa"),
     ]
     draw(root, 0, 0, 390, lines.append)

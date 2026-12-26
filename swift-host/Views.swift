@@ -3,6 +3,11 @@
     @ViewBuilder var body: Body { get }
 }
 
+@MainActor public protocol PreviewProvider {
+    associatedtype Previews: View
+    @ViewBuilder static var previews: Previews { get }
+}
+
 @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildBlock(_ views: any View...) -> Group {
         Group(views.flatMap { $0.nodes })
@@ -58,9 +63,24 @@ public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedPr
 public enum Color: String, Sendable, Encodable {
     case primary, secondary, white, black, blue, red, orange, green, purple, yellow, indigo, mint
 }
+public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
+public enum Edge: String, Sendable {
+    case top, bottom, leading, trailing
+    public typealias Set = Swift.Set<Edge>
+}
+
+extension Set where Element == Edge {
+    public static var top: Self { [.top] }
+    public static var bottom: Self { [.bottom] }
+    public static var leading: Self { [.leading] }
+    public static var trailing: Self { [.trailing] }
+    public static var horizontal: Self { [.leading, .trailing] }
+    public static var vertical: Self { [.top, .bottom] }
+    public static var all: Self { [.top, .bottom, .leading, .trailing] }
+}
 
 struct Node {
-    let kind: String
+    var kind: String
     var title: String?
     var value: String?
     var children: [Node]?
@@ -76,9 +96,11 @@ struct Node {
     var radius: Double?
     var style: ButtonStyle?
     var tint: Color?
+    var navigationTitle: String?
+    var keyboardType: UIKeyboardType?
+    var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
-
 }
 
 extension View {
@@ -101,32 +123,62 @@ extension View {
     public func foregroundColor(_ color: Color) -> some View { foregroundStyle(color) }
     public func background(_ color: Color) -> some View { modify { $0.background = color } }
     public func padding(_ length: Double = 16) -> some View { modify { $0.padding = length } }
+    public func padding(_ edges: Edge.Set, _ length: Double = 16) -> some View {
+        modify { node in
+            var padding = node.edgePadding ?? [:]
+            for edge in edges { padding[edge.rawValue] = length }
+            node.edgePadding = padding
+        }
+    }
     public func cornerRadius(_ radius: Double) -> some View { modify { $0.radius = radius } }
     public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
+    public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
+    public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
+    public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
+    public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
+    public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
 }
 
 public struct Text: View, Primitive {
-    private let title: String
+    fileprivate let title: String
     public init(_ title: String) { self.title = title }
     public var body: some View { Group([Node(kind: "text", title: title)]) }
 }
 
-public struct Button: View, Primitive {
-    private let node: Node
-    public init(_ title: String, action: @escaping () -> Void) {
-        node = Node(kind: "button", title: title, tap: action)
+private extension Group {
+    func control(_ kind: String, value: String? = nil, tap: @escaping () -> Void) -> Group {
+        guard children.count == 1, var label = children.first, label.kind == "text" else {
+            Host.unsupported = "Use a single Text as the \(kind) label."
+            return Group([])
+        }
+        label.kind = kind
+        label.value = value
+        label.tap = tap
+        return Group([label])
     }
-    public var body: some View { Group([node]) }
+}
+
+public struct Button: View, Primitive {
+    public let body: Group
+    public init(_ title: String, action: @escaping () -> Void) {
+        self.init(action: action) { Text(title) }
+    }
+    public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
+        body = label().control("button", tap: action)
+    }
 }
 
 public struct Toggle: View, Primitive {
-    private let node: Node
+    public let body: Group
     public init(_ title: String, isOn: Binding<Bool>) {
-        node = Node(kind: "toggle", title: title, value: isOn.wrappedValue ? "on" : "off",
-                    tap: { isOn.wrappedValue.toggle() })
+        self.init(isOn: isOn) { Text(title) }
     }
-    public var body: some View { Group([node]) }
+    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
+        body = label().control("toggle", value: isOn.wrappedValue ? "on" : "off") {
+            isOn.wrappedValue.toggle()
+        }
+    }
 }
 
 public struct TextField: View, Primitive {

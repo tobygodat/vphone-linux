@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#edf0e9">
+  <title>Swift preview</title>
+  <link rel="stylesheet" href="/preview.css">
+  <script defer src="/preview.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="name">Swift preview</h1>
+      <p>Linux Swift subset</p>
+      <span id="timing">Starting…</span>
+    </header>
+    <section id="screen" aria-label="Live Swift view">
+      <div id="picture"></div>
+      <div id="controls"></div>
+    </section>
+    <section id="recorder" aria-label="Recorder">
+      <nav aria-label="Recording details">
+        <button aria-controls="steps" aria-pressed="true">Steps <span id="count">0</span></button>
+        <button aria-controls="inspect" aria-pressed="false">Inspect</button>
+        <button aria-controls="json" aria-pressed="false">JSON</button>
+      </nav>
+      <div class="panes">
+        <div id="steps">
+          <div id="start">
+            <h2>Record a test</h2>
+            <p>Tap a control or edit a field on the screen. Each action runs in Swift.</p>
+            <p>Select any text to check that it appears. Use <strong>Inspect</strong> to check a field or switch value.</p>
+          </div>
+          <ol></ol>
+        </div>
+        <div id="inspect" hidden>
+          <p>Select a row to check its text or value.</p>
+          <div id="items"></div>
+        </div>
+        <pre id="json" tabindex="0" hidden></pre>
+      </div>
+      <div class="tools">
+        <button id="undo" disabled>
+          <svg viewBox="0 0 20 20"><path d="M7 4 2 9l5 5M3 9h9q6 0 6 7"/></svg>
+          Undo
+        </button>
+        <button id="reset" disabled>
+          <svg viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7 7 0 1 1 .7 5.5"/></svg>
+          Reset
+        </button>
+        <button id="replay" disabled>
+          <svg viewBox="0 0 20 20"><path d="M5 3v14l12-7Z"/></svg>
+          Replay
+        </button>
+      </div>
+      <p id="message" role="status"></p>
+      <button id="export" disabled>
+        <svg viewBox="0 0 20 20"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
+        Export JSON
+      </button>
+    </section>
+  </main>
+</body>
+</html>

@@ -95,6 +95,12 @@ private extension String {
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
             if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
             if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
+            if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
+            if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
+            if let padding = node.edgePadding {
+                self += ",\"edgePadding\":"
+                self += String(decoding: try JSONEncoder().encode(padding), as: UTF8.self)
+            }
             self += "}"
         }
         self += "]"
@@ -139,11 +145,14 @@ extension Node {
                     break
                 }
             } else {
+                let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.title == target)
+                        && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
-                    trace.failure = "Expected one control named \(target.debugDescription), found \(matches.count)"
+                    let kind = enabledOnly ? "enabled control" : "control"
+                    trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)"
                     break
                 }
                 if op == "value" {
@@ -158,7 +167,7 @@ extension Node {
                     }
                     if op == "tap", let tap = control.tap {
                         tap()
-                    } else if op == "enter", let enter = control.enter {
+                    } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
                     } else {
                         trace.failure = "\(target) does not support \(op)"

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+linux_only=0
+if [[ ${1:-} == --linux-only ]]; then linux_only=1; shift; fi
+dest=${1:?usage: tools/package-runner.sh [--linux-only] FILE.tar.gz}
+root=$(cd "$(dirname "$0")/.." && pwd)
+[[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Already exists: $dest" >&2; exit 1; }
+if [[ $linux_only == 1 ]]; then
+    extra=(tools/vphone_swift.py swift-host/{README.md,run,render.py,Views.swift,Host.swift,Batch.c}
+           swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
+else
+    qemu=${QEMU:-$root/qemu/build/qemu-system-aarch64}
+    [[ -f "$qemu" && -x "$qemu" ]] || { echo "Missing QEMU executable: $qemu" >&2; exit 1; }
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    install -Dm755 "$qemu" "$tmp/qemu/build/qemu-system-aarch64"
+    install -m644 "$root/tools/runner.Dockerfile" "$tmp/Dockerfile"
+    extra=(run-vphone.sh -C "$tmp" Dockerfile qemu/build/qemu-system-aarch64)
+fi
+tar -czf "$dest" -C "$root" LICENSE docs/{APP-DEVELOPMENT,HEADLESS,LICENSING}.md vphone \
+    examples/headless/{split,checks}.py \
+    tools/vphone_{debug,dev,frida,guest,mcp,snapshot,ssh,test,vsock}.py \
+    "${extra[@]}"

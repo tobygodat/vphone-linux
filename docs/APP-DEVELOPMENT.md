@@ -124,6 +124,8 @@ If the app dies a few seconds after launching with `scene-create watchdog transg
 
 ## 6. Drive and check the app from the host
 
+To run a script on one or more disposable headless phones, see [Run app checks on a saved phone](HEADLESS.md).
+
 Enough for simple automated checks, here for the sample app:
 
 ```sh

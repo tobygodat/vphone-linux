@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+build=$here/.build
+hle=$build/touchHLE
+rev=8eb3418b3343bc1e3d1a330b55cb1d708a015721
+out=${1:-runs/drip}
+
+if [[ $out == -h || $out == --help ]]; then
+    echo "Usage: $0 [--prepare | NEW_OUTPUT_DIR]"
+    exit 0
+fi
+[[ $# -le 1 ]] || { echo "Expected at most one argument. See --help." >&2; exit 2; }
+for tool in clang Xvfb flock; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool. See examples/Drip/README.md." >&2; exit 1; }
+done
+python3 -c 'import PIL.Image, Xlib.display, Xlib.ext.xtest'
+
+mkdir -p "$build"
+(
+    flock 9
+    if [[ ! -d "$hle/.git" ]]; then
+        git clone --no-checkout --filter=blob:none --depth 1 --branch v0.3.0 \
+            https://github.com/touchHLE/touchHLE.git "$hle"
+    fi
+    cd "$hle"
+    [[ $(git rev-parse HEAD) == "$rev" ]] || { echo "Unexpected touchHLE revision" >&2; exit 1; }
+    if [[ ! -x target/release/touchHLE ]]; then
+        git sparse-checkout set --no-cone '/*' '!/tests/' '!/android/' '!/touchHLE_dylibs/'
+        git checkout --detach "$rev"
+        git submodule update --init --depth 1 vendor/dynarmic vendor/stb
+        CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --locked --release --no-default-features \
+            --target-dir target --jobs "${CARGO_BUILD_JOBS:-2}" --bin touchHLE
+    fi
+    clang -target armv6-apple-ios3.1 -marm -Oz -fno-pic -nostdinc -Wall -Werror \
+        -c "$here/Drip.m" -o "$build/Drip.o"
+    python3 "$here/link.py" "$build/Drip.o" "$build/Drip.app"
+) 9>"$build/lock"
+[[ $out != --prepare ]] || exit 0
+
+mkdir -p -- "$(dirname -- "$out")"
+mkdir -- "$out"
+VPHONE_ARTIFACTS=$(cd -- "$out" && pwd)
+export VPHONE_ARTIFACTS VPHONE_INDEX=1
+"$here/app.py" > "$out/app.log" 2>&1 || { tail -30 "$out/app.log" >&2; exit 1; }
+grep -E 'First frame:|^Drip\[|Loading armv6' "$out/app.log"
+"$here/checks.py" 2>&1 | tee -- "$out/checks.log"
+echo "Screenshots: $out/before.png and $out/after.png"

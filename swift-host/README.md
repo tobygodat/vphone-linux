@@ -2,9 +2,11 @@
 
 Run real Swift actions without a phone, GPU, or Apple SDK. This tool compiles your source against a small, independent `SwiftUI` module. **It does not run iOS or an IPA.** Use it for synchronous logic and interaction tests, not pixel comparisons.
 
+To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
+
 ## Try the examples
 
-Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. We tested Swift 6.2.3 on Ubuntu 24.04 x86-64. Run from the repository root:
+Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 on Ubuntu 22.04 and 24.04 x86-64. Run from the repository root:
 
 ```sh
 ./swift-host/run swift-host/examples/Market.swift \
@@ -36,12 +38,21 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 ```
 
 - `tap` invokes a button or toggles a switch. `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses plain `enter`.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field or switch (`on` or `off`).
-- `--repeat 32 --jobs 2` runs the suite 32 times, at most two processes at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
+- `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
 The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup and each action, and SVGs named by step. Crashes and timeouts may leave only the log.
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
+
+## Run a batch
+
+For multiple scenarios, the command loads the compiled executable once. A single-threaded supervisor forks each worker **before** the Swift app enters `main`. The workers share loaded library pages, not app state. Each worker runs the actions and assertions, then writes its trace. The command draws every SVG from that trace and exits after the workers finish. No daemon stays running.
+
+Shared libraries can run initializers at load time. Keep per-scenario setup in your app, not in a native library constructor. The host launches separate executables for single scenarios, prepared wrappers, and runtimes that start threads before `main`.
+
+To measure a warm batch, run `python3 swift-host/bench_fanout.py` from the checkout. The script times three complete commands, each with 128 scenarios and two workers. It checks each trace and all 576 SVGs against a serial run after the timer stops. Pass `--reference /path/to/other/checkout/swift-host/run` to compare outputs with another revision.
 
 ## Use the Linux backend of `vphone test`
 
@@ -67,5 +78,25 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. Assertions inspect the tree, not text clipping or pixels. |
 
 Unsupported APIs normally fail at compile time. No UIKit, images, animation, lifecycle callbacks, asynchronous updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+
+### Control labels and form metadata
+
+`Button` and `Toggle` accept a title or a closure that produces a single `Text`. For example, in a root view with `@State var editing = false`:
+
+```swift
+Toggle(isOn: $editing) { Text("Edit") }
+Button(action: { editing = false }) { Text("Finish") }
+    .disabled(!editing)
+```
+
+The label becomes the control's visible title and updates after each action. Empty labels, multiple views, and containers such as `HStack` fail the scenario.
+
+`navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. The SVG does not draw these hints. Navigation titles do not match `expect`. The host does not navigate, show a keyboard, or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
+
+The compiler checks `PreviewProvider` declarations but the host never runs their previews. A `#Preview` macro still fails to compile.
+
+## Verify the host
+
+Run `python3 tests/test_vphone_dswift_controls.py -v` to check control behavior through `./vphone swift`.
 
 Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.
