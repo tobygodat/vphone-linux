@@ -124,6 +124,7 @@ extension Node {
 
 @MainActor enum Host {
     static var buildingRoot = false
+    static var buildingBody = false
     static var unsupported: String?
 
     static func run(_ root: any View) throws {
@@ -131,7 +132,8 @@ extension Node {
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
         var trace = Trace()
-        var tree = root.nodes
+        let views = ViewTree()
+        var tree = views.render(root)
         trace.frames.append(Frame(step: 0, tree: tree))
         for step in steps {
             if unsupported != nil { break }
@@ -173,7 +175,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
-                    tree = root.nodes
+                    tree = views.render(root)
                     trace.frames.append(Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
                 }

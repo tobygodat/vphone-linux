@@ -10,30 +10,121 @@
 
 @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildBlock(_ views: any View...) -> Group {
-        Group(views.flatMap { $0.nodes })
+        Group { tree in
+            views.enumerated().flatMap { index, view in
+                tree.render(view.group, at: .position(index))
+            }
+        }
     }
 
     public static func buildOptional(_ view: Group?) -> Group { view ?? Group([]) }
-    public static func buildEither(first: Group) -> Group { first }
-    public static func buildEither(second: Group) -> Group { second }
+    public static func buildEither(first: Group) -> Group { Group { $0.render(first, at: .branch(true)) } }
+    public static func buildEither(second: Group) -> Group { Group { $0.render(second, at: .branch(false)) } }
 }
 
 protocol Primitive {}
 
 public struct Group: View, Primitive {
-    let children: [Node]
-    init(_ children: [Node]) { self.children = children }
+    fileprivate let render: (ViewTree) -> [Node]
+    fileprivate init(_ render: @escaping (ViewTree) -> [Node]) { self.render = render }
+    fileprivate init(_ children: [Node]) { self.init { _ in children } }
+    fileprivate func map(_ transform: @escaping ([Node]) -> [Node]) -> Group {
+        Group { transform(render($0)) }
+    }
     public var body: Group { self }
 }
 
-@MainActor @propertyWrapper public final class State<Value> {
-    public var wrappedValue: Value
+private enum Identity: Hashable {
+    case position(Int)
+    case branch(Bool)
+    case item(AnyHashable)
+    case view(ObjectIdentifier)
+    case property(Int)
+}
+
+@MainActor private protocol StateProperty {
+    func attach(to previous: AnyObject?) -> AnyObject
+}
+
+@MainActor final class ViewTree {
+    private var path: [Identity] = []
+    private var previous: [[Identity]: AnyObject] = [:]
+    private var current: [[Identity]: AnyObject] = [:]
+
+    func render(_ root: any View) -> [Node] {
+        Host.buildingBody = true
+        defer { Host.buildingBody = false }
+        let nodes = root.body.group.render(self)
+        previous = current
+        current = [:]
+        return nodes
+    }
+
+    fileprivate func render(_ group: Group, at identity: Identity) -> [Node] {
+        path.append(identity)
+        defer { path.removeLast() }
+        return group.render(self)
+    }
+
+    fileprivate func child<V: View>(_ view: V) -> [Node] {
+        path.append(.view(ObjectIdentifier(V.self)))
+        defer { path.removeLast() }
+        guard !(view is any CustomReflectable) else {
+            Host.unsupported = "Cannot identify @State properties of a child with a custom mirror."
+            return []
+        }
+        for (index, property) in Mirror(reflecting: view).children.enumerated() {
+            guard let state = property.value as? any StateProperty else { continue }
+            let key = path + [.property(index)]
+            current[key] = state.attach(to: previous[key])
+        }
+        return view.body.group.render(self)
+    }
+}
+
+@MainActor @propertyWrapper public final class State<Value>: StateProperty {
+    private final class Cell {
+        var value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    private var cell: Cell
+    private var attached: Bool
 
     public init(wrappedValue: Value) {
-        if !Host.buildingRoot {
-            Host.unsupported = "Declare @State on the root View. Pass a Binding to child views."
+        cell = Cell(wrappedValue)
+        attached = Host.buildingRoot
+        if !attached && !Host.buildingBody {
+            Host.unsupported = "Declare @State on the root View or a child built in its body."
         }
-        self.wrappedValue = wrappedValue
+    }
+
+    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
+        guard !attached else {
+            Host.unsupported = "Cannot reuse a child with @State. Construct a fresh view at each position."
+            return cell
+        }
+        attached = true
+        if let previous {
+            guard let stored = previous as? Cell else {
+                Host.unsupported = "Inconsistent @State type for a child view."
+                return cell
+            }
+            cell = stored
+        }
+        return cell
+    }
+
+    private var storage: Cell {
+        if !attached {
+            Host.unsupported = "Use @State only as a stored view property after initialization."
+        }
+        return cell
+    }
+
+    public var wrappedValue: Value {
+        get { storage.value }
+        set { storage.value = newValue }
     }
 
     public var projectedValue: Binding<Value> {
@@ -104,15 +195,18 @@ struct Node {
 }
 
 extension View {
-    var nodes: [Node] {
-        if let group = self as? Group { return group.children }
-        return body.nodes
+    fileprivate var group: Group {
+        if let group = self as? Group { return group }
+        if self is Primitive { return body.group }
+        return Group { $0.child(self) }
     }
 
-    private func modify(_ change: (inout Node) -> Void) -> Group {
-        var result = nodes
-        for i in result.indices { change(&result[i]) }
-        return Group(result)
+    private func modify(_ change: @escaping (inout Node) -> Void) -> Group {
+        group.map { nodes in
+            var result = nodes
+            for i in result.indices { change(&result[i]) }
+            return result
+        }
     }
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
@@ -148,14 +242,16 @@ public struct Text: View, Primitive {
 
 private extension Group {
     func control(_ kind: String, value: String? = nil, tap: @escaping () -> Void) -> Group {
-        guard children.count == 1, var label = children.first, label.kind == "text" else {
-            Host.unsupported = "Use a single Text as the \(kind) label."
-            return Group([])
+        map { children in
+            guard children.count == 1, var label = children.first, label.kind == "text" else {
+                Host.unsupported = "Use a single Text as the \(kind) label."
+                return []
+            }
+            label.kind = kind
+            label.value = value
+            label.tap = tap
+            return [label]
         }
-        label.kind = kind
-        label.value = value
-        label.tap = tap
-        return Group([label])
     }
 }
 
@@ -190,19 +286,17 @@ public struct TextField: View, Primitive {
 }
 
 public struct VStack: View, Primitive {
-    private let node: Node
+    public let body: Group
     public init(alignment: HorizontalAlignment = .center, spacing: Double = 8, @ViewBuilder content: () -> Group) {
-        node = Node(kind: "column", children: content().children, gap: spacing, alignment: alignment)
+        body = content().map { [Node(kind: "column", children: $0, gap: spacing, alignment: alignment)] }
     }
-    public var body: some View { Group([node]) }
 }
 
 public struct HStack: View, Primitive {
-    private let node: Node
+    public let body: Group
     public init(spacing: Double = 8, @ViewBuilder content: () -> Group) {
-        node = Node(kind: "row", children: content().children, gap: spacing)
+        body = content().map { [Node(kind: "row", children: $0, gap: spacing)] }
     }
-    public var body: some View { Group([node]) }
 }
 
 public struct Spacer: View, Primitive {
@@ -216,11 +310,23 @@ public struct Divider: View, Primitive {
 }
 
 public struct ForEach: View, Primitive {
-    private let group: Group
+    public let body: Group
     public init<Data: RandomAccessCollection, ID: Hashable>(
         _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
     ) {
-        group = Group(data.flatMap { content($0).children })
+        var seen: Set<ID> = []
+        var rows: [(ID, Group)] = []
+        for element in data {
+            let key = element[keyPath: id]
+            guard key == key, seen.insert(key).inserted else {
+                Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs."
+                body = Group([])
+                return
+            }
+            rows.append((key, content(element)))
+        }
+        body = Group { tree in
+            rows.flatMap { key, row in tree.render(row, at: .item(AnyHashable(key))) }
+        }
     }
-    public var body: some View { group }
 }

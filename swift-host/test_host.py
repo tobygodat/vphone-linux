@@ -109,10 +109,17 @@ struct Example: View {
         self.source.write_text("""import SwiftUI
 struct Child: View {
     @State var greeting = "Hello"
-    var body: some View { Text(greeting) }
+    var body: some View {
+        Text(greeting)
+        Button("Change") { greeting = "Goodbye" }
+    }
 }
 struct Example: View { var body: some View { Child() } }
 """)
+        self.checks.write_text('{"test":[["expect","Hello"],["tap","Change"],["expect","Goodbye"],["absent","Hello"]]}')
+        self.assertEqual(self.invoke(*args, "--view", "Example")[0]["completed"], 4)
+        self.output = self.work / "shared"
+        self.source.write_text(self.source.read_text().replace("{ Child() }", "{ let child = Child(); child; child }"))
         self.assertIn("@State", self.invoke(*args, "--view", "Example", status=1)[0]["error"])
         self.output = self.work / "static"
         self.source.write_text("""import SwiftUI
