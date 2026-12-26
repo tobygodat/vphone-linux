@@ -73,7 +73,7 @@ def build(args):
     sources = [p.resolve(strict=True) for p in args.sources]
     module = [HERE / "Views.swift", HERE / "Host.swift"]
     batch = HERE / "Batch.c"
-    flags = [compiler, "-swift-version", "6", "-O", "-wmo", "-static-stdlib", "-parse-as-library"]
+    flags = [compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library"]
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
 
