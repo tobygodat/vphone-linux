@@ -133,9 +133,9 @@ extension Node {
             let target = step[1]
             let leaves = tree.flatMap { $0.leaves() }
             if op == "expect" || op == "absent" {
-                let visible = leaves.compactMap { $0.kind == "field" && $0.value != "" ? $0.value : $0.title }
+                let visible = leaves.lazy.compactMap { $0.kind == "field" && $0.value != "" ? $0.value : $0.title }
                 if visible.contains(target) != (op == "expect") {
-                    trace.failure = "\(op) \(target.debugDescription); visible: \(visible)"
+                    trace.failure = "\(op) \(target.debugDescription); visible: \(Array(visible))"
                     break
                 }
             } else {
