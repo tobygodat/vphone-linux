@@ -57,6 +57,7 @@ Commands:
   list                List VMs and their state
   logs [VM]           Follow the VM's serial log (ctrl-C to stop)
   install             Link this CLI into ~/.local/bin (or $VPHONE_BIN_DIR)
+  test APP CHECKS     Test a saved phone or a Linux program (test --demo)
   help                Show this help
 
 Apps (on the running VM):
@@ -287,6 +288,7 @@ case ${1:-} in
   list|ls)       shift; cmd_list "$@" ;;
   logs|log)      shift; cmd_logs "$@" ;;
   install)       shift; cmd_install "$@" ;;
+  test)          shift; exec python3 "$ROOT/tools/vphone_test.py" "$@" ;;
   run|install-app|apps|launch|kill|uninstall|applog|crash|shot|ui|tap|wait|type|button|push|pull|shell|exec|js|forward|capture|procs|debug|frida|ssh|tunnel|trace|rpc|clone|reset|delete|save|resume|saves)
                  exec python3 "$ROOT/tools/vphone_dev.py" "$@" ;;
   mcp)           shift; exec python3 "$ROOT/tools/vphone_mcp.py" "$@" ;;
