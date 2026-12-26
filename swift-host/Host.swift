@@ -1,4 +1,4 @@
-import Foundation
+import FoundationEssentials
 import Glibc
 
 @MainActor public protocol App {
@@ -40,7 +40,7 @@ private struct Trace {
     var completed = 0
     var failure: String?
 
-    func encoded() throws -> Data {
+    func encoded() throws -> String {
         var json = "{\"completed\":\(completed),\"frames\":["
         for (index, frame) in frames.enumerated() {
             if index != 0 { json += "," }
@@ -51,7 +51,7 @@ private struct Trace {
         json += "]"
         if let failure { json += ",\"failure\":" + (try quoted(failure)) }
         json += "}"
-        return Data(json.utf8)
+        return json
     }
 }
 
@@ -121,7 +121,9 @@ extension Node {
     static var unsupported: String?
 
     static func run(_ root: any View) throws {
-        let steps = try JSONDecoder().decode([[String]].self, from: FileHandle.standardInput.readDataToEndOfFile())
+        var input = ""
+        while let line = readLine(strippingNewline: false) { input += line }
+        let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
         var trace = Trace()
         var tree = root.nodes
         trace.frames.append(Frame(step: 0, tree: tree))
@@ -170,10 +172,9 @@ extension Node {
             trace.completed += 1
         }
         if let unsupported { trace.failure = unsupported }
-        let fd = open("trace.json", O_WRONLY | O_CREAT | O_TRUNC, 0o666)
-        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        try file.write(contentsOf: trace.encoded())
-        try file.close()
+        let json = try trace.encoded()
+        guard let file = fopen("trace.json", "w") else { throw POSIXError(.EIO) }
+        let written = fputs(json, file)
+        guard fclose(file) == 0, written >= 0 else { throw POSIXError(.EIO) }
     }
 }
