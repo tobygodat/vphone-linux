@@ -18,7 +18,7 @@ VPHONE_CLI_VERSION=${VPHONE_CLI_VERSION:-3.1.1}
 VPHONE_CLI_PUBLIC=${VPHONE_CLI_PUBLIC:-3.1.1}                 # public guest resources
 VPHONE_CLI_REPO=${VPHONE_CLI_REPO:-https://github.com/Lakr233/vphone-cli.git}
 VPHONE_CLI_REF=${VPHONE_CLI_REF:-$VPHONE_CLI_VERSION}           # source tag, branch or commit
-VPHONE_LINUX_BRANCH=${VPHONE_LINUX_BRANCH:-development}        # the branch the sources clone checks out
+VPHONE_LINUX_BRANCH=${VPHONE_LINUX_BRANCH:-main}               # the branch the sources clone checks out
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN\033[0m %s\n' "$*" >&2; }
@@ -148,25 +148,6 @@ require_root() {
 VPHONE_NATIVE_OPT=${VPHONE_NATIVE_OPT:-0}
 VPHONE_LTO=${VPHONE_LTO:-0}
 VPHONE_NDEBUG=${VPHONE_NDEBUG:-0}
-
-qemu_flags_stamp() {
-  local reims_header=${1:-$VSETUP_SRC/reims-vgpu/target/dist-vulkan/include/reims_vgpu.h}
-  local native=0 lto=0 ndebug=0 header_hash=missing
-  if [ "${VPHONE_NATIVE_OPT:-0}" = 1 ]; then native=1; fi
-  if [ "${VPHONE_LTO:-0}" = 1 ]; then lto=1; fi
-  if [ "${VPHONE_NDEBUG:-0}" = 1 ]; then ndebug=1; fi
-  if [ -n "$reims_header" ] && [ -f "$reims_header" ]; then
-    if have sha256sum; then
-      header_hash=$(sha256sum "$reims_header" | awk '{print $1}')
-    elif have shasum; then
-      header_hash=$(shasum -a 256 "$reims_header" | awk '{print $1}')
-    else
-      die "sha256sum or shasum is required to hash $reims_header"
-    fi
-  fi
-  printf 'native=%s lto=%s ndebug=%s reims_header=%s\n' \
-    "$native" "$lto" "$ndebug" "$header_hash"
-}
 
 qemu_opt_args() {
   local opts=()

@@ -18,6 +18,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 source "$VSETUP_ROOT/lib/swift.sh"
 # shellcheck disable=SC1091
 source "$VSETUP_ROOT/lib/packages.sh"
+# shellcheck disable=SC1091
+source "$VSETUP_ROOT/lib/emulator.sh"
 
 VSETUP_ASSUME_YES=${VSETUP_ASSUME_YES:-0}
 VSETUP_PHASE=all
@@ -180,60 +182,13 @@ do_phase sources && {
     log " Cloning vphone-linux ($VPHONE_LINUX_BRANCH) into $VSETUP_SRC"
     mkdir -p "$(dirname "$VSETUP_SRC")"
     git clone --branch "$VPHONE_LINUX_BRANCH" \
-      https://github.com/YahiaAngelo/vphone-linux.git "$VSETUP_SRC"
+      https://github.com/tobygodat/vphone-linux.git "$VSETUP_SRC"
   fi
   log " Fetching submodules (single level — NOT --recursive)"
-  git -C "$VSETUP_SRC" submodule update --init
-  git -C "$VSETUP_SRC/qemu" submodule update --init util/mlib
+  fetch_emulator
 }
 
 # --------------------------------------------------------------- 3. build ---
-build_reims() {
-  # Always: cargo rebuilds only what changed, and a submodule update must reach the library
-  # (QEMU is relinked below when the library is newer than it).
-  log " Building reims-vgpu (the first build is long: its static lib is ~800 MB)"
-  if [ "$VPHONE_NATIVE_OPT" = 1 ] && [[ " ${RUSTFLAGS:-} " != *"target-cpu="* ]]; then
-    RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }-C target-cpu=native" make -C "$VSETUP_SRC/reims-vgpu"
-  else
-    make -C "$VSETUP_SRC/reims-vgpu"
-  fi
-}
-build_qemu() {
-  # Always: ninja rebuilds only what changed, so an update of the qemu submodule (or a newer
-  # reims-vgpu library, which QEMU links statically) reaches the binary.
-  local pkgcfg="$VSETUP_SRC/reims-vgpu/target/dist-vulkan/lib/pkgconfig"
-  local reims_header="$VSETUP_SRC/reims-vgpu/target/dist-vulkan/include/reims_vgpu.h"
-  local build_dir="$VSETUP_SRC/qemu/build"
-  local stamp_file="$build_dir/.vphone-build-flags"
-  local want_stamp have_stamp=""
-  local qemu_extra=() opt
-  want_stamp=$(qemu_flags_stamp "$reims_header")
-  if [ -f "$stamp_file" ]; then
-    have_stamp=$(cat "$stamp_file")
-  fi
-  log " Building QEMU (-M vresearch101) against reims-vgpu"
-  if [ ! -f "$build_dir/config.status" ] || [ ! -f "$build_dir/build.ninja" ] || [ "$have_stamp" != "$want_stamp" ]; then
-    if [ -d "$build_dir" ]; then
-      if [ "$have_stamp" != "$want_stamp" ] && { [ -f "$build_dir/config.status" ] || [ -f "$build_dir/build.ninja" ]; }; then
-        log " Removing $build_dir for clean QEMU configure (build stamp changed: ${have_stamp:-<none>} -> $want_stamp)"
-      fi
-      [ -n "$VSETUP_SRC" ] || die "VSETUP_SRC is empty"
-      rm -rf "$build_dir"
-    fi
-    while IFS= read -r -d '' opt; do
-      qemu_extra+=("$opt")
-    done < <(qemu_opt_args)
-    mkdir -p "$build_dir"
-    ( cd "$build_dir"
-      PKG_CONFIG_PATH="$pkgcfg" ../configure --target-list=aarch64-softmmu --enable-pvg \
-        --enable-lzfse --enable-slirp --enable-libssh --enable-zstd --enable-nettle \
-        --enable-gnutls --enable-gtk --enable-sdl --disable-werror --disable-qom-cast-debug \
-        "${qemu_extra[@]}" )
-    printf '%s\n' "$want_stamp" > "$stamp_file"
-  fi
-  ( cd "$build_dir"
-    PKG_CONFIG_PATH="$pkgcfg" ninja qemu-system-aarch64 )
-}
 build_creator() {
   local src=${VPHONE_CLI:-$VSETUP_SRC/cpu-tree/vphone-cli-$VPHONE_CLI_VERSION}
   log " Building vphone-cli's firmware tooling for Linux from $src"
@@ -286,7 +241,7 @@ build_apfs() {
 if do_phase build && [ "$(distro_family)" = arch ] && lzfse_has_lto; then
   arch_install_lzfse
 fi
-do_phase build && for step in reims qemu creator usbmuxd usbsock apfs; do
+do_phase build && for step in emulator creator usbmuxd usbsock apfs; do
   # The C/Rust builds use the system clang/lld, never the Swift toolchain's copies.
   PATH=$(path_without_swiftly) "build_$step"
 done
