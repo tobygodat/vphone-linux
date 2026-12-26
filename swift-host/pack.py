@@ -1,0 +1,124 @@
+"""Pack one trusted Swift-host executable and its checks, never a build tree."""
+
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+WORKER = b"""#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+os.umask(0o077)
+from vphone_swift import main
+
+sys.exit(main(worker=Path(__file__).resolve().parent))
+"""
+README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
+Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
+strings and results may contain private data. Hashes are not signatures.
+
+Requires Python 3.10+, glibc {glibc}+, libstdc++6 and libgcc-s1.
+See manifest.json for the exact ELF dependencies, symbol versions and hashes.
+The executable includes the Swift runtime and Foundation. See notices/.
+
+./run
+./run --repeat 64 --jobs 2 --output results --json
+./run --checks another.json
+
+Use a new output directory. Open summary.json and swift-host/report.json
+there. Each numbered directory contains the app log and any trace and SVGs.
+Exit 0: pass. Exit 1: scenario failed. Exit 2: input or host error.
+"""
+
+
+def digest(path):
+    sha = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def fingerprint(args):
+    return {
+        "sources": [digest(path) for path in args.sources],
+        "checks": digest(args.checks),
+        "host": {name: digest(HERE / name) for name in ("Batch.c", "Host.swift", "Views.swift", "run", "pack.py")},
+    }
+
+
+def requirements(app):
+    elf = subprocess.check_output(["readelf", "-WdV", app], text=True, env=dict(os.environ, LC_ALL="C"))
+    libraries = sorted(re.findall(r"\(NEEDED\).*?\[(.+?)\]", elf))
+    allowed = {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2"}
+    if extra := set(libraries) - allowed:
+        raise ValueError(f"Unbundled dependencies: {', '.join(sorted(extra))}")
+    if "(RUNPATH)" in elf or "(RPATH)" in elf:
+        raise ValueError("Unexpected library search path in executable")
+    versions = {}
+    for family, version in re.findall(r"Name: (\w+?)_([0-9.]+)", elf):
+        versions.setdefault(family, []).append(version)
+    if not libraries or "GLIBC" not in versions:
+        raise ValueError("Expected a glibc Linux executable")
+    minimum = {name: max(values, key=lambda s: tuple(map(int, s.split(".")))) for name, values in versions.items()}
+    return {"libraries": libraries, "minimum_versions": minimum}
+
+
+def write_bundle(app, args, inputs):
+    target = json.loads(subprocess.check_output(["swiftc", "-print-target-info"]))
+    if target["target"]["triple"] != "x86_64-unknown-linux-gnu":
+        raise ValueError("Packing requires a Linux x86-64 Swift toolchain")
+    license_dir = Path(target["paths"]["runtimeResourcePath"]).parents[1] / "share/swift"
+    manifest = {
+        "target": target["target"]["triple"],
+        "swift": target["compilerVersion"],
+        "view": args.view,
+        "inputs_sha256": inputs,
+        "files_sha256": {},
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = Path(tmp) / "app"
+        subprocess.run(["strip", "-o", binary, app], check=True)
+        manifest.update(requirements(binary))
+        files = {
+            "run": WORKER,
+            "README.txt": README.format(glibc=manifest["minimum_versions"]["GLIBC"]).encode(),
+            "app": binary,
+            "checks.json": args.checks,
+            "swift-host/run": HERE / "run",
+            "swift-host/render.py": HERE / "render.py",
+            "vphone_swift.py": ROOT / "tools/vphone_swift.py",
+            "LICENSE": ROOT / "LICENSE",
+            "notices/Swift.txt": license_dir / "LICENSE.txt",
+            "notices/Foundation.txt": HERE / "notices/Foundation.txt",
+            "notices/ICU.txt": HERE / "notices/ICU.txt",
+        }
+        with tarfile.open(args.prepare, "x:xz", preset=2) as archive:
+            for directory in ("vphone-check", "vphone-check/swift-host", "vphone-check/notices"):
+                entry = tarfile.TarInfo(directory)
+                entry.type, entry.mode = tarfile.DIRTYPE, 0o700
+                archive.addfile(entry)
+            for name, source in files.items():
+                data = source.read_bytes() if isinstance(source, Path) else source
+                entry = tarfile.TarInfo(f"vphone-check/{name}")
+                entry.mode = 0o700 if name in ("run", "app") else 0o600
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+                manifest["files_sha256"][name] = hashlib.sha256(data).hexdigest()
+            data = (json.dumps(manifest, indent=2) + "\n").encode()
+            entry = tarfile.TarInfo("vphone-check/manifest.json")
+            entry.mode, entry.size = 0o600, len(data)
+            archive.addfile(entry, io.BytesIO(data))
+    if inputs != fingerprint(args):
+        raise ValueError("Inputs changed while packing; rerun")
+    return {"bytes": args.prepare.stat().st_size, "sha256": digest(args.prepare)}

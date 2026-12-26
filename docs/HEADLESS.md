@@ -74,6 +74,68 @@ It mounts `swift-host/` and external input files read-only, plus the new output 
 and a writable build cache at `$XDG_CACHE_HOME/vphone-swift-docker` (default `~/.cache/vphone-swift-docker`).
 The host time in the summary excludes the image pull and container startup.
 
+### Pack checks for an offline worker
+
+Use this for **trusted, private tests**. The bundle runs native Linux code with
+your permissions. It is not a sandbox, an iOS runtime or a signed build.
+
+From a plain checkout on x86-64 Linux, build Market and its checks with the
+same pinned Docker toolchain as the demo:
+
+```sh
+./vphone swift --demo --docker --pack runs/market.tar.xz
+```
+
+For your own app, pass the Swift files and a [recorded JSON suite](../swift-host/PREVIEW.md).
+Add `--view MyView` if you have a root view instead of an `@main App`.
+
+```sh
+./vphone swift Shop.swift Cart.swift --checks checkout.json --docker --pack runs/shop.tar.xz
+```
+
+`--pack` validates the suite and compiles the app. **It does not run the checks.**
+Use a new archive name each time. Repack after a Swift edit.
+To build without Docker or a download, omit `--docker`. Install the full
+Linux Swift 6 toolchain with static libraries, Clang, GNU `strip` and `readelf`,
+plus Python 3.10+ with `lzma`. We tested Swift 6.2.3.
+
+Transfer the archive privately. Check `sha256sum market.tar.xz` against the
+builder's digest. Extract it in a new directory on the worker:
+
+```sh
+tar xf market.tar.xz && ./vphone-check/run
+```
+
+To repeat the checks or replace the suite without compiling again, run:
+
+```sh
+./vphone-check/run --repeat 64 --jobs 2 --output runs/batch --json
+./vphone-check/run --checks another.json
+```
+
+The worker uses the [same results and exit codes](#read-the-evidence) as `vphone swift`.
+It accepts `--parallel` or `--jobs` (1–64), up to 10,000 scenarios including repeats,
+and `--timeout` in positive seconds per scenario. It supports `eventually` even
+if the original suite had no waits.
+
+**Worker requirements.** Use x86-64 Ubuntu 24.04 with Python 3.10+ (standard library),
+`libc6`, `libstdc++6` and `libgcc-s1`. Extraction uses `tar` and `xz-utils`.
+The worker needs an executable filesystem and writable temporary and results directories.
+It needs no Swift installation, checkout, Docker engine, GPU, network or root access.
+The pinned builder's Market binary requires glibc 2.35 and GLIBCXX 3.4.30.
+Native builds can require newer libraries. Check `manifest.json` for the actual
+ELF dependencies, symbol versions, compiler, ordered source hashes and file hashes.
+
+**Contents and privacy.** The bundle contains the stripped executable, unredacted
+checks, Python runner, renderer and notices. It excludes Swift files, compiler
+caches and run results. Executables can retain strings and paths such as `#filePath`.
+Keep secrets out of code and recordings. Checksums detect changes, not authorship.
+The packer rejects extra shared libraries and does not collect app assets.
+The Swift license comes from the builder. The accompanying notices cover
+[Foundation](https://github.com/swiftlang/swift-foundation/blob/swift-6.2.3-RELEASE/NOTICE.txt)
+and [ICU](https://github.com/unicode-org/icu/blob/release-74-2/LICENSE) for the pinned toolchain.
+Review your own dependencies and notices before sharing.
+
 ## Try the Linux demo without a phone
 
 Run these commands with Bash and Python 3.10+ on Linux. This synthetic example tests a bill splitter, **not iOS**.
