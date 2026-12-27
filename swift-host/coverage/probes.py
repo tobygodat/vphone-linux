@@ -217,6 +217,9 @@ BEHAVIOR = {
 NOTES = {
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
     "NavigationView": "one column, no split view or deep links",
+    **{name: "jumps to the final screen, with nothing in between" for name in (
+        "Animation", "AnyTransition", "Transaction", "withAnimation", "withTransaction", ".animation", ".transition", ".contentTransition",
+        "type Animation", "type AnyTransition", "type Transaction")},
     **{f"Font.custom({labels})": "keeps the size, but draws the system font" for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
 # When the general probe fails, a narrower spelling that the host does accept makes the form partial.
