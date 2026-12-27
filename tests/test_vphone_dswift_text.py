@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "swift-host"
 APPLE = json.loads((ROOT / "tests/fixtures/text.json").read_text())
 with patch.object(sys, "path", [str(HOST), *sys.path]):
-    import layout
     import text
     from render import render
 
