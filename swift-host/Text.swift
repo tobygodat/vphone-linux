@@ -55,13 +55,14 @@ extension Text {
     public func font(_ font: Font?) -> Text { styled { $0.font = $0.font ?? font } }
     public func fontWeight(_ weight: Font.Weight?) -> Text {
         styled {
-            guard let weight else { return }
-            ($0.bold, $0.weight) = (weight.rawValue >= Font.Weight.semibold.rawValue, weight)
+            guard $0.bold == nil else { return }
+            ($0.bold, $0.weight) = (weight.isBold, weight)
+            if weight.needsOrder { $0.needsOrder = true }
         }
     }
     public func bold() -> Text { bold(true) }
     public func bold(_ isActive: Bool) -> Text {
-        styled { ($0.bold, $0.weight) = (isActive, nil) }
+        styled { $0.bold = $0.bold ?? isActive }
     }
 
     public func foregroundColor(_ color: Color?) -> Text {
