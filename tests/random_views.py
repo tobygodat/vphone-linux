@@ -506,9 +506,9 @@ def source(seed):
     return "\n".join(parts)
 
 
-def build(path):
+def build(path, view="Root"):
     sys.path.insert(0, str(ROOT / "swift-host"))
-    args = argparse.Namespace(sources=[path], view="Root", swift_version="5", default_isolation="nonisolated", resources=None)
+    args = argparse.Namespace(sources=[path], view=view, swift_version="5", default_isolation="nonisolated", resources=None)
     return runpy.run_path(str(ROOT / "swift-host/run"))["build"](args, eventual=True)[0]
 
 

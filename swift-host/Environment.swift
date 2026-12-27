@@ -6,73 +6,7 @@ public protocol EnvironmentKey {
     static var defaultValue: Value { get }
 }
 
-/// What a view passes down to everything inside it. Unset values read as an iPhone in portrait.
-public struct EnvironmentValues {
-    fileprivate enum Slot: Hashable {
-        case key(ObjectIdentifier)
-        case object(ObjectIdentifier)
-        case builtIn(BuiltIn)
-    }
-
-    fileprivate enum BuiltIn {
-        case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
-        case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, redaction, search, searchBar
-    }
-
-    /// Never changes, so two values with the same storage are equal.
-    final class Storage {
-        fileprivate let values: [Slot: Any]
-        fileprivate init(_ values: [Slot: Any]) { self.values = values }
-
-        @MainActor fileprivate func isSame(as other: Storage) -> Bool {
-            guard self !== other else { return true }
-            guard values.count == other.values.count else { return false }
-            for (slot, value) in values {
-                guard let other = other.values[slot], Self.matches(value, other) else { return false }
-            }
-            return true
-        }
-
-        #if VPHONE_HOT
-        /// The same check as `Inputs.checkObjects`, for models that a view passes down.
-        @MainActor func checkObjects(of last: Storage) {
-            for (slot, value) in values {
-                guard let old = last.values[slot], Inputs.isAppClass(type(of: value)), Inputs.isAppClass(type(of: old)) else { continue }
-                if value as AnyObject !== old as AnyObject { Inputs.reportNewObject(type(of: value)) }
-            }
-        }
-        #endif
-
-        @MainActor private static func matches<T>(_ value: T, _ other: Any) -> Bool {
-            type(of: other) == T.self && Inputs.matches(value, other as! T)
-        }
-    }
-
-    nonisolated(unsafe) private static let empty = Storage([:])
-    private(set) var storage = Self.empty
-
-    public init() {}
-    fileprivate init(_ storage: Storage) { self.storage = storage }
-
-    private subscript<Value>(slot: Slot, default fallback: @autoclosure () -> Value) -> Value {
-        get {
-            // Casting a missing value to an optional type would give nil instead of the default.
-            guard let value = storage.values[slot] else { return fallback() }
-            return value as? Value ?? fallback()
-        }
-        set {
-            var values = storage.values
-            values[slot] = .some(newValue as Any)
-            storage = Storage(values)
-        }
-    }
-
-    private subscript<Value>(builtIn: BuiltIn, default fallback: @autoclosure () -> Value) -> Value {
-        get { self[.builtIn(builtIn), default: fallback()] }
-        set { self[.builtIn(builtIn), default: fallback()] = newValue }
-    }
-
+extension EnvironmentValues {
     public subscript<Key: EnvironmentKey>(key: Key.Type) -> Key.Value {
         get { self[.key(ObjectIdentifier(key)), default: key.defaultValue] }
         set { self[.key(ObjectIdentifier(key)), default: key.defaultValue] = newValue }
@@ -88,7 +22,6 @@ public struct EnvironmentValues {
         storage = Storage(values)
     }
 
-    public var isEnabled: Bool { get { self[.isEnabled, default: true] } set { self[.isEnabled, default: true] = newValue } }
     public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
     public var colorSchemeContrast: ColorSchemeContrast { self[.colorSchemeContrast, default: .standard] }
     public var font: Font? { get { self[.font, default: nil] } set { self[.font, default: nil] = newValue } }
@@ -128,32 +61,6 @@ public struct EnvironmentValues {
         set { self[.editMode, default: nil] = newValue }
     }
 
-    /// Closes the screen that holds the view. Nil on the first screen, where there is nothing to close.
-    var close: Close? {
-        get { self[.presentation, default: nil] }
-        set { self[.presentation, default: nil] = newValue }
-    }
-    public var redactionReasons: RedactionReasons {
-        get { self[.redaction, default: []] }
-        set { self[.redaction, default: []] = newValue }
-    }
-    var search: (isActive: Bool, close: () -> Void)? {
-        get { self[.search, default: nil] }
-        set { self[.search, default: nil] = newValue }
-    }
-    var searchBar: SearchBar? {
-        get { self[.searchBar, default: nil] }
-        set { self[.searchBar, default: nil] = newValue }
-    }
-    /// The menu whose items are being built.
-    var menu: OpenMenu? {
-        get { self[.menu, default: nil] }
-        set { self[.menu, default: nil] = newValue }
-    }
-    var buttonMaker: ButtonMaker? {
-        get { self[.buttonMaker, default: nil] }
-        set { self[.buttonMaker, default: nil] = newValue }
-    }
     public var isPresented: Bool { close != nil }
     @preconcurrency @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
     @preconcurrency @MainActor public var presentationMode: Binding<PresentationMode> {
@@ -175,16 +82,6 @@ public enum DynamicTypeSize: Hashable, Comparable, Sendable, CaseIterable {
 public enum EditMode: Hashable, Sendable {
     case inactive, transient, active
     public var isEditing: Bool { self != .inactive }
-}
-
-/// Stays the same object for as long as the screen is open, so that the screen's views need not run again.
-@MainActor final class Close {
-    fileprivate(set) var action: () -> Void = {}
-
-    func callAsFunction() {
-        MainThread.require(for: "A screen was dismissed")
-        action()
-    }
 }
 
 @preconcurrency @MainActor public struct DismissAction {
@@ -217,12 +114,6 @@ public struct PresentationMode {
         MainThread.require(for: "A URL was opened")
         return handler(url)
     }
-}
-
-/// What the environment holds for one property of one view on screen.
-@MainActor class EnvironmentReader {
-    /// Returns whether the property reads as something else now.
-    func take(_ values: EnvironmentValues, in tree: ViewTree) -> Bool { false }
 }
 
 /// Reads a value that a view further out passed down. The view runs again when that value changes, also if its
@@ -318,42 +209,6 @@ public struct PresentationMode {
     }
 
     public var projectedValue: ObservedObject<Object>.Wrapper { ObservedObject<Object>.Wrapper(object: wrappedValue) }
-}
-
-extension Group {
-    /// Changes the environment inside. Finished nodes hold no views that could read it.
-    func environment(_ change: @escaping (inout EnvironmentValues) -> Void) -> Group {
-        guard case .deferred = content else { return self }
-        return Group { tree in
-            var values = tree.environment
-            Reading.track { change(&values) }
-            // Equal values keep the storage of the last build, so that the views inside can be skipped.
-            return tree.keep { (last: EnvironmentValues.Storage?) in
-                #if VPHONE_HOT
-                if let last, tree.isRedrawing {
-                    values.storage.checkObjects(of: last)
-                    return values.storage
-                }
-                #endif
-                return if let last, last.isSame(as: values.storage) { last } else { values.storage }
-            } _: { storage in
-                tree.with(EnvironmentValues(storage)) { tree.render(self) }
-            }
-        }
-    }
-
-    /// A screen that `dismiss` closes.
-    func closing(_ action: @escaping () -> Void) -> Group {
-        Group { tree in
-            tree.keep { (last: Close?) in
-                let close = last ?? Close()
-                close.action = action
-                return close
-            } _: { close in
-                tree.render(environment { $0.close = close })
-            }
-        }
-    }
 }
 
 extension View {

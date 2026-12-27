@@ -182,6 +182,24 @@ class Redraws(unittest.TestCase):
                 screens, _ = random_views.check(seed)
                 self.assertGreater(screens, 20)
 
+    def test_apps_link_only_the_state_files_they_use(self):
+        """A type that shared host code names belongs in Shared.swift. Otherwise every app links all of the file it is in."""
+        names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored"}
+        with tempfile.TemporaryDirectory() as temp:
+            uses = Path(temp) / "Uses.swift"
+            uses.write_text("""import SwiftUI
+                struct Sum: PreferenceKey { static let defaultValue = 0; static func reduce(value: inout Int, nextValue: () -> Int) {} }
+                struct Root: View {
+                    @Environment(\\.openURL) private var open
+                    @AppStorage("n") private var n = 0
+                    var body: some View { Text("a").task {}.onPreferenceChange(Sum.self) { _ in } }
+                }
+                @main struct Uses: App { var body: some Scene { WindowGroup { Root() } } }
+            """)
+            for source, used in (ROOT / "swift-host/examples/Market.swift", False), (uses, True):
+                app = random_views.build(source, view=None).read_bytes()
+                self.assertEqual({file: name in app for name, file in names.items()}, dict.fromkeys(names.values(), used))
+
     def test_only_bodies_with_changed_inputs_run(self):
         first = ["Bodies", "Leaf", "Tagged", "Reads", "Edits"]
         steps = {
