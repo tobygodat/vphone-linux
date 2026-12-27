@@ -18,6 +18,7 @@ PAGE_LIMIT = 16 * MIB
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3}
 CAPTURES = {"tap", "enter", "enterEnabled", "eventually"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
+DRAWING_HINTS = {"fontSize", "fontWeight", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {
     "kind",
     "title",
@@ -30,16 +31,10 @@ NODE_KEYS = {
     "shadowRadius",
     "disabled",
     "bold",
-    "symbol",
     "alignment",
     "font",
-    "fontSize",
-    "fontWeight",
-    "frameWidth",
-    "frameHeight",
     "foreground",
     "background",
-    "gradient",
     "labelBackground",
     "style",
     "tint",
@@ -49,7 +44,7 @@ NODE_KEYS = {
     "autocapitalization",
     "maxWidth",
     "edgePadding",
-}
+} | DRAWING_HINTS
 
 
 def json_text(data):
@@ -119,6 +114,32 @@ def evidence(root, result):
         return b""
 
 
+def valid_hints(node):
+    def dimension(value):
+        return type(value) in (int, float) and 0 < value <= 100000
+
+    kind = node["kind"]
+    for key in ("frameWidth", "frameHeight"):
+        if key in node and (kind not in ("text", "button", "field", "row", "column") or not dimension(node[key])):
+            return False
+    if "fontSize" in node or "fontWeight" in node:
+        size, weight = node.get("fontSize"), node.get("fontWeight")
+        if type(size) not in (int, float) or not 1 <= size <= 1024:
+            return False
+        if type(weight) is not int or weight not in range(400, 901, 100):
+            return False
+    if "symbol" in node:
+        box = node["symbol"]
+        if not (
+            kind in ("text", "button") and isinstance(box, dict)
+            and box.keys() == {"width", "height", "mode", "leading"}
+            and box["mode"] in ("monochrome", "multicolor") and type(box["leading"]) is bool
+            and dimension(box["width"]) and dimension(box["height"])
+        ):
+            return False
+    return "gradient" not in node or (kind == "overlay" and valid_gradient(node["gradient"]))
+
+
 def nodes(tree):
     if not isinstance(tree, list):
         raise TypeError("Invalid tree")
@@ -130,22 +151,6 @@ def nodes(tree):
             if type(number) not in (int, float) or not -100000 <= number <= 100000:
                 raise ValueError("Invalid layout")
         kind = node["kind"]
-        if "symbol" in node:
-            symbol = node["symbol"]
-            if (kind not in ("text", "button") or not isinstance(symbol, dict)
-                    or symbol.keys() != {"width", "height", "mode", "leading"}
-                    or symbol["mode"] not in ("monochrome", "multicolor")
-                    or type(symbol["leading"]) is not bool
-                    or any(type(symbol[k]) not in (int, float) or not 0 < symbol[k] <= 100000 for k in ("width", "height"))):
-                raise ValueError("Invalid symbol frame")
-        for key in ("frameWidth", "frameHeight"):
-            if key in node and (type(node[key]) not in (int, float) or not 0 < node[key] <= 100000):
-                raise ValueError("Invalid fixed frame")
-        if "fontSize" in node or "fontWeight" in node:
-            size, weight = node.get("fontSize"), node.get("fontWeight")
-            if (type(size) not in (int, float) or not 1 <= size <= 1024
-                    or type(weight) is not int or weight not in range(400, 901, 100)):
-                raise ValueError("Invalid system font")
         if kind in ("row", "column", "overlay"):
             yield from nodes(node["children"])
         elif kind in ("text", "button", "field", "toggle"):
@@ -164,7 +169,7 @@ def supports_phone(scene):
         kind = node["kind"]
         if node.keys() - NODE_KEYS or ("children" in node and kind not in ("row", "column", "overlay")):
             return False
-        if "gradient" in node and (kind != "overlay" or not valid_gradient(node["gradient"])):
+        if not valid_hints(node):
             return False
         width = node.get("maxWidth", "infinity")
         if width != "infinity" and (type(width) not in (float, int) or not 0 <= width <= 100000):
@@ -258,6 +263,11 @@ class Replay:
                 if waited is not None and (type(waited) is not int or waited < 0):
                     raise ValueError("Invalid wait time")
                 phone = phone and supports_phone(scene)
+                if not phone:
+                    for node in scene:
+                        if not valid_hints(node):
+                            for key in DRAWING_HINTS:
+                                node.pop(key, None)
                 frames.append({"step": frame["step"], "image": self.image(tree), "wait": waited})
             except TRACE_ERRORS:
                 phone = False
