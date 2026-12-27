@@ -109,7 +109,7 @@ Add `--hot` to `explore --live`. Edit the sources, then send `["reload"]`. When 
 
 - `patched`: the app runs the new code. The step number and `@State` stay.
 - `restarted`: the edit needed a normal rebuild. `reason` says why. The new app starts at step 0 and the recording starts again.
-- `unchanged`: only comments or spacing changed.
+- `unchanged`: only comments or spacing changed. The reply has no `items`.
 - `failed`: the code does not compile, and `error` has the message. The old app keeps running, but takes no steps until you fix the code and reload.
 - `needed`: you sent a step after saving a file, without a `reload`. The step did not run.
 

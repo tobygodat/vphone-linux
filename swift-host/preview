@@ -527,7 +527,8 @@ class Preview(BaseHTTPRequestHandler):
         ):
             return self.reply(403, {"error": "Only same-origin JSON requests are allowed."})
         live = self.server.live
-        if self.path not in (("/live/start", "/live/step", "/live/stop", *(["/live/reload"] if self.server.hot else [])) if live else ("/frame",)):
+        paths = ("/live/start", "/live/step", "/live/stop") if live else ("/frame",)
+        if self.path not in paths and not (self.server.hot and self.path == "/live/reload"):
             return self.reply(404, {"error": "Not found."})
         lengths = self.headers.get_all("Content-Length", [])
         if len(lengths) != 1 or "Transfer-Encoding" in self.headers:

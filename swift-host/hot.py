@@ -37,6 +37,7 @@ class Hot:
         self.runner, self.build = runner, build
         self.stack = ExitStack()
         self.compiler = self.settings = self.running = self.app = None
+        self.problem = ""
         self.patchable = False
         self.patched = False
         self.generation = 0
@@ -154,7 +155,7 @@ class Hot:
             app = self.build(argparse.Namespace(**options), self.runner)
             patchable = True
         except (ValueError, subprocess.SubprocessError) as error:
-            self.problem = str(error)
+            self.problem = next((line.split(": error: ")[1] for line in str(error).splitlines() if ": error: " in line), "")
             # Report errors in the user's own files. An app that only fails with --hot still runs, unpatched.
             app = self.build(argparse.Namespace(**dict(options, sources=args.sources, hot_build=None)), self.runner)
             patchable = False
@@ -191,7 +192,7 @@ class Hot:
         """Compile the saved edit as a library for the running app, or raise Rebuild."""
         files, settings = self.read(args)
         if not self.patchable:
-            raise Rebuild("This app does not compile with --hot.")
+            raise Rebuild(f"This app does not compile with --hot. {self.problem}".strip())
         if settings[0] != self.settings[0]:
             raise Rebuild("The app's files changed.")
         if settings != self.settings:
