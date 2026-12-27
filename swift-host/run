@@ -330,7 +330,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             if hot:
                 includes = [library / "include", *(cache / name for name in shared)]
                 objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
-            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)

@@ -1,6 +1,7 @@
 """Add the small Swift modules and files that an app's own code asks for. Other apps build as before."""
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -27,11 +28,37 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/Str
            "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift"}
 
 
+COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
+# Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
+# from the compiler still points at the right place. Any other #selector fails to compile.
+REWRITES = [
+    (re.compile(r"@UIApplicationMain\b"), "@main"),
+    (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
+    (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
+    (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
+]
+
+
+def rewrite(text):
+    """The source as Linux can compile it, or the same text if nothing in it needs that."""
+    if not any(pattern.search(text) for pattern, _ in REWRITES):
+        return text
+    masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)
+    parts, end = [], 0
+    for start, stop, new in sorted((m.start(), m.end(), new) for pattern, new in REWRITES for m in pattern.finditer(masked)):
+        gap = re.sub(r"[^\n]", " ", text[start + len(new):stop])
+        parts += [text[end:start], new, gap]
+        end = stop
+    return "".join([*parts, text[end:]])
+
+
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
     def __init__(self, sources, compiled=None):
-        text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sources)
+        texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
+        text = "\n".join(texts.values())
+        self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
         self.compiled = compiled
         self.modules = [name for name, pattern in NEEDS.items() if pattern.search(text)]
         if compiled:
@@ -49,7 +76,7 @@ class Support:
         self.symbols_digest = self.symbols and hashlib.sha256(self.symbols.read_bytes()).hexdigest()
 
     def __bool__(self):
-        return bool(self.modules or self.compiled)
+        return bool(self.modules or self.compiled or self.rewritten)
 
     def built(self):
         """The modules to compile and their files, each after what it is built on."""
@@ -62,7 +89,20 @@ class Support:
         files = [(str(path.relative_to(HERE)), path) for path in self.inputs()]
         if self.compiled:
             files += [(str(p.relative_to(self.compiled)), p) for p in sorted(self.compiled.rglob("*")) if p.is_file()]
-        return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files]
+        changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
+        return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
+
+    def overlay(self, folder):
+        """Have the compiler read the rewritten text in place of the app's files. The files themselves stay as they are."""
+        if not self.rewritten:
+            return []
+        roots = []
+        for index, (path, text) in enumerate(self.rewritten.items()):
+            copy = folder / f"rewritten-{index}.swift"
+            copy.write_text(text, encoding="utf-8")
+            roots.append({"type": "file", "name": str(path), "external-contents": str(copy)})
+        (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "roots": roots}))
+        return ["-vfsoverlay", folder / "overlay.json"]
 
     def build(self, run, flags, clang, library, target, work):
         """Compile the small modules this app imports, once for all apps that import the same ones."""
