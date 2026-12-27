@@ -15,7 +15,7 @@
     public var tintColor: UIColor! = .tintColor { didSet { SideEffects.ignore("\(type(of: self)).tintColor") } }
     public var backgroundColor: UIColor? { didSet { SideEffects.ignore("\(type(of: self)).backgroundColor") } }
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
-        didSet { if overrideUserInterfaceStyle == .dark { SideEffects.ignore("\(type(of: self)).overrideUserInterfaceStyle: the host draws light mode.") } }
+        didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }
     }
 
     @discardableResult open func endEditing(_ force: Bool) -> Bool { Launch.endEditing() }
@@ -25,7 +25,7 @@
 @preconcurrency @MainActor open class UIViewController: UIResponder {
     public var title: String?
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
-        didSet { if overrideUserInterfaceStyle == .dark { SideEffects.ignore("\(type(of: self)).overrideUserInterfaceStyle: the host draws light mode.") } }
+        didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }
     }
     public private(set) lazy var view: UIView! = UIView(frame: UIScreen.main.bounds)
     public var presentedViewController: UIViewController? {

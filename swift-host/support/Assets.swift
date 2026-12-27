@@ -100,7 +100,12 @@ extension Image {
 /// An image of the catalog as data, for UIImage.
 @_spi(Resources) public struct CatalogImage: Sendable {
     public let name: String
+    /// "light|dark" if the two differ.
     public let file: String
+    public var fileShown: String {
+        let files = file.split(separator: "|")
+        return String(Appearance.isDark ? files.last! : files[0])
+    }
     public let size: CGSize
     public let isTemplate: Bool
 

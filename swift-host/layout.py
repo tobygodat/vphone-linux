@@ -11,10 +11,11 @@ from contextlib import contextmanager, nullcontext
 
 import icons
 import paint
+import shades
 import text as fonts
 import typeset
 from render import (
-    COLORS, FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, POINTS, SIZES, font_weight, printable, rect, sized_symbol,
+    FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, POINTS, SIZES, font_weight, printable, rect, sized_symbol,
     typeface, valid_gradient,
 )
 
@@ -52,6 +53,8 @@ class View:
     priority = 0
     depth = 0
     text = False
+    # A symbol without a frame of its own, which stands closer to its neighbours.
+    glyph = False
 
     def __init__(self):
         self.sizes = {}
@@ -96,7 +99,7 @@ class Divider(View):
         return (1 / 3, 10 if height is None else height) if self.axis == 0 else (10 if width is None else width, 1 / 3)
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), "#c6c6c8")
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#c6c6c8"))
 
 
 class Fill(View):
@@ -127,6 +130,7 @@ class Label(View):
             self.title = "•" * len(node["value"])
         self.text = not node.get("isSymbol")
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
+        self.glyph = self.icon is not None and "file" not in node.get("symbol", {})
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]
@@ -170,6 +174,8 @@ class Picture(View):
 
 class Pair(View):
     """The symbol and title of a `Label` in a button."""
+
+    text = True
 
     def __init__(self, label, node, env):
         super().__init__()
@@ -244,11 +250,11 @@ class Input(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         if self.pad:
-            draw.rect(Rect(x, y, w, h), "#76768018", 6)
+            draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), 6)
         room = max(1, w - 2 * self.pad)
         if self.form == "search":
             if h > 28:
-                draw.rect(Rect(x, y, w, h), "#76768018", h / 2)
+                draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), h / 2)
             icon = Label({"kind": "text", "title": "magnifyingglass", "isSymbol": True}, {"foreground": "secondary"}, draw)
             iw, ih = icon.size(None, None)
             with draw.aside():
@@ -256,7 +262,7 @@ class Input(View):
             self.label.place(x + 38, y + (h - self.label.line) / 2, max(1, w - 50), self.label.line, draw)
             return
         if self.form == "editor":
-            draw.rect(Rect(x, y, w, h), "#fff")
+            draw.rect(Rect(x, y, w, h), draw.shade("#ffffff"))
             with draw.clip(Rect(x, y, w, h), 0):
                 self.label.place(x + 5, y + 8, max(1, w - 10), None, draw)
             return
@@ -273,7 +279,7 @@ class Wrapper(View):
     def __init__(self, child):
         super().__init__()
         self.child = child
-        self.priority, self.text, self.depth = child.priority, child.text, child.depth
+        self.priority, self.text, self.glyph, self.depth = child.priority, child.text, child.glyph, child.depth
 
     def measure(self, width, height):
         return self.child.size(width, height)
@@ -367,6 +373,7 @@ class Frame(Aligned):
     def __init__(self, child, width, height, alignment):
         super().__init__(child, alignment)
         self.fixed = width, height
+        self.glyph = self.glyph and height is None
 
     def inner(self, width, height):
         return tuple(proposed if own is None else own for own, proposed in zip(self.fixed, (width, height)))
@@ -443,7 +450,7 @@ class Fixed(Wrapper):
 
 # The numbers each effect takes, and their lowest and highest values.
 EFFECTS = {
-    "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
+    "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
     "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
 }
 
@@ -541,6 +548,18 @@ class Paint(Wrapper):
             draw.outline(box, draw.color(values[0]), values[1])
 
 
+class Scheme(Wrapper):
+    """Draws its child in light or dark mode."""
+
+    def __init__(self, child, name):
+        super().__init__(child)
+        self.dark = name == "dark"
+
+    def place(self, x, y, width, height, draw):
+        with draw.scheme(self.dark):
+            self.child.place(x, y, width, height, draw)
+
+
 class SafeArea(Wrapper):
     """Lets its child grow to the screen's edges where it already reaches the safe area."""
 
@@ -565,13 +584,19 @@ class Stack(View):
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
         self.plan = {}
         shown = [child for child in children if axis or not isinstance(child, Spacer)]
-        self.text = bool(shown) and all(child.text for child in shown)
+        self.glyph = bool(shown) and all(child.glyph for child in shown)
+        self.text = bool(shown) and not self.glyph and all(child.text or child.glyph for child in shown)
 
     def spacing(self, first, second):
-        """The default gap. The three for text were recorded with the body font, and used for others."""
+        """The default gap. The three for text were recorded with the body font, and used for others. Those for symbols are the
+        same for each font, in the case SymbolStacks."""
         if isinstance(first, Spacer) or isinstance(second, Spacer):
             return 0
-        if self.axis == 0 or not (first.text or second.text):
+        if self.axis == 0:
+            return 8
+        if first.glyph or second.glyph:
+            return 0 if (first.glyph or first.text) and (second.glyph or second.text) else 3 if first.glyph else 2
+        if not (first.text or second.text):
             return 8
         return 2 if first.text and second.text else 10.66 if first.text else 6.43
 
@@ -662,7 +687,8 @@ class Layers(View):
     def __init__(self, children, alignment):
         super().__init__()
         self.children, self.alignment = children, [PLACES.get(name, 0.5) for name in alignment]
-        self.text = bool(children) and all(child.text for child in children)
+        self.glyph = bool(children) and all(child.glyph for child in children)
+        self.text = bool(children) and not self.glyph and all(child.text or child.glyph for child in children)
 
     def measure(self, width, height):
         sizes = [child.size(width, height) for child in self.children]
@@ -781,7 +807,7 @@ class SearchRow(View):
         room = width - 32 - (55 if len(self.parts) == 2 else 0)
         self.parts[0].place(x + 16, y, room, 44, draw)
         if len(self.parts) == 2:
-            draw.rect(Rect(x + width - 60, y, 44, 44), "#fdfdfd", 22, 6)
+            draw.rect(Rect(x + width - 60, y, 44, 44), draw.shade("#fdfdfd"), 22, 6)
             self.parts[1].place(x + width - 60, y, 44, 44, draw)
 
 
@@ -815,10 +841,10 @@ class LowSearch(View):
         draw.bottom -= room
         middle = y + h - (326 if opened else 18) if phone else y + h - 32
         left, wide = (x + 8, w - 76) if opened else (x + 28, w - 56)
-        draw.rect(Rect(left, middle - 24, wide, 48), "#fdfdfd", 24, 6)
+        draw.rect(Rect(left, middle - 24, wide, 48), draw.shade("#fdfdfd"), 24, 6)
         self.parts[0].place(left, middle - 14, wide, 28, draw)
         if opened:
-            draw.rect(Rect(x + w - 51, middle - 19, 38, 38), "#fdfdfd", 19, 6)
+            draw.rect(Rect(x + w - 51, middle - 19, 38, 38), draw.shade("#fdfdfd"), 19, 6)
             self.parts[1].place(x + w - 51, middle - 19, 38, 38, draw)
 
 
@@ -854,7 +880,7 @@ class Glass(View):
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        draw.rect(box, draw.color("accentColor") if self.prominent else "#fdfdfd", 22, 6)
+        draw.rect(box, draw.color("accentColor") if self.prominent else draw.shade("#fdfdfd"), 22, 6)
         at = x + 4
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
@@ -878,14 +904,14 @@ class TabBar(View):
         return self.step(width) * (len(self.tabs) - 1) + self.TAB + 8, self.HIGH + 8
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), "#fdfdfd", 31, 8)
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fdfdfd"), 31, 8)
         for index, (node, icon, name) in enumerate(self.tabs):
             if node["kind"] != "button":
                 continue
             box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 if node.get("selected"):
-                    draw.rect(box, "#76768024", 27)
+                    draw.rect(box, draw.shade("#76768024"), 27)
                 top = box.y + (box.h - (28 if icon else 0) - (name.line if name else 0)) / 2
                 if icon:
                     w, h = icon.size(None, None)
@@ -975,7 +1001,7 @@ class Message(View):
         return box.w, box.h
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), "#f7f7f9", 34, 16)
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#f7f7f9"), 34, 16)
         for part, box in self.layout():
             if part is None:
                 continue
@@ -986,7 +1012,7 @@ class Message(View):
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 around = Rect(box.x - 14, box.y - 6, box.w + 28, box.h + 12) if node["kind"] == "field" else box
-                draw.rect(around, "#76768024", around.h / 2)
+                draw.rect(around, draw.shade("#76768029"), around.h / 2)
                 high = label.line
                 pad = 0 if node["kind"] == "field" else 12
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
@@ -1030,11 +1056,11 @@ class MenuPanel(View):
         return self.WIDTH, box.y + box.h + self.EDGE
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), "#fbfbfd", 30, 16)
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fbfbfd"), 30, 16)
         for node, label, env, parted, box in self.layout():
             box = Rect(x + box.x, y + box.y, box.w, box.h)
             if parted:
-                draw.rect(Rect(box.x + 24, box.y - self.PART / 2, box.w - 48, 1 / 3), "#c6c6c8")
+                draw.rect(Rect(box.x + 24, box.y - self.PART / 2, box.w - 48, 1 / 3), draw.shade("#c6c6c8"))
             room = box.w - 43 - 40
             if node["kind"] != "button":
                 draw.label(label, label.setting.set(room + 1, None), Rect(box.x + 43, box.y + 2, room, label.line))
@@ -1089,6 +1115,8 @@ class Builder:
         kind = node["kind"]
         outer = env.get("taps")
         env = {**self.surroundings(node, env), "redacted": node.get("redacted", False)}
+        if env.get("tint") == "automatic":
+            del env["tint"]
         steps = node.get("steps", [])
         if node.get("taps") and not outer:
             count = node.get("labelSteps", 0)
@@ -1127,7 +1155,7 @@ class Builder:
             level = (env.get("paint") or {}).get("level")
             tint = env.get("tint", "accentColor")
             if env.get("style") == "borderedProminent":
-                env = {**env, "foreground": "white", "paint": None}
+                env = {**env, "foreground": "secondary" if env.get("disabled") else "white", "paint": None}
             elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
             elif level:
@@ -1229,7 +1257,7 @@ class Builder:
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
-            name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
+            name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         return bars + search
 
@@ -1285,7 +1313,8 @@ class Builder:
         tabs = []
         for node in bar["children"]:
             color = env.get("tint", "accentColor") if node.get("selected") else "primary"
-            own = {"foreground": color, "disabled": node.get("disabled")}
+            # A tab bar shows the solid form of a symbol that has one.
+            own = {"foreground": color, "disabled": node.get("disabled"), "symbolVariant": "fill"}
             icon = Label({**node, "kind": "text", "title": node.get("value", node.get("title", "")), "isSymbol": True}, own, self.draw) \
                 if node.get("isSymbol") or "value" in node else None
             name = None if node.get("isSymbol") or not node.get("title") else Label(
@@ -1313,6 +1342,8 @@ class Builder:
                 view = (Front if kind == "front" else Mask)(view, over, values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "scheme":
+                view = Scheme(view, *values)
             elif kind == "priority":
                 view = Wrapper(view)
                 view.priority = values[0]
@@ -1340,9 +1371,11 @@ def alone(draw):
 class Canvas:
     """Turns placed views into SVG."""
 
-    def __init__(self, phone):
+    def __init__(self, phone, dark=False):
         self.phone = phone
-        self.palette = PHONE_COLORS if phone else COLORS
+        self.dark = dark
+        self.palette = shades.palette(phone, dark)
+        self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
         self.top, self.bottom = (62, 34) if phone else (0, 0)
         self.screen = self.height
@@ -1380,10 +1413,10 @@ class Canvas:
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
-            self.rect(box, self.color(node["background"]) if "background" in node else "#fff")
+            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#fff"))
             yield
             if node.get("indicator"):
-                self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), "#3c3c434d", 2.5)
+                self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
         if self.shrink:
             scale, x, y = self.shrink
             hits = [re.sub(r'data-hit="([^"]*)"', lambda m: 'data-hit="{:g} {:g} {:g} {:g}"'.format(*self.shrunk(Rect(*map(float, m[1].split())))), line)
@@ -1415,6 +1448,17 @@ class Canvas:
     def color(self, name):
         return self.palette[name]
 
+    def shade(self, light):
+        """A color of the host's own drawing, or what takes its place in dark mode."""
+        return shades.DARK.get(light, light) if self.dark else light
+
+    @contextmanager
+    def scheme(self, dark):
+        before = self.dark, self.palette
+        self.dark, self.palette = dark, shades.palette(self.phone, dark)
+        yield
+        self.dark, self.palette = before
+
     def ink(self, env, box, default="primary", spill=0):
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
@@ -1437,7 +1481,7 @@ class Canvas:
     def solid(self, style, env):
         """One color for a style: the last one of a gradient."""
         if style["kind"] == "level":
-            name = paint.LABELS[style["level"]]
+            name = self.shade(paint.LABELS[style["level"]])
         elif style["kind"] == "tint":
             name = env.get("tint", "accentColor")
         else:
@@ -1483,7 +1527,7 @@ class Canvas:
                 yield
             return
         if kind in ("opacity", "shadow"):
-            look = f'opacity="{values[0]:g}"' if kind == "opacity" else f'filter="url(#{self.filter(kind, values)})"'
+            look = f'opacity="{values[0]:g}"' if kind == "opacity" else f'filter="url(#{self.filter(kind, values, box)})"'
             self.around = [*self.around, f"<g {look}>"]
             yield
             self.around = self.around[:-1]
@@ -1498,22 +1542,26 @@ class Canvas:
             name = self.name()
             self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"/></clipPath><g clip-path="url(#{name})">')
         else:
-            self.lines.append(f'<g filter="url(#{self.filter(kind, values)})">')
+            self.lines.append(f'<g filter="url(#{self.filter(kind, values, box)})">')
         yield
         self.lines.append("</g>")
 
-    def filter(self, kind, values):
+    def filter(self, kind, values, box=None):
         """A blur, or a shadow of everything drawn together. The radius is the deviation of the blur."""
         name = self.name()
-        if kind == "blur":
+        area = Rect(-self.width, -self.height, 3 * self.width, 3 * self.height)
+        if kind in ("blur", "solidBlur"):
             work = f'<feGaussianBlur stdDeviation="{values[0]:g}"/>'
+            if kind == "solidBlur":
+                work += '<feComponentTransfer><feFuncA type="linear" slope="255"/></feComponentTransfer>'
+                area = box
         else:
             radius, x, y, color = values
             work = (f'<feDropShadow dx="{x:g}" dy="{y:g}" stdDeviation="{radius:g}" flood-color="{self.color(color)[:7]}" '
                     f'flood-opacity="{paint.channels(self.color(color))[3] / 255:g}"/>')
         self.lines.append(
-            f'<filter id="{name}" filterUnits="userSpaceOnUse" x="{-self.width}" y="{-self.height}" width="{3 * self.width}" '
-            f'height="{3 * self.height}" color-interpolation-filters="sRGB">{work}</filter>'
+            f'<filter id="{name}" filterUnits="userSpaceOnUse" x="{area.x:g}" y="{area.y:g}" width="{area.w:g}" '
+            f'height="{area.h:g}" color-interpolation-filters="sRGB">{work}</filter>'
         )
         return name
 
@@ -1585,15 +1633,18 @@ class Canvas:
         self.cell = None if chrome or "style" in env else self.cell
         box = self.cell or box
         self.mark(node, box)
-        dim = ' opacity=".5"' if env.get("disabled") else ""
+        disabled = env.get("disabled")
         hit = self.seen(box)
+        dim = ' opacity=".5"' if disabled and not chrome else ""
         self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"{dim}>')
         if chrome:
-            prominent = env["style"] == "borderedProminent"
-            fill = self.color(env.get("tint", "accentColor")) if prominent else "#76768024"
+            prominent = env["style"] == "borderedProminent" and not disabled
+            fill = self.color(env.get("tint", "accentColor")) if prominent else self.shade("#76768029")
             self.rect(box, fill, box.h / 2)
+        if disabled and chrome:
+            self.lines.append('<g opacity=".5">')
         yield
-        self.lines.append("</g>")
+        self.lines.append("</g></g>" if disabled and chrome else "</g>")
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
@@ -1664,9 +1715,11 @@ class Canvas:
         own = "stretch" in node or "file" in node.get("symbol", {})
         self.mark(node, box if own else icons.within(node, env, self.type(env), box))
         if env.get("redacted"):
-            self.lines.append(rect(*box, REDACTED, 3))
+            self.lines.append(rect(*box, self.shade(REDACTED), 3))
             return
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
+        if "file" in look:
+            look["file"] = look["file"].split("|")[-1 if self.dark else 0]
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
         if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:
             return
@@ -1727,7 +1780,7 @@ class Canvas:
         if env.get("redacted"):
             for index, line in enumerate(lines):
                 wide = min(box.w, text.width(line))
-                self.lines.append(rect(box.x, box.y + index * text.pitch + 2, wide, max(1, text.ascent), REDACTED, 3))
+                self.lines.append(rect(box.x, box.y + index * text.pitch + 2, wide, max(1, text.ascent), self.shade(REDACTED), 3))
             return
         centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         side = typeset.SIDES[view.setting.side or ("center" if centered else "leading")]
@@ -1735,7 +1788,7 @@ class Canvas:
         for run in text.runs:
             color = self.ink(run.env, box, spill=run.font.size / 2)
             if node["kind"] == "field" and not node.get("value"):
-                color = "#3c3c434d"
+                color = self.shade("#3c3c434d")
             digits = ' font-variant-numeric="tabular-nums"' if run.env.get("monospacedDigit") else ""
             looks.append((color, f'font-size="{run.font.size:g}" font-weight="{run.font.weight}"{typeface(run.env)}{digits}'))
         spans, marks = [], []
@@ -1768,7 +1821,7 @@ class Canvas:
 
     @alone
     def bar(self, fraction, env, box):
-        self.rect(box, "#78788033", 2)
+        self.rect(box, self.shade("#78788033"), 2)
         if fraction:
             self.rect(box._replace(w=max(box.h, box.w * fraction)), self.color(env.get("tint", "accentColor")), 2)
 
@@ -1787,13 +1840,13 @@ class Canvas:
     @alone
     def switch(self, node, env, box):
         on = node["value"] == "on"
-        self.rect(box, self.color(env.get("tint", "green")) if on else "#30303840", 14)
+        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303840"), 14)
         self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
 
     @alone
     def chevron(self, box):
         self.lines.append(
-            f'<path d="M{box.x + box.w - 6:g} {box.y + box.h / 2 - 5:g}l5 5 -5 5" fill="none" stroke="#000" '
+            f'<path d="M{box.x + box.w - 6:g} {box.y + box.h / 2 - 5:g}l5 5 -5 5" fill="none" stroke="{self.shade("#000")}" '
             'stroke-opacity=".36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
         )
 
@@ -1802,7 +1855,7 @@ class Canvas:
         return "\n".join([
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
             f'viewBox="0 0 {self.width} {self.height}" font-family="{family}">',
-            rect(0, 0, self.width, self.height, "#fff" if self.phone else "#fffefa"),
+            rect(0, 0, self.width, self.height, self.page),
             *self.lines,
             "</svg>",
         ])
@@ -1815,13 +1868,21 @@ def scene(canvas, nodes):
         return content(canvas, nodes)
     style = top["presentation"]
     if style == "cover":
-        return content(canvas, top["children"])
+        if "dark" in top:
+            canvas.page = "#000" if top["dark"] else "#fff"
+        with canvas.scheme(top.get("dark", canvas.dark)):
+            return content(canvas, top["children"])
     start = len(canvas.lines)
     with canvas.aside():
         scene(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
+    with canvas.scheme(top.get("dark", canvas.dark)):
+        return over(canvas, top, style)
+
+
+def over(canvas, top, style):
     if style == "sheet":
         with canvas.sheet(top):
             return content(canvas, top["children"])
@@ -1863,7 +1924,7 @@ def content(canvas, nodes):
 
 def draw(tree, *, phone=False):
     """Draw the screen, taller than the phone if its content needs it, since nobody can scroll a picture."""
-    canvas = Canvas(phone)
+    canvas = Canvas(phone, bool(tree) and tree[0].get("dark", False) is True)
     for _ in range(3):
         canvas.start()
         extra = scene(canvas, tree)
@@ -1903,7 +1964,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
@@ -1927,7 +1988,7 @@ def valid_symbol(box):
     if "file" not in box:
         return not box.keys() & {"fit", "template"}
     return (
-        isinstance(box["file"], str) and IMAGE_FILE.fullmatch(box["file"]) is not None
+        isinstance(box["file"], str) and len(files := box["file"].split("|")) <= 2 and all(map(IMAGE_FILE.fullmatch, files))
         and box.get("fit", "fill") in ("fill", "stretch") and box.get("template", True) is True
     )
 
@@ -1982,7 +2043,7 @@ def valid_node(node):
         elif key in ("disabled", "bold", "italic", "indicator"):
             good = type(value) is bool
         elif key in ("foreground", "tint", "background"):
-            good = valid_color(value)
+            good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
         elif key == "fontSize":

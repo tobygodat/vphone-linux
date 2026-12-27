@@ -130,7 +130,7 @@ extension View {
     public func textCase(_ textCase: Text.Case?) -> some View { modify { $0.recase(textCase) } }
 
     public func bold(_ isActive: Bool) -> some View {
-        modify { ($0.bold, $0.weight) = (isActive, nil) }
+        modify { $0.bold = $0.bold ?? isActive }
     }
     public func italic(_ isActive: Bool = true) -> some View { text("slanted", "\(isActive)") }
     @ViewBuilder public func fontDesign(_ design: Font.Design?) -> some View {
