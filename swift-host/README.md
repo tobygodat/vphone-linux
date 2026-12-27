@@ -252,7 +252,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
-- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 after 0.5"]` holds it first. See [Gestures](#gestures).
+- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 0.5"]` holds it for half a second first. See [Gestures](#gestures).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
 - `["scroll", "Row 90"]` scrolls a list or lazy stack until a text shows, and `["scroll", "300"]` by that many points. Rows out of view can't be tapped or checked. See [Scrolling and appearing](#scrolling-and-appearing).
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
@@ -783,11 +783,14 @@ Name any text, symbol or control inside the view with the gesture, or give the v
 Who hears a touch follows [Apple's recordings](conformance/README.md):
 
 - The innermost gesture or button wins. `.highPriorityGesture` comes before those inside, and `.simultaneousGesture` runs beside them, first.
-- `.onTapGesture(count: 2)` inside a single tap gets two taps, and the single tap gets one. In the other order the single tap gets both.
-- `onEnded` of a drag runs before `@GestureState` goes back to its first value.
-- A tap on a disabled view, or one with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
+- With `.onTapGesture` and `.onTapGesture(count: 2)` on a view, in either order, one tap goes to the first and two go to the second only.
+- A finger held for 0.8 seconds is a long press if a gesture around it wants one, and otherwise still a tap.
+- `@GestureState` changes before `onChanged` runs, and has its first value again when `onEnded` runs.
+- A drag after a long press starts from where the finger first moves to, so it is a little shorter than the finger's way.
+- `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled.
+- A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
 
-A drag moves in ten steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
+A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
 
 ### Preview declarations
 

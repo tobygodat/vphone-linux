@@ -85,7 +85,7 @@ class SwiftLists(unittest.TestCase):
             "actions": [["tap", "play"], ["tap", "Lane 4"], ["expect", "Score 5"],
                         ["tap", "pause"], ["expect", "Score 0"]],
             "ancestor": [["tap", "play"], ["expect", "Score 1"], ["tap", "Lane 1"]],
-            "label": [["expect", "Score 0"], ["tap", "Fader"]],
+            "label": [["expect", "Score 0"], ["tap", "Fader"], ["expect", "Score 10"]],
             "ambiguous": [["expect", "Score 0"], ["tap", "Repeat"]],
         }, r"""
 enum Transport: String { case play, pause }
@@ -122,8 +122,8 @@ struct Sample: PreviewProvider {
 }
 """, status=1)
         self.assertTrue(good["ok"])
-        for result in (blocked, label):
-            self.assertIn("disabled", result["error"])
+        self.assertTrue(label["ok"], "On Apple, what is disabled inside does not stop the gesture around it.")
+        self.assertIn("disabled", blocked["error"])
         self.assertIn("found 2", ambiguous["error"])
 
     def test_nested_actions_after_rebuild(self):

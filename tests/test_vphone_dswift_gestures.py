@@ -83,7 +83,7 @@ class Gestures(unittest.TestCase):
 
     def test_nested(self):
         steps = [["tap", "child"], ["tap", "high child"], ["tap", "same child"], ["tap", "button child"], ["tap", "a gap"], ["tap", "high button"],
-                 ["press", "sequence", "0.4"], ["drag", "sequence", "60 20 after 0.4"], ["drag", "sequence", "60 20"], ["tap", "subviews"],
+                 ["press", "sequence", "0.4"], ["drag", "sequence", "60 20 0.4"], ["drag", "sequence", "60 20"], ["tap", "subviews"],
                  ["tap", "only this"], ["tap", "card"], ["press", "waits", "0.8"], ["tap", "waits"], ["drag", "Gesture 1", "0 30"]]
         log, _ = self.printed("", """
             VStack { Pad("child").onTapGesture { print("child") } }.onTapGesture { print("parent") }
@@ -102,8 +102,33 @@ class Gestures(unittest.TestCase):
             Circle().frame(width: 40, height: 40).gesture(DragGesture(coordinateSpace: .named("page")).onEnded { print("ball \\(short($0.translation))") })
         """, steps)
         self.assertEqual(log, [
-            ["child"], ["high parent"], ["same parent", "same child"], ["button child"], ["only text"], ["gesture"], [], ["sequence true 60,20"], [],
+            ["child"], ["high parent"], ["same parent", "same child"], ["button child"], ["only text"], ["gesture"], [], ["sequence true 53,18"], [],
             ["inner"], ["outer"], ["card"], ["long"], ["short"], ["ball 0,30"]])
+
+    def test_presses(self):
+        steps = [["press", "tap", "0.6"], ["press", "tap", "1.5"], ["tap", "long then tap"], ["press", "long then tap", "0.8"], ["tap", "dragged"],
+                 ["drag", "dragged", "60 0"], ["tap", "same"], ["taps", "one inside two", "2"], ["tap", "one inside two"], ["tap", "off inside"],
+                 ["press", "hold", "0.6"], ["press", "hold", "0.1"], ["press", "long parts", "0.1"], ["drag", "drag", "60 20"]]
+        log, _ = self.printed("@GestureState private var holds = false; @GestureState private var pull = CGSize.zero; @State private var seen = false", """
+            Pad("tap").onTapGesture { print("tap") }
+            Pad("long then tap").onLongPressGesture { print("long") }.onTapGesture { print("tap") }
+            VStack { Pad("dragged").onTapGesture { print("child") } }
+                .gesture(DragGesture(minimumDistance: 0).onEnded { print("parent ends \(short($0.translation))") })
+            Button("same") { print("button") }.simultaneousGesture(TapGesture().onEnded { print("gesture") })
+            Pad("one inside two").onTapGesture { print("one") }.onTapGesture(count: 2) { print("two") }
+            Pad("off inside").disabled(true).onTapGesture { print("off inside") }
+            Pad("hold").gesture(LongPressGesture(minimumDuration: 0.3).onEnded { print("ended \($0), state \(holds)") }
+                .updating($holds) { value, state, _ in print("updating \(value)"); state = value }.onChanged { print("changed \($0)") })
+            Pad("long parts").onLongPressGesture { print("long") } onPressingChanged: { print("pressing \($0)") }
+            Pad("drag").gesture(DragGesture().updating($pull) { value, state, _ in state = value.translation }
+                .onChanged { _ in if !seen { seen = true; print("changed, state \(pull == .zero ? "zero" : "moved")") } }
+                .onEnded { print("ended \(short($0.translation)), state \(short(pull))") })
+                .onChange(of: pull == .zero) { print("state is \(pull == .zero ? "zero" : "moved")") }
+        """, steps)
+        self.assertEqual(log, [
+            ["tap"], [], ["tap"], ["long"], ["child"], ["parent ends 60,0"], ["gesture", "button"], ["two"], ["one"], ["off inside"],
+            ["updating true", "changed true", "ended true, state false"], ["updating true", "changed true"], ["pressing true", "pressing false"],
+            ["changed, state moved", "state is moved", "ended 60,20, state 0,0", "state is zero"]])
 
     def test_values(self):
         """What each kind of two gestures at once reports, and state that a touch finds after the one before."""

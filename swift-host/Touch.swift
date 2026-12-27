@@ -40,9 +40,12 @@ public struct _Moments<Value> {
             _Moments<New>.Moment(time: moment.time, kind: moment.kind, value: moment.value.map(transform), actions: moment.actions)
         }, success: success)
     }
-    func adding(_ action: (Moment) -> (() -> Void)?) -> Self {
+    func adding(first: Bool, _ action: (Moment) -> (() -> Void)?) -> Self {
         var copy = self
-        for index in moments.indices { if let action = action(moments[index]) { copy.moments[index].actions.append(action) } }
+        for index in moments.indices {
+            guard let action = action(moments[index]) else { continue }
+            copy.moments[index].actions.insert(action, at: first ? 0 : moments[index].actions.count)
+        }
         return copy
     }
 }
@@ -60,8 +63,8 @@ public struct _Recognizer<Value> {
     func with<Other, New>(_ other: _Recognizer<Other>, _ recognize: @escaping (Play, Double) -> _Moments<New>) -> _Recognizer<New> {
         _Recognizer<New>(steps: steps + other.steps.filter { !steps.contains($0) }, locate: locate ?? other.locate, recognize: recognize)
     }
-    func adding(_ action: @escaping (_Moments<Value>.Moment) -> (() -> Void)?) -> Self {
-        with { play, start in recognize(play, start).adding(action) }
+    func adding(first: Bool = false, _ action: @escaping (_Moments<Value>.Moment) -> (() -> Void)?) -> Self {
+        with { play, start in recognize(play, start).adding(first: first, action) }
     }
 }
 
@@ -92,8 +95,8 @@ public struct _ChangedGesture<Content: Gesture, Value>: Gesture {
 }
 
 extension Gesture {
-    private func adding(_ action: @escaping (_Moments<Value>.Moment) -> (() -> Void)?) -> _ChangedGesture<Self, Value> {
-        _ChangedGesture(content: self) { $0.adding(action) }
+    private func adding(first: Bool = false, _ action: @escaping (_Moments<Value>.Moment) -> (() -> Void)?) -> _ChangedGesture<Self, Value> {
+        _ChangedGesture(content: self) { $0.adding(first: first, action) }
     }
 
     public func onChanged(_ action: @escaping (Value) -> Void) -> _ChangedGesture<Self, Value> where Value: Equatable {
@@ -108,11 +111,11 @@ extension Gesture {
         _ChangedGesture(content: self) { inner in inner.with { play, start in inner.recognize(play, start).map(transform) } }
     }
 
-    /// Changes the state while the gesture goes on. Afterwards it has its first value again.
+    /// Changes the state while the gesture goes on. `onChanged` reads the new value, and `onEnded` the first one again.
     public func updating<State>(
         _ state: GestureState<State>, body: @escaping (Value, inout State, inout Transaction) -> Void
     ) -> _ChangedGesture<Self, Value> {
-        adding { moment in
+        adding(first: true) { moment in
             guard moment.kind == .changed, let value = moment.value else { return { state.reset() } }
             return {
                 var (new, transaction) = (state.wrappedValue, Transaction())
@@ -127,6 +130,7 @@ extension Gesture {
     public func exclusively<Other: Gesture>(before other: Other) -> ExclusiveGesture<Self, Other> { ExclusiveGesture(self, other) }
 }
 
+/// A finger may stay for 0.6 seconds but not for 1.5. The limit of one second between them is a guess.
 public struct TapGesture: Gesture {
     public typealias Body = Never
     public var count: Int
@@ -135,7 +139,7 @@ public struct TapGesture: Gesture {
     public func _recognizer() -> _Recognizer<Void> {
         _Recognizer(steps: [count == 1 ? "tap" : "taps"]) { [count] play, start in
             let touches = play.touches.filter { $0.down >= start }.prefix(count)
-            guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ $0.leaves(10, after: $0.down) == $0.up }) else { return _Moments() }
+            guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 1 }) else { return _Moments() }
             return _Moments(moments: [.init(time: end, kind: .ended, value: ())], success: (end, end))
         }
     }
@@ -313,19 +317,24 @@ final class TouchMark: PlaceMark {
         var moments: [(time: Double, actions: [() -> Void])]
         var success: (at: Double, end: Double)?
         var isLong = false
+        /// How many taps it takes, if it is a tap.
+        var taps = 0
     }
     nonisolated let rank: Rank
     private nonisolated let steps: [String]
+    /// Whether nothing around the view is disabled. What is disabled inside does not matter.
+    nonisolated let isEnabled: Bool
     /// Whether nothing inside of the view hears the touch.
     let coversInside: Bool
     private let recognize: (Play, Double) -> Outcome
     private let locate: ((Play, String?, ViewTree) -> PlaceMark?)?
 
-    init<Value>(_ rank: Rank, _ recognizer: _Recognizer<Value>, coversInside: Bool = false) {
-        (self.rank, steps, self.coversInside) = (rank, recognizer.steps, coversInside)
+    init<Value>(_ rank: Rank, _ recognizer: _Recognizer<Value>, isEnabled: Bool, coversInside: Bool = false) {
+        (self.rank, steps, self.isEnabled, self.coversInside) = (rank, recognizer.steps, isEnabled, coversInside)
         recognize = { play, start in
             let found = recognizer.recognize(play, start)
-            return Outcome(moments: found.moments.map { ($0.time, $0.actions) }, success: found.success, isLong: recognizer.steps == ["press"])
+            return Outcome(moments: found.moments.map { ($0.time, $0.actions) }, success: found.success, isLong: recognizer.steps == ["press"],
+                           taps: recognizer.steps == ["tap"] ? 1 : recognizer.steps == ["taps"] ? 2 : 0)
         }
         var marked: () -> TouchMark? = { nil }
         locate = recognizer.locate.map { locate in { play, target, tree in marked().flatMap { locate(play, $0, target, tree) } } }
@@ -333,7 +342,7 @@ final class TouchMark: PlaceMark {
         marked = { [weak self] in self }
     }
 
-    override nonisolated var touches: [String] { rank == .blocks ? [] : steps }
+    override nonisolated var touches: [String] { rank == .blocks || !isEnabled ? [] : steps }
 
     /// The gesture, once it knows where the view is.
     func ready(_ play: Play, _ target: String?, in tree: ViewTree) -> (Play, Double) -> Outcome {
@@ -358,7 +367,7 @@ final class TouchMark: PlaceMark {
     /// The views that a name can mean: the texts and controls that hear a touch, then containers with that identifier or
     /// label, and gestures without any text by their number.
     private func targets(_ name: String, in tree: [Node]) -> [Target] {
-        let leaves = tree.flatMap { $0.leaves() }.filter { $0.tap != nil || $0.marks.contains { !$0.touches.isEmpty || $0.rank == .blocks } }
+        let leaves = tree.flatMap { $0.leaves() }.filter { $0.tap != nil || !$0.marks.isEmpty }
         let named = leaves.filter { $0.identifier == name || $0.label == name || $0.title == name }
         if !named.isEmpty { return named.map { Target(node: $0, name: name) } }
         var groups: [Node] = []
@@ -387,13 +396,12 @@ final class TouchMark: PlaceMark {
             guard let seconds = Double(step[2]), seconds >= 0, seconds <= 3600 else { return (nil, "press takes a number of seconds, not \(step[2].debugDescription)") }
             return (Play(touches: [.init(down: 0, up: max(0.001, seconds))]), nil)
         default:
-            let words = step[2].split(separator: " "), numbers = words.compactMap { Double($0) }
-            guard words.count == 2 && numbers.count == 2 || words.count == 4 && words[2] == "after" && numbers.count == 3,
-                  numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
-                return (nil, "drag takes how far to the right and down, such as \"60 20\", or \"60 20 after 0.5\" to hold first, not \(step[2].debugDescription)")
+            let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
+            guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
+                return (nil, "drag takes how far to the right and down, such as \"60 20\", or \"60 20 0.5\" to hold half a second first, not \(step[2].debugDescription)")
             }
             let (x, y, wait) = (numbers[0], numbers[1], numbers.count == 3 ? numbers[2] : 0)
-            let moves = (1...10).map { (time: wait + Double($0) * 0.02, x: x * Double($0) / 10, y: y * Double($0) / 10) }
+            let moves = (1...9).map { (time: wait + Double($0) * 0.02, x: x * Double($0) / 9, y: y * Double($0) / 9) }
             return (Play(touches: [.init(down: 0, up: wait + 0.25, moves: moves)]), nil)
         }
     }
@@ -424,8 +432,8 @@ final class TouchMark: PlaceMark {
     private func run(_ play: Play, name: String, on root: ViewTree, again: ([Node]) -> [Target], first: () -> Target) -> String? {
         var (target, start) = (first(), 0.0)
         while true {
-            if target.node.disabled == true { return "\(name) is disabled" }
             let marks = target.node.marks
+            if target.node.disabled == true, target.node.tap != nil || !marks.contains(where: \.isEnabled) { return "\(name) is disabled" }
             if marks.contains(where: { $0.rank == .blocks }) { return "\(name) takes no touches, because of allowsHitTesting(false)" }
             start = round(play, from: start, target, on: root)
             guard play.touch(from: start) != nil else { return nil }
@@ -442,16 +450,18 @@ final class TouchMark: PlaceMark {
         let control = target.node.labelSteps ?? 0
         func press() {
             guard let tap = target.node.tap else { return }
-            let touch = TapGesture()._recognizer()
             listeners.append((.normal, { play, start in
-                TouchMark.Outcome(moments: touch.recognize(play, start).moments.map { ($0.time, [tap]) }, success: touch.recognize(play, start).success)
+                guard let touch = play.touches.first(where: { $0.down >= start }), touch.leaves(10, after: touch.down) == touch.up else {
+                    return TouchMark.Outcome(moments: [])
+                }
+                return TouchMark.Outcome(moments: [(touch.up, [tap])], success: (touch.up, touch.up))
             }))
         }
         for (index, step) in target.node.steps.enumerated() {
             if index == control { press() }
             guard case .place(let mark) = step, let mark = mark as? TouchMark else { continue }
             if mark.coversInside { listeners = [] }
-            if !mark.touches.isEmpty || mark.rank != .normal { listeners.append((mark.rank, mark.ready(play, target.name, in: root))) }
+            if mark.isEnabled { listeners.append((mark.rank, mark.ready(play, target.name, in: root))) }
         }
         if control >= target.node.steps.count { press() }
 
@@ -465,6 +475,8 @@ final class TouchMark: PlaceMark {
             var winner = heard.firstIndex { $0.success != nil }
             // A finger held long enough is a long press, even if a tap inside would take it on lifting.
             if let first = winner, let long = heard.firstIndex(where: { $0.isLong && ($0.success?.at ?? .infinity) < heard[first].success!.at }) { winner = long }
+            // A single tap waits for a double one, wherever that is.
+            if let first = winner, heard[first].taps == 1, let double = heard.firstIndex(where: { $0.taps > 1 && $0.success != nil }) { winner = double }
             outcomes += heard[..<(winner ?? heard.count)].filter { $0.success == nil }
             if let winner { outcomes.append(heard[winner]) }
             let over = max(time, winner.map { heard[$0].success!.end } ?? time)
@@ -499,7 +511,7 @@ extension View {
         let group = group
         return Group { tree in
             tree.touching = Toucher.shared
-            let mark = TouchMark(rank, recognizer(), coversInside: coversInside)
+            let mark = TouchMark(rank, recognizer(), isEnabled: tree.environment.isEnabled, coversInside: coversInside)
             return tree.render(group).map { node in
                 var node = node
                 node.steps.append(.place(mark))

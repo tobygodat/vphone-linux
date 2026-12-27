@@ -72,8 +72,11 @@ public struct DragGesture: Gesture {
     public func _recognizer() -> _Recognizer<Value> {
         _Recognizer(steps: ["drag"], locate: { _, mark, target, tree in TouchSpot.find(mark, target, in: tree) }) { [self] play, start in
             guard let touch = play.touch(from: start), let spot = play.spot as? TouchSpot else { return _Moments() }
-            let start = max(start, touch.down), from = touch.place(at: start), now = Date()
-            let places = [(time: start, x: from.x, y: from.y)] + touch.moves.filter { $0.time > start }
+            let now = Date()
+            var places = touch.moves.filter { $0.time > start }
+            // After a long press, a drag starts from where the finger first moves to.
+            if start <= touch.down { places.insert((touch.down, 0, 0), at: 0) }
+            guard let from = places.first else { return _Moments() }
             guard let first = places.firstIndex(where: { place in
                 let (x, y) = (place.x - from.x, place.y - from.y)
                 return (x * x + y * y).squareRoot() >= minimumDistance

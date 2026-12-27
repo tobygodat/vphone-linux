@@ -798,7 +798,8 @@ def leaves(tree, disabled=False, touch=()):
         if "children" in node:
             yield from leaves(node["children"], blocked, heard)
         elif "title" in node:
-            yield {**node, "touch": heard} if heard else node, blocked
+            # A gesture that is itself disabled is not in the tree, so a text with one is not disabled.
+            yield ({**node, "touch": heard}, blocked and node["kind"] != "text") if heard else (node, blocked)
         for step in node.get("steps", ()):
             if step[0] == "front":
                 yield from leaves(step[2], blocked, heard)
