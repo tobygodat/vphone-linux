@@ -196,7 +196,9 @@ func loadCodecs() {
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
 
-    fileprivate func shows(_ text: String) -> Bool { visibleText == text || label == text }
+    fileprivate func shows(_ text: String) -> Bool {
+        visibleText == text || label == text || parts?.joined().contains { $0.leaves().contains { $0.shows(text) } } == true
+    }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
         if isHidden { return [] }
@@ -317,7 +319,7 @@ extension Node {
             } else {
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {

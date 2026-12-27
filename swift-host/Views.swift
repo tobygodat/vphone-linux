@@ -166,6 +166,14 @@ struct Node {
     var steps: [LayoutStep] = []
     var ordered = false
     var isHidden = false
+    /// Text settings that the views inside inherit, as JSON keys and values for `layout.py`.
+    var text: [String: String] = [:]
+    var hasCase = false
+    /// The parts of a joined text, each with its own style.
+    var runs: [Node]?
+    /// The label and the value label of a progress view, and how much is done.
+    var parts: [[Node]]?
+    var fraction: Double?
 }
 
 extension View {
@@ -199,9 +207,12 @@ extension View {
         }
     }
     public func fontWeight(_ weight: Font.Weight) -> some View {
-        modify { $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue }
+        modify {
+            $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
+            $0.text["weight"] = "\(weight.rawValue)"
+        }
     }
-    public func bold() -> some View { modify { $0.bold = true } }
+    public func bold() -> some View { bold(true) }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -264,13 +275,6 @@ extension View {
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
         group.control("button", tap: action)
     }
-}
-
-public struct Text: View, Primitive {
-    fileprivate let title: String
-    @_disfavoredOverload public init(_ title: String) { self.title = title }
-    public init(verbatim title: String) { self.title = title }
-    public var body: Group { return Group([Node(kind: "text", title: title)]) }
 }
 
 @_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
@@ -419,6 +423,8 @@ private extension Node {
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
+            label.text.merge(text.text) { _, own in own }
+            label.runs = text.runs
             if text.foreground != nil || text.paint != nil { (label.foreground, label.paint) = (text.foreground, text.paint) }
         }
         if label.title == nil { label.title = symbol }
