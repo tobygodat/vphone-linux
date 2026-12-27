@@ -15,12 +15,24 @@ def main():
     parser.add_argument("sources", type=Path, nargs="+", help="Trusted .swift files")
     parser.add_argument("--checks", required=True, type=Path, help="Named JSON scenarios from swift-host")
     parser.add_argument("--view", help="Root View type if the sources have no @main")
+    runs = parser.add_mutually_exclusive_group()
+    runs.add_argument(
+        "--parallel",
+        type=int,
+        default=1,
+        help=f"Independent copies per scenario (1–{swift_lab.MAX_PARALLEL})",
+    )
+    runs.add_argument(
+        "--jobs", type=int, help=f"Run each scenario once, at most N at a time (1–{swift_lab.MAX_PARALLEL})"
+    )
     parser.add_argument(
-        "--parallel", type=int, default=1, help=f"Independent copies per scenario (1–{swift_lab.MAX_PARALLEL})"
+        "--reuse-guests",
+        action="store_true",
+        help="With --jobs only: share Arm kernels within this command, not app processes. Trusted code only.",
     )
     parser.add_argument("--output", type=Path, help="Also write the full report to a new JSON file")
     args = parser.parse_args()
-    swift_lab.check_parallel(args.parallel)
+    swift_lab.check_workers(args.parallel, args.jobs, args.reuse_guests)
     if args.output and args.output.exists():
         raise ValueError(f"Choose a new output file: {args.output} already exists")
     checks = args.checks.read_text()
@@ -30,7 +42,9 @@ def main():
         for name, steps in suite.items()
         for i in range(1, args.parallel + 1)
     ]
-    report = swift_lab.launch(args.sources, cases, args.parallel, view=args.view)
+    report = swift_lab.launch(
+        args.sources, cases, args.parallel, view=args.view, jobs=args.jobs, reuse_guests=args.reuse_guests
+    )
     if args.checks.read_text() != checks:
         raise ValueError(f"{args.checks} changed during the run; rerun")
     data = json.dumps(report)

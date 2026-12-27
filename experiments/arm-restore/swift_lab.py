@@ -80,8 +80,17 @@ def check_parallel(parallel):
         raise ValueError(f"Use 1–{MAX_PARALLEL} parallel workers")
 
 
-def launch(sources, cases, parallel, *, view=None, start=None):
+def check_workers(parallel, jobs, reuse_guests):
     check_parallel(parallel)
+    if jobs is not None:
+        if parallel != 1 or not 1 <= jobs <= MAX_PARALLEL:
+            raise ValueError(f"Use 1–{MAX_PARALLEL} jobs without --parallel")
+    elif reuse_guests:
+        raise ValueError("--reuse-guests requires --jobs")
+
+
+def launch(sources, cases, parallel, *, view=None, start=None, jobs=None, reuse_guests=False):
+    check_workers(parallel, jobs, reuse_guests)
     if not cases:
         raise ValueError("Use at least one scenario")
     began = time.monotonic()
@@ -119,7 +128,14 @@ def launch(sources, cases, parallel, *, view=None, start=None):
                 "python3",
                 "-B",
                 "/lab/swift_guest.py",
-                data=json.dumps({"cases": cases, "parallel": parallel, "start": start}).encode(),
+                data=json.dumps(
+                    {
+                        "cases": cases,
+                        "parallel": jobs or parallel,
+                        "start": start,
+                        "reuse_guests": reuse_guests,
+                    }
+                ).encode(),
             )
         )
         for path, copy in inputs:
@@ -132,6 +148,8 @@ def launch(sources, cases, parallel, *, view=None, start=None):
     report.update(
         ok=not failed, failed=failed, parallel=parallel, build_ms=build_ms, elapsed_ms=bench.ms(began)
     )
+    if jobs is not None:
+        report.update(jobs=jobs, reuse_guests=reuse_guests)
     return report
 
 
