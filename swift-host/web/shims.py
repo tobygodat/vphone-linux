@@ -55,6 +55,10 @@ EDITS = {
         ("CoreFoundation.swift", r'domain\?\.string \?\? ""', r'domain.map { "\\($0)" } ?? ""'),
         ("Trust.swift", r"\bhostname\?\.string\b", r'hostname.map { "\\($0)" }'),
     ],
+    # Core Image has the same type, and a file that sees two couldn't name either.
+    "ImageIO": [("ImageSource.swift", r"public enum CGImagePropertyOrientation[^}]*\}",
+                 "public typealias CGImagePropertyOrientation = WebCoreImage.CGImagePropertyOrientation"),
+                ("ImageSource.swift", r"(?m)^import WebGraphics$", "import WebGraphics\nimport WebCoreImage")],
     "os": [("os.swift", r"(?ms)^public struct OSAllocatedUnfairLock.*?(?=^// MARK: Signposts)", "")],
     "OSLog": [("OSLog.swift", r"(?m)^@_exported import os$", "@_exported import os\nimport VphoneFoundation")],
     "Vision": [

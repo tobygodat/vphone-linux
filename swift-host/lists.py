@@ -5,7 +5,7 @@ from collections import namedtuple
 from itertools import islice
 
 import paint
-from layout import MAX_HEIGHT, PLACES, Rect, View, real, valid_color, valid_places
+from layout import MAX_HEIGHT, PLACES, Rect, View, default_gap, real, valid_color, valid_places
 from render import leaves
 
 # Space beside the cards, beside the content of a row, above a section without a header, and between sections.
@@ -237,10 +237,7 @@ class Lazy(View):
             return 0
         if self.tracks is not None or self.gap is not None:
             return 8 if self.gap is None else self.gap
-        texts = before.text, view.text
-        if self.axis == 0 or True not in texts:
-            return 8
-        return 2 if False not in texts else 10.66 if texts[0] else 6.43
+        return 8 if self.axis == 0 else default_gap(before, view)
 
     def solve(self, room):
         """The start and width of each track with its alignment across and along the lines, and the width of them all."""

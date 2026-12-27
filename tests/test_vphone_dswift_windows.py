@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -73,8 +74,8 @@ STYLED = """import SwiftUI
 let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
 struct Root: View {
     var body: some View {
-        List(0..<48, id: \\.self) { n in
-            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 16) }
+        List(0..<75, id: \\.self) { n in
+            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 25) }
         }
     }
     @ViewBuilder func sample(_ n: Int) -> some View {
@@ -88,6 +89,18 @@ struct Root: View {
             case 5: Text(long).fontWeight(.black).fontDesign(.monospaced)
             case 6: Text("Up").baselineOffset(6) + Text(" and " + long).font(.title2)
             default: Text(long).font(.title).fontWeight(.light).frame(height: 70)
+            }
+        } else if n > 15 {
+            switch n {
+            case 16: Image(systemName: "star.fill").font(.largeTitle)
+            case 17: HStack { Image(systemName: "person").symbolVariant(.circle.fill).imageScale(.large); Text(long) }
+            case 18: Label("Wide", systemImage: "airplane").font(.title).bold()
+            case 19: HStack(alignment: .firstTextBaseline) { Image(systemName: "battery.100").font(.title); Text(long).font(.caption) }
+            case 20: Button {} label: { Label("Send", systemImage: "paperplane.fill") }.buttonStyle(.bordered)
+            case 21: VStack { Image(systemName: "star"); Text("a"); Image(systemName: "star"); Color.red.frame(height: 9); Image(systemName: "star") }
+            case 22: VStack { Color.red.frame(height: 9); Image(systemName: "star"); HStack { Image(systemName: "star"); Text("b") }; Text("c") }
+            case 23: Text("Heavy " + long).font(.system(size: 20, weight: .heavy)).bold()
+            default: Image(systemName: "no.such.symbol").font(.system(size: 60, weight: .light))
             }
         } else {
             switch n {
@@ -244,6 +257,10 @@ struct Root: View {
         run = self.run_app("import SwiftUI\nstruct Root: View { var body: some View { " + content + " } }\n", {"all": [["expect", "r0"], ["scroll", "50"]]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
 
+    def test_the_app_has_the_frames_of_every_symbol(self):
+        table = runpy.run_path(str(ROOT / "swift-host/icons/swift_sizes.py"))["table"]()
+        self.assertEqual((ROOT / "swift-host/SymbolTable.swift").read_text(), table)
+
     def test_a_list_ends_above_the_bars(self):
         rows = "List(0..<60, id: \\.self) { Text(\"r\\($0)\") }.listStyle(.plain)"
         bottom = '.toolbar { ToolbarItem(placement: .bottomBar) { Button("Below") {} } }'
@@ -283,7 +300,7 @@ struct Root: View {
         self.places_match(STYLED)
 
     def places_match(self, source):
-        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 12]})["all"]
+        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 18]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
         known = {}
         for tree in run["trees"]:
