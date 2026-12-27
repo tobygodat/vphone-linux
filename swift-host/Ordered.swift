@@ -126,7 +126,7 @@ extension String {
     }
 }
 
-private extension LayoutStep {
+extension LayoutStep {
     var isPlace: Bool { if case .place = self { true } else { false } }
 }
 

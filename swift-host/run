@@ -20,7 +20,8 @@ from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3,
-         "scroll": 2, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "did": 3}
+         "scroll": 2, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3,
+         "taps": 3, "press": 3, "drag": 3, "did": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -402,11 +403,14 @@ def screen(tree):
 
     items = []
     controls = []
+    touches = {}
     matches, enabled = Counter(), Counter()
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field", "slider"):
+        if touch := [name for name in node.get("touch", ()) if name != "tap"]:
+            item["touch"] = touch
+        if node["kind"] not in ("button", "toggle", "field", "slider") and "touch" not in node:
             continue
         item["disabled"] = disabled
         if "value" in node:
@@ -414,6 +418,7 @@ def screen(tree):
         keys = [node[k] for k in ("identifier", "label", "title") if k in node]
         candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
         controls.append((item, candidates))
+        touches[id(item)] = node.get("touch", ())
         aliases = set(candidates.values())
         matches.update(aliases)
         if not disabled:
@@ -429,7 +434,7 @@ def screen(tree):
         if item in unnamed:
             target = f"Slider {next(i for i, other in enumerate(unnamed, 1) if other is item)}"
         item["target"] = target
-        if target is not None and not item["disabled"]:
+        if target is not None and not item["disabled"] and (item["kind"] != "text" or len(item.get("touch", ())) < len(touches[id(item)])):
             item["action"] = action
     return items
 

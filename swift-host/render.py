@@ -785,22 +785,23 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             emit("</g>")
 
 
-def leaves(tree, disabled=False):
-    """Every text and control with whether it is disabled, in drawing order."""
+def leaves(tree, disabled=False, touch=()):
+    """Every text and control with whether it is disabled, in drawing order. It has the gestures of the views around it."""
     for node in tree:
         if node.get("hidden"):
             continue
         blocked = disabled or node.get("disabled", False)
+        heard = [*node.get("touch", ()), *(name for name in touch if name not in node.get("touch", ()))]
         for step in reversed(node.get("steps", ())):
             if step[0] == "behind":
-                yield from leaves(step[2], blocked)
+                yield from leaves(step[2], blocked, heard)
         if "children" in node:
-            yield from leaves(node["children"], blocked)
+            yield from leaves(node["children"], blocked, heard)
         elif "title" in node:
-            yield node, blocked
+            yield {**node, "touch": heard} if heard else node, blocked
         for step in node.get("steps", ()):
             if step[0] == "front":
-                yield from leaves(step[2], blocked)
+                yield from leaves(step[2], blocked, heard)
 
 
 def render(tree, *, phone=False):

@@ -252,6 +252,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
+- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 after 0.5"]` holds it first. See [Gestures](#gestures).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
 - `["scroll", "Row 90"]` scrolls a list or lazy stack until a text shows, and `["scroll", "300"]` by that many points. Rows out of view can't be tapped or checked. See [Scrolling and appearing](#scrolling-and-appearing).
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
@@ -352,8 +353,9 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
-| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No keyboard events, coordinate hit testing, or accessibility service. |
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
+| [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations compile, but no step plays them. `contentShape` has no effect. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
@@ -568,7 +570,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). **Without one, only `.bottomBar` items show**, at the bottom of the screen or tab, and `.keyboard` items while a field has the focus, as on iOS. A sheet needs its own stack. Earlier versions drew the other items above the content, so a check that taps one now fails and says why. Put the screen in a `NavigationStack`. The buttons run their Swift callbacks.
 
-The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
+A `Button` accepts `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Empty or ambiguous labels fail the scenario. `.onTapGesture` works on any view, see [Gestures](#gestures).
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -769,6 +771,23 @@ These controls follow [Apple's recordings](conformance/README.md) in values, ord
 - **`DatePicker`** takes a day, a time, both, or seconds since 1970. What you leave out stays as it was. A date outside the range becomes the nearest one inside. In the graphical style you can also tap `Friday, September 25`, `Next Month` and `Previous Month`. **A compact picker does not open its calendar.** Dates are written in English, whatever the language.
 - **`ColorPicker`** takes `#rrggbb` or `#rrggbbaa`. Its panel does not open.
 - `.labelsHidden()` leaves out the label. Checks still find the control by it.
+
+### Gestures
+
+```json
+[["tap", "Card"], ["taps", "Photo", "2"], ["press", "Photo", "0.8"], ["drag", "Card", "60 20"]]
+```
+
+Name any text, symbol or control inside the view with the gesture, or give the view an accessibility label or identifier. A gesture without a name inside, such as one on a `Circle`, goes by its number: `Gesture 1`. The finger touches the middle of what you name.
+
+Who hears a touch follows [Apple's recordings](conformance/README.md):
+
+- The innermost gesture or button wins. `.highPriorityGesture` comes before those inside, and `.simultaneousGesture` runs beside them, first.
+- `.onTapGesture(count: 2)` inside a single tap gets two taps, and the single tap gets one. In the other order the single tap gets both.
+- `onEnded` of a drag runs before `@GestureState` goes back to its first value.
+- A tap on a disabled view, or one with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
+
+A drag moves in ten steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
 
 ### Preview declarations
 

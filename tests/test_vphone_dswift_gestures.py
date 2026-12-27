@@ -1,0 +1,148 @@
+"""Taps, long presses and drags. Who hears a touch, in which order and where, is from recordings of Apple's simulator with real touches."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+FORMS = """
+func short(_ point: CGPoint) -> String { "\\(Int(point.x.rounded())),\\(Int(point.y.rounded()))" }
+func short(_ size: CGSize) -> String { "\\(Int(size.width.rounded())),\\(Int(size.height.rounded()))" }
+struct Pad: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+    var body: some View { Text(name).frame(width: 300, height: 50).background(Color.yellow) }
+}
+"""
+
+
+class Gestures(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory(prefix="vphone-gestures-")
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+
+    def run_host(self, state, body, checks, status=0):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text(
+            f"import SwiftUI\n{FORMS}\nstruct Root: View {{\n{state}\nvar body: some View {{ VStack(spacing: 10) {{\n{body}\n}} }} }}")
+        (work / "check.json").write_text(json.dumps(checks))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+            cwd=work, capture_output=True, text=True, timeout=240, env=dict(os.environ, TZ="UTC"),
+        )
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return work / "out/swift-host"
+
+    def printed(self, state, body, steps):
+        """What each step printed. The app names the step it is at by the texts it shows, so the log is cut by a mark."""
+        marked = [["expect", "log"]]
+        for step in steps:
+            marked += [["tap", "mark"], step]
+        out = self.run_host(state, 'Button("mark") { print("--") }\nText("log")\n' + body, {"check": marked}) / "0001"
+        subprocess.run([ROOT / "swift-host/replay", out.parent, "--output", out / "replay.html"], check=True, capture_output=True)
+        return [part.split("\n")[1:-1] for part in ("\n" + (out / "app.log").read_text()).split("--")[1:]], json.loads((out / "trace.json").read_text())["frames"]
+
+    def test_each_gesture(self):
+        steps = [["tap", "tap"], ["tap", "twice"], ["taps", "twice", "2"], ["tap", "both"], ["taps", "both", "2"], ["taps", "both", "3"],
+                 ["tap", "located"], ["press", "long", "0.8"], ["press", "long", "0.1"], ["press", "long parts", "0.5"],
+                 ["drag", "drag", "60 20"], ["drag", "drag", "4 0"], ["drag", "drag at once", "4 0"], ["press", "hold", "0.6"], ["drag", "tap", "60 0"]]
+        log, frames = self.printed("""
+            @GestureState private var pull = CGSize.zero
+            @GestureState private var holds = false
+            @State private var moved = CGSize.zero
+            @State private var dragging = false
+        """, """
+            Text("pull \\(short(pull)) moved \\(short(moved)) holds \\(holds ? "yes" : "no")")
+                .onChange(of: holds) { print("holds \\($1)") }
+            Pad("tap").onTapGesture { print("tap") }
+            Pad("twice").onTapGesture(count: 2) { print("two taps") }
+            Pad("both").onTapGesture(count: 2) { print("both: two") }.onTapGesture { print("both: one") }
+            Pad("located").onTapGesture { point in print("tap at \\(short(point))") }
+            Pad("long").onLongPressGesture { print("long press") }
+            Pad("long parts").onLongPressGesture(minimumDuration: 0.2, maximumDistance: 5) { print("long 0.2") } onPressingChanged: { print("pressing \\($0)") }
+            Pad("drag").gesture(DragGesture()
+                .updating($pull) { value, state, _ in state = value.translation }
+                .onChanged { if !dragging { dragging = true; print("drag starts at \\(short($0.startLocation))") } }
+                .onEnded { dragging = false; print("drag ends \\(short($0.translation)) at \\(short($0.location))"); moved = $0.translation })
+            Pad("drag at once").gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { if !dragging { dragging = true; print("at once \\(short($0.translation))") } }
+                .onEnded { dragging = false; print("at once ends \\(short($0.translation))") })
+            Pad("hold").gesture(LongPressGesture(minimumDuration: 0.3).updating($holds) { value, state, _ in state = value }.onEnded { print("hold \\($0)") })
+        """, steps)
+        self.assertEqual(log, [
+            ["tap"], [], ["two taps"], ["both: one"], ["both: two"], ["both: two", "both: one"], ["tap at 150,25"], ["long press"], [],
+            ["pressing true", "long 0.2", "pressing false"], ["drag starts at 150,25", "drag ends 60,20 at 210,45"], [],
+            ["at once 0,0", "at once ends 4,0"], ["holds true", "hold true", "holds false"], []])
+        self.assertIn("pull 0,0 moved 60,20 holds no", json.dumps(frames[-1]["tree"]))
+
+    def test_nested(self):
+        steps = [["tap", "child"], ["tap", "high child"], ["tap", "same child"], ["tap", "button child"], ["tap", "a gap"], ["tap", "high button"],
+                 ["press", "sequence", "0.4"], ["drag", "sequence", "60 20 after 0.4"], ["drag", "sequence", "60 20"], ["tap", "subviews"],
+                 ["tap", "only this"], ["tap", "card"], ["press", "waits", "0.8"], ["tap", "waits"], ["drag", "Gesture 1", "0 30"]]
+        log, _ = self.printed("", """
+            VStack { Pad("child").onTapGesture { print("child") } }.onTapGesture { print("parent") }
+            VStack { Pad("high child").onTapGesture { print("high child") } }.highPriorityGesture(TapGesture().onEnded { print("high parent") })
+            VStack { Pad("same child").onTapGesture { print("same child") } }.simultaneousGesture(TapGesture().onEnded { print("same parent") })
+            VStack { Button("button child") { print("button child") } }.onTapGesture { print("button parent") }
+            HStack { Text("a gap"); Spacer(); Text("side") }.frame(width: 300).onTapGesture { print("only text") }
+            Button("high button") { print("button") }.highPriorityGesture(TapGesture().onEnded { print("gesture") })
+            Pad("sequence").gesture(LongPressGesture(minimumDuration: 0.2).sequenced(before: DragGesture()).onEnded { value in
+                if case .second(let pressed, let drag) = value { print("sequence \\(pressed) \\(short(drag?.translation ?? .zero))") }
+            })
+            Pad("subviews").onTapGesture { print("inner") }.gesture(TapGesture().onEnded { print("outer") }, including: .subviews)
+            Pad("only this").onTapGesture { print("inner") }.gesture(TapGesture().onEnded { print("outer") }, including: .gesture)
+            VStack { Text("in a card").padding() }.accessibilityIdentifier("card").onTapGesture { print("card") }
+            Pad("waits").onTapGesture { print("short") }.onLongPressGesture { print("long") }
+            Circle().frame(width: 40, height: 40).gesture(DragGesture(coordinateSpace: .named("page")).onEnded { print("ball \\(short($0.translation))") })
+        """, steps)
+        self.assertEqual(log, [
+            ["child"], ["high parent"], ["same parent", "same child"], ["button child"], ["only text"], ["gesture"], [], ["sequence true 60,20"], [],
+            ["inner"], ["outer"], ["card"], ["long"], ["short"], ["ball 0,30"]])
+
+    def test_values(self):
+        """What each kind of two gestures at once reports, and state that a touch finds after the one before."""
+        log, _ = self.printed("@State private var count = 0; @GestureState(resetTransaction: Transaction()) var start: CGPoint?", """
+            let now = count
+            Pad("adds").onTapGesture { count = now + 1; print("count \\(count)") }
+            Pad("two").gesture(TapGesture().simultaneously(with: LongPressGesture(minimumDuration: 0.2)).onEnded { value in
+                print("tap \\(value.first != nil) long \\(value.second != nil)")
+            })
+            Pad("either").gesture(LongPressGesture().exclusively(before: TapGesture()).onEnded { value in
+                switch value { case .first: print("long"); case .second: print("tap") }
+            })
+            Pad("mapped").gesture(DragGesture().map { $0.translation.width }.onEnded { print("width \\($0)") })
+            Pad("moves").gesture(DragGesture().updating($start) { value, start, _ in start = start ?? value.startLocation })
+                .onChange(of: start) { print("start \\($1.map(short) ?? "nil")") }
+        """, [["taps", "adds", "3"], ["press", "two", "0.5"], ["press", "either", "0.6"], ["tap", "either"], ["drag", "mapped", "-40 0"], ["drag", "moves", "40 0"]])
+        self.assertEqual(log, [["count 1", "count 2", "count 3"], ["tap true long true"], ["long"], ["tap"], ["width -40.0"], ["start 150,25", "start nil"]])
+
+    def test_what_takes_no_touch(self):
+        out = self.run_host("", """
+            Pad("off").onTapGesture { print("off") }.disabled(true)
+            Pad("no hits").onTapGesture { print("no hits") }.allowsHitTesting(false)
+            Pad("plain")
+            Pad("tap").onTapGesture { print("tap") }
+        """, {"off": [["expect", "tap"], ["tap", "off"]], "no hits": [["expect", "tap"], ["tap", "no hits"]], "plain": [["expect", "tap"], ["drag", "plain", "9 9"]],
+              "many": [["expect", "tap"], ["taps", "tap", "0"]], "way": [["expect", "tap"], ["drag", "tap", "up"]]}, status=1)
+        errors = {result["name"]: result["error"] for result in json.loads((out / "report.json").read_text())["results"]}
+        for name, text in {"off": "off is disabled", "no hits": "allowsHitTesting(false)", "plain": "found 0", "many": "from 1 to 100", "way": '"60 20"'}.items():
+            self.assertIn(text, errors[name])
+        self.assertNotIn("Fatal", (out / "0001/app.log").read_text())
+
+    def test_place_in_a_scrolled_list(self):
+        log, _ = self.printed("", """
+            List(0..<40) { row in
+                HStack { Text("Row \\(row)"); Spacer(); Text("end \\(row)") }.onTapGesture { point in print("\\(row) at \\(point.x < 60 ? "start" : "end")") }
+            }
+        """, [["tap", "Row 2"], ["tap", "end 2"], ["scroll", "Row 30"], ["tap", "Row 30"]])
+        self.assertEqual(log, [["2 at start"], ["2 at end"], [], ["30 at start"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

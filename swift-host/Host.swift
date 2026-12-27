@@ -117,6 +117,13 @@ extension String {
         }
     }
 
+    /// Which steps a view hears because of its gestures.
+    mutating func appendTouches(_ node: Node) {
+        var names: [String] = []
+        for case .place(let mark) in node.steps { names += mark.touches.filter { !names.contains($0) } }
+        if !names.isEmpty { self += ",\"touch\":\(names)" }
+    }
+
     mutating func appendFont(_ node: Node) throws {
         if let font = node.font {
             self += ",\"font\":\"\(font.rawValue)\""
@@ -148,6 +155,7 @@ extension String {
             if let radius = node.radius { try appendNumber("radius", radius) }
             if node.shadowRadius > 0 { try appendNumber("shadowRadius", node.shadowRadius) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
+            appendTouches(node)
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
@@ -202,11 +210,22 @@ extension Node {
         if isHidden { return [] }
         let disabled = parent || self.disabled == true
         var behind: [Node] = [], front: [Node] = []
-        if ordered {
-            for case .behind(let nodes, _) in steps.reversed() { behind += nodes.flatMap { $0.leaves(disabled: disabled) } }
-            for case .front(let nodes, _) in steps { front += nodes.flatMap { $0.leaves(disabled: disabled) } }
+        /// The gestures on this view are also those of what it holds.
+        func inside(_ nodes: [Node], _ first: Int) -> [Node] {
+            let leaves = nodes.flatMap { $0.leaves(disabled: disabled) }
+            guard steps[first...].contains(where: \.isPlace) else { return leaves }
+            let marks = steps[first...].filter(\.isPlace)
+            return leaves.map { leaf in
+                var leaf = leaf
+                leaf.steps += marks
+                return leaf
+            }
         }
-        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } + front }
+        if ordered {
+            for (index, step) in steps.enumerated().reversed() { if case .behind(let nodes, _) = step { behind += inside(nodes, index) } }
+            for (index, step) in steps.enumerated() { if case .front(let nodes, _) = step { front += inside(nodes, index) } }
+        }
+        if let children { return behind + inside(children, 0) + front }
         var leaf = self
         leaf.disabled = disabled
         return behind + [leaf] + front
@@ -352,11 +371,14 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure = switch op {
                 case "scroll": root.windowing.map { $0.perform(step, on: root) } ?? "Nothing to scroll: this screen has no list"
                 case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list"
+                case "taps", "press", "drag":
+                    root.touching.map { $0.perform(step, in: tree, on: root) ?? "No view named \(target.debugDescription)" }
+                        ?? "Nothing to \(op): this screen has no view with a gesture"
                 default: root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
                 }
                 if let failure {
@@ -381,12 +403,28 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
+                if op == "tap", let touching = root.touching {
+                    SideEffects.begin(step: trace.completed + 1)
+                    if let failure = touching.perform(step, in: tree, on: root) {
+                        if let failure {
+                            trace.failure = failure
+                            break
+                        }
+                        root.rowActions?.close()
+                        tree = settled(root)
+                        trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                        if unsupported != nil { break }
+                        trace.completed += 1
+                        continue
+                    }
+                }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
-                if op == "value", matches.isEmpty, let found = root.adjusting?.value(of: target, in: tree) {
+                if op == "value", matches.isEmpty,
+                   let found = root.adjusting?.value(of: target, in: tree) ?? root.touching?.value(of: target, in: tree).map({ .some($0) }) {
                     guard found == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(found?.debugDescription ?? "no value")"
                         break
@@ -468,7 +506,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

@@ -58,7 +58,7 @@ def validate(steps):
 
 def item(node, disabled):
     return {
-        "kind": node["kind"],
+        "kind": "button" if node["kind"] == "text" and "tap" in node.get("touch", ()) else node["kind"],
         "title": node["title"],
         "target": node.get("identifier", node["title"] or node.get("label", "Slider")),
         "value": node.get("value"),

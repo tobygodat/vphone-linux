@@ -372,6 +372,8 @@ private final class ViewRecord<V: View>: Record {
     var rowActions: RowActing?
     /// Set once a view is a slider, stepper or picker.
     var adjusting: Adjusting?
+    /// Set once a view has a gesture.
+    var touching: Touching?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
     var windowing: Windowing?
@@ -440,6 +442,9 @@ private final class ViewRecord<V: View>: Record {
         Outside.lookAll()
         for reader in Changes.shared.take() { reader.record?.mark(reader.part) }
     }
+
+    /// The screen with the rows that are built but out of view.
+    var builtNodes: [Node] { root.nodes }
 
     var nodes: [Node] {
         #if VPHONE_COMBINE

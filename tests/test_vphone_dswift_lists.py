@@ -51,7 +51,8 @@ class SwiftLists(unittest.TestCase):
             for node in nodes:
                 blocked = disabled or node.get("disabled", False)
                 if node.get("identifier", "").startswith("channel-"):
-                    yield node["title"], node["value"], blocked
+                    symbol, name = [child["title"] for child in node["children"] if "title" in child]
+                    yield name, symbol, blocked
                 yield from strips(node.get("children", []), blocked)
 
         names = ["Vocals", "Bass", "Keys", "Guitar", "Drums", "Room"]
@@ -125,27 +126,28 @@ struct Sample: PreviewProvider {
             self.assertIn("disabled", result["error"])
         self.assertIn("found 2", ambiguous["error"])
 
-    def test_reject_nested_actions_after_rebuild(self):
-        failed, = self.check({"nested": [["expect", "Show"], ["tap", "Show"]]}, """
+    def test_nested_actions_after_rebuild(self):
+        nested, = self.check({"nested": [["tap", "Show"], ["tap", "Inner"], ["expect", "inner"], ["tap", "Beside"], ["expect", "outer"]]}, """
 struct Desk: View {
     @State private var expanded = false
+    @State private var last = "none"
     var body: some View {
         Button("Show") { expanded = true }
+        Text(last)
         if expanded {
-            HStack { Button("Inner") {} }.onTapGesture {}
+            HStack { Button("Inner") { last = "inner" }; Text("Beside") }.onTapGesture { last = "outer" }
         }
     }
 }
-""", status=1)
-        self.assertEqual(failed["failed_step"], 2)
-        self.assertIn("label", failed["error"])
+""")
+        self.assertTrue(nested["ok"])
 
     def test_symbol_identity_and_unsupported_layouts(self):
         good, columns, images, nested = self.check({
             "escape": [["tap", "first"], ["value", "first", 'out & <aux> "A"'], ["expect", "A&B"]],
             "columns": [["expect", "Split"], ["tap", "Split"]],
-            "multiple labels": [["expect", "Join"], ["tap", "Join"]],
-            "multiple gestures": [["expect", "Again"], ["tap", "Again"]],
+            "two symbols": [["tap", "Join"], ["tap", "two"], ["expect", "Join"]],
+            "the inner gesture": [["tap", "Again"], ["tap", "Ambiguous"], ["expect", "Join"]],
         }, r"""
 struct Desk: View {
     @State private var mode = ""
@@ -156,9 +158,9 @@ struct Desk: View {
         if mode == "split" {
             NavigationView { Text("Left"); Text("Right") }
         } else if mode == "join" {
-            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture {}
+            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture { mode = "" }
         } else if mode == "again" {
-            Text("Ambiguous").onTapGesture {}.onTapGesture {}
+            Text("Ambiguous").onTapGesture { mode = "" }.onTapGesture { mode = "wrong" }
         } else {
             List(0..<1) { _ in
                 HStack {
@@ -174,9 +176,7 @@ struct Desk: View {
         root = ET.parse(self.host / good["directory"] / "001.svg")
         self.assertCountEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
         self.assertIn("single root", columns["error"])
-        for result in (images, nested):
-            self.assertEqual(result["failed_step"], 2)
-            self.assertIn("label", result["error"])
+        self.assertTrue(images["ok"] and nested["ok"], images.get("error") or nested.get("error"))
 
 
 if __name__ == "__main__":

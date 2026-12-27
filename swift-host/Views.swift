@@ -259,6 +259,14 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Touching: AnyObject {
+    /// Runs one step. Returns why it can't, or nil if no view with that name has a gesture.
+    func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
+    /// Whether the text or control had a gesture and took the tap.
+    func tap(_ leaf: Node, on root: ViewTree) -> Bool
+    /// The name of the only symbol beside a text with the same gesture.
+    func value(of target: String, in tree: [Node]) -> String?
+}
 @MainActor protocol Adjusting: AnyObject {
     func perform(_ step: [String], in tree: [Node]) -> String?
     /// The value of a control, or nil if there isn't exactly one with that name.
@@ -378,9 +386,6 @@ extension View {
         modify { $0.autocapitalization = type }
     }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
-    public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.control("button", tap: action)
-    }
 }
 
 @_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
