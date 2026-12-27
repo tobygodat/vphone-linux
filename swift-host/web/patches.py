@@ -43,7 +43,19 @@ extension App {
     ("Sources/SwiftUI/SwiftUI.swift", "            runtime.mount(Self._rootView())\n",
      """\
             runtime.mount(_vphoneScreen(Self._rootView()))
+            // Reads the app's body again when the app's own state changes, as the engine's other hosts do.
+            _appRemount = (runtime, {
+                runtime.mount(_vphoneScreen(Self._rootView()))
+                runtime.requestLayout()
+            })
             if let hook = _vphoneHook { hook(runtime); return }
+"""),
+    ("Sources/SwiftUIWebCore/API/App.swift", "        let windows = Body._windows(of: _instance.body)   // the instance first: its adaptor may register an object\n",
+     """\
+        let app = _instance   // first, because its adaptor may register an object
+        let windows = withObservationTracking { Body._windows(of: app.body) } onChange: {
+            MainActor.assumeIsolated { appPropertyNode.invalidate() }
+        }
 """),
     # A text hosted in UIKit was measured before its engine arrived, and never drew.
     ("Sources/SwiftUIWebUIKit/UIHostingController.swift", "        runtime = Runtime(environment: environment)\n",

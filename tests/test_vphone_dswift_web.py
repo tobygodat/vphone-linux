@@ -165,6 +165,10 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_state_read_in_the_app_body(self):
+        report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),
