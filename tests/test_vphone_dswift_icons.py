@@ -89,6 +89,16 @@ class Icons(unittest.TestCase):
                 self.assertAlmostEqual(width, wide, delta=0.7)
                 self.assertAlmostEqual(height, high, delta=0.7)
 
+    def test_baselines_are_those_of_ios(self):
+        # The top of each image below that of the title, from SymbolRows.
+        symbols = [("star.fill", 10.72), ("circle", 12.05), ("chevron.down", 16.72), ("ellipsis", 19.05)]
+        row = {"kind": "row", "ordered": True, "alignment": ["center", "firstTextBaseline"], "children": [
+            *({"kind": "text", "title": name, "isSymbol": True} for name, _ in symbols), {"kind": "text", "title": "Baseline", "font": "title"}]}
+        places = {node["title"]: node["rect"] for node in layout.positions([row])}
+        for name, below in symbols:
+            with self.subTest(name=name):
+                self.assertAlmostEqual(places[name][1] - places["Baseline"][1], below, delta=1)
+
     def test_a_name_that_ios_lacks_draws_nothing(self):
         svg = screen("xmark.bubble")
         self.assertIsNone(drawn(svg))

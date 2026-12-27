@@ -25,6 +25,8 @@ SCALES = {"small": 0.797, "medium": 1, "large": 1.286}
 GROWTH = {100: -0.057, 200: -0.045, 300: -0.019, 400: 0, 500: 0.016, 600: 0.029, 700: 0.045, 800: 0.07, 900: 0.092}
 # The room beside and above a symbol in its frame, on both sides together, in ems. `.resizable()` leaves it out.
 ROOM = (0.2, 0.16)
+# From the middle of a symbol down to the baseline of the text beside it, in ems: half the height of a capital letter.
+DROP = 0.352
 # The frame of a symbol that was not recorded, in thirds of a point at 17 points: in a circle or a square, and others.
 ENCLOSED, USUAL = (59, 59), (62, 58)
 GAP = 14
