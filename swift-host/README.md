@@ -79,16 +79,18 @@ For a packed Market worker, replace the command in `Popen` with `["./vphone-chec
 
 ### Run each action once
 
-Add `--live` after `explore` to keep one Swift process for this session. For example, send two lines, close stdin, then verify the recording in a fresh process:
+Add `--live` after `explore` to keep one Swift process for this session. Add `--verify DIR` to check the recording in a fresh process before the command exits:
 
 ```sh
-printf '%s\n' '["tap","more"]' '["expect","$48"]' | ./vphone swift explore --live --demo --record boxes.json
-./vphone swift swift-host/examples/Market.swift --checks boxes.json
+printf '%s\n' '["tap","more"]' '["expect","$48"]' |
+    ./vphone swift explore --live --demo --record boxes.json --verify boxes
 ```
 
-With a newly packed Market worker, use `./vphone-check/run explore --live --record boxes.json` and `./vphone-check/run --checks boxes.json`. Neither mode starts a server. Each session has its own temporary directory. The shell discards app logs and exchanges steps and screens over private pipes.
+With a newly packed Market worker, use `./vphone-check/run explore --live --record boxes.json --verify boxes`. Neither mode starts a server. Each session has its own temporary directory. The shell discards app logs and exchanges steps and screens over private pipes.
 
-Live mode keeps app state, **including globals**, until EOF or the first error. The host evaluates the view again before each step. If the visible content or controls changed independently, the host rejects a stale action and returns the current items. Only `eventually` services the main run loop. Clocks and background work can still advance between lines. A live recording captures your steps, not the timing or proof of reproducibility. Run the ordinary checks before relying on it.
+Live mode keeps app state, **including globals**, until EOF or the first error. The host evaluates the view again before each step. If the visible content or controls changed independently, the host rejects a stale action and returns the current items. Only `eventually` services the main run loop. Clocks and background work can still advance between lines. A live recording captures your steps, not the timing or proof of reproducibility. Verify it before relying on it.
+
+`--verify` needs `--live`, `--record`, and a directory that does not exist. After EOF, the command stops the live app, saves the recording, then runs the saved steps **once** in a new process of the same build. The directory has the same files as an ordinary check, so `./swift-host/replay boxes` works. Without `--verify`, nothing runs again. To check later or more than once, pass the recording to `./vphone swift swift-host/examples/Market.swift --checks boxes.json`.
 
 ### JSON lines protocol
 
@@ -102,8 +104,9 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 - Controls have `disabled` (including disabled ancestors) and `target`. The host matches both identifiers and titles across all controls. The reply prefers a unique identifier, then a unique title. A `null` target means no unambiguous selector. Only actionable controls have `action`. Send `[action,target]` for `tap`, or append a string for `enter` or `enterEnabled`. The latter target is unique **only among enabled controls**, so `value` and plain `enter` remain ambiguous.
 - The most recent screen replaces the previous one. `expect`, `value`, and `absent` never wait. Only `eventually` runs the main loop and reports `waited_ms`.
 - On clean EOF, `--record FILE` saves the exact steps as one scenario named `Recording`, then emits a `recorded` reply. It requires at least one `expect`, `value`, or `eventually`. Without `--record`, EOF ends inspection without saving a test.
+- `--verify DIR` adds one last reply after `recorded`. `verification` is the directory and `ok` is the fresh result. If the fresh run fails, the reply has `error`, `evidence` and the failed `step`, and the command exits `1`. A `null` step means that the app crashed or timed out, or that the check could not run. If the check could not run, for example because a source changed, the command exits `2`. The recording stays in every case. A reply without `verification` means no fresh check ran.
 - The first failure stops the session without an export. A failed action or assertion exits `1` with `ok: false`, `step`, `error`, and the last items. Invalid input, a changed source or replay prefix, a build error, or a process timeout exits `2`. Restart after errors. Successful inspection or recording exits `0`.
-- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server, shared session, or SVG output. Keep replies and recordings private.
+- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server or shared session. Only `--verify` writes SVGs. Keep replies and recordings private.
 
 ### Steer several live sessions from one command
 

@@ -60,6 +60,7 @@ def options(worker):
         epilog="""Examples:
   ./vphone swift --demo --docker
   ./vphone swift explore App.swift --record checks.json  # JSON lines, local Swift
+  ./vphone swift explore App.swift --live --record new.json --verify results
   ./vphone swift --demo --docker --pack runs/market.tar.xz
   ./vphone swift Store.xcodeproj --checks checkout.json
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
@@ -105,13 +106,15 @@ def explore_options(worker):
         source_options(parser)
         parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
     parser.add_argument("--live", action="store_true", help="run each action once in one app until EOF; "
-                        "replay recorded checks separately to verify them")
+                        "use --verify or replay recorded checks to verify them")
     parser.add_argument("--sessions", type=int, metavar="N", help="with --live, start 1–64 independent apps; "
                         "after each screen send [session, next_step, [operation, ...]] (both numbers start at 1)")
     parser.add_argument("--timeout", type=int, default=10,
                         help="seconds per replay or live response, including startup and exit (default 10)")
     parser.add_argument("--record", type=Path, metavar="JSON", help="save a new checks file on clean EOF; "
                         "requires an expect, value or eventually assertion")
+    parser.add_argument("--verify", type=Path, metavar="DIR", help="with --live --record, then check the saved "
+                        "steps once in a fresh app process and write results to a new directory")
     return parser.parse_args(sys.argv[2:])
 
 
@@ -157,6 +160,25 @@ def explore(worker):
         history.append(step)
         check_revision()
 
+    def verify():
+        start = time.monotonic()
+        check_revision()
+        saved = runner["scenarios"](runner["scenario_pairs"](args.record.read_text()), compact=True)
+        args.verify.mkdir(parents=True, mode=0o700)
+        with runner["cancellation"](args.timeout):
+            summary = runner["check"](app, args.verify.resolve() / "swift-host", list(saved.items()),
+                                      {"build": "prepared", "build_ms": 0}, start, timeout=args.timeout)
+        if bundle:
+            summary["project"] = args.project
+        text = json.dumps(summary, indent=2, default=runner["Script"].decode)
+        (args.verify / "summary.json").write_text(text + "\n")
+        reply = {"ok": summary["ok"], "verification": str(args.verify), "step": len(steps)}
+        if failure := summary.get("first_failure"):
+            reply.update(step=failure.get("failed_step"), error=failure["error"],
+                         evidence=str(evidence(args.verify / "swift-host", failure)))
+        emit(dict(reply, elapsed_ms=summary["elapsed_ms"]))
+        return int(not summary["ok"])
+
     def single():
         nonlocal index
         with runner["exploration"](app, args.timeout, args.live) as inspect:
@@ -176,13 +198,21 @@ def explore(worker):
 
     steps = []
     index = 0
+    verifying = False
     try:
         if not 1 <= args.timeout <= 86400:
             raise ValueError("Use a --timeout from 1 to 86400 seconds")
         if args.sessions is not None and (not args.live or not 1 <= args.sessions <= 64):
             raise ValueError("Use --sessions with --live and 1 to 64 sessions")
-        if args.record and (args.record.exists() or args.record.is_symlink()):
-            raise ValueError(f"Already exists: {args.record}")
+        if args.verify and (not args.live or not args.record or args.sessions is not None):
+            raise ValueError("Use --verify with --live and --record, without --sessions")
+        for path in filter(None, (args.record, args.verify)):
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Already exists: {path}")
+        if args.verify:
+            record, results = args.record.resolve(), args.verify.resolve()
+            if record == results or record in results.parents or results in record.parents:
+                raise ValueError("Keep --record and --verify paths separate")
         bundle = None
         if not worker:
             if args.demo:
@@ -217,9 +247,14 @@ def explore(worker):
                 checks.write_text(json.dumps(suite, indent=2) + "\n")
                 os.link(checks, args.record)
             emit({"ok": True, "recorded": str(args.record), **counts})
+        if args.verify:
+            verifying = True
+            return verify()
         return 0
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
         location = {"step": index} if args.sessions is None else {"session": None}
+        if verifying:
+            location = {"verification": str(args.verify), "step": None}
         emit({"ok": False, **location, "error": str(error)})
         return 2
 
@@ -317,6 +352,10 @@ def run(args, worker):
     return status, summary
 
 
+def evidence(results, failure):
+    return results / failure["directory"] / (failure.get("frames") or ["app.log"])[-1]
+
+
 def show(summary):
     if project := summary.get("project"):
         print(f"Target {project['target']!r}: {len(project['sources'])} Swift files only (not an Xcode build)")
@@ -336,8 +375,7 @@ def show(summary):
     if failure := summary.get("first_failure"):
         step = f" step {failure['failed_step']}" if "failed_step" in failure else ""
         print(f"FAIL {failure['name']}{step}: {failure['error']}")
-        directory = path / failure["directory"]
-        print("Evidence:", directory / (failure.get("frames") or ["app.log"])[-1])
+        print("Evidence:", evidence(path, failure))
     else:
         print("Screens:", path / "0001")
     print("Report:", path / "report.json")
