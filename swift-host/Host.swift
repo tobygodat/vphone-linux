@@ -33,8 +33,9 @@ public struct WindowGroup: Scene {
     private let root: any View
     public init<Root: View>(content: () -> Root) {
         Host.buildingRoot = true
-        root = content()
-        installRootModels(root)
+        let view = content()
+        Inputs.forEachProperty(of: view) { _, property, address in property.install(address) }
+        root = view
         Host.buildingRoot = false
         if root is any Primitive {
             Host.unsupported = "WindowGroup needs a custom root View, not an eagerly built control or stack"

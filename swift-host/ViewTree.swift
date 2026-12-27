@@ -201,35 +201,29 @@ struct Reports {
 
 private final class ViewRecord<V: View>: Record {
     private var view: V
-    private let shape: Inputs
     private var cells: [AnyObject] = []
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
         self.view = view
-        shape = Inputs.of(V.self)
         super.init(key: key, depth: depth, parent: parent)
         attach(in: tree)
     }
 
     /// Takes the view that the parent built this time. The last one stays if the parent passed the same values.
     func take(_ new: V, in tree: ViewTree) {
-        guard !shape.isSame(view, new) else { return }
+        guard !Inputs.isSame(view, new) else { return }
         view = new
         attach(in: tree)
         bodyChanged = true
     }
 
     private func attach(in tree: ViewTree) {
-        guard !shape.properties.isEmpty else { return }
         let outer = Reading.record
         defer { Reading.record = outer }
         Reading.record = self
-        withUnsafeBytes(of: view) { view in
-            for (index, property) in shape.properties.enumerated() {
-                let old = index < cells.count ? cells[index] : nil
-                let cell = property.attach(view.baseAddress! + property.offset, old, tree)
-                if index < cells.count { cells[index] = cell } else { cells.append(cell) }
-            }
+        Inputs.forEachProperty(of: view) { index, property, address in
+            let cell = property.attach(address, index < cells.count ? cells[index] : nil, tree)
+            if index < cells.count { cells[index] = cell } else { cells.append(cell) }
         }
     }
 

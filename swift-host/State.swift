@@ -4,17 +4,12 @@ import Combine
 @MainActor protocol StateProperty {
     /// Gets the object that this property returned for the last view in the same place, and returns the one to keep.
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject
-}
-
-@MainActor private protocol ModelProperty: StateProperty {
+    /// Runs once on the root view, when the app makes it.
     func install()
 }
 
-@MainActor func installRootModels(_ root: any View) {
-    guard !(root is any CustomReflectable) else { return }
-    for property in Mirror(reflecting: root).children {
-        (property.value as? any ModelProperty)?.install()
-    }
+extension StateProperty {
+    func install() {}
 }
 
 @MainActor @propertyWrapper public final class State<Value>: StateProperty {
@@ -23,7 +18,7 @@ import Combine
         init(_ value: Value) { self.value = value }
 
         func set(_ new: Value) {
-            guard !Inputs.of(Value.self).isSame(value, new) else { return }
+            guard !Inputs.isSame(value, new) else { return }
             value = new
             changed()
         }
@@ -88,7 +83,7 @@ import Combine
     }
 }
 
-@MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: ModelProperty {
+@MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: StateProperty {
     private final class Cell {
         let object: Object
         var watch: Watch?
@@ -100,7 +95,7 @@ import Combine
 
     public nonisolated init(wrappedValue make: @autoclosure @escaping () -> Object) { self.make = make }
 
-    fileprivate func install() { cell = Cell(make()) }
+    func install() { cell = Cell(make()) }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let cell = previous as? Cell ?? cell ?? Cell(make())
@@ -167,7 +162,7 @@ import Combine
 
     func isSame(as other: Self) -> Bool {
         guard let source, source === other.source, path == other.path, let seen, let last = other.seen else { return false }
-        return Inputs.of(Value.self).isSame(seen, last)
+        return Inputs.isSame(seen, last)
     }
 
     public var wrappedValue: Value {

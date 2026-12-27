@@ -17,72 +17,104 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     struct Property {
         let offset: Int
         let attach: (UnsafeRawPointer, AnyObject?, ViewTree) -> AnyObject
+        let install: (UnsafeRawPointer) -> Void
     }
 
     private static var known: [ObjectIdentifier: Inputs] = [:]
+    private let type: Any.Type
     private(set) var properties: [Property] = []
-    private var fields: [(offset: Int, isSame: Comparison)] = []
+    private lazy var fields = makeFields()
+
+    private init(_ type: Any.Type) {
+        self.type = type
+        find(in: type, at: 0)
+    }
 
     static func of<T>(_ type: T.Type) -> Inputs {
-        if let shape = known[ObjectIdentifier(type)] { return shape }
-        let shape = Inputs()
-        shape.gather(type, at: 0)
-        known[ObjectIdentifier(type)] = shape
-        return shape
+        if let inputs = known[ObjectIdentifier(type)] { return inputs }
+        let inputs = Inputs(type)
+        known[ObjectIdentifier(type)] = inputs
+        return inputs
     }
 
     /// Both values must be alive, so that equal addresses mean the same object.
-    func isSame<T>(_ a: T, _ b: T) -> Bool {
+    static func isSame<T>(_ a: T, _ b: T) -> Bool {
         withUnsafeBytes(of: a) { a in
             withUnsafeBytes(of: b) { b in
-                guard let a = a.baseAddress, let b = b.baseAddress else { return true }
-                return fields.allSatisfy { $0.isSame(a + $0.offset, b + $0.offset) }
+                guard a.count > 0, memcmp(a.baseAddress!, b.baseAddress!, a.count) != 0 else { return true }
+                if T.self == String.self {
+                    return a.assumingMemoryBound(to: String.self)[0] == b.assumingMemoryBound(to: String.self)[0]
+                }
+                return !_isPOD(T.self) && of(T.self).fields.allSatisfy {
+                    $0.isSame(a.baseAddress! + $0.offset, b.baseAddress! + $0.offset)
+                }
             }
         }
     }
 
-    private func gather<T>(_ type: T.Type, at offset: Int) {
-        if let property = type as? any StateProperty.Type {
-            add(property, at: offset)
-            if type is AnyObject.Type { return }
-        }
-        let size = MemoryLayout<T>.size
-        guard size > 0 else { return }
-        let bytes: Comparison = { memcmp($0, $1, size) == 0 }
-        // Weak references look like optional classes here, but are stored differently.
-        let isReference = type is AnyObject.Type || (type as? any AnyOptional.Type)?.wrapped is AnyObject.Type
-        if isReference || _isPOD(type) {
-            fields.append((offset, bytes))
-        } else if let type = type as? any Comparing.Type {
-            fields.append((offset, Self.compare(type, bytes)))
-        } else if let type = type as? any Equatable.Type {
-            fields.append((offset, Self.equate(type, bytes)))
-        } else {
-            let (before, count) = (fields.count, properties.count)
-            guard gatherFields(of: type, at: offset) else {
-                fields.removeSubrange(before...)
-                properties.removeSubrange(count...)
-                return fields.append((offset, bytes))
-            }
+    /// Runs the code for each state property of a view, with its address.
+    static func forEachProperty<V>(of view: V, _ code: (Int, Property, UnsafeRawPointer) -> Void) {
+        let properties = of(V.self).properties
+        guard !properties.isEmpty else { return }
+        withUnsafeBytes(of: view) { bytes in
+            for (index, property) in properties.enumerated() { code(index, property, bytes.baseAddress! + property.offset) }
         }
     }
 
-    private func gatherFields(of type: Any.Type, at offset: Int) -> Bool {
-        var fields: [(Int, Any.Type)] = []
-        // For an enum it finds no fields and still succeeds.
-        guard _forEachField(of: type, body: { _, inner, type, _ in
-            fields.append((offset + inner, type))
+    /// The stored properties of a struct, or nil when the runtime can't list them all, as for an enum.
+    private static func members(of type: Any.Type, at offset: Int) -> [(offset: Int, type: Any.Type)]? {
+        var members: [(Int, Any.Type)] = []
+        let isComplete = _forEachField(of: type) { _, inner, type, _ in
+            members.append((offset + inner, type))
             return true
-        }), !fields.isEmpty else { return false }
-        for (offset, type) in fields {
-            func visit<T>(_ type: T.Type) { gather(type, at: offset) }
-            _openExistential(type, do: visit)
         }
-        return true
+        return isComplete && !members.isEmpty ? members : nil
+    }
+
+    private static func isPlain(_ type: Any.Type) -> Bool {
+        func visit<T>(_ type: T.Type) -> Bool { _isPOD(type) || type == String.self }
+        return _openExistential(type, do: visit)
+    }
+
+    private func find(in type: Any.Type, at offset: Int) {
+        if Self.isPlain(type) { return }
+        if let property = type as? any StateProperty.Type { return add(property, at: offset) }
+        if type is AnyObject.Type { return }
+        for (offset, type) in Self.members(of: type, at: offset) ?? [] { find(in: type, at: offset) }
     }
 
     private func add<P: StateProperty>(_ type: P.Type, at offset: Int) {
-        properties.append(Property(offset: offset) { $0.assumingMemoryBound(to: P.self).pointee.attach(to: $1, in: $2) })
+        properties.append(Property(offset: offset) { $0.assumingMemoryBound(to: P.self).pointee.attach(to: $1, in: $2) }
+            install: { $0.assumingMemoryBound(to: P.self).pointee.install() })
+    }
+
+    private func makeFields() -> [(offset: Int, isSame: Comparison)] {
+        var fields: [(Int, Comparison)] = []
+        func visit<T>(_ type: T.Type) { Self.gather(type, at: 0, into: &fields) }
+        _openExistential(type, do: visit)
+        return fields
+    }
+
+    private static func gather<T>(_ type: T.Type, at offset: Int, into fields: inout [(Int, Comparison)]) {
+        let size = MemoryLayout<T>.size
+        // Weak references look like optional classes here, but are stored differently.
+        let isReference = type is AnyObject.Type || (type as? any AnyOptional.Type)?.wrapped is AnyObject.Type
+        if size == 0 || type is AnyObject.Type && type is any StateProperty.Type { return }
+        let bytes: Comparison = { memcmp($0, $1, size) == 0 }
+        if isReference || _isPOD(type) {
+            fields.append((offset, bytes))
+        } else if let type = type as? any Comparing.Type {
+            fields.append((offset, compare(type, bytes)))
+        } else if let type = type as? any Equatable.Type {
+            fields.append((offset, equate(type, bytes)))
+        } else if let members = members(of: type, at: offset) {
+            for (offset, type) in members {
+                func visit<U>(_ type: U.Type) { gather(type, at: offset, into: &fields) }
+                _openExistential(type, do: visit)
+            }
+        } else {
+            fields.append((offset, bytes))
+        }
     }
 
     private static func equate<T: Equatable>(_ type: T.Type, _ bytes: @escaping Comparison) -> Comparison {
