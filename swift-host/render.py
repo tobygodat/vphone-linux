@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 from html import escape
-from math import ceil, sqrt
 
 COLORS = {
     "primary": "#182e28",
@@ -112,9 +111,11 @@ def wrap(label, ems, field):
 
 
 def font_weight(node, default=400):
-    if "bold" in node:
-        return 700 if node["bold"] else 400
-    return node.get("fontWeight", 700 if node.get("font") == "headline" else default)
+    if "fontWeight" in node:
+        if "bold" in node:
+            return 700 if node["bold"] else 400
+        return node["fontWeight"]
+    return 700 if node.get("bold") or node.get("font") == "headline" else default
 
 
 def phone_width(node):
@@ -331,6 +332,20 @@ def symbol_label(title, symbol, x, y, width, size, color):
     )
 
 
+def name_tag(name, cx, cy, w, h):
+    parts = name.split(".") if 6 < len(name) <= 64 else [name]
+    lines = [s + "." for s in parts[:-1]] + parts[-1:]
+    em = 0.9 * min(w / max(1, max(map(len, lines))) / 0.61, h / len(lines))
+    if len(lines) == 1:
+        return f'x="{cx:g}" y="{cy + 0.35 * em:g}" font-size="{em:g}"'
+    xs, ys = [], []
+    for row, line in enumerate(lines):
+        for col in range(len(line)):
+            xs.append(f"{cx + (col - (len(line) - 1) / 2) * 0.61 * em:g}")
+            ys.append(f"{cy + (row - (len(lines) - 1) / 2 + 0.35) * em:g}")
+    return f'x="{" ".join(xs)}" y="{" ".join(ys)}" font-size="{em:g}"'
+
+
 def sized_symbol(node, x, y, width, h, emit, phone):
     palette = PHONE_COLORS if phone else COLORS
     box = node["symbol"]
@@ -344,23 +359,21 @@ def sized_symbol(node, x, y, width, h, emit, phone):
     center = y + h / 2
     w, height = min(width, box["width"]), min(h, box["height"])
     label = node["title"] if "value" in node else ""
-    title_width = min(max(0, width - w - 8), size * text_width(label))
-    left = x + (width - w - (8 + title_width if label else 0)) / 2
-    sx = left + (title_width + 8 if label and not box["leading"] else 0)
+    gap = min(8, width - w) if label else 0
+    natural = size * text_width(label)
+    title_width = min(width - w - gap, natural)
+    left = x + (width - w - gap - title_width) / 2
+    sx = left if box["leading"] else left + title_width + gap
     multi = box["mode"] == "multicolor"
     emit(rect(sx, center - height / 2, w, height, palette["yellow"] if multi else "#edf1ef", min(w, height) / 5))
     name = node.get("value", node["title"])
-    count = max(1, len(name))
-    columns = max(1, min(count, ceil(sqrt(count * w / max(0.01, height) / 0.62))))
-    rows = ceil(count / columns)
-    em = min(w / columns / 0.62, height / rows) * 0.9
-    xs = " ".join(f"{sx + w / 2 + (i % columns - (columns - 1) / 2) * em * 0.62:g}" for i in range(count))
-    ys = " ".join(f"{center + (i // columns - (rows - 1) / 2 + 0.35) * em:g}" for i in range(count))
     ink = COLORS["indigo"] if multi else COLORS["primary"]
-    symbol = f'x="{xs}" y="{ys}" fill="{ink}" font-size="{em:g}" font-family="monospace" text-anchor="middle"'
+    position = name_tag(name, sx + w / 2, center, w, height)
+    symbol = f'{position} fill="{ink}" font-family="monospace" text-anchor="middle"'
     if label:
-        tx = left + (w + 8 if box["leading"] else 0)
-        title = f'<tspan x="{tx:g}" y="{center + size * 0.35:g}">{printable(label)}</tspan>'
+        tx = left + (w + gap if box["leading"] else 0)
+        fit = f' textLength="{title_width:g}" lengthAdjust="spacingAndGlyphs"' if title_width < natural else ""
+        title = f'<tspan x="{tx:g}" y="{center + size * 0.35:g}"{fit}>{printable(label)}</tspan>'
         tag = f'<tspan {symbol}>{printable(name)}</tspan>'
         parts = tag + title if box["leading"] else title + tag
         emit(f'<text fill="{color}" font-size="{size}" font-weight="{font_weight(node)}">{parts}</text>')
@@ -476,6 +489,9 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
         draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit, phone, margin)
     elif kind == "column":
         align = {"leading": 0, "center": 0.5, "trailing": 1}[node["alignment"]]
+        if "frameHeight" in node:
+            children = node["children"]
+            y += (h - sum(c["h"] for c in children) - max(0, len(children) - 1) * node["gap"]) / 2
         for child in node["children"]:
             w = min(child["w"], width) if phone or child["kind"] == "text" or "frameWidth" in child else width
             draw(child, x + (width - w) * align, y, w, emit, phone, node["gap"] / 2)
