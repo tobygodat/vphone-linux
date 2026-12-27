@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import random
+import re
 import runpy
 import subprocess
 import sys
@@ -282,6 +283,23 @@ class Writer:
             f"overlay {{ RoundedRectangle(cornerRadius: {number}).strokeBorder({color}, style: StrokeStyle(lineWidth: 2, dash: [{number} + 1])) }}",
         ])
 
+    def list(self, names, inside, n):
+        """A list with sections, row modifiers, and rows named `s` that a step can swipe and move."""
+        rng = self.rng
+        kept = self.writable(names, "[Entry]")
+        entries = rng.choice(kept) if kept else self.value(names, "[Entry]")
+        row = f"row{n}"
+        rows = f'ForEach({entries}) {{ {row} in Text(tag + ".s{n}r\\({row}.id)").deleteDisabled({self.value(names, "Bool")}) }}'
+        if kept:
+            rows += f"\n.onDelete {{ {entries}.remove(atOffsets: $0) }}\n.onMove {{ {entries}.move(fromOffsets: $0, toOffset: $1) }}"
+        actions = f'Text(tag + ".s{n}").swipeActions {{ Button(tag + ".w{n}") {{ {self.action(names)} }} }}'
+        color, number = f"color({self.value(names, 'Bool')})", f"small({self.value(names, 'Int')})"
+        trait = rng.choice(["", f".listRowBackground({color})", f".listRowInsets(EdgeInsets(top: {number}, leading: 0, bottom: 0, trailing: 0))",
+                            f".listRowSeparatorTint({color})", f".listRowBackground(VStack {{ {inside()} }})"])
+        return (f"{rng.choice(['List', 'Form'])} {{ {inside()}\nSection {{ {actions}\n{rows} }} header: {{ {self.text(names)} }}\n"
+                f"Section(show({self.value(names, 'String')})) {{ {inside()} }}{trait} }}"
+                + rng.choice(["", ".listStyle(.plain)", f".listRowSpacing({number})"]))
+
     def content(self, names, below, depth, links=False):
         rng, n = self.rng, self.label()
         tag = f'tag + ".{n}"'
@@ -289,7 +307,7 @@ class Writer:
                                                               "write", "write", "change", "task"]
         if depth < 3:
             kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier"]
-            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"]
+            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2
         if links:
             kinds += ["link"] * 4
         kind = rng.choice(kinds)
@@ -363,6 +381,8 @@ class Writer:
             return f"{stack} {{ {inside()}\n{inside()} }}" + rng.choice(["", ".padding(4)", ".bold()"])
         if kind == "drawing":
             return f"VStack {{ {inside()} }}{self.drawing(names, inside)}"
+        if kind == "list":
+            return self.list(names, inside, n)
         if kind == "card":
             return f"Card(tag: {tag}, number: {self.value(names, 'Int')}) {{ {inside()} }}"
         if kind == "link":
@@ -474,6 +494,11 @@ def controls(nodes, disabled=False):
             yield node["kind"], node["title"]
 
 
+def texts(nodes):
+    for node in nodes:
+        yield from texts(node["children"]) if "children" in node else [node.get("title", "")]
+
+
 def play(app, folder, seed, steps):
     """Return the number of screens compared, or raise with the actions that led to different screens."""
     rng = random.Random(seed)
@@ -492,6 +517,20 @@ def play(app, folder, seed, steps):
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
                 return count, None
+            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
+            if rows and rng.random() < 0.3:
+                row = rng.choice(rows)
+                step = ["move", row, rng.choice(rows)] if "r" in row.rsplit(".", 1)[1] and rng.random() < 0.4 else ["swipe", row, "left"]
+                done.append(step)
+                x, y = ours.send(step), full.send(step)
+                if x != y:
+                    a, b = x, y
+                    continue
+                if json.loads(x).get("failure"):
+                    # A refused step ends the app, as a missing control does.
+                    return count + 1, None
+                a, b = x, y
+                continue
             kind, title = rng.choice(found)
             step = ["enter", title, rng.choice(["x", "yy", ""])] if kind == "field" else ["tap", title]
             done.append(step)

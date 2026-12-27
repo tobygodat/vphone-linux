@@ -195,6 +195,22 @@ struct Root: View {
         self.assertIn("since the last action: nothing", results["late"]["error"])
         self.assertIn('copy "code 7", haptic', results["wrong"]["error"])
 
+    def test_checks_see_what_a_moved_row_did(self):
+        source = """import SwiftUI
+struct Root: View {
+    @State private var names = ["Ann", "Bo"]
+    var body: some View { VStack {
+        Button("Copy") { UIPasteboard.general.string = "x" }
+        List { ForEach(names, id: \\.self) { Text($0) }.onMove { names.move(fromOffsets: $0, toOffset: $1); UISelectionFeedbackGenerator().selectionChanged() } }
+    } }
+}"""
+        host = self.run_app(source, {
+            "moved": [["tap", "Copy"], ["move", "Bo", "Ann"], ["did", "haptic", "selection"]],
+            "earlier": [["tap", "Copy"], ["move", "Bo", "Ann"], ["did", "copy", "x"]],
+        }, status=1)
+        results = {r["name"]: r["ok"] for r in json.loads((host / "report.json").read_text())["results"]}
+        self.assertEqual(results, {"moved": True, "earlier": False})
+
     def test_ignored_calls_are_reported(self):
         host = self.run_app("""import SwiftUI
 struct Root: View { var body: some View {

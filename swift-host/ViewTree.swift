@@ -314,6 +314,7 @@ private final class ViewRecord<V: View>: Record {
     private(set) var environment = EnvironmentValues()
     let tasks = RunningTasks()
     var screen: NavigationScreen?
+    var rowActions: RowActing?
     weak var focus: FieldFocus? {
         didSet {
             guard oldValue !== focus else { return }
