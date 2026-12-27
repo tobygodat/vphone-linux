@@ -17,7 +17,7 @@ for arch in aarch64 x86_64; do
     else
         swiftc "${flags[@]}" -module-name App -I "$arch" -emit-object app/*/*.swift -o App.o
         nm -u App.o | swift-demangle > symbols
-        if grep -E 'swift_task_create|DispatchQueue\.async|Timer\.scheduledTimer|Thread\.detachNewThread' symbols; then
+        if grep -E 'swift_task_create|DispatchQueue\.async|Timer\.scheduledTimer|Thread\.detachNewThread|SwiftUI\.View\.task' symbols; then
             echo "Async work is unsupported in this synchronous guest. Use ./vphone swift with eventually." >&2
             exit 1
         fi
