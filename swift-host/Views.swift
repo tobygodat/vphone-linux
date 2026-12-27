@@ -118,14 +118,19 @@ struct Place {
     }
 }
 
+private struct Appearance {
+    let place: [Identity]
+    let appear, disappear: (() -> Void)?
+}
+
 @MainActor final class ViewTree {
     private let root: any View
     private var path: [Identity] = []
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
-    /// Views with `.onAppear`, in the reverse of the order in which their actions run.
-    private var appearing: [(place: [Identity], action: () -> Void)] = []
-    private var shown: Set<[Identity]> = []
+    /// Views with `.onAppear` or `.onDisappear`, in the reverse of the order in which they appear.
+    private var appearing: [Appearance] = []
+    private var shown: [Appearance] = []
     private var choices = 0
     fileprivate private(set) var screen: NavigationScreen?
     weak var focus: FieldFocus? {
@@ -157,7 +162,7 @@ struct Place {
             #endif
             if runAppearing(), !again {
                 again = true
-                cause = "onAppear shows a new view each time it runs"
+                cause = "onAppear or onDisappear changes the views each time it runs"
             }
             guard again else { return nodes }
             nodes = build()
@@ -166,21 +171,24 @@ struct Place {
         return nodes
     }
 
-    /// Runs the actions of views that were not on the previous screen.
+    /// Runs the actions of views that were not on the previous screen, then of those that left it.
     private func runAppearing() -> Bool {
-        let new = appearing.filter { !shown.contains($0.place) }
-        shown = Set(appearing.map(\.place))
-        for view in new.reversed() { view.action() }
-        return !new.isEmpty
+        guard !appearing.isEmpty || !shown.isEmpty else { return false }
+        let (before, now) = (Set(shown.map(\.place)), Set(appearing.map(\.place)))
+        let actions = appearing.reversed().filter { !before.contains($0.place) }.compactMap(\.appear)
+            + shown.filter { !now.contains($0.place) }.compactMap(\.disappear)
+        shown = appearing
+        for action in actions { action() }
+        return !actions.isEmpty
     }
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
-    func render(_ group: Group, onAppear action: @escaping () -> Void) -> [Node] {
+    func render(_ group: Group, onAppear appear: (() -> Void)? = nil, onDisappear disappear: (() -> Void)? = nil) -> [Node] {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (appearing.count, choices)
         let nodes = render(group)
-        appearing.insert((path, action), at: choices == before ? start : appearing.count)
+        appearing.insert(Appearance(place: path, appear: appear, disappear: disappear), at: choices == before ? start : appearing.count)
         return nodes
     }
 

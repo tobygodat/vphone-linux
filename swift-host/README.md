@@ -302,7 +302,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
-| [`ScrollView`, `onAppear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader` or lazy loading. No `onDisappear` or `task`. |
+| [`ScrollView`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader`, lazy loading or `task`. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule and ellipse. No `Path`, own shapes or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `blur`, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
@@ -349,6 +349,7 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 - `.frame` with an alignment, a minimum, an ideal size or a maximum other than a full width
 - `.aspectRatio` or `.fixedSize` on anything but an asset image
 - `.resizable()` without a width and height
+- `.layoutPriority`
 - `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
 - a `List` with a height
 - a `ScrollView`
@@ -392,7 +393,11 @@ An overlay's texts and controls come after those of the view below it. `Color.gr
 
 `.onAppear` runs its action when a view was not on the previous screen, then builds the screen again. A view that stays, moves in a `ForEach` or gets new values does not appear again. Going Back makes the screen below appear again. The first frame in a trace comes after these actions. If each build shows another new view, the scenario fails.
 
-Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order. The first values of every `.onReceive` arrive before any `.onAppear`, where iOS handles both one view at a time. Apple documents none of this, so don't rely on it.
+Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order.
+
+`.onDisappear` runs when a view was on the previous screen and no longer is, such as after an `if`, a removed row, Back or a link to another screen. Rows do not disappear by scrolling, because nothing scrolls. On each screen change, new views appear first, then old ones disappear from first to last. iOS does the same for an `if` or a removed row, but opens and closes screens in other orders.
+
+The first values of every `.onReceive` arrive before any `.onAppear`, where iOS handles both one view at a time. Apple documents none of this, so don't rely on it.
 
 ### Navigate between screens
 
