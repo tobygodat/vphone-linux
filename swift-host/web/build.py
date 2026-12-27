@@ -1,69 +1,163 @@
 """Build the pinned engine and apps for it. Runs inside the engine's container."""
 
+import base64
 import fcntl
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import source
 
 HERE = Path(__file__).resolve().parent
 ENGINE = Path("/engine")
 SOURCE = ENGINE / "src"
 PRODUCTS = ENGINE / "build/out/Products/Release-linux-x86_64"
 LIBRARY = ENGINE / "lib"
+MODULE_MAPS = [
+    "Packages/UIKitWeb/Sources/UIKitWebCTypes", "Packages/WebGraphics/Sources/CCairo",
+    "Packages/WebGraphics/Sources/WebCGGeometry", "Packages/WebGraphics/Sources/WebNSRange", "Sources/WebCLGeometry",
+    "Packages/Shadows/Sources/OSSubmodules/include", "Packages/Shadows/Sources/SCSubmodules/include",
+    "Packages/UIKitWeb/Sources/UIKitSubmodules/include",
+]
+# Apple's SwiftUI and UIKit bring these in; an app may use them without an import.
+IMPLICIT = "Combine FoundationNetworking VphoneFoundation CoreGraphics Observation AudioToolbox ImageIO Security QuartzCore".split()
 
 
 def execute(command, action):
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if result.returncode:
         raise ValueError(f"{action} exited {result.returncode}\n{result.stdout}")
-    if result.stdout and action == "swiftc":
-        print(result.stdout, file=sys.stderr)
+
+
+def maps():
+    return [flag for path in MODULE_MAPS for flag in ("-Xcc", f"-fmodule-map-file={SOURCE / path / 'module.modulemap'}")]
 
 
 def flags():
-    maps = [
-        "Packages/UIKitWeb/Sources/UIKitWebCTypes", "Packages/WebGraphics/Sources/CCairo",
-        "Packages/WebGraphics/Sources/WebCGGeometry", "Packages/WebGraphics/Sources/WebNSRange",
-    ]
-    macros = PRODUCTS / "SwiftUIWebMacros"
-    result = ["-I", str(PRODUCTS), "-I", "/usr/include/cairo", "-load-plugin-executable", f"{macros}#{macros.name}",
-              "-use-ld=lld", "-L", str(LIBRARY), "-lVphoneAdapter", "-lVphoneEngine", "-Xlinker", "-rpath", "-Xlinker", str(LIBRARY)]
-    for path in maps:
-        result += ["-Xcc", f"-fmodule-map-file={SOURCE / path / 'module.modulemap'}"]
+    """Compiler options for apps and packages."""
+    result = ["-I", str(LIBRARY), "-I", str(PRODUCTS), "-I", "/usr/include/cairo", *maps()]
+    for name in IMPLICIT:
+        result += ["-Xfrontend", "-import-module", "-Xfrontend", name]
+    for path in sorted(PRODUCTS.glob("*Macros")):
+        if path.is_file() and os.access(path, os.X_OK):
+            result += ["-load-plugin-executable", f"{path}#{path.name}"]
     return result
 
 
+def link(*names):
+    return ["-use-ld=lld", "-L", str(LIBRARY), *(f"-l{name}" for name in names), "-Xlinker", "-rpath", "-Xlinker", str(LIBRARY)]
+
+
 def engine():
-    execute(["swift", "build", "--package-path", str(SOURCE), "-c", "release", "--disable-automatic-resolution",
-             "--scratch-path", str(ENGINE / "build"), "--product", "VphoneEngine"], "Engine build")
-    listing, = (ENGINE / "build").rglob("VphoneEngine.LinkFileList")
-    objects = [line for line in listing.read_text().splitlines() if Path(line).name != "VphoneEngine.o"]
+    for product in ("VphoneFrameworks", "CoreDataModelGen"):
+        execute(["swift", "build", "--package-path", str(SOURCE), "-c", "release", "--disable-automatic-resolution",
+                 "--scratch-path", str(ENGINE / "build"), "--product", product], "Engine build")
     LIBRARY.mkdir(exist_ok=True)
-    execute(["swiftc", "-emit-library", "-use-ld=lld", "-o", str(LIBRARY / "libVphoneEngine.so"), *objects, "-lcairo",
-             "-Xlinker", "--strip-debug"], "Engine link")
+    execute(["strip", "--strip-debug", "-o", str(LIBRARY / "libVphoneFrameworks.so"), str(PRODUCTS / "libVphoneFrameworks.so")],
+            "Engine library")
 
 
 def adapter():
+    import shims
+
     with tempfile.TemporaryDirectory() as temp:
+        options = ["-I", str(PRODUCTS), "-I", "/usr/include/cairo", *maps()]
+        objects = shims.build(SOURCE, options, LIBRARY, Path(temp))
+        execute(["swiftc", "-emit-library", *objects, *link("VphoneFrameworks"), "-o", str(LIBRARY / "libVphoneShims.so")], "Module link")
         start = f"{temp}/Start.o"
         execute(["clang", "-O2", "-fPIC", "-I/usr/include/cairo", "-c", str(HERE / "Start.c"), "-o", start], "clang")
-        options = [flag for flag in flags() if flag != "-lVphoneAdapter"]
         execute(["swiftc", "-O", "-wmo", "-swift-version", "6", "-parse-as-library", "-module-name", "VphoneAdapter",
-                 "-import-objc-header", str(HERE / "Start.h"), "-emit-library", str(HERE / "Adapter.swift"), start,
-                 *options, "-lcairo", "-o", str(LIBRARY / "libVphoneAdapter.so")], "Adapter build")
+                 "-import-objc-header", str(HERE / "Start.h"), "-emit-library", str(HERE / "Adapter.swift"), start, *options,
+                 *link("VphoneFrameworks"), "-lcairo", "-o", str(LIBRARY / "libVphoneAdapter.so")], "Adapter build")
     execute(["swiftc", "-O", "-wmo", "-swift-version", "6", "-parse-as-library", "-module-name", "VphoneLocale",
              "-c", str(HERE / "Locale.swift"), "-o", str(LIBRARY / "Locale.o")], "Locale build")
+
+
+def pictures(bundle):
+    """Cairo reads only PNG, so draw the catalog's JPEG and SVG pictures as PNG."""
+    index = bundle / "vphone-assets.json"
+    if not index.exists():
+        return
+    assets, drawn = json.loads(index.read_text()), {}
+    for picture in assets["images"].values():
+        file = bundle / "vphone-assets" / picture["file"]
+        if file.suffix == ".png":
+            continue
+        if file not in drawn:
+            vector = file.suffix == ".svg"
+            width, height = picture["width"], picture["height"]
+            scale = min(3 if vector else 2, 1200 / max(width, height))
+            data = base64.b64encode(file.read_bytes()).decode()
+            page = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width * scale}" height="{height * scale}">'
+                    f'<image href="data:image/{"svg+xml" if vector else "jpeg"};base64,{data}" '
+                    f'width="{width * scale}" height="{height * scale}"/></svg>')
+            drawn[file] = subprocess.run(["rsvg-convert", "--unlimited", "-o", f"{file}.png"], input=page.encode(),
+                                         capture_output=True, check=False).returncode == 0
+        if drawn[file]:
+            picture["file"] += ".png"
+    index.write_text(json.dumps(assets))
+
+
+def localized(bundle):
+    """Write the strings where Foundation looks them up."""
+    index = bundle / "vphone-strings.json"
+    if index.exists():
+        folder = bundle / "en.lproj"
+        folder.mkdir(exist_ok=True)
+        for table, entries in json.loads(index.read_text())["tables"].items():
+            lines = (f"{json.dumps(key, ensure_ascii=False)} = {json.dumps(value, ensure_ascii=False)};\n"
+                     for key, value in entries.items() if isinstance(value, str))
+            (folder / f"{table}.strings").write_text("".join(lines), encoding="utf-8")
+
+
+def copy(sources, target):
+    """Write the private Linux copy of an app's sources."""
+    texts = [path.read_text(encoding="utf-8", errors="replace") for path in sources]
+    names, calls, copies = source.selectors(texts), [], {}
+    for n, (path, text) in enumerate(zip(sources, texts, strict=True)):
+        text = source.transform(text)
+        code, found = source.methods(text, names, n) if names else ("", [])
+        calls += found
+        file = target / str(n) / path.name
+        file.parent.mkdir(parents=True)
+        file.write_text(text + ("\nimport UIKit\n" + code if code else ""))
+        copies[str(file)] = str(path)
+    added = {"VphoneLaunch.swift": source.launch(texts)}
+    if names:
+        added["VphoneMethods.swift"] = source.listing(calls)
+    for name, text in added.items():
+        (target / name).write_text(text)
+        copies[str(target / name)] = name
+    return texts, copies
+
+
+def read_project(path):
+    """The packages and Core Data models engine.py passes in."""
+    if not path:
+        return [], {}, {}
+    data = json.loads(path.read_text())
+    packages = {name: (Path(folder), manifest) for name, (folder, manifest) in data["packages"].items()}
+    return [Path(model) for model in data["models"]], packages, data["problems"]
+
+
+def digest(path):
+    files = sorted(path.rglob("*")) if path.is_dir() else [path]
+    return [(str(file), hashlib.sha256(file.read_bytes()).hexdigest()) for file in files if file.is_file()]
 
 
 def app(args):
     """Return the built app and whether it was cached."""
     sources = [path.resolve(strict=True) for path in args.sources]
-    options = ["-swift-version", args.swift_version, "-O", "-wmo", "-parse-as-library", "-module-name", "App"]
+    models, packages, problems = read_project(args.web_project)
+    options = ["-swift-version", args.swift_version, "-Onone", "-wmo", "-module-name", "App"]
+    if not any(path.name == "main.swift" for path in sources):
+        options.append("-parse-as-library")
     if args.default_isolation != "nonisolated":
         options += ["-default-isolation", args.default_isolation]
     cache = Path("/cache/apps")
@@ -71,8 +165,11 @@ def app(args):
 
     def key():
         library = [(path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in sorted(LIBRARY.iterdir())]
-        files = [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in sources]
-        return hashlib.sha256(json.dumps([library, options, args.view, files]).encode()).hexdigest()
+        tools = [digest(HERE / name) for name in ("build.py", "source.py", "packages.py")]
+        inputs = [digest(path) for path in (*sources, *models, *([args.resources] if args.resources else []))]
+        used = [(name, str(folder), digest(folder) if name.endswith("(local)") else None) for name, (folder, _) in packages.items()]
+        relative = json.dumps(inputs).replace(str(args.resources), "resources")
+        return hashlib.sha256(json.dumps([library, tools, options, args.view, relative, used]).encode()).hexdigest()
 
     initial = key()
     target = cache / initial
@@ -81,21 +178,83 @@ def app(args):
         if (target / "app").is_file():
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
-            work = Path(temp) / "app"
-            work.mkdir()
-            inputs = [str(path) for path in sources]
-            if args.view:
-                if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
-                    raise ValueError("--view requires a type name, e.g. ContentView")
-                entry = Path(temp) / "HostEntry.swift"
-                entry.write_text("import SwiftUI\n@main struct HostEntry: App {\n"
-                                 "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n")
-                inputs.append(str(entry))
-            execute(["swiftc", *options, *inputs, str(LIBRARY / "Locale.o"), *flags(), "-o", str(work / "app")], "swiftc")
+            built = compile_app(args, sources, models, packages, problems, options, Path(temp), cache.with_name("packages"))
             if key() != initial:
                 raise ValueError("Source changed during compilation; rerun")
-            work.rename(target)
+            built.rename(target)
     return target / "app", "built"
+
+
+def compile_app(args, sources, models, packages, problems, options, temp, saved):
+    copied = temp / "src"
+    copied.mkdir()
+    texts, copies = copy(sources, copied)
+
+    def add(name, text):
+        (copied / name).write_text(text)
+        copies[str(copied / name)] = name
+
+    if args.view:
+        if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
+            raise ValueError("--view requires a type name, e.g. ContentView")
+        add("HostEntry.swift", "import SwiftUI\n@main struct HostEntry: App {\n"
+                               "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n")
+    work = temp / "app"
+    work.mkdir()
+    bundle = work / "App.app"
+    if args.resources:
+        shutil.copytree(args.resources / "bundle", bundle)
+        pictures(bundle)
+        localized(bundle)
+        if (args.resources / "AssetSymbols.swift").exists():
+            add("AssetSymbols.swift", source.symbols((args.resources / "AssetSymbols.swift").read_text()))
+    if models:
+        generated = copied / "VphoneModels.swift"
+        execute([str(PRODUCTS / "CoreDataModelGen"), str(generated), "App", *map(str, models)], "Core Data model")
+        add(generated.name, source.models(generated.read_text(), texts))
+    objects, package_flags = [], []
+    if packages or problems:
+        from packages import Builder
+
+        shared = flags()
+        product, failed = Builder(packages, problems, saved, shared).modules(set().union(*map(source.imports, texts)))
+        problems = {**problems, **failed}
+        objects, package_flags = product.objects, product.flags
+        for root, paths, name in product.bundles:
+            for path in paths:
+                place = bundle / name
+                place.mkdir(parents=True, exist_ok=True)
+                if (root / path).is_dir():
+                    shutil.copytree(root / path, place / Path(path).name, dirs_exist_ok=True)
+                elif (root / path).exists():
+                    shutil.copy(root / path, place)
+    command = ["swiftc", *options, *flags(), *package_flags, *copies, *objects, str(LIBRARY / "Locale.o"),
+               *link("VphoneAdapter", "VphoneShims", "VphoneFrameworks"), "-Xlinker", "--export-dynamic-symbol=vphone_delegates",
+               "-diagnostic-style=llvm", "-o", str(work / "app")]
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    log = result.stdout
+    for private, original in copies.items():
+        log = log.replace(private, original)
+    if result.returncode:
+        reasons = [f"Package {name}: {why}" for name, why in problems.items() if re.search(rf"no such module '{re.escape(name)}'", log)]
+        if "no such module" in log and not reasons:
+            reasons = [f"Package {name} {why}" for name, why in problems.items()]
+        raise ValueError("\n".join([f"swiftc exited {result.returncode}", *reasons, log]))
+    if log:
+        print(log, file=sys.stderr)
+    if bundle.exists():
+        # Bundle.main looks beside the executable.
+        (work / "app").rename(bundle / "app")
+        (work / "app").symlink_to("App.app/app")
+    return work
+
+
+def stand_ins(sources):
+    """The modules an app imports that have no real device or service behind them here."""
+    import shims
+
+    used = set().union(*(source.imports(path.read_text(encoding="utf-8", errors="replace")) for path in sources))
+    return sorted(used & set(shims.STAND_INS))
 
 
 if __name__ == "__main__":

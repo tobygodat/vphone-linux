@@ -48,6 +48,12 @@ class Selection:
             project.observe(path)
         self.info = self.information(project, settings, plist)
 
+    def adopt(self, reader, info):
+        """Take the resources that swift-host/web/project.py found."""
+        region = reader.xcode.root.get("developmentRegion", "en")
+        self.source = region if isinstance(region, str) else "en"
+        self.entries, self.info = reader.resources(), info
+
     def settings(self, project, app):
         """Merge project and target settings, preferring Release as an installed app would."""
         merged = {}

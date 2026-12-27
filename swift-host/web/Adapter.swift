@@ -3,6 +3,9 @@ import SwiftUI
 import SwiftUIWebCore
 import WebGraphics
 import WebGraphicsCairo
+import UIKit
+import UIKitWebCore
+import WebCombine
 
 private struct Leaf {
     enum Source { case semantics, segment, paint }
@@ -38,20 +41,20 @@ private struct Outcome {
 }
 
 @MainActor private final class Screen {
-    let runtime: Runtime
+    let runtime: any HostedScene
     let size = CGSize(width: 390, height: 844)
     var clock = 0.0
     var leaves: [Leaf] = []
 
-    init(_ runtime: Runtime) {
+    init(_ runtime: any HostedScene) {
         self.runtime = runtime
-        runtime.hostPlatformProfile = .iOS
         settle()
     }
 
     func settle() {
         for _ in 0..<200 {
             _ = RunLoop.main.run(mode: .default, before: Date())
+            _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
             if !animating && !runtime.needsFrame { break }
@@ -88,7 +91,7 @@ private struct Outcome {
         let semantics = runtime.semanticsTree()
         let painted = painted()
         let known = semantics.map { $0.label + "\n" + ($0.textInput?.text ?? "") + "\n" + ($0.value ?? "") }
-        let segmented = semantics.filter { $0.role == .segmented }.map(\.frame)
+        let segmented = semantics.filter { $0.role == .segmented && !isTabView($0) }.map(\.frame)
         var result = painted.filter { text in
             !known.contains { $0.contains(text.title) } && !segmented.contains { $0.contains(text.frame.origin) }
         }
@@ -144,9 +147,12 @@ private struct Outcome {
                 return button
             }
         case .segmented:
-            let options = painted.filter { node.frame.contains($0.frame.origin) }
+            let options = isTabView(node) ? tabs(of: node, painted) : painted.filter { node.frame.contains($0.frame.origin) }
             return [leaf] + options.map { option in
-                let frame = CGRect(x: option.frame.minX + 1, y: node.frame.midY, width: 0, height: 0)
+                let y = isTabView(node) ? option.frame.minY : node.frame.midY
+                // A tab's title can be wider than its tab, so aim near the middle of the 10-point text.
+                let x = option.frame.minX + (isTabView(node) ? CGFloat(option.title.count) * 2.6 : 1)
+                let frame = CGRect(x: x, y: y, width: 0, height: 0)
                 return Leaf(kind: "button", title: option.title, value: option.title == node.value ? "selected" : nil,
                             disabled: leaf.disabled, frame: frame, source: .segment, tap: { [self] in press(frame) })
             }
@@ -154,6 +160,16 @@ private struct Outcome {
             leaf.tap = { [self] in press(node.frame) }
         }
         return [leaf]
+    }
+
+    /// The engine reports a tab view as a segmented control that covers the whole view.
+    private func isTabView(_ node: SemanticsNode) -> Bool { node.frame.height > 120 }
+
+    /// The titles in the tab bar: the lowest text drawn for each tab named in the node's label.
+    private func tabs(of node: SemanticsNode, _ painted: [Leaf]) -> [Leaf] {
+        node.label.components(separatedBy: ", ").compactMap { title in
+            painted.filter { $0.title == title }.max { $0.frame.minY < $1.frame.minY }
+        }
     }
 
     private func label(beside node: SemanticsNode, among nodes: [SemanticsNode]) -> String {
@@ -201,30 +217,39 @@ private struct Outcome {
     func wait(for text: String, milliseconds: Int) -> (outcome: Outcome, elapsed: Int) {
         let start = ProcessInfo.processInfo.systemUptime
         func elapsed() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+        let end = CombineClock.shared.start(milliseconds: milliseconds)
+        var last: Int?
+        defer { CombineClock.shared.stop(at: last) }
         while true {
             let outcome = apply(["expect", text])
             if outcome.failure == nil { return (outcome, elapsed()) }
-            if elapsed() >= milliseconds {
+            if elapsed() >= milliseconds, CombineClock.shared.wait(before: end) == nil {
                 let visible = leaves.map(\.visible)
                 let failure = "eventually \(text.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
                 return (Outcome(failure: failure), elapsed())
             }
-            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
-            settle()
+            func turn(_ seconds: Double) {
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                settle()
+            }
+            let due = CombineClock.shared.wait(before: end)
+            last = due == 0 ? CombineClock.shared.fire { turn(0) } : nil
+            if due != 0 { turn(min(due ?? 0.01, 0.01)) }
         }
     }
 
     func draw(_ step: Int) throws {
         let path = String(format: "%03d.svg", step)
         guard let context = vphone_svg_begin(path, size.width, size.height) else { throw CocoaError(.fileWriteUnknown) }
-        CairoPainter().paint(runtime.render(scale: 1), into: OpaquePointer(context))
+        painter.paint(runtime.render(scale: 1), into: OpaquePointer(context))
         vphone_svg_end(context)
     }
 }
 
-@MainActor private func drive(_ runtime: Runtime) {
+@MainActor private func drive(_ runtime: any HostedScene) {
     do {
         let steps = try JSONDecoder().decode([[String]].self, from: FileHandle.standardInput.readDataToEndOfFile())
+        _vphoneResign = { if let id = runtime.focusedTextFieldIdentifier { runtime.textField(id, focused: false) } }
         let screen = Screen(runtime)
         var frames: [[String: Any]] = [], lenient: [[String: Any]] = [], completed = 0, failure: String?
         func capture(_ step: Int, waited: Int? = nil) throws {
@@ -262,9 +287,56 @@ private struct Outcome {
 
 @MainActor private func cairoText() -> any TextEngine { CairoTextEngine() }
 
+private struct Assets: Decodable {
+    struct Picture: Decodable { let file: String, width: Double, height: Double, template: Bool }
+    var colors: [String: String] = [:]
+    var images: [String: Picture] = [:]
+}
+
+@MainActor private let painter: CairoPainter = {
+    let painter = CairoPainter()
+    painter.assetBase = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets")
+    return painter
+}()
+
+private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) ?? 0) / 255 }
+
+@MainActor private func assets() -> AssetCatalog {
+    guard let url = Bundle.main.url(forResource: "vphone-assets", withExtension: "json"),
+          let assets = try? JSONDecoder().decode(Assets.self, from: Data(contentsOf: url)) else { return .empty }
+    var colors: [String: [ColorVariant]] = [:]
+    for (name, value) in assets.colors where value.hasPrefix("#") {
+        let hex = value.dropFirst()
+        func part(_ index: Int) -> Double { component(hex.dropFirst(index * 2).prefix(2)) }
+        colors[name] = [ColorVariant(red: part(0), green: part(1), blue: part(2), alpha: hex.count == 8 ? part(3) : 1)]
+    }
+    let images = assets.images.map { name, picture in
+        (name, CatalogImage(name: name, isTemplate: picture.template, variants: [
+            ImageVariant(file: picture.file, scale: 1, pixelWidth: Int(picture.width.rounded()), pixelHeight: Int(picture.height.rounded())),
+        ]))
+    }
+    return AssetCatalog(images: Dictionary(uniqueKeysWithValues: images), colors: colors)
+}
+
+@MainActor private func prepare(_ scene: any HostedScene) {
+    scene.textEngine = cairoText()
+    scene.assetCatalog = assets()
+}
+
 @_cdecl("vphone_install") func install() {
     MainActor.assumeIsolated {
-        _vphoneHook = drive
+        prepare(UIKitScene.shared)
+        _vphoneHook = { runtime in
+            runtime.hostPlatformProfile = .iOS
+            runtime.assetCatalog = assets()
+            drive(runtime)
+        }
         _vphoneTextEngine = cairoText
+        _vphoneSceneHost = { launched in if launched { drive(UIKitScene.shared) } }
+        _vphoneRegister = {
+            if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: 0), "vphone_delegates") {
+                unsafeBitCast(symbol, to: (@convention(c) () -> Void).self)()
+            }
+        }
     }
 }
