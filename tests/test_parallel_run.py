@@ -131,6 +131,24 @@ class ParallelRun(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertRegex(log, "error: tests/test_typo.py .*test_typo")
 
+    def test_a_test_that_needs_the_machine_runs_last(self):
+        script = self.root / "tests/run"
+        script.write_text(script.read_text().replace("ALONE = {", 'ALONE = {\n    "test_good.Good.test_passes",'))
+        status, log = self.run_tests(good=SAMPLE)
+        self.assertEqual(status, 0, log)
+        self.assertIn("Ran 5 tests in", log)
+        before, after = log.split("One at a time from here")
+        self.assertIn("test_known_gap (", before)
+        self.assertNotIn("test_passes (", before)
+        self.assertIn("test_passes (", after)
+
+    def test_tests_that_run_alone_exist(self):
+        alone = runpy.run_path(str(ROOT / "tests/run"))["ALONE"]
+        for name in alone:
+            module, _, test = name.split(".")
+            source, = [path for folder in ("tests", "swift-host") for path in (ROOT / folder).glob(f"{module}.py")]
+            self.assertIn(f"def {test}(self)", source.read_text())
+
 
 MAKE = '''
 import runpy, sys, time

@@ -2,7 +2,7 @@
 """Run every test in parallel and write one log.
 
 Each test class runs in its own process. They share compiled SwiftUI hosts through VPHONE_HOST_STORE and nothing else.
-Classes in ALONE measure time, so they run one after another when everything else is done.
+Tests in ALONE have limits that a busy machine misses, so they run one after another when everything else is done.
 The run fails if a test that Python's own discovery finds has no result."""
 
 import argparse
@@ -26,7 +26,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ("tests/test_*.py", "swift-host/test_*.py", "experiments/arm-restore/test_swift.py")
-ALONE = set()
+# Found by running all tests with time limits beside eight busy processes on two CPUs.
+ALONE = {
+    "test_preview_hot.HotPreviewTests.test_edits_keep_state_and_recording_until_a_restart_is_needed",
+    "test_vphone_dswift_pack.SwiftBundle.test_private_viewers",
+    "test_vphone_dswift_pack.SwiftBundle.test_relocate_and_rebuild",
+    "test_vphone_dswift_responses.SwiftResponses.test_combine_publishers_and_clock",
+    "test_vphone_dswift_responses.SwiftResponses.test_what_is_not_supported_says_so",
+}
 SETTINGS = ("VPHONE_TEST_SWIFT_DOCKER", "VPHONE_TEST_WEB_ENGINE")
 
 
@@ -39,7 +46,8 @@ def leaves(suite):
 
 
 def group(test):
-    return f"{type(test).__module__}.{type(test).__qualname__}"
+    """What runs in one process: a class, or the part of it that needs the machine to itself."""
+    return f"{type(test).__module__}.{type(test).__qualname__}" + " (alone)" * (test.id() in ALONE)
 
 
 def discover(path):
@@ -246,7 +254,7 @@ def header(args, units):
         f"{platform.platform()}, {len(os.sched_getaffinity(0))} CPUs, {args.jobs} at a time",
         *(f"{name}={os.environ[name]}" for name in SETTINGS if name in os.environ),
         time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
-        f"{sum(len(unit['tests']) for unit in units)} tests in {len(units)} classes",
+        f"{sum(len(unit['tests']) for unit in units)} tests in {len({unit['name'].removesuffix(' (alone)') for unit in units})} classes",
     ]
     return "\n".join(lines) + "\n"
 
@@ -350,8 +358,8 @@ def main():
             for line in warm(run.env, args.jobs):
                 run.write(line + "\n")
                 print(line, flush=True)
-        run.drain([unit for unit in units if unit["name"] not in ALONE], args.jobs)
-        alone = [unit for unit in units if unit["name"] in ALONE]
+        run.drain([unit for unit in units if not unit["name"].endswith(" (alone)")], args.jobs)
+        alone = [unit for unit in units if unit["name"].endswith(" (alone)")]
         if alone:
             run.write("\nOne at a time from here\n")
             run.drain(alone, 1)
