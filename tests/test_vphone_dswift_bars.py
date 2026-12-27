@@ -163,6 +163,34 @@ class Bars(unittest.TestCase):
             self.assertAlmostEqual(x + width / 2, 201, delta=0.1)
             self.assertEqual(height, 36)
 
+    def test_items_that_no_bar_shows(self):
+        source = """
+            struct Barred: View {
+                let name: String
+                var body: some View {
+                    Text("Body \\(name)").toolbar {
+                        Button("Plain \\(name)") {}
+                        ToolbarItem(placement: .bottomBar) { Button("Below \\(name)") {} }
+                    }
+                }
+            }
+            struct Root: View {
+                @State private var shown = false
+                var body: some View {
+                    NavigationStack {
+                        VStack { Button("Open") { shown = true }; Barred(name: "stack") }
+                            .sheet(isPresented: $shown) { Barred(name: "sheet") }
+                    }
+                }
+            }
+        """
+        self.exercise(source, [["expect", "Plain stack"], ["tap", "Open"], ["absent", "Plain sheet"], ["expect", "Below sheet"],
+                               ["tap", "vphone.dismiss"], ["expect", "Plain stack"], ["absent", "Plain sheet"]])
+        for last, explained in ((["tap", "Plain sheet"], True), (["expect", "Plain sheet"], True), (["tap", "Other"], False)):
+            with self.assertRaises(AssertionError) as failure:
+                self.exercise(source, [["expect", "Open"], *([["tap", "Open"]] if explained else []), last])
+            self.assertEqual("without a NavigationStack around it" in str(failure.exception), explained)
+
     def test_hidden_bars_and_own_content(self):
         self.exercise("""
             struct Items: ToolbarContent {

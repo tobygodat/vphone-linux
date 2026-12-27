@@ -9,7 +9,6 @@ public struct ToolbarItems: ToolbarContent {
         let placement: ToolbarItemPlacement
         let content: Group
         var path: [Int] = []
-        var isPlain = false
     }
 
     var items: [Item]
@@ -48,7 +47,7 @@ public struct ToolbarItemGroup: ToolbarContent {
 @MainActor @resultBuilder public enum ToolbarContentBuilder {
     public static func buildExpression(_ content: some ToolbarContent) -> ToolbarItems { content.resolved }
     @_disfavoredOverload public static func buildExpression(_ view: some View) -> ToolbarItems {
-        ToolbarItems(items: [.init(placement: .automatic, content: view.group, isPlain: true)])
+        ToolbarItems(items: [.init(placement: .automatic, content: view.group)])
     }
     public static func buildBlock(_ parts: ToolbarItems...) -> ToolbarItems {
         ToolbarItems(items: parts.enumerated().flatMap { index, part in part.at(index).items })
@@ -64,29 +63,13 @@ extension View {
         let (items, group) = (content().items, group)
         return Group { tree in
             @MainActor func render(_ item: ToolbarItems.Item) -> [Node] { tree.render(item.content, id: item.path) }
-            guard tree.hasBars else {
-                // Apple shows only the bottom items here. The others stay above the content, so that checks can use them.
-                var (leading, trailing): ([Node], [Node]) = ([], [])
-                for item in items where item.placement.slot != .bottom {
-                    let nodes = item.isPlain ? render(ToolbarItems.Item(placement: item.placement, content: item.content.padding(8).group, path: item.path))
-                        : render(item)
-                    if item.placement.slot == .leading { leading += nodes } else { trailing += nodes }
-                }
-                let content = tree.render(beside: group)
-                for item in items where item.placement.slot == .bottom {
-                    tree.reports.bars.append(BarItem(placement: item.placement, nodes: render(item)))
-                }
-                guard items.contains(where: { $0.placement.slot != .bottom }) || items.isEmpty else { return content }
-                let row = Node(kind: "row", children: leading + [Node(kind: "spacer")] + trailing, gap: 8, rowAlignment: .center)
-                var column = Node(kind: "column", children: [row] + content, gap: 8, alignment: .leading)
-                column.isToolbar = true
-                return [column]
-            }
             let nodes = tree.render(beside: group)
             if items.contains(where: { $0.placement == .keyboard }) { tree.focusChange.read() }
             for item in items where item.placement != .keyboard || tree.focus != nil {
-                let built = render(item)
-                tree.reports.bars.append(BarItem(placement: item.placement, nodes: built))
+                // Without a navigation stack, iOS shows only the bottom items.
+                let isLost = !tree.hasBars && item.placement.slot != .bottom
+                let built = isLost ? [] : render(item)
+                tree.reports.bars.append(BarItem(placement: item.placement, nodes: built, isLost: isLost))
             }
             return nodes
         }

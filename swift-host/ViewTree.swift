@@ -122,8 +122,9 @@ struct Reports {
         return links[start.links...]
     }
     mutating func removeBars(since start: Mark) -> [BarItem] {
-        defer { bars.removeSubrange(start.bars...) }
-        return Array(bars[start.bars...])
+        let items = bars[start.bars...]
+        bars.replaceSubrange(start.bars..., with: items.filter(\.isLost))
+        return items.filter { !$0.isLost }
     }
     mutating func removePresented(since start: Mark) -> [Node] {
         defer { presented.removeSubrange(start.presented...) }
@@ -497,7 +498,7 @@ private final class ViewRecord<V: View>: Record {
         if isShown() { return nodes }
         reports.removeAppearing(since: start)
         _ = reports.removePresented(since: start)
-        _ = reports.removeBars(since: start)
+        reports.bars.removeSubrange(start.bars...)
         reports.preferences = preferences
         return []
     }

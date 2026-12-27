@@ -500,7 +500,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. See [Lists and forms](#lists-and-forms) for sections, styles and editing.
 
-`.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). Without one, `.bottomBar` items stand at the bottom of the screen or tab, as on iOS. The other items go above the content here, but iOS doesn't show them. The buttons run their Swift callbacks.
+`.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). **Without one, only `.bottomBar` items show**, at the bottom of the screen or tab, as on iOS. A sheet needs its own stack. Earlier versions drew the other items above the content, so a check that taps one now fails and says why. Put the screen in a `NavigationStack`. The buttons run their Swift callbacks.
 
 The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
@@ -615,18 +615,20 @@ struct Bill: View {
     @FocusState private var editing: Bool
 
     var body: some View {
-        Form {
-            Section("Amount") {
-                TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
-                Picker("Tip", selection: $tip) {
-                    ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
-                }.pickerStyle(.segmented)
+        NavigationStack {
+            Form {
+                Section("Amount") {
+                    TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
+                    Picker("Tip", selection: $tip) {
+                        ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
+                    }.pickerStyle(.segmented)
+                }
+                Section("Total") {
+                    Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
+                }
+            }.toolbar {
+                if editing { Button("Done") { editing = false } }
             }
-            Section("Total") {
-                Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
-            }
-        }.toolbar {
-            if editing { Button("Done") { editing = false } }
         }
     }
 }

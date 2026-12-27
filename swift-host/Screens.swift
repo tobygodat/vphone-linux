@@ -100,6 +100,8 @@ public struct ToolbarPlacement: Hashable, Sendable {
 struct BarItem {
     let placement: ToolbarItemPlacement
     let nodes: [Node]
+    /// Whether no bar shows it. A failing check then says why.
+    var isLost = false
 }
 
 extension Node {
@@ -137,5 +139,11 @@ extension ViewTree {
         column.isFree = true
         column.ordered = true
         return [column]
+    }
+
+    /// What a failing check adds if the screen has items that no bar shows.
+    var lostItems: String {
+        reports.bars.contains(where: \.isLost)
+            ? ". Some .toolbar items here are hidden, as on iOS: without a NavigationStack around it, a screen shows only .bottomBar items" : ""
     }
 }

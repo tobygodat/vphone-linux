@@ -785,12 +785,14 @@ struct Quote: View {
     @State private var cost = 0.0
     @FocusState private var editing: Bool
     var body: some View {
-        Form {
-            TextField("Price", value: $cost, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))
-                .focused($editing)
-            Text("Pair: \(cost * 2)")
-        }.toolbar {
-            if editing { Button("Apply") { editing = false } }
+        NavigationStack {
+            Form {
+                TextField("Price", value: $cost, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))
+                    .focused($editing)
+                Text("Pair: \(cost * 2)")
+            }.toolbar {
+                if editing { Button("Apply") { editing = false } }
+            }
         }
     }
 }

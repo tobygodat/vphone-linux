@@ -125,7 +125,6 @@ struct Node {
     var symbol: SymbolBox?
     var isList = false
     var isSection = false
-    var isToolbar = false
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
