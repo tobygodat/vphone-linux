@@ -17,7 +17,7 @@ public struct EnvironmentValues {
     fileprivate enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -133,6 +133,10 @@ public struct EnvironmentValues {
         get { self[.presentation, default: nil] }
         set { self[.presentation, default: nil] = newValue }
     }
+    var buttonMaker: ButtonMaker? {
+        get { self[.buttonMaker, default: nil] }
+        set { self[.buttonMaker, default: nil] = newValue }
+    }
     public var isPresented: Bool { close != nil }
     @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
     @MainActor public var presentationMode: Binding<PresentationMode> {
@@ -239,6 +243,9 @@ public struct PresentationMode {
         isSame = { $0.object(type) === $1.object(type) }
     }
 
+    private init(copying other: Environment) { (path, read, isSame) = (other.path, other.read, other.isSame) }
+    func fresh() -> Environment { Environment(copying: self) }
+
     func isSame(as other: Environment) -> Bool { path == other.path }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
@@ -267,6 +274,7 @@ public struct PresentationMode {
     private var reader: Reader?
 
     public init() {}
+    func fresh() -> EnvironmentObject { EnvironmentObject() }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let reader = previous as? Reader ?? Reader()

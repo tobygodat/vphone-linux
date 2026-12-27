@@ -1,7 +1,7 @@
 extension Node {
     /// A control whose label shows any views. Checks find it by the joined texts, or by a symbol's name without any.
-    @MainActor static func control(_ kind: String, holding nodes: [Node]) -> Node? {
-        guard !nodes.contains(where: { $0.holdsControl }) else {
+    @MainActor static func control(_ kind: String, holding nodes: [Node], isWhole: Bool = false) -> Node? {
+        guard isWhole || !nodes.contains(where: { $0.holdsControl }) else {
             Host.unsupported = "A \(kind) label can't hold another control. Put the two next to each other."
             return nil
         }
@@ -34,6 +34,7 @@ extension Node {
             }
         }
     }
+    var taps: [() -> Void] { (tap.map { [$0] } ?? []) + inside.flatMap(\.taps) }
     private var holdsControl: Bool { isControl || tap != nil || inside.contains { $0.holdsControl } }
     private var identifiers: [String] { (identifier.map { [$0] } ?? []) + inside.flatMap(\.identifiers) }
 }

@@ -22,6 +22,7 @@ INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "
              "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
+CHROME = {"bordered", "borderedProminent"}
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
 
@@ -258,7 +259,7 @@ class Control(Wrapper):
     def __init__(self, child, node, env):
         super().__init__(child)
         self.node, self.env = node, env
-        self.chrome = (12, 7) if node["kind"] == "button" and "style" in env else (0, 0)
+        self.chrome = (12, 7) if node["kind"] == "button" and env.get("style") in CHROME else (0, 0)
         self.full = node.get("navigationLink") and env.get("row") and not self.chrome[0]
 
     def inner(self, width, height):
@@ -970,7 +971,7 @@ class Builder:
             tint = env.get("tint", "accentColor")
             if env.get("style") == "borderedProminent":
                 env = {**env, "foreground": "white", "paint": None}
-            elif env.get("row") and node.get("navigationLink"):
+            elif env.get("style") == "plain" or env.get("row") and node.get("navigationLink"):
                 env = {"foreground": "primary", **env}
             elif level:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
@@ -1396,7 +1397,7 @@ class Canvas:
 
     @contextmanager
     def control(self, node, env, box, chrome):
-        self.cell = None if chrome else self.cell
+        self.cell = None if chrome or "style" in env else self.cell
         box = self.cell or box
         self.mark(node, box)
         dim = ' opacity=".5"' if env.get("disabled") else ""
@@ -1697,7 +1698,7 @@ CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
     "role": {"destructive", "cancel", "confirm", "close"},
-    "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {"bordered", "borderedProminent"},
+    "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
     "symbolMode": SYMBOL_MODES, "symbolScale": {"small", "medium", "large"},

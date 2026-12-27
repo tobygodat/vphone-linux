@@ -76,7 +76,6 @@ public struct Group: View, Primitive {
 
 public enum PreviewLayout: Sendable { case fixed(width: Double, height: Double) }
 public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
-public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedProminent }
 public struct RoundedColor: Sendable {
     let color: Color
     let radius: Double
@@ -138,7 +137,7 @@ struct Node {
     var labelBackground: Color?
     var radius: Double?
     var border: (color: Color, width: Double)?
-    var style: ButtonStyle?
+    var style: ButtonLook?
     var tint: Color?
     var shadowRadius: Double = 0
     var navigationTitle: String?
@@ -228,6 +227,9 @@ extension View {
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
     public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    /// Only an accessibility service reads hints, so nothing shows them.
+    @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
+    public func accessibilityHint(_ hint: Text) -> some View { self }
     /// Every view is in the trace either way, so this changes nothing there.
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
     public func disabled(_ flag: Bool) -> some View {
@@ -294,7 +296,6 @@ extension View {
             $0.radius = radius
         }
     }
-    public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
     @ViewBuilder public func accentColor(_ color: Color?) -> some View {
         if let color { tint(color) } else { self }
@@ -452,15 +453,14 @@ private extension Node {
         var label = self
         var symbol: String?
         var text: Node?
-        for child in children where child.kind != "spacer" {
+        for child in children {
             guard child.kind == "text", child.steps.isEmpty, child.tap == nil else { return nil }
             if child.isSymbol {
-                guard symbol == nil else { return nil }
+                guard symbol == nil, text == nil else { return nil }
                 symbol = child.title
                 label.symbol = child.symbol
                 label.look = child.look ?? label.look
                 label.ordered = label.ordered || child.ordered
-                label.symbol?.leading = label.title == nil
             } else {
                 guard label.title == nil else { return nil }
                 label.title = child.title
@@ -524,7 +524,7 @@ public struct Button: View, Primitive {
         self.init(action: action) { Text(String(title)) }
     }
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
-        body = label().control("button", tap: action)
+        body = Self.styled(role: nil, label: label(), action: action)
     }
     init(body: Group) { self.body = body }
 }
@@ -673,7 +673,7 @@ private extension ViewTree {
         }
         let key = path
         report(link: destination)
-        return render(label.control("button", navigationLink: true) { selections.wrappedValue.append(key) })
+        return render(Button.styled(role: nil, label: label, isLink: true) { selections.wrappedValue.append(key) })
     }
 
     func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
@@ -893,6 +893,7 @@ extension TextField {
     private let field = State(wrappedValue: FieldFocus())
 
     public init() {}
+    func fresh() -> FocusState { FocusState() }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         field.attach(to: previous, in: tree)

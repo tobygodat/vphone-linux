@@ -6,9 +6,12 @@ import Combine
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject
     /// Runs once on the root view, when the app makes it.
     func install()
+    /// The property for another view made from the same value, such as each button of one style.
+    func fresh() -> Self
 }
 
 extension StateProperty {
+    func fresh() -> Self { self }
     func install() {}
 }
 
@@ -60,6 +63,8 @@ extension StateProperty {
 
     /// Another first value runs the body again, as on Apple, although the state keeps the value it has.
     func isSame(as other: State) -> Bool { Inputs.matches(initial, other.initial) }
+
+    func fresh() -> State { State(wrappedValue: initial) }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         defer { cell.belong(to: Reading.record!) }
@@ -118,6 +123,7 @@ extension StateProperty {
     public nonisolated init(wrappedValue make: @autoclosure @escaping () -> Object) { self.make = make }
 
     func install() { cell = Cell(make()) }
+    func fresh() -> StateObject { StateObject(wrappedValue: self.make()) }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let cell = previous as? Cell ?? cell ?? Cell(make())

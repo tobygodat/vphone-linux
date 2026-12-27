@@ -1,13 +1,6 @@
 extension Button {
     public init(role: ButtonRole?, action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
-        self.init(body: Button(action: action, label: label).body.map { nodes in
-            nodes.map { node in
-                var node = node
-                node.role = role
-                if role == .destructive { node.tint = node.tint ?? .red }
-                return node
-            }
-        })
+        self.init(body: Self.styled(role: role, label: label(), action: action))
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, role: ButtonRole?, action: @escaping () -> Void) {
         self.init(role: role, action: action) { Text(String(title)) }
