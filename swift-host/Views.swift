@@ -1,3 +1,6 @@
+@_exported import struct FoundationEssentials.Locale
+import FoundationInternationalization
+import func Glibc.getenv
 import Observation
 
 @MainActor public protocol View {
@@ -825,5 +828,65 @@ extension View {
             HStack(content: content)
             self
         }
+    }
+}
+
+public struct Form: View, Primitive {
+    public let body: Group
+
+    public init(@ViewBuilder content: () -> Group) {
+        body = VStack(alignment: .leading, spacing: 24, content: content).body
+    }
+}
+
+public struct Section: View, Primitive {
+    public let body: Group
+
+    public init(_ title: String? = nil, @ViewBuilder content: () -> Group) {
+        body = content().map { rows in
+            var children: [Node] = []
+            if let title {
+                children.append(Node(kind: "text", title: title, font: .subheadline, bold: true, foreground: .secondary))
+            }
+            for (index, row) in rows.enumerated() {
+                if index > 0 { children.append(Node(kind: "divider")) }
+                children.append(row)
+            }
+            return [Node(kind: "column", children: children, gap: 10, alignment: .leading)]
+        }
+    }
+}
+
+private extension Locale {
+    func resolved(for category: String) -> Locale {
+        guard self == .autoupdatingCurrent else { return self }
+        for key in ["LC_ALL", category, "LANG"] {
+            if let bytes = getenv(key), let name = String(validatingCString: bytes), !name.isEmpty {
+                return Locale(identifier: name)
+            }
+        }
+        return .current
+    }
+}
+
+extension Text {
+    public init(_ value: Double, format: FloatingPointFormatStyle<Double>.Currency) {
+        self.init(format.locale(format.locale.resolved(for: "LC_MONETARY")).format(value))
+    }
+
+    public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
+        self.init(format.locale(format.locale.resolved(for: "LC_NUMERIC")).format(value))
+    }
+}
+
+extension TextField {
+    public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+        let locale = format.locale.resolved(for: "LC_MONETARY")
+        let currency = format.locale(locale)
+        node = Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
+            let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
+                ?? input.wholeMatch(of: currency)?.output
+            if let number, number.isFinite { value.wrappedValue = number }
+        })
     }
 }

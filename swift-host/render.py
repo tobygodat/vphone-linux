@@ -312,7 +312,7 @@ def background(node, key, palette, x, y, width, h):
 
 def printable(label):
     if not label.isprintable():
-        label = "".join(c if c.isprintable() else "\ufffd" for c in label)
+        label = "".join(c if c.isprintable() or c in "\u00a0\u202f" else "\ufffd" for c in label)
     return escape(label)
 
 
