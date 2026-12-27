@@ -406,8 +406,8 @@ public struct SizedImage: View, Primitive {
 
 public struct Label: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, systemImage: String) {
-        self.init { Text(title) } icon: { Image(systemName: systemImage) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, systemImage: String) {
+        self.init { Text(String(title)) } icon: { Image(systemName: systemImage) }
     }
     public init(title: () -> Text, icon: () -> Image) {
         let (title, icon) = (title(), icon())
@@ -486,8 +486,8 @@ private extension Group {
 
 public struct Button: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, action: @escaping () -> Void) {
-        self.init(action: action) { Text(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, action: @escaping () -> Void) {
+        self.init(action: action) { Text(String(title)) }
     }
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         body = label().control("button", tap: action)
@@ -497,8 +497,8 @@ public struct Button: View, Primitive {
 
 public struct Toggle: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, isOn: Binding<Bool>) {
-        self.init(isOn: isOn) { Text(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { Text(String(title)) }
     }
     public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
         let label = label()
@@ -514,7 +514,8 @@ public struct TextField: View, Primitive {
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
-    @_disfavoredOverload public init(_ title: String, text: Binding<String>) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>) {
+        let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
     public var body: Group { return Group { _ in [node()] } }
@@ -744,16 +745,16 @@ public struct NavigationLink: View, Primitive {
         body = Group { $0.link(label, destination: destination) }
     }
 
-    @_disfavoredOverload public init(_ title: String, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder destination: @escaping () -> Group) {
+        self.init(destination: destination) { Text(String(title)) }
     }
 
     public init(destination: some View, @ViewBuilder label: () -> Group) {
         self.init(destination: { destination }, label: label)
     }
 
-    @_disfavoredOverload public init(_ title: String, destination: some View) {
-        self.init(destination: destination) { Text(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, destination: some View) {
+        self.init(destination: destination) { Text(String(title)) }
     }
 }
 
@@ -825,7 +826,8 @@ extension Text {
 }
 
 extension TextField {
-    @_disfavoredOverload public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+        let title = String(title)
         let locale = format.locale.resolved(for: "LC_MONETARY")
         let currency = format.locale(locale)
         node = { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
@@ -923,8 +925,8 @@ public struct Picker<Selection: Hashable>: View {
     private let options: [(Selection, Node)]
     private var style = PickerStyle.automatic
 
-    @_disfavoredOverload public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
-        self.title = title
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, selection: Binding<Selection>, content: () -> ForEach) {
+        self.title = String(title)
         self.selection = selection
         let choices = content()
         options = choices.rows.enumerated().compactMap { offset, row in

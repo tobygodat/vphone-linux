@@ -342,6 +342,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
+| [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
@@ -451,6 +452,12 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 **Nothing moves.** `withAnimation`, `.animation`, `.transition` and `$value.animation()` compile in their usual forms, and the next screen is the final one. There are no frames in between, so checks can't catch a view halfway. Durations, delays and curves have no effect. An animation with `repeatForever` is drawn in the state it moves to.
 
 The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. Prints and state then match a recording from iOS 27.2. It doesn't wait for the duration, so work that your app times against an animation can come in another order than on iOS. If each end starts another animation, the scenario fails.
+
+### Markdown in string literals
+
+`Text("**Ferry** at 55&deg;")` shows "**Ferry** at 55°", as on iOS. So do the titles of buttons, toggles, links, sections, alerts and other controls, and text from the app's string tables. A `String` variable and `Text(verbatim:)` show every character as written, and so does a value in `\(...)`. Checks see the text without the marks: `["expect", "Ferry at 55°"]`.
+
+This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, links, entities, lists (which stay as written) and values. The recording holds no styles, so those are checked only by text and width. Fields, pickers and navigation titles show their text without styles. A link has the accent color and does nothing when tapped. Of the named entities, the common ones of HTML 4 work; others, such as `&bigstar;`, stay as written. `&#9733;` always works.
 
 ### Scrolling and appearing
 

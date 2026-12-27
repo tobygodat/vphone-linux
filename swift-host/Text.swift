@@ -23,6 +23,7 @@ public struct Text: View, Primitive {
 
     @_disfavoredOverload public init(_ title: String) { self.title = title }
     public init(verbatim title: String) { self.title = title }
+    @_spi(Resources) public var plain: String { title }
 
     public var body: Group { return Group([node]) }
 

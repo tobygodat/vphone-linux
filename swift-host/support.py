@@ -29,6 +29,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/Str
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
+# What a view may read as Markdown in a string literal. A match too many only makes the app larger.
+MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
 # from the compiler still points at the right place. Any other #selector fails to compile.
 REWRITES = [
@@ -52,6 +54,16 @@ def rewrite(text):
     return "".join([*parts, text[end:]])
 
 
+def needed(text):
+    """The modules that this source asks for."""
+    names = [name for name, pattern in NEEDS.items() if pattern.search(text)]
+    if "VPhoneStrings" not in names and MARKDOWN.search(text):
+        literals = (m[0].strip('"#') for m in re.finditer(COMMENT_OR_STRING, text, flags=re.S) if m[0][0] != "/")
+        if any(map(MARKDOWN.search, literals)):
+            names.append("VPhoneStrings")
+    return names
+
+
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
@@ -60,7 +72,7 @@ class Support:
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
         self.compiled = compiled
-        self.modules = [name for name, pattern in NEEDS.items() if pattern.search(text)]
+        self.modules = needed(text)
         if compiled:
             for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json"),
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):

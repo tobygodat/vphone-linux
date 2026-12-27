@@ -29,8 +29,8 @@ public struct ProgressView: View, Primitive {
     ) {
         self.init(Self.share(value, total), label(), currentValueLabel())
     }
-    @_disfavoredOverload public init<V: BinaryFloatingPoint>(_ title: String, value: V?, total: V = 1.0) {
-        self.init(value: value, total: total) { Text(title) }
+    @_disfavoredOverload public init<S: StringProtocol, V: BinaryFloatingPoint>(_ title: S, value: V?, total: V = 1.0) {
+        self.init(value: value, total: total) { Text(String(title)) }
     }
 
     private static func share<V: BinaryFloatingPoint>(_ value: V?, _ total: V) -> Double? {
