@@ -23,6 +23,22 @@ from vphone_swift import main
 
 sys.exit(main(worker=Path(__file__).resolve().parent))
 """
+VIEWER = b"""#!/usr/bin/env python3
+import os
+import runpy
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+os.umask(0o077)
+root = Path(__file__).resolve().parent
+host = root / "swift-host"
+sys.path.insert(0, str(host))
+"""
+HOST_FILES = (
+    "run", "render.py", "preview", "recorder/index.html", "recorder/preview.css",
+    "recorder/preview.js", "replay", "replay.html",
+)
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
 strings and results may contain private data. Hashes are not signatures.
@@ -34,7 +50,15 @@ The executable includes the Swift runtime and Foundation. See notices/.
 ./run
 ./run explore --help   # inspect screens and record JSON steps without Swift
 ./run --repeat 64 --jobs 2 --output results --json
-./run --checks another.json
+./replay results
+
+Open results/replay.html offline. The replay contains private test data.
+
+To record a new test, run ./preview and open the printed loopback URL on
+this machine. Use only deterministic apps without external side effects.
+Each edit reruns all actions. Do not expose or proxy the server. Select text
+to add a check, then Export JSON before reloading. Press Ctrl+C to stop.
+Pass the download to ./run --checks /path/to/checks.json
 
 Use a new output directory. Open summary.json and swift-host/report.json
 there. Each numbered directory contains the app log and any trace and SVGs.
@@ -94,11 +118,12 @@ def write_bundle(app, args, inputs):
         manifest.update(requirements(binary))
         files = {
             "run": WORKER,
+            "preview": VIEWER + b'runpy.run_path(str(host / "preview"))["main"](root / "app")\n',
+            "replay": VIEWER + b'runpy.run_path(str(host / "replay"))["main"]()\n',
             "README.txt": README.format(glibc=manifest["minimum_versions"]["GLIBC"]).encode(),
             "app": binary,
             "checks.json": args.checks,
-            "swift-host/run": HERE / "run",
-            "swift-host/render.py": HERE / "render.py",
+            **{f"swift-host/{name}": HERE / name for name in HOST_FILES},
             "vphone_swift.py": ROOT / "tools/vphone_swift.py",
             "LICENSE": ROOT / "LICENSE",
             "notices/Swift.txt": license_dir / "LICENSE.txt",
@@ -106,14 +131,16 @@ def write_bundle(app, args, inputs):
             "notices/ICU.txt": HERE / "notices/ICU.txt",
         }
         with tarfile.open(args.prepare, "x:xz", preset=2) as archive:
-            for directory in ("vphone-check", "vphone-check/swift-host", "vphone-check/notices"):
+            for directory in (
+                "vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/notices"
+            ):
                 entry = tarfile.TarInfo(directory)
                 entry.type, entry.mode = tarfile.DIRTYPE, 0o700
                 archive.addfile(entry)
             for name, source in files.items():
                 data = source.read_bytes() if isinstance(source, Path) else source
                 entry = tarfile.TarInfo(f"vphone-check/{name}")
-                entry.mode = 0o700 if name in ("run", "app") else 0o600
+                entry.mode = 0o700 if name in ("run", "app", "preview", "replay") else 0o600
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
                 manifest["files_sha256"][name] = hashlib.sha256(data).hexdigest()

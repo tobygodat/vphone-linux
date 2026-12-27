@@ -10,6 +10,7 @@ if [[ $linux_only == 1 ]]; then
     extra=(tools/{vphone_swift,xcode_sources}.py swift-host/{README.md,run,render.py,preview_macro.py,Views.swift,Host.swift,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
     extra+=(swift-host/{pack.py,notices/Foundation.txt,notices/ICU.txt})
+    extra+=(swift-host/{preview,PREVIEW.md,recorder/index.html,recorder/preview.css,recorder/preview.js,replay,replay.html})
 else
     qemu=${QEMU:-$root/qemu/build/qemu-system-aarch64}
     [[ -f "$qemu" && -x "$qemu" ]] || { echo "Missing QEMU executable: $qemu" >&2; exit 1; }

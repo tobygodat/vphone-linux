@@ -211,6 +211,32 @@ It accepts `--parallel` or `--jobs` (1–64), up to 10,000 scenarios including r
 and `--timeout` in positive seconds per scenario. It supports `eventually` even
 if the original suite had no waits.
 
+**Record or review on the worker.** New bundles include two optional commands.
+Neither `run` nor `run explore` starts a server. Older bundles still run their
+checks. Pack again from source to add the viewers.
+
+```sh
+./vphone-check/preview
+```
+
+Open the printed loopback URL on the same machine. The [recorder](../swift-host/PREVIEW.md)
+starts with a blank test and runs the bundled app, not the saved checks.
+Tap a control, select text to add a check, then choose **Export JSON** before
+reloading. Stop the server with Ctrl+C. Pass the downloaded file to `run`:
+
+```sh
+./vphone-check/run --checks ~/Downloads/checks.json --output results
+./vphone-check/replay results
+```
+
+Open `results/replay.html` offline, even if a check failed. The
+[private report](../swift-host/README.md#inspect-a-finished-run-offline)
+needs no running app or server.
+
+Use only deterministic apps without external side effects. Each interaction
+repeats earlier actions. Don't expose or proxy the server. Packed preview
+accepts `--port` and `--timeout` (1–86400 seconds), not source files or `--watch`.
+
 **Worker requirements.** Use x86-64 Ubuntu 24.04 with Python 3.10+ (standard library),
 `libc6`, `libstdc++6` and `libgcc-s1`. Extraction uses `tar` and `xz-utils`.
 The worker needs an executable filesystem and writable temporary and results directories.
@@ -220,7 +246,7 @@ Native builds can require newer libraries. Check `manifest.json` for the actual
 ELF dependencies, symbol versions, compiler, ordered source hashes and file hashes.
 
 **Contents and privacy.** The bundle contains the stripped executable, unredacted
-checks, Python runner, renderer and notices. It excludes Swift files, compiler
+checks, Python runner, renderer, browser tools and notices. It excludes Swift files, compiler
 caches and run results. The `#Preview` plugin runs only on the builder.
 Executables can retain strings and paths such as `#filePath`.
 Keep secrets out of code and recordings. Checksums detect changes, not authorship.
