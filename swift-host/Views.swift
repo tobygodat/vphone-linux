@@ -421,7 +421,13 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
+        if name.isEmpty { return Image.nothing([.frame(0, 0, .center)]) }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
+    }
+
+    /// An image with an empty name takes its place in a stack and shows nothing.
+    fileprivate static func nothing(_ steps: [LayoutStep]) -> Group {
+        Group([Node(kind: "fill", foreground: Color(hex: "clear"), steps: steps, ordered: true)])
     }
 }
 
@@ -452,6 +458,7 @@ public struct ResizableImage: View, Primitive {
         guard var box = image.picture else {
             var symbol = SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
             symbol.steps = (fit.map { [.aspect(nil, $0)] } ?? []) + [.frame(width, height, .center)]
+            if image.name.isEmpty { symbol.steps = [.limits([nil, 0, nil, nil, 0, nil], .center), .frame(width, height, .center)] }
             symbol.look = image.look
             return symbol
         }
@@ -465,6 +472,7 @@ public struct ResizableImage: View, Primitive {
     }
 
     public var body: Group {
+        if image.name.isEmpty { return Image.nothing([.limits([nil, 0, nil, nil, 0, nil], .center)]) }
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
         guard let box = image.picture else {
             return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
@@ -487,6 +495,7 @@ public struct SizedImage: View, Primitive {
     fileprivate var look: SymbolLook?
 
     public var body: Group {
+        if name.isEmpty { return Image.nothing(steps ?? []) }
         guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
             Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
