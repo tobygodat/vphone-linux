@@ -716,6 +716,15 @@ public struct ForEach: View, Primitive {
         self.init(data, id: \.id, content: content)
     }
 
+    /// A closure with a `return` is no `ViewBuilder`, so it gives the view itself.
+    @_disfavoredOverload public init(_ data: Range<Int>, content: (Int) -> some View) { self.init(data) { content($0).group } }
+    @_disfavoredOverload public init<Data: RandomAccessCollection>(
+        _ data: Data, content: (Data.Element) -> some View
+    ) where Data.Element: Identifiable { self.init(data, id: \.id) { content($0).group } }
+    @_disfavoredOverload public init<Data: RandomAccessCollection, ID: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, content: (Data.Element) -> some View
+    ) { self.init(data, id: id) { content($0).group } }
+
     public init<Data: RandomAccessCollection, ID: Hashable>(
         _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
     ) {
