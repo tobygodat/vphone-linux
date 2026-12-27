@@ -198,7 +198,7 @@ BEHAVIOR = {
         'struct P: View { var body: some View { ForEach([5, 6], id: \\.self) { Text("row \\($0)") } } }', [["expect", "row 6"]]),
 }
 # Forms that pass their probe but differ from Apple's documented behavior in a way the probe can't see.
-MODEL_NOTE = "redraws the whole tree and tracks changes differently from Apple (TOB-823)"
+MODEL_NOTE = "works, but redraws every visible view after each action instead of following changes"
 NOTES = {
     "@StateObject": MODEL_NOTE, "@Published": MODEL_NOTE, "ObservableObject": MODEL_NOTE,
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
