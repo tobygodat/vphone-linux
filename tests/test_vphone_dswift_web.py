@@ -160,6 +160,10 @@ class RealEngine(WebEngine):
             tops = [next(item["rect"][1] for item in frame["tree"] if item["title"] == name) for name in names]
             self.assertEqual(tops, sorted(set(tops)), names)
 
+    def test_covered_screens_disappear(self):
+        report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),

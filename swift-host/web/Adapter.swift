@@ -102,8 +102,8 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
             _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
-            // Layout starts the work of `.task` and `onAppear`, so look for more once it is done.
-            if !animating && !runtime.needsFrame && !rest(until: end) { break }
+            // Layout starts animations and the work of `.task` and `onAppear`, so look for more once it is done.
+            if !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end) { break }
         }
         leaves = read()
     }
@@ -275,7 +275,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
                 return (Outcome(failure: failure), elapsed())
             }
             func turn(_ seconds: Double) {
-                // A run loop given a time limit can miss it on a busy machine and then sleep for good.
+                // An app once hung on a busy machine in a run loop with a time limit, so wait for the main queue instead.
                 var main = pollfd(fd: mainQueue(), events: Int16(POLLIN), revents: 0)
                 _ = poll(&main, 1, Int32((seconds * 1000).rounded(.up)))
                 settle()
