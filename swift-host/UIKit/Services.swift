@@ -16,15 +16,16 @@
     public let systemName = "iOS"
     public let systemVersion = "27.2"
     public let userInterfaceIdiom = UIUserInterfaceIdiom.phone
-    public let orientation = UIDeviceOrientation.portrait
+    /// Apple doesn't say until the app asks for orientation notifications.
+    public private(set) var orientation = UIDeviceOrientation.unknown
     /// The same in every run, so that checks repeat.
     public let identifierForVendor = UUID(uuidString: "00000000-0000-4000-8000-000000000001")
     public var isBatteryMonitoringEnabled = false
     public let batteryLevel: Float = -1
     public let batteryState = BatteryState.unknown
     public let isMultitaskingSupported = true
-    public func beginGeneratingDeviceOrientationNotifications() {}
-    public func endGeneratingDeviceOrientationNotifications() {}
+    public func beginGeneratingDeviceOrientationNotifications() { orientation = .portrait }
+    public func endGeneratingDeviceOrientationNotifications() { orientation = .unknown }
 }
 
 public enum UIDeviceOrientation: Int, Sendable {

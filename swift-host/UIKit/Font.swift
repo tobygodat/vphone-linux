@@ -7,8 +7,11 @@ open class UIFont: NSObject, @unchecked Sendable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
-        public static let ultraLight = Weight(-0.8), thin = Weight(-0.6), light = Weight(-0.4), regular = Weight(0)
-        public static let medium = Weight(0.23), semibold = Weight(0.3), bold = Weight(0.4), heavy = Weight(0.56), black = Weight(0.62)
+        /// Apple keeps its own weights as 32-bit numbers.
+        private init(_ value: Float) { rawValue = CGFloat(value) }
+        public static let ultraLight = Weight(Float(-0.8)), thin = Weight(Float(-0.6)), light = Weight(Float(-0.4)), regular = Weight(Float(0))
+        public static let medium = Weight(Float(0.23)), semibold = Weight(Float(0.3)), bold = Weight(Float(0.4))
+        public static let heavy = Weight(Float(0.56)), black = Weight(Float(0.62))
 
         private static let all: [(Weight, Font.Weight, String)] = [
             (.ultraLight, .ultraLight, "Ultralight"), (.thin, .thin, "Thin"), (.light, .light, "Light"), (.regular, .regular, "Regular"),
@@ -107,6 +110,26 @@ open class UIFont: NSObject, @unchecked Sendable {
     public static let buttonFontSize: CGFloat = 18
 
     open var pointSize: CGFloat { look.size }
+    /// These follow from the size alone, in every weight and in the monospaced design.
+    open var lineHeight: CGFloat { look.size * 2444 / 2048 }
+    open var ascender: CGFloat { look.size * 1950 / 2048 }
+    open var descender: CGFloat { look.size * -494 / 2048 }
+
+    open var fontName: String {
+        guard look.design == .default || look.design == .monospaced else {
+            reportResource("UIFont.fontName: the host does not know Apple's name for the \(look.design.rawValue) design.")
+            return ""
+        }
+        return (look.design == .monospaced ? ".AppleSystemUIFontMonospaced-" : ".SFUI-") + look.weight.name + (look.isItalic ? "Italic" : "")
+    }
+    open var familyName: String {
+        guard look.design == .default || look.design == .monospaced else {
+            reportResource("UIFont.familyName: the host does not know Apple's name for the \(look.design.rawValue) design.")
+            return ""
+        }
+        return look.design == .monospaced ? ".AppleSystemUIFontMonospaced" : ".AppleSystemUIFont"
+    }
+
     open var fontDescriptor: UIFontDescriptor { UIFontDescriptor(look) }
     open func withSize(_ size: CGFloat) -> UIFont {
         var look = look

@@ -53,6 +53,8 @@ public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
     public let applicationState = State.active
     public var isIdleTimerDisabled = false
     public var applicationIconBadgeNumber = 0
+    public let supportsAlternateIcons = false
+    public let alternateIconName: String? = nil
     public let backgroundTimeRemaining = TimeInterval.greatestFiniteMagnitude
 
     /// A phone with no other apps installed: web pages and the app's settings open, other schemes don't.

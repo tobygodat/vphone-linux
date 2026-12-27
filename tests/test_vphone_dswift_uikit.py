@@ -115,6 +115,28 @@ extension UIColor { convenience init(gray: Int) { self.init(red: CGFloat(gray) /
             "1.00 0.22 0.24 0.50", "0.20 0.40 0.60 1.00", "1.00 1.00 1.00 1.00", "true", "2", "[0.25, 0.5, 1.0, 1.0]", "true"],
             helpers=helpers)
 
+    def test_values_match_apples_recordings(self):
+        """The lines come from the UIColorValues, UIColorBridge, UIFontValues and UIKitServices recordings in swiftui-reference."""
+        helpers = """
+func rgba(_ color: UIColor, dark: Bool = false) -> String {
+    var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    color.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
+    return [r, g, b, a].map { String(format: "%.3f", $0) }.joined(separator: " ")
+}
+func about(_ font: UIFont) -> String { "\\(font.fontName) \\(font.familyName) " + String(format: "%.3f %.3f %.3f", font.lineHeight, font.ascender, font.descender) }
+"""
+        self.says([
+            "rgba(.link)", "rgba(.link, dark: true)", "rgba(.separator)", "rgba(.separator, dark: true)", "rgba(.opaqueSeparator)",
+            "rgba(.quaternaryLabel, dark: true)", "rgba(.placeholderText)", "rgba(UIColor(displayP3Red: 1, green: 0.2, blue: 0.2, alpha: 1))",
+            "UIColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 0.5)", "UIColor(white: 0.3, alpha: 1)", "UIColor(Color.white).cgColor.numberOfComponents",
+            "about(.boldSystemFont(ofSize: 20))", "about(.italicSystemFont(ofSize: 14))", "about(.monospacedSystemFont(ofSize: 13, weight: .regular))",
+            "UIDevice.current.orientation.rawValue", "UIApplication.shared.supportsAlternateIcons",
+        ], ["0.000 0.478 1.000 1.000", "0.035 0.518 1.000 1.000", "0.235 0.235 0.263 0.120", "0.329 0.329 0.345 0.500", "0.906 0.906 0.910 1.000",
+            "0.922 0.922 0.961 0.157", "0.235 0.235 0.263 0.298", "1.090 -0.083 0.124 1.000",
+            "UIExtendedSRGBColorSpace 0.2 0.4 0.6 0.5", "UIExtendedGrayColorSpace 0.3 1", "4",
+            ".SFUI-Semibold .AppleSystemUIFont 23.867 19.043 -4.824", ".SFUI-RegularItalic .AppleSystemUIFont 16.707 13.330 -3.377",
+            ".AppleSystemUIFontMonospaced-Regular .AppleSystemUIFontMonospaced 15.514 12.378 -3.136", "0", "false"], helpers=helpers)
+
     def test_colors_and_fonts_reach_the_drawing(self):
         cases = {
             "Color(.systemBackground)": "white", "Color(UIColor.systemRed)": "red", "Color(uiColor: .label)": "primary",
@@ -206,6 +228,7 @@ struct Root: View {{ var body: some View {{ VStack {{
         self.fails(f"Text(UIImage(data: {gif}) == nil ? \"a\" : \"b\")", "not GIF")
         self.fails(f"Text(\"\\(UIImage(data: {swift(png(1, 1))})!.jpegData(compressionQuality: 1) == nil)\")", "can't convert a PNG picture")
         self.fails("Text(\"a\").font(Font(UIFont(name: \"Helvetica-Bold\", size: 12)!))", "can only use the system font")
+        self.fails("Text(\"\\(UIColor.red.getWhite(nil, alpha: nil))\")", "how Apple turns")
         self.run_app("import SwiftUI\nstruct Root: View { var body: some View { Text(\"\\(UIView())\") } }", [["expect", "x"]],
                      status=2, error="cannot find 'UIView' in scope")
 

@@ -42,7 +42,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
 | `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `Image(uiImage:)`. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |
-| `UIDevice.current` | An iPhone with iOS 27.2 in portrait. The battery is unknown. `identifierForVendor` is the same in every run. |
+| `UIDevice.current` | An iPhone with iOS 27.2. The battery is unknown. So is the orientation, until the app calls `beginGeneratingDeviceOrientationNotifications()`, which makes it portrait. `identifierForVendor` is the same in every run. |
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
 | `UIPasteboard.general` | Text, URLs and pictures. Empty when a run starts. |
 | Haptic generators | Recorded. |
@@ -52,10 +52,14 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 ## Differences from Apple
 
+- `UIColor(someColor)` can differ by 0.002 per channel, because the host keeps a SwiftUI `Color` in 8 bits per channel.
+- `getWhite` on a color that is not gray stops the app. Apple gives a gray, but we have not recorded which.
+- A `CGRect`, `CGSize` or `CGPoint` prints in the longer form of Foundation on Linux.
+- `UITabBar.appearance()` and the other appearance proxies do not exist, so that code does not compile.
 - `UIImage(systemName:)` never gives nil, because the host can't tell which symbols exist. Asking for its `size` stops the app.
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.
 - `UIImage(data:)` for GIF, WebP, HEIC, BMP or TIFF stops the app.
 - Notification names such as `UIApplication.didBecomeActiveNotification` exist, but the host never posts them.
 - There is no `cgImage` and nothing that draws into a picture, such as `UIGraphicsImageRenderer`. That code does not compile.
 
-Run `python3 tests/test_vphone_dswift_uikit.py -v` to check all of this.
+The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v` to check this page.

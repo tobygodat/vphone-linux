@@ -58,6 +58,18 @@ open class UIColor: NSObject, @unchecked Sendable {
         source = .fixed(.rgb(red: red, green: green, blue: blue, alpha: min(max(alpha, 0), 1)))
     }
 
+    /// Keeps the color in sRGB, as Apple does, where a strong one has channels below 0 or above 1.
+    public init(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        func linear(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        func encoded(_ value: Double) -> Double {
+            let size = abs(value)
+            return (size <= 0.0031308 ? size * 12.92 : 1.055 * pow(size, 1 / 2.4) - 0.055) * (value < 0 ? -1 : 1)
+        }
+        let (r, g, b) = (linear(red), linear(green), linear(blue))
+        source = .fixed(.rgb(red: encoded(1.2249402 * r - 0.2249402 * g), green: encoded(-0.0420570 * r + 1.0420570 * g),
+                             blue: encoded(-0.0196376 * r - 0.0786361 * g + 1.0982736 * b), alpha: min(max(alpha, 0), 1)))
+    }
+
     public init(white: CGFloat, alpha: CGFloat) { source = .fixed(.white(white, alpha: min(max(alpha, 0), 1))) }
 
     public init(hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat) {
@@ -90,7 +102,10 @@ open class UIColor: NSObject, @unchecked Sendable {
         if text.hasPrefix("#"), let number = UInt32(text.dropFirst().prefix(6), radix: 16) {
             source = .fixed(Value(number, Self.opacity(text.dropFirst(7))))
         } else {
-            let base = Self.swiftUI(String(text.prefix { $0 != "@" }))
+            var base = Self.swiftUI(String(text.prefix { $0 != "@" }))
+            if case .fixed(let gray) = base.source {
+                base = UIColor(red: gray.channels.red, green: gray.channels.green, blue: gray.channels.blue, alpha: gray.alpha)
+            }
             let alpha = Self.opacity(text.drop { $0 != "@" }.dropFirst())
             source = alpha == 1 ? base.source : base.withAlphaComponent(alpha * base.value(dark: false).alpha).source
         }
@@ -203,14 +218,22 @@ open class UIColor: NSObject, @unchecked Sendable {
         return true
     }
 
-    /// Only gray colors have a white value.
     @discardableResult
     open func getWhite(_ white: Channel?, alpha: Channel?) -> Bool {
         let (r, g, b) = current.channels
-        guard r == g, g == b else { return false }
+        if r != g || g != b { reportResource("UIColor.getWhite: the host does not know how Apple turns \(self) into gray.") }
         white?.pointee = r
         alpha?.pointee = current.alpha
         return true
+    }
+
+    open override var description: String {
+        switch source {
+        case .fixed(.rgb(let red, let green, let blue, let alpha)):
+            "UIExtendedSRGBColorSpace " + [red, green, blue, alpha].map { String(format: "%g", $0) }.joined(separator: " ")
+        case .fixed(.white(let white, let alpha)): "UIExtendedGrayColorSpace " + String(format: "%g %g", white, alpha)
+        case .system, .dynamic: super.description
+        }
     }
 
     open override func isEqual(_ object: Any?) -> Bool {
