@@ -152,6 +152,14 @@ class RealEngine(WebEngine):
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
 
+    def test_screens_of_several_views_and_tasks(self):
+        report = self.report(FIXTURE / "Screens.swift", "--checks", FIXTURE / "screens.json")
+        self.assertNotIn("lenient_steps", report)
+        trace = json.loads(next(self.work.rglob("trace.json")).read_text())
+        for frame, names in zip(trace["frames"], (["First one", "First two"], ["Sheet one", "Sheet two", "Close"], [], ["Second one", "Second two"])):
+            tops = [next(item["rect"][1] for item in frame["tree"] if item["title"] == name) for name in names]
+            self.assertEqual(tops, sorted(set(tops)), names)
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),

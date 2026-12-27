@@ -42,7 +42,6 @@ Each run that includes Studio also plays a step that is wrong on purpose. If the
 - Programs without a view run by themselves. Our Combine moves its timers only while a check waits, so `Clock.swift` keeps them moving in these programs.
 - In web traces, elements are put in the recorder's order, top to bottom and then left to right. Text that is drawn but missing from the accessibility tree is left out, because Apple's recordings come from that tree. The default host has no positions, so its elements stay in source order. In a stack whose children overlap or differ in height, that order can differ from Apple's without a real difference.
 - A case with no app at all, such as ColorValues, gets the web engine's default profile instead of iOS. Its primary, secondary, accent and dark gray colours differ for that reason only.
-- The web engine runs sibling views in an order that changes from run to run, so a case about body order can move between runs.
 - A recording that doesn't belong to its source and steps files is refused.
 
 `--keep DIR` saves every trace and printed line. `--reference DIR` uses your own copy of the recordings.

@@ -275,7 +275,9 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
                 return (Outcome(failure: failure), elapsed())
             }
             func turn(_ seconds: Double) {
-                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                // A run loop given a time limit can miss it on a busy machine and then sleep for good.
+                var main = pollfd(fd: mainQueue(), events: Int16(POLLIN), revents: 0)
+                _ = poll(&main, 1, Int32((seconds * 1000).rounded(.up)))
                 settle()
             }
             let due = CombineClock.shared.wait(before: end)
