@@ -39,6 +39,7 @@ extension String {
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
             if let (width, height) = node.stretch { try appendObject("stretch", [width, height]) }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }
+            if let look = node.look { self += try look.json() }
             if let axes = node.scrollAxes {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
