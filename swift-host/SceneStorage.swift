@@ -1,19 +1,24 @@
 /// A value kept while the app runs, shared by every view that names the same key.
-@MainActor @propertyWrapper public final class SceneStorage<Value> {
-    private let key: String
-    private let fallback: Value
+@MainActor @propertyWrapper public struct SceneStorage<Value> {
+    private let stored: Stored<Value>
 
     public init(wrappedValue: Value, _ key: String) {
-        self.key = key
-        fallback = wrappedValue
+        stored = Stored(key) {
+            SceneValues.values[key] as? Value ?? wrappedValue
+        } save: { value in
+            SceneValues.values[key] = value
+        }
     }
-    public convenience init<Wrapped>(_ key: String) where Value == Wrapped? { self.init(wrappedValue: nil, key) }
+    public init<Wrapped>(_ key: String) where Value == Wrapped? { self.init(wrappedValue: nil, key) }
 
     public var wrappedValue: Value {
-        get { SceneValues.values[key] as? Value ?? fallback }
-        set { SceneValues.values[key] = newValue }
+        get {
+            stored.read()
+            return stored.load()
+        }
+        nonmutating set { stored.save(newValue) }
     }
-    public var projectedValue: Binding<Value> { Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 }) }
+    public var projectedValue: Binding<Value> { stored.binding }
 }
 
 @MainActor private enum SceneValues { static var values: [String: Any] = [:] }

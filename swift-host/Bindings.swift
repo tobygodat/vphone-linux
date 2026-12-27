@@ -27,7 +27,7 @@ extension Binding {
 
     public subscript<Subject>(dynamicMember path: ReferenceWritableKeyPath<Value, Subject>) -> Binding<Subject> where Value: AnyObject {
         let object = wrappedValue
-        return Binding(get: { object[keyPath: path] }, set: { object[keyPath: path] = $0 })
+        return Binding(get: { object[keyPath: path] }, set: { object[keyPath: path] = $0 }, source: object, path: path, seen: nil)
     }
 }
 

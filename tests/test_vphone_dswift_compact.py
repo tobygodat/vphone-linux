@@ -58,7 +58,7 @@ class CompactPool(unittest.TestCase):
         work = self.base / self._testMethodName
         work.mkdir()
         ledger = work / "ledger"
-        env = dict(os.environ, LEDGER=str(ledger), TMPDIR=str(work), **extra)
+        env = dict(os.environ, LEDGER=str(ledger), TMPDIR=str(work), VPHONE_REBUILD="1", **extra)
         p = subprocess.Popen([*self.run_live, "2", "--timeout", "2"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              bufsize=0, env=env)
         self.addCleanup(p.stdout.close)

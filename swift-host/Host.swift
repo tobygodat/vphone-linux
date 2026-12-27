@@ -38,21 +38,10 @@ public struct WindowGroup: Scene {
     public init(@ViewBuilder content: () -> Group) { self.content = content() }
 }
 
-/// The app at the root of the tree. Its body runs once, or for each screen if the app has state of its own.
-@MainActor private final class AppRoot<Content: App>: View, StateHolder {
-    private let app: Content
-    private lazy var hasState = Mirror(reflecting: app).children.contains { $0.value is any StateProperty }
-    private var last: Group?
-
-    init(app: Content) { self.app = app }
-    var stateHolder: Any { app }
-
-    var body: Group {
-        if let last, !hasState { return last }
-        let content = app.body.content
-        last = content
-        return content
-    }
+/// The app at the root of the tree, so that it can have state of its own.
+private struct AppRoot<Content: App>: View {
+    let app: Content
+    var body: Group { app.body.content }
 }
 
 struct Frame {
@@ -350,6 +339,11 @@ extension Node {
                         tap()
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
+                        // Leaving the field writes its text once more, as on Apple. A focused field is not left.
+                        if control.focus == nil {
+                            tree = root.nodes
+                            enter(step[2])
+                        }
                     } else {
                         trace.failure = "\(target) does not support \(op)"
                         break
