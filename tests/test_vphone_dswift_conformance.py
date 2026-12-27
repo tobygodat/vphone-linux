@@ -1,0 +1,191 @@
+"""Check that swift-host/conformance/run can't count a wrong, crashed or unfinished case as a match."""
+
+import hashlib
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RUN = ROOT / "swift-host/conformance/run"
+runner = runpy.run_path(str(RUN))
+try:
+    reference, offline = runner["fetch"](), None
+except ValueError as error:
+    reference, offline = None, str(error)
+FAULTY = """
+import SwiftUI
+
+struct Faulty: View {
+    @State private var count = 0
+    var body: some View {
+        VStack {
+            Text("Count \\(count)")
+            Button("Add") { count += 1 }
+            Button("Trap") { print("before the trap"); fatalError("trap") }
+            Button("Hang") { while count >= 0 { count = 1 } }
+        }
+    }
+}
+"""
+
+
+def node(kind, label, frame=(0, 0, 10, 10), value="", enabled=True):
+    return {"kind": kind, "label": label, "value": value, "enabled": enabled, "frame": list(frame)}
+
+
+def leaf(kind, title, rect=(0, 0, 10, 10), **more):
+    return {"kind": kind, "title": title, "rect": list(rect), **more}
+
+
+def recording(*steps, printed=()):
+    return {"window": [402, 874], "steps": [
+        {"step": i, "printed": list(printed) if i == 0 else [], "nodes": nodes} for i, nodes in enumerate(steps)]}
+
+
+@unittest.skipIf(offline, f"needs the pinned recordings: {offline}")
+class Verdicts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.compare, _ = runner["modules"](reference)
+
+    def judge(self, apple, *screens, printed="", status="ok", error=None, **trace):
+        frames = [{"step": i, "tree": tree} for i, tree in enumerate(screens)]
+        (self.work / "trace.json").write_text(json.dumps({"completed": len(screens) - 1, "frames": frames, **trace}))
+        (self.work / "printed.txt").write_text(printed)
+        return runner["judge"]({"status": status, "error": error, "seconds": 1}, self.work, apple, self.compare)
+
+    def test_first_difference_of_screens_and_printed_lines(self):
+        apple = recording([node("text", "1")], [node("text", "2")], printed=["body"])
+        self.assertEqual(self.judge(apple, [leaf("text", "1")], [leaf("text", "2")], printed="body\n")["status"], "match")
+        result = self.judge(apple, [leaf("text", "1")], [leaf("text", "3")], printed="other\n")
+        self.assertEqual(result["status"], "differs")
+        self.assertEqual({k: result["difference"][k] for k in ("step", "part", "item", "ours", "apple")},
+                         {"step": 0, "part": "printed", "item": 1, "ours": "'other'", "apple": "'body'"})
+        self.assertEqual((result["also"][0]["step"], result["also"][0]["part"]), (1, "screen"))
+
+    def test_crash_timeout_and_unfinished_steps_never_match(self):
+        apple = recording([node("text", "1")], [node("text", "1")])
+        same = [leaf("text", "1")]
+        self.assertEqual(self.judge(apple, same, same, status="crashed", error="Exit -4")["status"], "crashed")
+        self.assertEqual(self.judge(apple, same, same, status="timed out")["status"], "timed out")
+        result = self.judge(apple, same, completed=0, failure="no control")
+        self.assertEqual((result["status"], result["difference"]["part"]), ("differs", "stopped"))
+        (self.work / "trace.json").unlink()
+        result = runner["judge"]({"status": "ok", "seconds": 1}, self.work, apple, self.compare)
+        self.assertEqual(result["status"], "crashed")
+
+    def test_agreement_on_a_few_labels_is_not_a_match(self):
+        apple = recording([node("text", "a"), node("element", "b"), node("element", "c")])
+        self.assertEqual(self.judge(apple, [leaf("text", "a")])["status"], "not comparable")
+        self.assertEqual(self.judge(apple, [leaf("text", "z")])["status"], "differs")
+
+    def test_navigation_titles_and_drawn_text(self):
+        apple = recording([node("title", "Home"), node("text", "body")])
+        bar = {"kind": "row", "children": [leaf("text", "Home"), {"kind": "spacer"}]}
+        self.assertEqual(self.judge(apple, [{"kind": "column", "navigationBar": "large", "children": [bar, leaf("text", "body")]}])
+                         ["status"], "match")
+        self.assertEqual(self.judge(apple, [{"kind": "column", "children": [bar, leaf("text", "body")]}])["status"], "differs")
+        only_drawn = self.judge(apple, [leaf("text", "body", role="drawn")], drawn=True)
+        self.assertEqual(only_drawn["status"], "differs")
+
+    def test_frames_are_scored_apart_and_within_one_point(self):
+        apple = recording([node("text", "a", (10, 20, 30, 40)), node("text", "b", (10, 80, 30, 40)), node("text", "c", (0, 160, 5, 5))])
+        result = self.judge(apple, [leaf("text", "c", (0, 160, 9, 5)), leaf("text", "b", (13, 80, 30, 40)),
+                                    leaf("text", "a", (11, 19, 30, 41))], drawn=True)
+        self.assertEqual((result["status"], result["frames"]), ("match", {"frame": 1, "size": 2, "of": 3}))
+        self.assertIsNone(self.judge(apple, [leaf("text", n) for n in "abc"])["frames"])
+
+    def test_missing_names_come_from_the_compiler(self):
+        errors = ("a.swift:3:4: error: type 'Color' has no member 'gray'\na.swift:5:1: error: cannot find type 'Wide' in scope\n"
+                  "a.swift:9:1: error: type 'Color' has no member 'gray'\n")
+        result = self.judge(recording([]), status="build", error=errors)
+        self.assertEqual((result["status"], result["missing"]), ("does not compile", ["gray", "Wide"]))
+        self.assertEqual(result["error"], "type 'Color' has no member 'gray'")
+
+    def test_an_engine_that_accepts_the_wrong_step_is_refused(self):
+        folder = self.work / "Studio.wrong"
+        folder.mkdir()
+        played = {"Studio.wrong": {"status": "ok"}}
+        for trace, trusted in (({"completed": 3, "failure": 'expect "3 prints"; visible: []'}, True), ({"completed": 4}, False)):
+            (folder / "trace.json").write_text(json.dumps(trace))
+            if trusted:
+                self.assertEqual(runner["check_wrong_step"](played, self.work), "rejected at step 4")
+            else:
+                self.assertRaisesRegex(ValueError, "wrong step", runner["check_wrong_step"], played, self.work)
+
+
+@unittest.skipIf(offline, f"needs the pinned recordings: {offline}")
+@unittest.skipUnless(shutil.which("swiftc"), "needs swiftc on PATH")
+class Command(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.copy = self.work / "reference"
+        shutil.copytree(reference, self.copy, ignore=shutil.ignore_patterns(".git"))
+
+    def run_tool(self, *arguments, status):
+        done = subprocess.run([sys.executable, RUN, *map(str, arguments)], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+        return done.stdout, done.stderr
+
+    def test_right_and_wrong_expectations(self):
+        text, _ = self.run_tool("Studio", "--json", status=0)
+        before = self.work / "before.json"
+        before.write_text(text)
+        self.assertEqual(json.loads(text)["totals"]["match"], 2)
+        self.assertEqual(json.loads(text)["wrong step"], "rejected at step 4")
+        path = self.copy / "recordings/Studio.add.json"
+        path.write_text(path.read_text().replace('"2 prints"', '"3 prints"'))
+        text, _ = self.run_tool("Studio", "--reference", self.copy, status=1)
+        self.assertRegex(text, r"Studio\.add +differs +step 3 .*Linux '2 prints', Apple '3 prints'")
+        changed = json.loads(before.read_text())
+        changed["results"]["Studio.fresh"] = {"status": "crashed", "error": "Exit 1"}
+        before.write_text(json.dumps(changed))
+        text, _ = self.run_tool("Studio", "--compare", before, status=0)
+        self.assertIn("Studio.fresh: crashed -> match", text)
+        after = json.loads(json.dumps(changed))
+        after["results"]["Studio.add"] = {"status": "crashed", "error": "Exit 1"}
+        self.assertTrue(runner["changes"](changed, after))
+
+    @unittest.skipUnless(os.environ.get("VPHONE_TEST_WEB_ENGINE") == "1", "set VPHONE_TEST_WEB_ENGINE=1 (needs Docker)")
+    def test_web_engine_scores_frames_in_the_recorded_window(self):
+        text, _ = self.run_tool("StackFlex", "StateID", "Studio", "--engine", "web", "--json", status=1)
+        summary = json.loads(text)
+        self.assertEqual({name: result["status"] for name, result in summary["results"].items()},
+                         {"StackFlex.main": "not comparable", "StateID.main": "match", "Studio.add": "match", "Studio.fresh": "match"})
+        self.assertEqual(summary["results"]["StackFlex.main"]["frames"], {"frame": 17, "size": 17, "of": 17})
+        self.assertEqual(summary["wrong step"], "rejected at step 4")
+
+    def test_a_case_that_traps_or_hangs(self):
+        steps = {"trap": [["tap", "Trap"]], "hang": [["tap", "Hang"]], "add": [["tap", "Add"]]}
+        (self.copy / "cases/Faulty.swift").write_text(FAULTY)
+        (self.copy / "cases/Faulty.json").write_text(json.dumps(steps))
+        digests = {key: hashlib.sha256((self.copy / "cases" / f"Faulty.{suffix}").read_bytes()).hexdigest()
+                   for key, suffix in (("sourceSha256", "swift"), ("stepsSha256", "json"))}
+        for name in steps:
+            screens = [[node("text", f"Count {n}"), *(node("button", b) for b in ("Add", "Trap", "Hang"))] for n in (0, int(name == "add"))]
+            (self.copy / f"recordings/Faulty.{name}.json").write_text(json.dumps(
+                {**recording(*screens), "case": "Faulty", "scenario": name, "swiftMode": 6, **digests}))
+        text, _ = self.run_tool("Faulty", "--reference", self.copy, "--timeout", 3, "--json", status=1)
+        self.assertEqual({name: r["status"] for name, r in json.loads(text)["results"].items()},
+                         {"Faulty.add": "match", "Faulty.hang": "timed out", "Faulty.trap": "crashed"})
+
+    def test_a_recording_of_another_source_is_refused(self):
+        with (self.copy / "cases/Studio.swift").open("a") as file:
+            file.write("\n")
+        _, errors = self.run_tool("Studio", "--reference", self.copy, status=2)
+        self.assertIn("another version of Studio.swift", errors)
+        self.run_tool("NoSuchCase", status=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

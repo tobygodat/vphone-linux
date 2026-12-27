@@ -11,6 +11,7 @@ private struct Leaf {
     enum Source { case semantics, segment, paint }
 
     var kind: String
+    var role: String?
     var title: String
     var value: String?
     var identifier: String?
@@ -25,6 +26,7 @@ private struct Leaf {
 
     var json: [String: Any] {
         var fields: [String: Any] = ["kind": kind, "title": title]
+        if let role = source == .paint ? "drawn" : role { fields["role"] = role }
         if let value { fields["value"] = value }
         if let identifier { fields["identifier"] = identifier }
         if isControl { fields["disabled"] = disabled }
@@ -40,14 +42,22 @@ private struct Outcome {
     var lenient: String?
 }
 
+/// Width x height, then the safe area's top and bottom, to compare with a recorded device.
+private let device: (size: CGSize, top: Double, bottom: Double) = {
+    let parts = (ProcessInfo.processInfo.environment["VPHONE_WINDOW"] ?? "390x844,0,0")
+        .split { "x,".contains($0) }.compactMap { Double($0) }
+    return (CGSize(width: parts[0], height: parts[1]), parts[2], parts[3])
+}()
+
 @MainActor private final class Screen {
     let runtime: any HostedScene
-    let size = CGSize(width: 390, height: 844)
+    let size: CGSize
     var clock = 0.0
     var leaves: [Leaf] = []
 
     init(_ runtime: any HostedScene) {
         self.runtime = runtime
+        size = device.size
         settle()
     }
 
@@ -103,8 +113,8 @@ private struct Outcome {
         let id = node.identifier, runtime = runtime
         let activate = { runtime.activate(semanticsIdentifier: id) }
         var leaf = Leaf(
-            kind: "text", title: node.label, value: node.value, identifier: node.accessibilityIdentifier,
-            disabled: !node.isEnabled, frame: node.frame
+            kind: "text", role: node.role == .text ? nil : node.role.rawValue, title: node.label, value: node.value,
+            identifier: node.accessibilityIdentifier, disabled: !node.isEnabled, frame: node.frame
         )
         switch node.role {
         case .button, .link:
@@ -327,6 +337,7 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
     MainActor.assumeIsolated {
         prepare(UIKitScene.shared)
         _vphoneHook = { runtime in
+            runtime.safeAreaInsets = EdgeInsets(top: device.top, leading: 0, bottom: device.bottom, trailing: 0)
             runtime.hostPlatformProfile = .iOS
             runtime.assetCatalog = assets()
             drive(runtime)
