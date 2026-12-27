@@ -18,8 +18,41 @@ PATCHES = {
         (r"RetrieveLivePhotoResult\?", "Never?"),
         (r"([pP]rogress = )\.init\(\)", r"\1.init(totalUnitCount: 0)"),
     ],
+    # Lottie 3. The engine makes layers with init(), and its layer paths are SwiftUI's.
+    "Lottie": [
+        (r"var currentFrame: CGFloat \{ get \{ _genValue.*",
+         'var currentFrame: CGFloat = 0 { didSet { _vphoneChanged("currentFrame", from: oldValue, to: currentFrame) } }'),
+        (r"\bpresentation\(\)\?\.currentFrame", '_vphonePresented("currentFrame")'),
+        (r"(?s)\A(.*\bclass \w+: (?:CALayer|ShapeContainerLayer|CompositionLayer)\b.*)", lambda file: layers(file[1])),
+        (r"\bHUGE\b", ".infinity"),
+        (r"inContext\.path != nil && inContext\.path!\.isEmpty == false", "!inContext.isPathEmpty"),
+        (r"shapeLayer\.path = renderer\.outputPath", r"\g<0>?.path"),
+        (r"maskLayer\.path = path\b", r"\g<0>.path"),
+        (r"solidShape\.path = CGPath\(.*", r"\g<0>.path"),
+        (r"\binContext\.clip\(\)", "let clipBox = inContext.boundingBoxOfPath; inContext.clip()"),
+        (r"(?s)guard let maskGradient = (CGGradient\(.*?\)),\s*let maskContext.*?(if type == .linear \{.*?\n      \}).*?\n    \}\n",
+         lambda mask: f"""if let maskGradient = {mask[1].replace("alphaColors", "alphaColors.map { CGColor(gray: 1, alpha: $0.components![0]) }")} {{
+        inContext._vphoneClip(in: clipBox) {{ maskContext in
+          {mask[2]}
+        }}
+      }}
+    }}
+"""),
+    ],
     "WebView": [(r"[ \t]*subscriber\(for: \\\.serverTrust\),\n", "")],
 }
+
+
+def layers(text):
+    """Give each layer class the init() that the engine's CALayer requires."""
+    text = text.replace("override init() {", "required init() {")
+    pieces = re.split(r"(?m)^(?=(?:\w+ )*class )", text)
+    return "".join(
+        re.sub(r"(?m)^  required init\?\(coder", '  required init() { fatalError("vphone: this layer needs its content") }\n\n\\g<0>', piece, count=1)
+        if re.match(r"(?:\w+ )*class \w+: (?:CALayer|ShapeContainerLayer|CompositionLayer)\b", piece) and "required init()" not in piece else piece
+        for piece in pieces)
+
+
 # Files for APIs that swiftui-web lacks. An app that calls them gets a compile error.
 LEFT_OUT = {"PHLivePhotoView+Kingfisher.swift"}
 NATIVE = (".c", ".cc", ".cpp", ".m", ".mm", ".S")
@@ -108,7 +141,7 @@ class Builder:
         if resources := target.get("resources"):
             result.bundles.append((root, [item["path"] for item in resources], f"{manifest['name']}_{name}.bundle"))
         contents = [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in swift + native]
-        result.identity = digest([list(key), target, result.identity, contents, self.flags, PATCHES, Path(source.__file__).read_text()])
+        result.identity = digest([list(key), target, result.identity, contents, self.flags, Path(__file__).read_text(), Path(source.__file__).read_text()])
         out = self.cache / result.identity
         if swift:
             self.swift(out, root, swift, target, manifest, result)

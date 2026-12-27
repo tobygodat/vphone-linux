@@ -176,6 +176,7 @@ class SwiftEdits(unittest.TestCase):
         self.addCleanup(server.wait, 10)
         self.addCleanup(server.terminate)
         origin = server.stdout.readline().strip().rstrip("/")
+        self.assertTrue(self.log.exists(), "The first page would wait for the first build.")
 
         def request(method, path, status, **options):
             connection = http.client.HTTPConnection(origin.removeprefix("http://"), timeout=30)

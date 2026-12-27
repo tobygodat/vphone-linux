@@ -246,15 +246,17 @@ struct Root: View {
                 "Stamp", "seal", "#bcebcf"
             )
             panel, = frame["tree"]
-            self.assertEqual((panel["maxWidth"], panel["maxHeight"]), ("infinity", 96))
+            self.assertEqual(panel["steps"], [["border", "blue", 2], ["limits", None, None, "infinity", None, None, 96, ["center", "center"]]])
             control = panel["children"][0]
             self.assertEqual((control["kind"], control["title"], control["value"]), ("button", title, symbol))
             svg = ET.parse(path / f'{frame["step"]:03d}.svg')
-            self.assertEqual([t.text for t in svg.findall(".//{*}tspan")], [title, symbol])
+            self.assertEqual([t.text for t in svg.findall(".//{*}tspan")], [title])
+            self.assertEqual([t.text for t in svg.findall('.//{*}text[@fill="none"]')], [symbol])
+            self.assertIsNotNone(svg.find(".//{*}g[@stroke-linecap]//{*}path"))
             self.assertIsNotNone(svg.find(f'.//{{*}}rect[@fill="{fill}"][@rx="9"]'))
             self.assertIsNotNone(svg.find('.//{*}rect[@stroke="#075fc1"][@stroke-width="2"]'))
         with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
             render = runpy.run_path(str(ROOT / "swift-host/render.py"))["render"]
-        phone = ET.fromstring(render(frames[0]["tree"], phone=True))
+            phone = ET.fromstring(render(frames[0]["tree"], phone=True))
         border = phone.find('.//{*}rect[@stroke-width="2"]')
         self.assertEqual(float(border.get("height")) + 2, 96)
