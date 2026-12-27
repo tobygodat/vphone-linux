@@ -8,7 +8,7 @@
 ssize_t __real_getline(char **line, size_t *capacity, FILE *file);
 
 ssize_t __wrap_getline(char **line, size_t *capacity, FILE *file) {
-    static const char reload[] = "[\"reload\",\"", redraw[] = "[\"absent\",\"\\u0000\"]\n";
+    static const char reload[] = "[\"reload\",\"", redraw[] = "[\"redraw\"]\n";
     ssize_t size = __real_getline(line, capacity, file);
     if (size < (ssize_t)sizeof redraw || strncmp(*line, reload, sizeof reload - 1)) return size;
     char *path = *line + sizeof reload - 1, *end = strchr(path, '"');

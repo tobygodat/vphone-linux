@@ -186,7 +186,7 @@ class Live:
                         raise
                     raise Rebuild("The running app could not load this edit.") from None
                 if "failed" in result:
-                    raise Rebuild("The app failed to draw this edit.")
+                    raise Rebuild(f"The app failed to draw this edit. {result['error'].split(': ', 1)[1]}")
                 self.hot.loaded(library)
                 return dict(result, patched=True)
             except Rebuild as reason:

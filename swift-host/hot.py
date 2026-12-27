@@ -295,7 +295,7 @@ def explore(args, runner, build, refresh, emit, append, max_bytes):
                     except (OSError, ValueError):
                         raise Rebuild("The running app could not load this edit.") from None
                     if not reply["ok"]:
-                        raise Rebuild("The app failed to draw this edit.")
+                        raise Rebuild(f"The app failed to draw this edit. {reply['error']}")
                 else:
                     reply = {"ok": True, "step": len(steps)}
                 hot.loaded(library)

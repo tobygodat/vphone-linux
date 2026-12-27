@@ -146,6 +146,46 @@ struct Row: View {
     var body: some View { Button("\\(name) \\(taps)") { taps += 1 } }
 }
 '''
+REDRAWS = '''import SwiftUI
+
+@main struct Redraws: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Item: Equatable {
+    let id: Int
+    var name: String
+    static func == (a: Item, b: Item) -> Bool { a.id == b.id }
+}
+
+final class Model: ObservableObject { @Published var taps = 0 }
+
+struct Screen: View {
+    private var item: Item { Item(id: 1, name: "Tea") }
+    var body: some View {
+        Text("Title")
+        Fixed()
+        Named(item: item)
+        MADE
+    }
+}
+
+struct Fixed: View {
+    @State private var taps = 0
+    var body: some View {
+        Text("Fixed text")
+        Button("Fixed \\(taps)") { taps += 1 }
+    }
+}
+
+struct Named: View {
+    let item: Item
+    var body: some View { Text(item.name) }
+}
+
+struct Holder: View {
+    @ObservedObject var model: Model
+    var body: some View { Button("Model \\(model.taps)") { model.taps += 1 } }
+}
+'''
 # Each edit changes which child views exist without touching the condition. A patch would reset what the user tapped.
 DECIDERS = {
     "condition": ("Bool { count < limit }", "Bool { count > limit }", "Screen.isShort"),
@@ -328,6 +368,33 @@ class HotTests(unittest.TestCase):
         reply = self.send(process, "reload")
         self.assertEqual(reply["reload"], "patched", reply)
         self.assertEqual([item["title"].replace("Total", "Count") for item in reply["items"]], [item["title"] for item in before["items"]])
+        self.finish(process)
+
+    def test_views_with_unchanged_inputs_show_the_new_code(self):
+        app = self.work / "Redraws.swift"
+        app.write_text(base := REDRAWS.replace("MADE", ""))
+        process, _ = self.start([app], "--hot")
+        self.send(process, "tap", "Fixed 0")
+        for old, new in [('"Fixed text"', '"New text"'), ('name: "Tea"', 'name: "Water"'), ('name: "Water"', 'name: "Milk"')]:
+            app.write_text(base := base.replace(old, new))
+            reply = self.send(process, "reload")
+            self.assertEqual(reply["reload"], "patched", reply)
+        titles = ["Title", "New text", "Fixed 1", "Milk"]
+        self.assertEqual([item["title"] for item in reply["items"]], titles)
+        self.assertEqual([item["title"] for item in self.send(process, "tap", "Fixed 1")["items"]],
+                         ["Title", "New text", "Fixed 2", "Milk"])
+        self.finish(process)
+
+    def test_a_model_made_by_a_parent_is_not_lost_silently(self):
+        app = self.work / "Redraws.swift"
+        app.write_text(base := REDRAWS.replace("MADE", "Holder(model: Model())"))
+        process, _ = self.start([app], "--hot")
+        reply = self.send(process, "tap", "Model 0")
+        self.assertIn("Model 1", [item["title"] for item in reply["items"]])
+        app.write_text(base.replace('"Title"', '"New title"'))
+        reply = self.send(process, "reload")
+        self.assertEqual(reply["reload"], "restarted", reply)
+        self.assertIn("Holder got a new model object", reply["reason"])
         self.finish(process)
 
     def test_unsafe_edits_rebuild_with_a_reason(self):

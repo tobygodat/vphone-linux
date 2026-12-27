@@ -211,7 +211,7 @@ private final class ViewRecord<V: View>: Record {
 
     /// Takes the view that the parent built this time. The last one stays if the parent passed the same values.
     func take(_ new: V, in tree: ViewTree) {
-        guard !Inputs.isSame(view, new) else { return }
+        if tree.isRedrawing { Inputs.checkObjects(of: view, new) } else if Inputs.isSame(view, new) { return }
         view = new
         attach(in: tree)
         bodyChanged = true
@@ -252,6 +252,8 @@ private final class ViewRecord<V: View>: Record {
     }
     /// Runs every body in each build, for checking that skipping views shows the same screens.
     var rebuildsAll = getenv("VPHONE_REBUILD") != nil
+    /// Set while the screen is built for the first time after `--hot` loaded new code. See Redraw.swift.
+    var isRedrawing = false
 
     init(_ root: any View) {
         func record<V: View>(_ view: V) -> Record { ViewRecord(view, key: [], depth: 0, parent: nil, in: self) }
