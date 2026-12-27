@@ -87,8 +87,8 @@ class SwiftLayout(unittest.TestCase):
             near = [box for name, box in ours if name == label]
             self.assertTrue(near, label)
             box = min(near, key=lambda box: sum(abs(a - b) for a, b in zip(box, apple)))
-            # Text widths are estimates, which also move centered text and size what is behind a text.
-            wide = 6 if f'Text("{label}")' in source else rough
+            # Text widths are close, and also move centered text and size what is behind a text.
+            wide = 1.5 if f'Text("{label}")' in source else rough
             for value, other, allowed in zip(box, apple, (wide, 0.7, wide, 0.7)):
                 self.assertAlmostEqual(value, other, delta=allowed, msg=f"{label}: {box} on Apple {apple}")
 
@@ -103,15 +103,15 @@ class SwiftLayout(unittest.TestCase):
         self.compare("ZStackLayout")
 
     def test_backgrounds_match_apple(self):
-        self.compare("BackgroundLayers", rough=5)
+        self.compare("BackgroundLayers", rough=1)
 
     def test_scroll_views_match_apple(self):
-        self.compare("ScrollLayout", rough=4)
+        self.compare("ScrollLayout", rough=1)
 
     def test_views_appear_in_apples_order(self):
         """The first appearances match Apple's order. After Back the same views appear, in the host's own order."""
         printed = json.loads((CASES / "apple.json").read_text())["AppearOrder printed"]
-        self.compare("AppearOrder", rough=4, steps=[command for command, _ in printed[1:]])
+        self.compare("AppearOrder", rough=1, steps=[command for command, _ in printed[1:]])
         lines = (self.work / "out/swift-host/0001/app.log").read_text().splitlines()
         lines = [line for line in lines if not line.startswith("body")]
         order = [line for _, group in printed for line in group]
