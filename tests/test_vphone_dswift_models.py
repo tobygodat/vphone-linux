@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -79,8 +80,7 @@ class SwiftModels(unittest.TestCase):
         cls.base = Path(temp.name)
 
     def run_app(self, source, cases):
-        work = self.base / self._testMethodName
-        work.mkdir()
+        work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "Root.swift").write_text("import SwiftUI\n" + source)
         (work / "cases.json").write_text(json.dumps(cases))
         proc = subprocess.run(
@@ -109,6 +109,21 @@ class SwiftModels(unittest.TestCase):
                 ["expect", "West #3 1 posts, 1 notices"], ["expect", "Created 3"],
             ],
         })
+        self.run_app(r"""
+class Route: ObservableObject {
+    @Published var destination = "Pier"
+    func divert() { destination = "Station" }
+}
+struct Root {
+    @StateObject var route = Route()
+}
+extension Root: View {
+    var body: some View {
+        Text(route.destination)
+        Button("Divert", action: route.divert)
+    }
+}
+""", {"extension": [["expect", "Pier"], ["tap", "Divert"], ["expect", "Station"]]})
 
     def test_removal_releases_action_captures_and_restarts_model(self):
         self.run_app(LEDGERS, {"lifetime": [
@@ -150,3 +165,7 @@ struct Root: View {
             self.assertEqual([t.text for t in svg.findall(".//{*}tspan")], [title, symbol])
             self.assertIsNotNone(svg.find(f'.//{{*}}rect[@fill="{fill}"][@rx="9"]'))
             self.assertIsNotNone(svg.find('.//{*}rect[@stroke="#075fc1"][@stroke-width="2"]'))
+        render = runpy.run_path(str(ROOT / "swift-host/render.py"))["render"]
+        phone = ET.fromstring(render(frames[0]["tree"], phone=True))
+        border = phone.find('.//{*}rect[@stroke-width="2"]')
+        self.assertEqual(float(border.get("height")) + 2, 96)
