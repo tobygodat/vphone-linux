@@ -31,8 +31,6 @@ public struct TextEditor: View, Primitive {
     }
 }
 
-enum FieldForm: String { case secure, editor, tall }
-
 extension TextField {
     public init(text: Binding<String>, prompt: Text?, label: () -> Text) {
         self.init(label().title, text: text, prompt: prompt)

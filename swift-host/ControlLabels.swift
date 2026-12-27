@@ -108,3 +108,10 @@ extension Group {
         }
     }
 }
+
+enum FieldForm: String { case secure, editor, tall }
+
+final class OpenMenu {
+    let close: @MainActor () -> Void
+    init(close: @escaping @MainActor () -> Void) { self.close = close }
+}

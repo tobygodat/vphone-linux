@@ -72,8 +72,3 @@ public struct Menu: View {
         }
     }
 }
-
-final class OpenMenu {
-    let close: @MainActor () -> Void
-    init(close: @escaping @MainActor () -> Void) { self.close = close }
-}
