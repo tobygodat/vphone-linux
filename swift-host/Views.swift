@@ -699,7 +699,7 @@ private extension ViewTree {
             let nodes = render(content, at: .screen(depth))
             let links = reports.removeLinks(since: start)
             var items = reports.removeBars(since: start)
-            if depth == 0, let bar = environment.searchBar { items.append(BarItem(placement: .search, nodes: bar.nodes)) }
+            if depth == 0, let bar = environment.searchBar { items.append(bar.item) }
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
@@ -733,6 +733,18 @@ private extension ViewTree {
     func navigationColumn(
         for nodes: [Node], _ items: [BarItem], selections: Binding<[[Identity]]>, inherited: NavigationBarItem.TitleDisplayMode
     ) -> Node {
+        let low = Node.bar(items, [.lowSearch])
+        if !low.isEmpty {
+            let isOpen = low.contains { $0.children?.count == 2 }
+            let others = items.filter { $0.placement != .lowSearch }
+            if !Node.bar(others, [.bottom]).isEmpty {
+                Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
+            }
+            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, selections: selections, inherited: inherited)]
+            var column = Node(kind: "column", children: above + [Node(kind: "row", children: low)])
+            (column.isDocked, column.ordered) = (true, true)
+            return column
+        }
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
         func readTitles(_ nodes: [Node]) {

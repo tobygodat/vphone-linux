@@ -118,6 +118,6 @@ final class OpenMenu {
 
 /// A search field for the navigation stack inside the view that has it.
 final class SearchBar {
-    let nodes: [Node]
-    init(nodes: [Node]) { self.nodes = nodes }
+    let item: BarItem
+    init(item: BarItem) { self.item = item }
 }

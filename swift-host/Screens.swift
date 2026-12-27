@@ -65,7 +65,7 @@ public struct ButtonRole: Equatable, Sendable {
 
 /// Where an item goes in the bars of a navigation screen.
 public struct ToolbarItemPlacement: Equatable, Sendable {
-    enum Slot: String { case leading, title, trailing, bottom, keyboard, search }
+    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch }
     let slot: Slot
     let name: String
 
@@ -81,6 +81,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let cancellationAction = Self(slot: .leading, name: "cancellationAction")
     public static let destructiveAction = Self(slot: .trailing, name: "destructiveAction")
     static let search = Self(slot: .search, name: "search")
+    static let lowSearch = Self(slot: .lowSearch, name: "lowSearch")
     public static let bottomBar = Self(slot: .bottom, name: "bottomBar")
     public static let status = Self(slot: .bottom, name: "status")
     /// On show while a field has the focus.
