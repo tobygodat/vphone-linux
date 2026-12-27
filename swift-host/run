@@ -178,6 +178,22 @@ def toolchain(compiler, clang):
     return identity
 
 
+@contextmanager
+def shared_library(library):
+    """Where to compile a host. With VPHONE_HOST_STORE, separate caches link to one copy, and only one build makes it."""
+    store = os.getenv("VPHONE_HOST_STORE")
+    if not store:
+        yield library
+        return
+    made = Path(store).resolve() / library.name
+    made.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with made.with_name(f"{made.name}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield made
+    library.unlink(missing_ok=True)
+    library.symlink_to(made)
+
+
 def build(args, *, eventual=False, portable=False, flow=False):
     import hashlib
 
@@ -260,6 +276,34 @@ def build(args, *, eventual=False, portable=False, flow=False):
         config = [host, args.view, app_flags, *support.identity()]
         return cache / host, cache / key(files, config, version), files, stamps
 
+    def compile_host(staging):
+        interface = staging / "include" / "SwiftUI.swiftmodule"
+        interface.parent.mkdir(parents=True)
+        for source in native:
+            compile_source([clang, "-O2", "-c", source, "-o", staging / source.with_suffix(".o").name])
+        compile_source(flags + host_flags + [
+            "-wmo", "-module-name", "Combine", "-emit-object", "-o", staging / "Combine.o",
+            "-emit-module", "-emit-module-path", interface.with_name("Combine.swiftmodule"), *combine,
+        ])
+        if names:
+            source = staging / f"{names}.swift"
+            source.write_text("".join(f"@_exported import {name}\n" for name in MODEL_NAMES))
+            compile_source(flags + [
+                "-I", interface.parent, "-module-name", names,
+                "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
+            ])
+        emit = [
+            "-I", interface.parent, "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
+            "-working-directory", staging, *module,
+        ]
+        compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
+        if not interface.is_file():
+            compile_source(flags + host_flags + ["-wmo"] + emit)
+        if not interface.is_file():
+            raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
+        if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
+            compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
+
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         initial = entries()
@@ -271,36 +315,15 @@ def build(args, *, eventual=False, portable=False, flow=False):
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
             if not library.exists():
-                staging = tmp / "module"
-                interface = staging / "include" / "SwiftUI.swiftmodule"
-                interface.parent.mkdir(parents=True)
-                for source in native:
-                    compile_source([clang, "-O2", "-c", source, "-o", staging / source.with_suffix(".o").name])
-                compile_source(flags + host_flags + [
-                    "-wmo", "-module-name", "Combine", "-emit-object", "-o", staging / "Combine.o",
-                    "-emit-module", "-emit-module-path", interface.with_name("Combine.swiftmodule"), *combine,
-                ])
-                if names:
-                    source = staging / f"{names}.swift"
-                    source.write_text("".join(f"@_exported import {name}\n" for name in MODEL_NAMES))
-                    compile_source(flags + [
-                        "-I", interface.parent, "-module-name", names,
-                        "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
-                    ])
-                emit = [
-                    "-I", interface.parent, "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
-                    "-working-directory", staging, *module,
-                ]
-                compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
-                if not interface.is_file():
-                    compile_source(flags + host_flags + ["-wmo"] + emit)
-                if not interface.is_file():
-                    raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
-                if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
-                    compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
-                if initial != entries():
-                    raise ValueError("Host changed during compilation; rerun")
-                staging.rename(library)
+                with shared_library(library) as made:
+                    if not made.exists():
+                        compile_host(tmp / "module")
+                        if initial != entries():
+                            raise ValueError("Host changed during compilation; rerun")
+                        part = made.with_name(f"{made.name}.part")
+                        shutil.rmtree(part, ignore_errors=True)
+                        shutil.move(tmp / "module", part)
+                        part.rename(made)
             inputs = sources.copy()
             generated = []
             if args.view:
