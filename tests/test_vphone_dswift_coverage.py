@@ -165,6 +165,22 @@ class Measured(unittest.TestCase):
             again.write_text(result.stdout)
             return json.loads(result.stdout), again.read_text()
 
+    def test_presenting_probes_open_read_and_close_the_screen(self):
+        data = json.loads((COVERAGE / "usage.json").read_text())
+        spread = Counter(data["forms"][i] for p in data["projects"] for i, _ in p["uses"])
+        openers = [form for form in data["forms"] if probes.unit(form) in probes.OPENERS]
+        self.assertGreaterEqual(len(openers), 40)
+        for form in openers:
+            with self.subTest(form):
+                view, steps = probes.opened(form, spread)
+                self.assertNotIn("hole()", view)
+                seen = next(step[1] for step in steps if step[0] == "expect")
+                self.assertIn(f'"{seen}"', view)
+                self.assertIn(["absent", "b"], steps[steps.index(["expect", seen]):])
+                if ".constant(" not in form:
+                    self.assertEqual(steps[:3], [["absent", seen], ["tap", "b"], ["expect", seen]])
+                    self.assertEqual(steps[4:6], [["tap", "close"], ["absent", seen]])
+
     def test_only_a_changed_drawing_counts_as_an_effect(self):
         text, fill = {"kind": "text", "title": "a"}, {"kind": "fill", "foreground": "red"}
         with patch.object(sys, "path", [str(COVERAGE), *sys.path]):
@@ -194,6 +210,15 @@ class Measured(unittest.TestCase):
             after, _ = self.measure(host)
         self.assertEqual(after["status"][".blendMode(_:)"], ["partial", "compiles with no effect"])
         self.assertNotIn(".blendMode", [row["api"] for row in after["ranking"]])
+
+    def test_probes_use_the_app_around_them(self):
+        """Tool bars need a navigation stack, named colors and images an asset catalog."""
+        self.FORMS = ["Text(_:)", ".toolbar {}", "ToolbarItem(placement:) {}", "ToolbarItem(placement: .topBarTrailing)",
+                      ".toolbar(_:, for:)", ".toolbar(for: .navigationBar)",
+                      "Color(_:)", "Color().opacity(_:)", ".rotationEffect(.degrees(_:))", "Image(_:)"]
+        status = self.measure(ROOT / "swift-host")[0]["status"]
+        self.assertEqual({form: verdict[0] for form, verdict in status.items()},
+                         {**dict.fromkeys(self.FORMS, "works"), "Image(_:)": "partial"})
 
     def test_a_batch_the_compiler_abandons_is_finished(self):
         with tempfile.TemporaryDirectory() as temp:
