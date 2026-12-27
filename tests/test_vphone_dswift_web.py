@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -214,6 +215,18 @@ class RealEngine(WebEngine):
     def test_calls_that_outside_apps_need(self):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_buttons_take_the_font_and_color_set_on_them(self):
+        checks = self.work / "buttons.json"
+        checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
+        folder = Path(self.report(FIXTURE / "Buttons.swift", "--checks", checks)["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        heights = {item["title"]: round(item["rect"][3]) for item in tree}
+        self.assertEqual({name: heights[name] for name in ("Unset", "Own", "Parent", "Tint", "Inside", "Bordered", "Prominent", "Menu", "All")},
+                         {"Unset": 20, "Own": 48, "Parent": 48, "Tint": 20, "Inside": 48, "Bordered": 30, "Prominent": 38, "Menu": 48, "All": 20})
+        colors = re.findall(r'<g fill="rgb\(([^)]*)\)" fill-opacity="([^"]*)">', (folder / "000.svg").read_text())
+        red, blue = ("100%, 21.960784%, 23.529412%", "1"), ("0%, 53.333333%, 100%", "1")
+        self.assertEqual([colors.count(red), colors.count(blue)], [5, 3])
 
     def test_stand_ins_say_when_they_are_used(self):
         report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")

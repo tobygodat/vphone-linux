@@ -291,6 +291,74 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
     open var description: String {
         "<NSFetchRequest:"""),
+    # A font, colour or tint set on a button or around it wins over the style's own.
+    ("Sources/SwiftUIWebCore/API/Button.swift", """\
+struct _IOSBorderlessButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+""", """\
+extension EnvironmentValues {
+    /// Whether the app set how text is coloured here. A list colours its headers itself.
+    var _vphoneOwnForeground: Bool {
+        foregroundGradient != nil || foregroundColor != nil && foregroundColor != _vphoneHeaderColor
+    }
+
+    var _vphoneHeaderColor: Color? {
+        get { self[_VphoneHeaderColorKey.self] }
+        set { self[_VphoneHeaderColorKey.self] = newValue }
+    }
+}
+
+private struct _VphoneHeaderColorKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+private struct _VphoneButtonLook: ViewModifier {
+    let font: Font
+    let color: Color
+    @Environment(\\.self) private var environment
+
+    func body(content: Content) -> some View {
+        if environment._vphoneOwnForeground {
+            content.font(environment.font ?? font)
+        } else {
+            content.font(environment.font ?? font).foregroundColor(color)
+        }
+    }
+}
+
+struct _IOSBorderlessButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\\._tint) private var tint
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", """\
+            .font(_ButtonSizeMetrics(controlSize, metrics: metrics, isIOS: true).font)
+            .foregroundColor(_iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics).opacity(configuration.isPressed ? 0.5 : 1))
+""", """\
+            .modifier(_VphoneButtonLook(font: _ButtonSizeMetrics(controlSize, metrics: metrics, isIOS: true).font,
+                                        color: _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics, tint: tint)))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "func _iosButtonTint(_ role: ButtonRole?, enabled: Bool, metrics: PlatformMetricsTable) -> Color {",
+     "func _iosButtonTint(_ role: ButtonRole?, enabled: Bool, metrics: PlatformMetricsTable, tint: Color?) -> Color {"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Color(red: red.red, green: red.green, blue: red.blue) : Color.accentColor\n}",
+     "Color(red: red.red, green: red.green, blue: red.blue) : tint ?? Color.accentColor\n}"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "    let prominent: Bool\n", "    let prominent: Bool\n    @Environment(\\._tint) private var ownTint\n"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "let tint = _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics)",
+     "let tint = _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics, tint: ownTint)"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "            .font(size.font)\n            .foregroundColor(label)\n",
+     "            .modifier(_VphoneButtonLook(font: size.font, color: label))\n"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "            height = metrics.buttonHeight\n",
+     "            height = isIOS ? 0 : metrics.buttonHeight  // An iPhone's is its label and padding, at every font.\n"),
+    ("Sources/SwiftUIWebCore/Runtime/CollectionNodes.swift", "        styled._sectionStyling = nil\n",
+     "        styled._sectionStyling = nil\n        styled._vphoneHeaderColor = styled.foregroundColor\n"),
+    ("Sources/SwiftUIWebCore/Runtime/MenuNodes.swift", """\
+            environment.font = .body
+            environment.foregroundColor = enabled ? Color.accentColor : \
+""", """\
+            environment.font = environment.font ?? .body
+            guard !environment._vphoneOwnForeground else { return environment }
+            environment.foregroundColor = enabled ? environment._tint ?? Color.accentColor : \
+"""),
     ("Sources/MapKit/MapKit.swift", "    let binding: Binding<MapCameraPosition>?\n",
      """\
     let binding: Binding<MapCameraPosition>?
