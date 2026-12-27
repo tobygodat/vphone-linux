@@ -305,6 +305,7 @@ extension View {
         navigationBarTitle(key.resolved(), displayMode: displayMode)
     }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.resolved()) }
+    public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
 }
 
 extension ProgressView {
