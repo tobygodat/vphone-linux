@@ -111,13 +111,13 @@ struct Screen: View {
     var body: some View {
         Toggle(isOn: $extra) {
             Text("More")
-            if extra { Text("Details") }
+            if extra { Button("Details") {} }
         }
     }
 }
 """, {"composite": [["value", "More", "off"], ["tap", "More"]]}, status=1)
         self.assertEqual(failed["failed_step"], 2)
-        self.assertIn("single Text", failed["error"])
+        self.assertIn("can't hold another control", failed["error"])
 
 
 if __name__ == "__main__":

@@ -196,6 +196,7 @@ extension Node {
 
     func shows(_ text: String) -> Bool {
         visibleText == text || label == text || parts?.joined().contains { $0.leaves().contains { $0.shows(text) } } == true
+            || content?.contains { $0.leaves().contains { $0.shows(text) } } == true
     }
 
     /// What turns the innermost page that shows this text.
@@ -205,17 +206,21 @@ extension Node {
             ?? (turnPage != nil && leaves().contains { $0.shows(text) } ? turnPage : nil)
     }
 
-    func leaves(disabled parent: Bool = false) -> [Node] {
+    func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
         if isHidden { return [] }
         let disabled = parent || self.disabled == true
+        let tap = isControl ? nil : self.tap ?? outer
+        // What was added after the tap gesture is not part of it.
+        let count = self.tap == nil ? steps.count : labelSteps ?? steps.count
         var behind: [Node] = [], front: [Node] = []
         if ordered {
-            for case .behind(let nodes, _) in steps.reversed() { behind += nodes.flatMap { $0.leaves(disabled: disabled) } }
-            for case .front(let nodes, _) in steps { front += nodes.flatMap { $0.leaves(disabled: disabled) } }
+            for (i, step) in steps.enumerated().reversed() { if case .behind(let nodes, _) = step { behind += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
+            for (i, step) in steps.enumerated() { if case .front(let nodes, _) = step { front += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
         }
-        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } + front }
+        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled, tap: tap) } + front }
         var leaf = self
         leaf.disabled = disabled
+        if !isControl { leaf.tap = tap }
         return behind + [leaf] + front
     }
 }

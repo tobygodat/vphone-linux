@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker
         case pickerStyle, tabViewStyle, pageDots, pageBackground
     }
 
@@ -78,6 +78,10 @@ public struct EnvironmentValues {
     var close: Close? {
         get { self[.presentation, default: nil] }
         set { self[.presentation, default: nil] = newValue }
+    }
+    var buttonMaker: ButtonMaker? {
+        get { self[.buttonMaker, default: nil] }
+        set { self[.buttonMaker, default: nil] = newValue }
     }
 }
 

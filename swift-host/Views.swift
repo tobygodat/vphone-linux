@@ -76,7 +76,6 @@ public struct Group: View, Primitive {
 
 public enum PreviewLayout: Sendable { case device, sizeThatFits, fixed(width: Double, height: Double) }
 public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
-public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedProminent }
 public struct RoundedColor: Sendable {
     let color: Color
     let radius: Double
@@ -143,7 +142,7 @@ struct Node {
     var labelBackground: Color?
     var radius: Double?
     var border: (color: Color, width: Double)?
-    var style: ButtonStyle?
+    var style: ButtonLook?
     var tint: Color?
     var shadowRadius: Double = 0
     var navigationTitle: String?
@@ -173,6 +172,8 @@ struct Node {
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
+    /// A button only for checks: it looks like the views that the gesture is on.
+    var isGesture = false
     var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
@@ -200,6 +201,8 @@ struct Node {
     var hasCase = false
     /// The label and the value label of a progress view, or one list with the parts of a joined text.
     var parts: [[Node]]?
+    /// The views in a control's label, unless its title and symbol say it all.
+    var content: [Node]?
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
@@ -235,6 +238,9 @@ extension View {
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
     public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    /// Only an accessibility service reads hints, so nothing shows them.
+    @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
+    public func accessibilityHint(_ hint: Text) -> some View { self }
     /// Every view is in the trace either way, so this changes nothing there.
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
     public func disabled(_ flag: Bool) -> some View {
@@ -303,7 +309,6 @@ extension View {
             $0.radius = radius
         }
     }
-    public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
     public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
     @ViewBuilder public func accentColor(_ color: Color?) -> some View {
@@ -328,7 +333,7 @@ extension View {
     }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.control("button", tap: action)
+        group.tapped(action)
     }
 }
 
@@ -444,19 +449,19 @@ public struct SizedImage: View, Primitive {
 extension Node {
     func controlLabel(for control: String) -> Node? {
         if kind == "text" { return isSymbol && control != "button" ? nil : self }
-        guard control == "button", kind == "row", let children else { return nil }
+        guard control == "button", kind == "row", !isSpaced, let children else { return nil }
         var label = self
         var symbol: String?
+        var symbolFont: Font?
         var text: Node?
-        for child in children where child.kind != "spacer" {
-            guard child.kind == "text" else { return nil }
+        for child in children {
+            guard child.kind == "text", child.steps.isEmpty, child.tap == nil else { return nil }
             if child.isSymbol {
-                guard symbol == nil else { return nil }
-                symbol = child.title
+                guard symbol == nil, text == nil else { return nil }
+                (symbol, symbolFont) = (child.title, child.font)
                 label.symbol = child.symbol
                 label.look = child.look ?? label.look
                 label.ordered = label.ordered || child.ordered
-                label.symbol?.leading = label.title == nil
             } else {
                 guard label.title == nil else { return nil }
                 label.title = child.title
@@ -469,7 +474,8 @@ extension Node {
             }
             label.label = label.label ?? child.label
         }
-        if label.symbol != nil, let text {
+        if symbol != nil, let text {
+            guard symbolFont == nil || symbolFont == text.font else { return nil }
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
             label.weight = text.weight ?? label.weight
@@ -486,25 +492,30 @@ extension Node {
     }
 }
 
+extension Node {
+    /// A control with this node's title and symbol, if those are all that its label shows.
+    func shortControl(_ kind: String, tap: @escaping () -> Void) -> Node? {
+        guard self.tap == nil, var label = controlLabel(for: kind) else { return nil }
+        label.kind = kind
+        if kind == "button" {
+            label.labelBackground = label.background
+            label.background = nil
+        }
+        label.labelSteps = label.steps.count
+        label.tap = tap
+        return label
+    }
+}
+
 extension Group {
     func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
-            guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
-                Host.unsupported = kind == "button"
-                    ? "Use Text, Image or a simple HStack of those as the button or tap label."
-                    : "Use a single Text as the \(kind) label."
-                return []
-            }
-            label.kind = kind
-            label.isNavigationLink = navigationLink
-            if kind == "button" {
-                label.labelBackground = label.background
-                label.background = nil
-            }
-            if let value { label.value = value }
-            label.labelSteps = label.steps.count
-            label.tap = tap
-            return [label]
+            let short = children.count == 1 ? children[0].shortControl(kind, tap: tap) : nil
+            guard var control = short ?? Node.control(kind, holding: children) else { return [] }
+            control.isNavigationLink = navigationLink
+            if let value { control.value = value }
+            control.tap = tap
+            return [control]
         }
     }
 }
@@ -515,7 +526,7 @@ public struct Button: View, Primitive {
         self.init(action: action) { Text(String(title)) }
     }
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
-        body = label().control("button", tap: action)
+        body = Self.styled(role: nil, label: label(), action: action)
     }
     init(body: Group) { self.body = body }
 }
@@ -664,7 +675,7 @@ extension ViewTree {
         }
         let key = path
         report(link: destination)
-        return render(label.control("button", navigationLink: true) { selections.wrappedValue.append(key) })
+        return render(Button.styled(role: nil, label: label, isLink: true) { selections.wrappedValue.append(key) })
     }
 
     func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
@@ -884,6 +895,7 @@ extension TextField {
     private let field = State(wrappedValue: FieldFocus())
 
     public init() {}
+    func fresh() -> FocusState { FocusState() }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         field.attach(to: previous, in: tree)
