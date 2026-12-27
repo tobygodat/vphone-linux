@@ -847,6 +847,64 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
         guard hasPendingWork else { return }
         flushCount += 1
 """),
+    ("Sources/SwiftUIWebCore/API/PaintModifiers.swift", "        modifier(_BackgroundModifier(background: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView()), alignment: .center))\n",
+     """\
+        modifier(_BackgroundModifier(background: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView())
+            .ignoresSafeArea(edges: edges), alignment: .center))
+"""),
+    ("Sources/SwiftUIWebCore/API/PaintModifiers.swift", "        modifier(_OverlayModifier(overlay: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView()), alignment: .center))\n",
+     """\
+        modifier(_OverlayModifier(overlay: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView())
+            .ignoresSafeArea(edges: edges), alignment: .center))
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+                             into list: inout DisplayList, context: PaintContext) {
+        let bounds = absoluteBounds(context)
+        if shift != 0 {
+""",
+     """\
+                             into list: inout DisplayList, context: PaintContext) {
+        let reach = safeAreaExtension
+        let bounds = context.absoluteRect(CGRect(x: 0, y: -reach.top, width: presentedFrame.width,
+                                                 height: presentedFrame.height + reach.top + reach.bottom))
+        if shift != 0 {
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+            return EdgeInsets(top: bar.height, leading: 0, bottom: 0, trailing: 0)
+        }
+        return EdgeInsets()
+    }
+""",
+     """\
+            return EdgeInsets(top: bar.height, leading: 0, bottom: index == screens.count - 1 ? lowerBand : 0, trailing: 0)
+        }
+        return EdgeInsets()
+    }
+    /// The height of the search field and bottom toolbar under the top screen.
+    private var lowerBand: CGFloat = 0
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+            if placed.isEmpty { placed = [] }
+""",
+     """\
+            lowerBand = (chrome?.bottom ?? 0) + bottomBand
+            if placed.isEmpty { placed = [] }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", """\
+    /// The red capsule behind a badge's text""",
+     """\
+    /// The bar takes its presses from content that reaches under it.
+    override package func capturesHit(at point: CGPoint) -> Bool {
+        bottomBar ? tabs.contains { $0.segment.contains(point) } : super.capturesHit(at: point)
+    }
+
+    /// The bar's region is unsafe for the selected tab, so its background continues under the bar.
+    override package func providedSafeAreaInsets(for child: ViewNode) -> EdgeInsets {
+        guard bottomBar, let selectedIndex, selectedIndex < tabs.count, tabs[selectedIndex].node === child else { return EdgeInsets() }
+        return EdgeInsets(top: 0, leading: 0, bottom: PlatformMetrics.tabBarContentBottomInset, trailing: 0)
+    }
+
+    /// The red capsule behind a badge's text"""),
     ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
         let count = groups.count
         let retired = body()
