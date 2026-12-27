@@ -13,12 +13,26 @@ public struct Canvas: View, Primitive {
         opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false,
         renderer: @escaping (inout GraphicsContext, CGSize) -> Void
     ) {
+        self.init(opaque: opaque, colorMode: colorMode, rendersAsynchronously: rendersAsynchronously, renderer: renderer) {}
+    }
+
+    /// The renderer finds the `symbols` by their tags, and draws them with `resolveSymbol(id:)`.
+    public init(
+        opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false,
+        renderer: @escaping (inout GraphicsContext, CGSize) -> Void, @ViewBuilder symbols: () -> Group
+    ) {
+        let symbols = symbols()
         body = Group { tree in
             tree.placed { place in
-                let size = place.size
-                var context = GraphicsContext(size: size, environment: tree.environment)
-                renderer(&context, size)
-                return Group(context.output.nodes)
+                Group { tree in
+                    let size = place.size
+                    var context = GraphicsContext(size: size, environment: tree.environment)
+                    tree.namesRows = true
+                    context.symbols = tree.render(symbols, id: "symbols")
+                    tree.namesRows = false
+                    renderer(&context, size)
+                    return context.output.nodes
+                }
             } in: { inside in
                 var node = Node(kind: "layers", children: inside, layerAlignment: .topLeading)
                 node.order(.limits([0, 10, .infinity, 0, 10, .infinity], .topLeading))
@@ -39,6 +53,7 @@ public struct GraphicsContext {
     public var transform = CGAffineTransform.identity
     public var opacity = 1.0
     public var blendMode = BlendMode.normal
+    fileprivate var symbols: [Node] = []
     private var filters: [String] = []
     private var clips: [String] = []
 
@@ -144,6 +159,7 @@ public struct GraphicsContext {
     /// Filters, opacity and blending of this context apply to the layer as one picture.
     public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows {
         var layer = GraphicsContext(size: size, environment: environment)
+        layer.symbols = symbols
         try content(&layer)
         add(Node(kind: "layers", children: layer.output.nodes, layerAlignment: .topLeading, ordered: true))
     }
@@ -177,6 +193,11 @@ public struct GraphicsContext {
         public var size: CGSize { GraphicsContext.size(of: node, nil, nil) }
     }
 
+    public struct ResolvedSymbol {
+        fileprivate let node: Node
+        public var size: CGSize { GraphicsContext.size(of: node, nil, nil) }
+    }
+
     private static func node(_ view: some View) -> Node? {
         nonisolated(unsafe) let view = view
         nonisolated(unsafe) var node: Node?
@@ -192,13 +213,19 @@ public struct GraphicsContext {
     fileprivate static func size(of node: Node, _ width: Double?, _ height: Double?) -> CGSize {
         nonisolated(unsafe) let node = node
         return MainActor.assumeIsolated {
-            let size = Measurer().stack([node], Typeface()).size(width, height)
+            let size = Measurer(isInSheet: false).stack([node], Typeface()).size(width, height)
             return CGSize(width: size.width, height: size.height)
         }
     }
 
     public func resolve(_ text: Text) -> ResolvedText { ResolvedText(node: Self.node(text) ?? Node(kind: "text", title: "")) }
     public func resolve(_ image: Image) -> ResolvedImage { ResolvedImage(node: Self.node(image) ?? Node(kind: "text", title: "")) }
+
+    public func resolveSymbol(id: some Hashable) -> ResolvedSymbol? {
+        guard var node = symbols.first(where: { $0.tag == AnyHashable(id) }) else { return nil }
+        node.isHidden = true
+        return ResolvedSymbol(node: node)
+    }
 
     public func draw(_ text: Text, at point: CGPoint, anchor: UnitPoint = .center) { draw(resolve(text), at: point, anchor: anchor) }
     public func draw(_ text: Text, in rect: CGRect) { draw(resolve(text), in: rect) }
@@ -219,6 +246,11 @@ public struct GraphicsContext {
     public func draw(_ image: ResolvedImage, in rect: CGRect, style: FillStyle = FillStyle()) {
         stretch(styled(image.node, image.shading), image.size, in: rect)
     }
+
+    public func draw(_ symbol: ResolvedSymbol, at point: CGPoint, anchor: UnitPoint = .center) {
+        put(symbol.node, at: point, anchor, symbol.size)
+    }
+    public func draw(_ symbol: ResolvedSymbol, in rect: CGRect) { stretch(symbol.node, symbol.size, in: rect) }
 
     private func styled(_ node: Node, _ shading: Shading?) -> Node {
         var node = node
