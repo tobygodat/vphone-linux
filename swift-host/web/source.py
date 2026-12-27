@@ -154,6 +154,8 @@ def transform(text, ios=True):
     text = re.sub(r"\bNSSelectorFromString\(", "_vphoneSelector(", text)
     if "UTType" in text:
         text = IMPORT.sub(r"\1; import UniformTypeIdentifiers", text, count=1)
+    if re.search(r"@FetchRequest\b|\bFetchedResults\b|\bmanagedObjectContext\b", text) and "CoreData" not in imports(text):
+        text = IMPORT.sub(r"\1; import CoreData", text, count=1)
     if "selector" in text or "removeObserver(self" in text:
         text = re.sub(r"(NotificationCenter\.default|\bnotificationCenter|\bcenter)\.removeObserver\(",
                       r"\1._vphoneRemoveObserver(", text)
