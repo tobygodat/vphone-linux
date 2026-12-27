@@ -159,6 +159,7 @@ extension UIApplicationDelegate {
     public static func main() throws {
         try Launch.run {
             let delegate = Startup.makeDelegate(Self.self)
+            Startup.delegate = delegate
             Startup.finishLaunching(delegate)
             Startup.connect(delegate)
             return WindowView()
@@ -175,6 +176,7 @@ extension UIApplication {
         public static let shortcutItem = Self(rawValue: "UIApplicationLaunchOptionsShortcutItemKey")
     }
 
+    /// In an app with `@UIApplicationDelegateAdaptor` this is SwiftUI's own delegate and not the app's, as on Apple.
     public var delegate: (any UIApplicationDelegate)? { Startup.delegate }
     public var connectedScenes: Set<UIScene> { [UIWindowScene.main] }
     public var openSessions: Set<UISceneSession> { [UIWindowScene.main.session] }
@@ -184,16 +186,19 @@ extension UIApplication {
 
 // MARK: - Starting
 
+@_spi(Resources) open class Maker: NSObject {
+    public required override init() { super.init() }
+}
+
 @MainActor enum Startup {
     static var delegate: (any UIApplicationDelegate)?
 
-    private final class Maker: NSObject {
-        required override init() { super.init() }
-    }
+    /// What `UIApplication.shared.delegate` is in an app that starts through SwiftUI.
+    final class SwiftUIDelegate: NSObject, UIApplicationDelegate {}
 
     /// Calls `init()` on a class known only at run time, as the Objective-C runtime does. Every subclass of NSObject
-    /// has that initializer in the same place, whether or not it is marked `required`. The optimizer must not see this:
-    /// it would take the result for a `Maker`.
+    /// has that initializer in the same place, whether or not it is marked `required`. `Maker` must be open and the
+    /// optimizer must not see this, or the initializer of `Maker` itself runs instead of the app's.
     @_optimize(none) private static func make(_ type: AnyClass) -> AnyObject? {
         guard type is NSObject.Type else { return nil }
         return unsafeBitCast(type, to: Maker.Type.self).init()
@@ -203,7 +208,6 @@ extension UIApplication {
         guard let made = make(type) as? any UIApplicationDelegate else {
             fatalError("The app delegate \(type) must be a subclass of UIResponder or NSObject.")
         }
-        delegate = made
         return made
     }
 
@@ -215,11 +219,11 @@ extension UIApplication {
     }
 
     /// Makes the scene delegate and lets it set up its window.
-    static func connect(_ delegate: any UIApplicationDelegate) {
+    static func connect(_ delegate: any UIApplicationDelegate, inSwiftUI: Bool = false) {
         let (app, scene) = (UIApplication.shared, UIWindowScene.main)
-        guard let type = sceneDelegate(delegate) else {
+        guard let type = sceneDelegate(delegate, inSwiftUI: inSwiftUI) else {
             Launch.shown.append {
-                delegate.applicationDidBecomeActive(app)
+                if !inSwiftUI { delegate.applicationDidBecomeActive(app) }
                 NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: app)
             }
             return
@@ -229,11 +233,11 @@ extension UIApplication {
         }
         scene.delegate = made
         made.scene(scene, willConnectTo: scene.session, options: UIScene.ConnectionOptions())
+        let center = NotificationCenter.default
+        made.sceneWillEnterForeground(scene)
+        center.post(name: UIScene.willEnterForegroundNotification, object: scene)
+        center.post(name: UIApplication.willEnterForegroundNotification, object: app)
         Launch.shown.append {
-            let center = NotificationCenter.default
-            made.sceneWillEnterForeground(scene)
-            center.post(name: UIScene.willEnterForegroundNotification, object: scene)
-            center.post(name: UIApplication.willEnterForegroundNotification, object: app)
             made.sceneDidBecomeActive(scene)
             center.post(name: UIScene.didActivateNotification, object: scene)
             center.post(name: UIApplication.didBecomeActiveNotification, object: app)
@@ -241,10 +245,11 @@ extension UIApplication {
     }
 
     /// The class from the delegate's configuration, the app's Info.plist or, as in Xcode's template, the name SceneDelegate.
-    private static func sceneDelegate(_ delegate: any UIApplicationDelegate) -> AnyClass? {
+    private static func sceneDelegate(_ delegate: any UIApplicationDelegate, inSwiftUI: Bool) -> AnyClass? {
         let scene = UIWindowScene.main
         let configuration = delegate.application(UIApplication.shared, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
         if let type = configuration.delegateClass { return type }
+        if inSwiftUI { return nil }
         let module = String(reflecting: type(of: delegate)).prefix { $0 != "." }
         let manifest = Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any]
         let roles = manifest?["UISceneConfigurations"] as? [String: [[String: Any]]]
@@ -288,18 +293,17 @@ private struct WindowView: View {
 
 /// Makes the delegate when the app starts. A delegate that is an ObservableObject is also an environment object.
 @preconcurrency @MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<Delegate: NSObject & UIApplicationDelegate> {
+    public let wrappedValue: Delegate
+
     public init(_ type: Delegate.Type = Delegate.self) {
+        let delegate = Startup.makeDelegate(Delegate.self) as! Delegate
+        wrappedValue = delegate
+        Startup.delegate = Startup.SwiftUIDelegate()
         Launch.begin = {
-            let delegate = Self.made
             Startup.finishLaunching(delegate)
-            Startup.connect(delegate)
+            Startup.connect(delegate, inSwiftUI: true)
             return Self.surround(delegate)
         }
-    }
-
-    private static var made: Delegate {
-        if let delegate = Startup.delegate as? Delegate { return delegate }
-        return Startup.makeDelegate(Delegate.self) as! Delegate
     }
 
     private static func surround(_ delegate: Delegate) -> (any View) -> any View {
@@ -308,8 +312,6 @@ private struct WindowView: View {
     }
 
     private static func passing(_ object: some ObservableObject, to view: any View) -> any View { Group(any: view).environmentObject(object) }
-
-    public var wrappedValue: Delegate { Self.made }
 }
 
 extension UIApplicationDelegateAdaptor where Delegate: ObservableObject {
