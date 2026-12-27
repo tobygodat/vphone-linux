@@ -24,10 +24,12 @@ FILES = {
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
+    "Links.swift": "Sources/LinkPresentation",
     "Map.swift": "Sources/MapKit",
     "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
+    "Speech.swift": "Sources/AVFAudio",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Text.swift": TEXT,
 }
@@ -360,6 +362,8 @@ struct _IOSBorderlessButtonBody: View {
     open func action(forKey event: String) -> (any CAAction)? { actions?[event] as? any CAAction }
     open func draw(in ctx: UIGraphicsRecordingContext) {}
     open var isGeometryFlipped = false
+    /// Every change of bounds draws a layer again here.
+    open var needsDisplayOnBoundsChange = false
     open func contentsAreFlipped() -> Bool { isGeometryFlipped != (superlayer?.contentsAreFlipped() ?? false) }
     open func presentation() -> CALayer? { _vphonePresentation() }
 """),
@@ -405,6 +409,46 @@ options: CFDictionary?) -> CGColor? {
 options: Any?) -> CGColor? {
         if space.numberOfComponents != 1, space.name != CGColorSpace.sRGB { _vphoneReport("CGColor.converted", "colors stay in sRGB") }
 """),
+    # A fetch request updates its view for changes to its own results. Updating for every change in
+    # the context never ends when a row's initial state makes another kind of object.
+    ("Sources/WebCoreData/Context.swift", """\
+        for observer in Array(_objectObservers.values) { observer(object) }
+        _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
+    }
+""", """\
+        for observer in Array(_objectObservers.values) { observer(object) }
+        let outer = _changing
+        _changing = object
+        defer { _changing = outer }
+        _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
+    }
+
+    var _changing: NSManagedObject?
+"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "            guard let self else { return }\n            if onMain {", """\
+            guard let self else { return }
+            if onMain, let object = self.watched?._changing, self.ignores?(object) == true { return }
+            if onMain {"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "    private var snapshot: Any?\n", """\
+    private var snapshot: Any?
+    /// Whether a changed object is neither in the results nor matched by the request.
+    private var ignores: ((NSManagedObject) -> Bool)?
+"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "        snapshot = fetch(request, in: context)\n", """\
+        let results = fetch(request, in: context)
+        snapshot = results
+        let entity = request.entity, name = request.entity?.name ?? request.entityName
+        let shown = Set(results.compactMap { ($0 as? NSManagedObject).map(ObjectIdentifier.init) })
+        ignores = { [weak self] object in
+            guard let self, !shown.contains(ObjectIdentifier(object)) else { return false }
+            var kind: NSEntityDescription? = object.entity
+            while let now = kind, now !== entity, now.name != name { kind = now.superentity }
+            if kind == nil { return true }
+            if object.isDeleted { return true }
+            guard let predicate = self.predicate(request) else { return false }
+            return !predicate.evaluate(with: object)
+        }
+"""),
     ("Sources/WebCoreData/Model.swift", "open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {\n", """\
 /// An index only makes Core Data's fetches faster, so it is kept and not used.
 public enum NSFetchIndexElementType: UInt, Sendable { case binary, rTree }
@@ -426,6 +470,10 @@ open class NSFetchIndexDescription: @unchecked Sendable {
 open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {
     public var indexes: [NSFetchIndexDescription] = []
 """),
+    ("Package.swift", '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics")],',
+     '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKit", package: "UIKitWeb")],'),
+    ("Sources/LinkPresentation/LinkPresentation.swift", "    var _summary: String?\n    public override init() { super.init() }\n",
+     "    var _summary: String?\n    public override init() { super.init() }\n    public required init?(coder: NSCoder) {\n        super.init()\n        _read(coder)\n    }\n"),
     # Nothing plays, but a graph of audio nodes knows its connections.
     ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
      "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
