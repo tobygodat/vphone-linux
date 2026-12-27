@@ -70,7 +70,7 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     private func gatherFields(of type: Any.Type, at offset: Int) -> Bool {
         var fields: [(Int, Any.Type)] = []
         // For an enum it finds no fields and still succeeds.
-        guard _MetadataKind(type) == .struct, _forEachField(of: type, body: { _, inner, type, _ in
+        guard _forEachField(of: type, body: { _, inner, type, _ in
             fields.append((offset + inner, type))
             return true
         }), !fields.isEmpty else { return false }
