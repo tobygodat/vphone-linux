@@ -64,6 +64,8 @@ extension ViewTree {
         }
         guard level.showing == nil || level.showing === slot else {
             // UIKit shows one screen at a time and SwiftUI then resets the binding of the other.
+            // If the app keeps it anyway, that screen comes once this one is gone.
+            level.read()
             return report(first: true, { nodes }, as: { Report(appear: close) })
         }
         slot.id = id
@@ -73,7 +75,12 @@ extension ViewTree {
             let screen = screen(style, id, slot, close, content)
             reports.presented.append(screen)
             return []
-        }, as: { Report(disappear: onDismiss) })
+        }, as: {
+            Report(disappear: {
+                onDismiss?()
+                level.changed()
+            })
+        })
         return nodes
     }
 
