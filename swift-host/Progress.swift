@@ -7,7 +7,7 @@ public struct ProgressView: View, Primitive {
     private init(_ fraction: Double?, _ label: Group, _ current: Group) {
         body = ViewBuilder.pair(label, current) { label, current in
             var node = Node(kind: "progress", value: fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "1", ordered: true)
-            node.fraction = fraction
+            if let fraction { node.text.set("fraction", "\(fraction)") }
             node.parts = [label, current]
             node.title = Node.title(of: [label, current])
             return [node]
@@ -83,13 +83,13 @@ extension View {
     public func progressViewStyle(_ style: some ProgressViewStyle) -> some View {
         let look = style._look
         return modify {
-            if let name = look.name, $0.text["progressStyle"] == nil { $0.text["progressStyle"] = "\"\(name)\"" }
+            if let name = look.name { $0.text.set("progressStyle", "\"\(name)\"") }
             if let tint = look.tint { $0.tint = $0.tint ?? tint }
         }
     }
 
     /// Changes only the size of a spinner.
     public func controlSize(_ size: ControlSize) -> some View {
-        modify { if $0.text["controlSize"] == nil { $0.text["controlSize"] = "\"\(size.rawValue)\"" } }
+        modify { $0.text.set("controlSize", "\"\(size.rawValue)\"") }
     }
 }

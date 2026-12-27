@@ -23,12 +23,9 @@ extension String {
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
             else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
             try appendFont(node)
-            if node.font?.hasEqualDigits == true, node.text["monospacedDigit"] == nil { self += ",\"monospacedDigit\":true" }
-            for (key, value) in node.text.sorted(by: { $0.key < $1.key }) { self += ",\"\(key)\":\(value)" }
-            if let runs = node.runs {
-                self += ",\"runs\":"
-                try appendOrdered(runs)
-            }
+            if node.font?.hasEqualDigits == true { self += ",\"monospacedDigit\":true" }
+            if let weight = node.weight { self += ",\"weight\":\(weight.rawValue)" }
+            for setting in node.text { self += ",\"\(setting.key)\":\(setting.value)" }
             if let parts = node.parts {
                 self += ",\"parts\":["
                 for (index, part) in parts.enumerated() {
@@ -36,7 +33,6 @@ extension String {
                     try appendOrdered(part)
                 }
                 self += "]"
-                if let fraction = node.fraction { try appendNumber("fraction", fraction) }
             }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }

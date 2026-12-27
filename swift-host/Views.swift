@@ -166,14 +166,12 @@ struct Node {
     var steps: [LayoutStep] = []
     var ordered = false
     var isHidden = false
-    /// Text settings that the views inside inherit, as JSON keys and values for `layout.py`.
-    var text: [String: String] = [:]
+    /// Settings that the texts inside inherit.
+    var text: [TextSetting] = []
+    var weight: Font.Weight?
     var hasCase = false
-    /// The parts of a joined text, each with its own style.
-    var runs: [Node]?
-    /// The label and the value label of a progress view, and how much is done.
+    /// The label and the value label of a progress view, or one list with the parts of a joined text.
     var parts: [[Node]]?
-    var fraction: Double?
 }
 
 extension View {
@@ -209,10 +207,10 @@ extension View {
     public func fontWeight(_ weight: Font.Weight) -> some View {
         modify {
             $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
-            $0.text["weight"] = "\(weight.rawValue)"
+            $0.weight = weight
         }
     }
-    public func bold() -> some View { bold(true) }
+    public func bold() -> some View { modify { ($0.bold, $0.weight) = (true, nil) } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -426,8 +424,9 @@ private extension Node {
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
-            label.text.merge(text.text) { _, own in own }
-            label.runs = text.runs
+            label.weight = text.weight ?? label.weight
+            label.text += text.text
+            label.parts = text.parts
             if text.foreground != nil || text.paint != nil { (label.foreground, label.paint) = (text.foreground, text.paint) }
         }
         if label.title == nil { label.title = symbol }

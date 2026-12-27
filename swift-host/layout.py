@@ -108,9 +108,10 @@ class Label(View):
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
         self.text = not node.get("isSymbol")
         runs = [typeset.Run(self.title, env, self.type)]
-        if "runs" in node:
-            inner = [Builder.surroundings(run, env) for run in node["runs"]]
-            runs = [typeset.Run(run["title"], around, draw.type(around)) for run, around in zip(node["runs"], inner) if run["title"]] or runs
+        if "parts" in node:
+            joined, = node["parts"]
+            inner = [Builder.surroundings(run, env) for run in joined]
+            runs = [typeset.Run(run["title"], around, draw.type(around)) for run, around in zip(joined, inner) if run["title"]] or runs
         self.setting = typeset.Setting(runs, env, lines)
 
     def measure(self, width, height):
@@ -1467,11 +1468,10 @@ def valid_node(node):
             good = type(value) is int and value in range(100, 901, 100)
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
-        elif key == "runs":
-            good = node["kind"] in ("text", "button", "toggle") and isinstance(value, list) and all(
-                isinstance(run, dict) and run.get("kind") == "text" and "runs" not in run for run in value)
         elif key == "parts":
-            good = node["kind"] == "progress" and isinstance(value, list) and len(value) == 2 and all(isinstance(part, list) for part in value)
+            count = {"progress": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
+                count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
         elif key == "fraction":
             good = node["kind"] == "progress" and real(value, 0, 1)
         elif key == "labelSteps":
@@ -1515,6 +1515,6 @@ def checked(tree):
         for step in node.get("steps", ()):
             if step[0] in ("behind", "front", "mask"):
                 yield from checked(step[2])
-        for part in (node.get("children", ()), node.get("runs", ()), *node.get("parts", ())):
+        for part in (node.get("children", ()), *node.get("parts", ())):
             yield from checked(part)
         yield node

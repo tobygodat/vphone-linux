@@ -191,7 +191,7 @@ class SwiftDrawing(unittest.TestCase):
             }
         """, [["expect", "One two three"], ["expect", "MIXED CASE"], ["expect", "a"]])
         joined, column = tree[0]["children"]
-        self.assertEqual([run["title"] for run in joined["runs"]], ["One ", "two ", "three"])
+        self.assertEqual([run["title"] for run in joined["parts"][0]], ["One ", "two ", "three"])
         self.assertEqual(column["children"][0]["lines"], [None, 2])
         parts = ET.fromstring(render(tree, phone=True)).findall(".//{*}tspan")[:3]
         self.assertEqual([part.get("fill") for part in parts], ["#ff383c", "#0088ff", "#0088ff"])
@@ -313,7 +313,7 @@ class SwiftDrawing(unittest.TestCase):
             {"paint": {"kind": "linear", "stops": [[0, "url(x)"]], "from": [0, 0], "to": [1, 1]}},
             {"paint": {"kind": "radial", "stops": [[0, "red"]], "center": [0, 0]}}, {"paint": {"kind": []}},
             {"lines": [0, 2]}, {"underline": ["wave", None]}, {"underline": ["solid", "url(x)"]}, {"kerning": "1"}, {"weight": 450},
-            {"textAlignment": []}, {"runs": [{"kind": "text", "title": "a"}]}, {"parts": [[], []]}, {"fraction": 2},
+            {"textAlignment": []}, {"parts": [[], []]}, {"fraction": 2},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 list(layout.checked([{**good, **change}]))
