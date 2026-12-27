@@ -67,7 +67,7 @@ struct Outline: Hashable {
 extension Node {
     /// Whether the flat drawing of older screens cannot show this node, so that the screen needs the ordered layout.
     var needsOrder: Bool {
-        if ordered { return true }
+        if ordered || font?.hasEqualDigits == true { return true }
         guard let children else { return false }
         if kind == "layers", flatBackdrop == nil || background != nil { return true }
         for (index, child) in children.enumerated() where !(kind == "layers" && index == 0) {

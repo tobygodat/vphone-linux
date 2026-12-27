@@ -260,6 +260,9 @@ extension View {
     }
     public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
+    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
+        if let color { tint(color) } else { self }
+    }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }

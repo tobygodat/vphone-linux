@@ -96,7 +96,7 @@ extension Text {
         }
     }
     public func italic() -> Text { italic(true) }
-    public func italic(_ isActive: Bool) -> Text { styled { $0.set("italic", "\(isActive)") } }
+    public func italic(_ isActive: Bool) -> Text { styled { $0.set("slanted", "\(isActive)") } }
     public func monospaced(_ isActive: Bool = true) -> Text { isActive ? fontDesign(.monospaced) : self }
     public func monospacedDigit() -> Text { styled { $0.set("monospacedDigit", "true") } }
 
@@ -215,7 +215,7 @@ extension View {
             $0.text["weight"] = nil
         }
     }
-    public func italic(_ isActive: Bool = true) -> some View { text("italic", "\(isActive)") }
+    public func italic(_ isActive: Bool = true) -> some View { text("slanted", "\(isActive)") }
     @ViewBuilder public func fontDesign(_ design: Font.Design?) -> some View {
         if let design { text("design", "\"\(design.rawValue)\"") } else { self }
     }

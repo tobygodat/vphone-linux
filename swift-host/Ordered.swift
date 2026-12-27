@@ -23,6 +23,7 @@ extension String {
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
             else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
             try appendFont(node)
+            if node.font?.hasEqualDigits == true, node.text["monospacedDigit"] == nil { self += ",\"monospacedDigit\":true" }
             for (key, value) in node.text.sorted(by: { $0.key < $1.key }) { self += ",\"\(key)\":\(value)" }
             if let runs = node.runs {
                 self += ",\"runs\":"

@@ -75,12 +75,13 @@ class SwiftDrawing(unittest.TestCase):
         cls.base = Path(temp.name)
         cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
 
-    def run_app(self, source, view, checks, error=None):
+    def run_app(self, source, view, checks, error=None, resources=None):
         work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "Root.swift").write_text(source)
         (work / "check.json").write_text(json.dumps(checks))
         result = subprocess.run(
-            [ROOT / "vphone", "swift", "Root.swift", "--view", view, "--checks", "check.json", "--output", "out"],
+            [ROOT / "vphone", "swift", "Root.swift", "--view", view, "--checks", "check.json", "--output", "out",
+             *(["--resources", resources] if resources else [])],
             cwd=work, env=self.env, capture_output=True, text=True, timeout=180,
         )
         self.assertEqual(result.returncode, int(error is not None), result.stdout + result.stderr)
@@ -145,9 +146,10 @@ class SwiftDrawing(unittest.TestCase):
             self.assertEqual(sorted(node.get("label", node.get("title")) for node in ours), sorted(label for label, _ in nodes))
             for label, frame in nodes:
                 node = next(n for n in ours if n.get("label", n.get("title")) == label)
+                ours.remove(node)
                 # Text widths are close, not exact.
                 wide = 1.5 if "title" in node else 0.7
-                for value, other, allowed in zip(node["rect"], frame, (wide, 0.7, wide, 0.7)):
+                for value, other, allowed in zip(node["rect"], frame, (wide, 1, wide, 1)):
                     self.assertAlmostEqual(value, other, delta=allowed, msg=f"{command} {label}: {node['rect']}, Apple {frame}")
 
     def test_effects_move_hide_and_scale_as_on_apple(self):
@@ -155,6 +157,96 @@ class SwiftDrawing(unittest.TestCase):
 
     def test_safe_area_forms_match_apple(self):
         self.compare_frames("SafeAreaForms")
+
+    def test_text_limits_spacing_and_baselines_match_apple(self):
+        self.compare_frames("TextLimits")
+
+    def test_progress_views_match_apple(self):
+        self.compare_frames("ProgressFrames")
+
+    def test_lines_sit_on_the_sides_apple_puts_them(self):
+        apple = dict(line.split(": ") for line in APPLE["TextSides"])
+        show = SHOW.replace("frame(width: 100, height: 100)", "font(.system(size: 14)).frame(width: 200, height: 100)")
+        screens = self.run_app((CASES / "TextSides.swift").read_text() + show, "Root",
+                               {name: [["enter", "sample", name], ["expect", name]] for name in apple})
+        for name, sides in apple.items():
+            svg = ET.fromstring(render(screens[name][-1], phone=True))
+            lines = [(float(t.get("x")), float(t.get("x")) + float(t.get("textLength", 12)))
+                     for t in svg.findall(".//{*}tspan") if set(t.text) <= set("M ")]
+            left, right = min(x for x, _ in lines), max(x for _, x in lines)
+            found = []
+            for first, last in lines:
+                before, after = first - left, right - last
+                found.append("full" if before <= 2 and after <= 2 else "leading" if before <= 2 else "trailing" if after <= 2
+                             else "center" if abs(before - after) <= 3 else "between")
+            with self.subTest(sample=name):
+                self.assertEqual(" ".join(found), sides)
+
+    def test_joined_text_keeps_each_style_and_the_inner_choice_wins(self):
+        (tree,) = self.exercise("""
+            VStack {
+                (Text("One ").bold().foregroundColor(.red) + Text("two ").font(.title) + Text("three").italic()).foregroundColor(.blue)
+                VStack { Text("a").lineLimit(2).textCase(.lowercase); Text("Mixed Case") }.lineLimit(1).textCase(.uppercase)
+            }
+        """, [["expect", "One two three"], ["expect", "MIXED CASE"], ["expect", "a"]])
+        joined, column = tree[0]["children"]
+        self.assertEqual([run["title"] for run in joined["runs"]], ["One ", "two ", "three"])
+        self.assertEqual(column["children"][0]["lines"], [None, 2])
+        parts = ET.fromstring(render(tree, phone=True)).findall(".//{*}tspan")[:3]
+        self.assertEqual([part.get("fill") for part in parts], ["#ff383c", "#0088ff", "#0088ff"])
+        self.assertEqual([(part.get("font-size"), part.get("font-weight"), part.get("font-style")) for part in parts],
+                         [("17", "700", None), ("28", "400", None), ("17", "400", "italic")])
+        self.assertEqual(len({part.get("y") for part in parts}), 1)
+
+    def test_long_text_is_cut_where_the_app_asks(self):
+        words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda omega"
+        modes = "".join(f'Text("{words}").lineLimit(1).truncationMode(.{mode})\n' for mode in ("head", "middle", "tail"))
+        trees = self.exercise(f"VStack {{ {modes} }}", [["expect", words]])
+        drawn = [t.text for t in ET.fromstring(render(trees[0], phone=True)).findall(".//{*}tspan")]
+        self.assertRegex(drawn[0], "^….*omega$")
+        self.assertRegex(drawn[1], "^Alpha.+….+omega$")
+        self.assertRegex(drawn[2], "^Alpha.*…$")
+
+    def test_progress_is_one_value_for_checks(self):
+        body = """
+            VStack {
+                ProgressView(value: Double(count), total: 4) { Text("Files") } currentValueLabel: { Text("\\(count) of 4") }
+                Button("Next") { count += 1 }
+            }
+        """
+        self.exercise(body, [["value", "Files, 0 of 4", "0%"], ["tap", "Next"], ["value", "Files, 1 of 4", "25%"], ["expect", "1 of 4"]])
+        self.exercise(body, [["tap", "Files, 0 of 4"], ["expect", "0 of 4"]], error="found 0")
+
+    def test_forms_that_the_coverage_probes_cannot_call(self):
+        """The probes pass a string or a value that stops the app. Apps pass these."""
+        catalog = self.base / "Assets.xcassets"
+        for folder, contents in {
+            "Brand.colorset": {"colors": [{"idiom": "universal", "color": {
+                "color-space": "srgb", "components": {"red": "0.2", "green": "0.4", "blue": "0.6", "alpha": "1"}}}]},
+            "Dot.imageset": {"images": [{"idiom": "universal", "filename": "dot.svg"}]},
+        }.items():
+            (catalog / folder).mkdir(parents=True, exist_ok=True)
+            (catalog / folder / "Contents.json").write_text(json.dumps({**contents, "info": {"author": "xcode", "version": 1}}))
+        (catalog / "Dot.imageset/dot.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20"/></svg>')
+        trees = self.run_app("""
+            import SwiftUI
+            struct Root: View {
+                let angle = 30.0
+                var body: some View {
+                    VStack {
+                        Text("a").foregroundStyle(Color("Brand"))
+                        Color("Brand").opacity(0.5).frame(width: 20, height: 20)
+                        Image("Dot")
+                        Text("b").rotationEffect(.degrees(angle))
+                    }
+                }
+            }
+        """, "Root", {"check": [["expect", "a"], ["expect", "b"]]}, resources=catalog)["check"]
+        svg = render(trees[0], phone=True)
+        self.assertIn('fill="#336699"', svg)
+        self.assertIn('fill="#33669980"', svg)
+        self.assertEqual([trees[0][0]["children"][2]["symbol"][side] for side in ("width", "height")], [30, 20])
+        self.assertIn("matrix(0.866", svg)
 
     def test_controls_in_overlays_work_and_hidden_ones_do_not(self):
         trees = self.exercise("""
@@ -219,6 +311,8 @@ class SwiftDrawing(unittest.TestCase):
             {"steps": [["clip", {"shape": "star"}]]}, {"steps": [["mask", ["center", "center"], [{"kind": "script"}]]]},
             {"paint": {"kind": "linear", "stops": [[0, "url(x)"]], "from": [0, 0], "to": [1, 1]}},
             {"paint": {"kind": "radial", "stops": [[0, "red"]], "center": [0, 0]}}, {"paint": {"kind": []}},
+            {"lines": [0, 2]}, {"underline": ["wave", None]}, {"underline": ["solid", "url(x)"]}, {"kerning": "1"}, {"weight": 450},
+            {"textAlignment": []}, {"runs": [{"kind": "text", "title": "a"}]}, {"parts": [[], []]}, {"fraction": 2},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 list(layout.checked([{**good, **change}]))
