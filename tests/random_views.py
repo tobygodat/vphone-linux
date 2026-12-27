@@ -563,8 +563,9 @@ def texts(nodes):
         yield from texts(node["children"]) if "children" in node else [node.get("title", "")]
 
 
-def play(app, folder, seed, steps):
-    """Return the number of screens compared, or raise with the actions that led to different screens."""
+def play(app, folder, seed, steps, refused):
+    """Return the number of screens compared, or raise with the actions that led to different screens.
+    A list without swipe actions or moves refuses them, which ends the app. Such lists are added to refused and then left alone."""
     rng = random.Random(seed)
     ours, full = Live(app, folder / "ours", False), Live(app, folder / "full", True)
     done = []
@@ -584,12 +585,14 @@ def play(app, folder, seed, steps):
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
                 return count, None
-            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
+            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)
+                    and ("swipe", re.sub(r"r\d+$", "", title)) not in refused]
             if rows and rng.random() < 0.3:
                 row = rng.choice(rows)
                 # Rows of one ForEach differ only in their last number. Any other move is refused.
                 list_, number = re.fullmatch(r"(.*s\d+)(r\d+)?", row).groups()
-                others = [other for other in rows if number and re.fullmatch(re.escape(list_) + r"r\d+", other)]
+                others = [other for other in rows if number and other != row and re.fullmatch(re.escape(list_) + r"r\d+", other)]
+                others = [] if ("move", list_) in refused else others
                 step = ["move", row, rng.choice(others)] if others and rng.random() < 0.4 else ["swipe", row, "left"]
                 done.append(step)
                 x, y = ours.send(step), full.send(step)
@@ -597,7 +600,7 @@ def play(app, folder, seed, steps):
                     a, b = x, y
                     continue
                 if json.loads(x).get("failure"):
-                    # A refused step ends the app, as a missing control does.
+                    refused.add((step[0], list_))
                     return count + 1, None
                 a, b = x, y
                 continue
@@ -615,7 +618,11 @@ def check(seed, steps=60, plays=5):
         path = Path(temp) / "App.swift"
         path.write_text(source(seed))
         app = build(path)
-        results = [play(app, Path(temp) / str(i), seed * 1000 + i, steps) for i in range(plays)]
+        refused, results = set(), []
+        while plays:
+            known = len(refused)
+            results.append(play(app, Path(temp) / str(len(results)), seed * 1000 + len(results), steps, refused))
+            plays -= len(refused) == known
     return sum(count for count, _ in results), [failure for _, failure in results if failure]
 
 
