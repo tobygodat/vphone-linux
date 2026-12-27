@@ -27,7 +27,7 @@ public struct ScrollDismissesKeyboardMode: Sendable {
     public static var never: Self { Self() }
 }
 
-@MainActor public protocol TextSelectability { static var allowsSelection: Bool { get } }
+@preconcurrency @MainActor public protocol TextSelectability { static var allowsSelection: Bool { get } }
 public struct EnabledTextSelectability: TextSelectability { public static let allowsSelection = true }
 public struct DisabledTextSelectability: TextSelectability { public static let allowsSelection = false }
 extension TextSelectability where Self == EnabledTextSelectability { public static var enabled: Self { Self() } }
