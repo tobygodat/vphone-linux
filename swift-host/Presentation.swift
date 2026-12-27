@@ -52,7 +52,8 @@ extension ViewTree {
             if values.colorScheme != scheme { values.colorScheme = scheme }
         }
         let next = separately(slot, id) {
-            children = render(content)
+            let start = reports.end
+            children = docked(render(content), since: start)
             let wanted = slot.wantedScheme?(self)
             if wanted != slot.scheme {
                 slot.scheme = wanted

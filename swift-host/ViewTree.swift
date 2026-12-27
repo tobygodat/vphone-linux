@@ -71,6 +71,8 @@ struct Reports {
     var preferences = PreferenceValues()
     /// Screens that the views show over their own.
     var presented: [Node] = []
+    /// What the views put in the bars of their navigation screen.
+    var bars: [BarItem] = []
     var links: [(key: [Identity], destination: () -> Group)] = []
     #if VPHONE_COMBINE
     var receivers: [Receivers.Built] = []
@@ -81,6 +83,7 @@ struct Reports {
         if !other.links.isEmpty { links += other.links }
         preferences.add(other.preferences)
         if !other.presented.isEmpty { presented += other.presented }
+        if !other.bars.isEmpty { bars += other.bars }
         #if VPHONE_COMBINE
         if !other.receivers.isEmpty { receivers += other.receivers }
         #endif
@@ -88,12 +91,13 @@ struct Reports {
 
     /// How far each list goes. Views only add behind the point where they started.
     struct Mark {
-        fileprivate var appearing = 0, links = 0, receivers = 0, presented = 0
+        fileprivate var appearing = 0, links = 0, receivers = 0, presented = 0, bars = 0
     }
 
     var end: Mark {
         var mark = Mark()
         (mark.appearing, mark.links, mark.presented) = (appearing.count, links.count, presented.count)
+        mark.bars = bars.count
         #if VPHONE_COMBINE
         mark.receivers = receivers.count
         #endif
@@ -105,6 +109,7 @@ struct Reports {
         if appearing.count > start.appearing { new.appearing = Array(appearing[start.appearing...]) }
         if links.count > start.links { new.links = Array(links[start.links...]) }
         if presented.count > start.presented { new.presented = Array(presented[start.presented...]) }
+        if bars.count > start.bars { new.bars = Array(bars[start.bars...]) }
         #if VPHONE_COMBINE
         if receivers.count > start.receivers { new.receivers = Array(receivers[start.receivers...]) }
         #endif
@@ -115,6 +120,11 @@ struct Reports {
     mutating func removeLinks(since start: Mark) -> ArraySlice<(key: [Identity], destination: () -> Group)> {
         defer { links.removeSubrange(start.links...) }
         return links[start.links...]
+    }
+    mutating func removeBars(since start: Mark) -> [BarItem] {
+        let items = bars[start.bars...]
+        bars.replaceSubrange(start.bars..., with: items.filter(\.isLost))
+        return items.filter { !$0.isLost }
     }
     mutating func removePresented(since start: Mark) -> [Node] {
         defer { presented.removeSubrange(start.presented...) }
@@ -323,6 +333,14 @@ private final class ViewRecord<V: View>: Record {
     private(set) var environment = EnvironmentValues()
     let tasks = RunningTasks()
     private(set) var level = PresentationSlot()
+    /// Whether the views being built belong to a navigation screen, which has bars.
+    var hasBars = false
+    /// The `TabView` whose tabs are being built, and the tag of the view being built.
+    var tabs: Source?
+    var tag: AnyHashable?
+    /// Whether a `ForEach` gives its rows their IDs as tags, for a `Picker`.
+    var namesRows = false
+    let focusChange = Source()
     var screen: NavigationScreen?
     var rowActions: RowActing?
     /// Set once a view uses `preferredColorScheme`.
@@ -333,6 +351,7 @@ private final class ViewRecord<V: View>: Record {
             oldValue?.draft = nil
             oldValue?.changed()
             focus?.changed()
+            focusChange.changed()
         }
     }
     /// Runs every body in each build, for checking that skipping views shows the same screens.
@@ -464,15 +483,27 @@ private final class ViewRecord<V: View>: Record {
 
     /// Builds a screen of its own. Returns the screens that it shows over itself.
     func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ content: () -> Void) -> [Node] {
-        let (outer, start) = ((level, screen, reports.preferences), reports.end)
-        (level, screen, reports.preferences) = (slot, nil, PreferenceValues())
+        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows), reports.end)
+        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows) = (slot, nil, PreferenceValues(), false, nil, nil, false)
         path.append(.presented(id))
         defer {
             path.removeLast()
-            (level, screen, reports.preferences) = outer
+            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows) = outer
         }
         content()
         return reports.removePresented(since: start)
+    }
+
+    /// Builds views that keep their state but are not on show unless `isShown` says so afterwards.
+    func hiding(unless isShown: () -> Bool, _ content: () -> [Node]) -> [Node] {
+        let (start, preferences) = (reports.end, reports.preferences)
+        let nodes = content()
+        if isShown() { return nodes }
+        reports.removeAppearing(since: start)
+        _ = reports.removePresented(since: start)
+        reports.bars.removeSubrange(start.bars...)
+        reports.preferences = preferences
+        return []
     }
 
     func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
@@ -512,6 +543,8 @@ private final class ViewRecord<V: View>: Record {
     private func place(_ record: Record) {
         if record === root { reports = Reports() }
         record.take(environment, in: self)
+        // A view between a `TabView` and its tabs, or a `Picker` and its options, takes part in what they build.
+        if tabs != nil || namesRows { record.resultChanged = true }
         #if VPHONE_HOT
         // A patch never changes the app's own body. Running it again could make a new model for the first view.
         if isRedrawing, record === root { record.resultChanged = true } else if rebuildsAll { record.bodyChanged = true }
@@ -527,7 +560,7 @@ private final class ViewRecord<V: View>: Record {
         reports.preferences = PreferenceValues()
         record.update(in: self) { result in
             let nodes = render(result)
-            return record === root ? Presentation.stack(nodes, reports.presented) : nodes
+            return record === root ? Presentation.stack(docked(nodes, since: start), reports.presented) : nodes
         }
         record.reports = reports.added(since: start)
         (record.reports.preferences, reports.preferences) = (reports.preferences, others)
