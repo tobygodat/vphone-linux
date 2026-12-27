@@ -20,11 +20,11 @@ import Combine
 
 extension App {
     public static func main() throws {
-        startResponses()
+        Host.start()
         Host.buildingRoot = true
         let app = Self()
         Host.buildingRoot = false
-        try Host.run(AppRoot(app: app))
+        try Host.run(Launch.root(AppRoot(app: app)))
     }
 }
 
@@ -217,6 +217,15 @@ extension Node {
     static var buildingRoot = false
     static var buildingBody = false
     static var unsupported: String?
+    static func start() { startResponses() }
+
+    static var showsSheet: Bool { last?.level.showing != nil }
+
+    static func endEditing() -> Bool {
+        defer { last?.focus = nil }
+        return last?.focus != nil
+    }
+
     /// Keeps the views until the process ends, so that nothing is released after the last step.
     private static var last: ViewTree?
 
@@ -339,6 +348,7 @@ extension Node {
                         trace.failure = "No sheet or dialog can be dismissed"
                         break
                     }
+                    SideEffects.begin(step: trace.completed + 1)
                     dismiss()
                     root.rowActions?.close()
                     tree = settled(root)
@@ -446,6 +456,7 @@ extension Node {
     static func run(_ view: any View) throws {
         let root = ViewTree(view)
         last = root
+        Launch.finish(root)
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",
