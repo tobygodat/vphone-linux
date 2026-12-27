@@ -9,6 +9,7 @@ import re
 from collections import namedtuple
 from contextlib import contextmanager, nullcontext
 
+import icons
 import paint
 import text as fonts
 import typeset
@@ -18,7 +19,9 @@ from render import (
 )
 
 INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
-             "progressStyle", "controlSize", *typeset.KEYS)
+             "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
+SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
+SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
 
@@ -27,6 +30,18 @@ Rect = namedtuple("Rect", "x y w h")
 
 def number(value):
     return math.inf if value == "infinity" else value
+
+
+def symbol_size(node, env, font):
+    """The frame of a symbol or picture."""
+    if "symbol" in node:
+        return node["symbol"]["width"], node["symbol"]["height"]
+    return icons.size(node, env, font)
+
+
+def joined(inner, outer):
+    """The symbol variants of a view inside of another with its own. They add up, unless the inner one is none."""
+    return inner if inner == "none" else ".".join(dict.fromkeys(f"{outer}.{inner}".split(".")))
 
 
 class View:
@@ -113,11 +128,11 @@ class Label(View):
             inner = [Builder.surroundings(run, env) for run in joined]
             runs = [typeset.Run(run["title"], around, draw.type(around)) for run, around in zip(joined, inner) if run["title"]] or runs
         self.setting = typeset.Setting(runs, env, lines)
+        self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
 
     def measure(self, width, height):
-        if self.node.get("isSymbol") and self.node["kind"] == "text":
-            box = self.node.get("symbol")
-            return (box["width"], box["height"]) if box else (self.font * 1.2, self.line)
+        if self.icon:
+            return self.icon
         return self.setting.size(width, height)
 
     def baseline(self, width, height, last):
@@ -125,7 +140,7 @@ class Label(View):
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        if self.node.get("isSymbol") and self.node["kind"] == "text":
+        if self.icon:
             draw.symbol(self.node, self.env, box)
         else:
             draw.label(self, self.setting.set(width, height), box)
@@ -134,12 +149,13 @@ class Label(View):
 class Picture(View):
     """A resizable image: any size, or its own when nobody proposes one."""
 
-    def __init__(self, node, env):
+    def __init__(self, node, env, draw):
         super().__init__()
         self.node, self.env = node, env
+        self.own = node["stretch"] if "file" in node.get("symbol", {}) else symbol_size({"title": node["title"]}, env, draw.type(env))
 
     def measure(self, width, height):
-        own = self.node["stretch"]
+        own = self.own
         return own[0] if width is None else width, own[1] if height is None else height
 
     def place(self, x, y, width, height, draw):
@@ -152,8 +168,7 @@ class Pair(View):
     def __init__(self, label, node, env):
         super().__init__()
         self.label, self.node, self.env = label, node, env
-        box = node.get("symbol")
-        self.icon = (box["width"], box["height"]) if box else (label.font * 1.2, label.line)
+        self.icon = symbol_size({**node, "title": node["value"]}, env, label.type)
 
     def measure(self, width, height):
         w, h = self.label.size(None if width is None else max(0, width - self.icon[0] - 8), height)
@@ -777,7 +792,7 @@ class TabBar(View):
                     top += 28
                 if name:
                     w = min(box.w - 8, name.size(None, None)[0])
-                    draw.label(name, name.lines(None, None), Rect(box.x + (box.w - w) / 2, top, w, name.line))
+                    draw.label(name, name.setting.set(None, None), Rect(box.x + (box.w - w) / 2, top, w, name.line))
 
 
 class Scroll(View):
@@ -893,6 +908,8 @@ class Builder:
         if "bold" in own and "weight" not in own:
             env = {key: value for key, value in env.items() if key != "weight"}
         disabled = env.get("disabled") or own.get("disabled")
+        if "symbolVariant" in own and "symbolVariant" in env:
+            own["symbolVariant"] = joined(own["symbolVariant"], env["symbolVariant"])
         if "paint" in own or "foreground" in own:
             own = Builder.style(own, env)
             env = {key: value for key, value in env.items() if key not in ("paint", "foreground")}
@@ -940,14 +957,14 @@ class Builder:
             else:
                 env = {"foreground": tint, **env}
         if node.get("isSymbol"):
-            return Picture(node, env) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
+            return Picture(node, env, self.draw) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
         label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" else None)
         return Pair(label, node, env) if node["kind"] == "button" and "value" in node else label
 
     def plain(self, node, env, axis):
         kind = node["kind"]
         if kind == "text":
-            return Picture(node, env) if "stretch" in node else Label(node, env, self.draw)
+            return Picture(node, env, self.draw) if "stretch" in node else Label(node, env, self.draw)
         if kind == "fill":
             return Fill(node, env)
         if kind == "progress":
@@ -1435,11 +1452,13 @@ class Canvas:
     def symbol(self, node, env, box):
         self.mark(node, box)
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
-        size, _ = self.typeface(env)
-        drawn = {"kind": "text", "title": node["title"], "symbol": look, "size": size,
-                 "foreground": self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)}
-        if box.w > 0 and box.h > 0:
-            sized_symbol(drawn, *box, self.lines.append, self.phone)
+        color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
+        if box.w <= 0 or box.h <= 0:
+            return
+        if "file" not in look and icons.draw(self, node, env, box):
+            return
+        drawn = {"kind": "text", "title": node["title"], "symbol": look, "size": self.typeface(env)[0], "foreground": color}
+        sized_symbol(drawn, *box, self.lines.append, self.phone)
 
     @contextmanager
     def aside(self):
@@ -1642,6 +1661,7 @@ CHOICES = {
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {"bordered", "borderedProminent"},
     "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
+    "symbolMode": SYMBOL_MODES, "symbolScale": {"small", "medium", "large"},
 }
 
 
@@ -1652,7 +1672,7 @@ def real(value, low=0, high=100_000):
 def valid_symbol(box):
     if not isinstance(box, dict) or not (real(box.get("width")) and real(box.get("height"))):
         return False
-    if box.get("mode") not in ("monochrome", "multicolor") or type(box.get("leading")) is not bool:
+    if box.get("mode") not in SYMBOL_MODES or type(box.get("leading")) is not bool:
         return False
     if "file" not in box:
         return not box.keys() & {"fit", "template"}
@@ -1741,6 +1761,8 @@ def valid_node(node):
             good = node["kind"] == "fill" and paint.valid_detail(key, value)
         elif key == "symbol":
             good = valid_symbol(value)
+        elif key == "symbolVariant":
+            good = isinstance(value, str) and set(value.split(".")) <= SYMBOL_VARIANTS
         elif key == "axes":
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
         elif key == "listStyle":
