@@ -303,6 +303,7 @@ extension Node {
         let start = clock.systemUptime
         if !wait(milliseconds, on: root, tree: &tree, until: { leaves($0).contains { $0.shows(target) } }) {
             trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(leaves(tree).compactMap { $0.visibleText ?? $0.label })"
+                + root.lostItems
         }
         let elapsed = Int((clock.systemUptime - start) * 1000)
         trace.frames.append(try Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
@@ -334,6 +335,7 @@ extension Node {
             if op == "expect" || op == "absent" {
                 if leaves.contains(where: { $0.shows(target) }) != (op == "expect") {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
+                    if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
             } else if op == "swipe" || op == "move" {
@@ -367,7 +369,7 @@ extension Node {
                 }
                 guard matches.count == 1, let control = matches.first else {
                     let kind = enabledOnly ? "enabled control" : "control"
-                    trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)"
+                    trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)" + (matches.isEmpty ? root.lostItems : "")
                     break
                 }
                 if op == "value" {
