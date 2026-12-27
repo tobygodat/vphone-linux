@@ -744,7 +744,7 @@ Before each check, the engine finishes animations, such as a navigation push, an
 | A button with a picture and text | Named by its text. The picture is its value | Named by both, such as `Icons/feather Add one` |
 | Trace | Nested tree | Flat list with a `rect` for each element |
 | An asset that is missing or damaged | Fails the scenario | Draws nothing |
-| Fonts | SVG text, measured approximately | DejaVu Sans outlines, with fallbacks for Chinese, Japanese, Korean and emoji. Line breaks differ from an iPhone |
+| Fonts | SVG text in Inter, at [widths close to an iPhone's](font/README.md) | Outlines of Inter at the same widths and line breaks. Serif and monospaced text, and scripts that Inter lacks, use DejaVu, Droid Sans Fallback and Noto Color Emoji outlines |
 | Optimization | `-O` | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.

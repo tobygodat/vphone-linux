@@ -2,6 +2,8 @@
 
 [text.py](../text.py) measures and breaks text with [Inter](https://github.com/rsms/inter) 4.1, an open font under the [SIL Open Font License 1.1](OFL.txt), and corrects the result toward iOS. Serif text is measured with [Source Serif 4](https://github.com/adobe-fonts/source-serif) under [the same licence](OFL-SourceSerif.txt). The drawings use Inter, stretched to the measured width of each line.
 
+The web engine follows the same rules in Swift, in [web/additions/Text.swift](../web/additions/Text.swift), with these numbers compiled in. After a change to a rule in `text.py`, change it there too: `test_text_has_the_default_hosts_size` in `tests/test_vphone_dswift_web.py` compares the two.
+
 | File | What it is |
 | --- | --- |
 | `metrics.json` | Inter's own advances at four weights and optical sizes 22 and 28, and its kerning between classes of characters. Text from 24 points, and all rounded text, uses size 28 |
