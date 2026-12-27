@@ -1,0 +1,217 @@
+"""Check which rows of lists and lazy stacks are built, and that places found while the app runs match those that are drawn."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+    import layout
+    import text
+
+ROW = """import SwiftUI
+struct Row: View {
+    let name: String
+    var height = 44.0
+    @State private var taps = 0
+    var body: some View {
+        Button("\\(name) \\(taps)") { taps += 1 }.frame(height: height)
+            .onAppear { print("in \\(name)") }.onDisappear { print("out \\(name)") }
+    }
+}
+struct Root: View {
+    @State private var count = 100
+    var body: some View { VStack { Button("Fewer") { count = 2 }; Text("Count \\(count)"); CONTENT } }
+}
+"""
+
+LONG = "List(0..<count, id: \\.self) { Row(name: \"r\\($0)\") }.listStyle(.plain).frame(height: 400)"
+
+READER = """import SwiftUI
+struct Root: View {
+    @State private var log = "none"
+    var body: some View {
+        ScrollViewReader { proxy in
+            VStack {
+                Button("Middle") { proxy.scrollTo(50, anchor: .center) }
+                Button("End") { proxy.scrollTo("end") }
+                Button("Nowhere") { proxy.scrollTo("missing") }
+                ScrollView { LazyVStack(spacing: 0) {
+                    ForEach(0..<100, id: \\.self) { n in Button("r\\(n)") { log = "\\(n)" }.frame(height: 40) }
+                    Text("The end").id("end")
+                } }.frame(height: 400)
+                Text("Log \\(log)")
+            }
+        }
+    }
+}
+"""
+
+LINES = """import SwiftUI
+let texts: [String] = TEXTS
+struct Root: View {
+    var body: some View {
+        List(0..<texts.count * 3, id: \\.self) { n in
+            switch n / texts.count {
+            case 0: Text(texts[n % texts.count])
+            case 1: HStack { Text("\\(n)").font(.title); Text(texts[n % texts.count]).font(.footnote).bold() }.padding(5)
+            default: VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); Text(texts[n % texts.count]).lineLimits }
+            }
+        }
+    }
+}
+extension View { var lineLimits: some View { frame(maxWidth: 200, alignment: .leading) } }
+"""
+
+
+TEXTS = [
+    "Short", "Notifications are off, so you will not hear about new messages.", "Kjøkken og bad", "12:45 to 18:30 on 24/12/2026",
+    "A long paragraph that takes several lines, to see that both sides break it at the same words and count the same lines.",
+    "Well-known hyphen-words and http://example.com/a/path?query=1", "WWWWW iiiii 11111", "First line\nSecond line\n\nFourth line",
+    "日本語の文章は、どこでも改行できます。それでも同じ行数になるはずです。",
+]
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class Windows(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def run_app(self, source, cases):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Root.swift").write_text(source)
+        (work / "checks.json").write_text(json.dumps(cases))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+        host = work / "out/swift-host"
+        results = json.loads((host / "report.json").read_text())["results"]
+        for item in results:
+            item["trees"] = [frame["tree"] for frame in json.loads((host / item["directory"] / "trace.json").read_text())["frames"]]
+            item["log"] = (host / item["directory"] / "app.log").read_text().split("\n")
+            for tree in item["trees"]:
+                if tree[0].get("ordered"):
+                    list(layout.checked(tree))
+        return dict(zip(cases, results, strict=True))
+
+    def rows(self, content, cases):
+        results = self.run_app(ROW.replace("CONTENT", content), cases)
+        for name, result in results.items():
+            self.assertTrue(result["ok"], (name, result.get("error")))
+        return results
+
+    @staticmethod
+    def names(tree):
+        return [item["title"].split()[0] for item in layout.positions(tree) if item["title"][0] in "rsn" and item["title"][1].isdigit()]
+
+    def test_a_list_builds_the_rows_in_view(self):
+        run = self.rows(LONG, {"all": [
+            ["expect", "r0 0"], ["absent", "r8 0"], ["tap", "r1 0"], ["scroll", "518"], ["absent", "r1 1"], ["expect", "r10 0"],
+            ["scroll", "r90 0"], ["scroll", "r1 1"], ["expect", "r1 1"], ["tap", "Fewer"], ["scroll", "500"], ["expect", "r1 1"],
+            ["absent", "r2 0"],
+        ]})["all"]
+        names = [self.names(tree) for tree in run["trees"]]
+        self.assertEqual(names[0], [f"r{n}" for n in range(6)])
+        self.assertEqual(names[2], [f"r{n}" for n in range(7, 13)])
+        log = run["log"]
+        self.assertEqual(sorted(log[:6]), [f"in r{n}" for n in range(6)])
+        self.assertEqual(log.count("in r1"), 2)
+        self.assertEqual(log.count("out r1"), 1)
+        self.assertNotIn("in r40", log[: log.index("out r1")])
+
+    def test_a_lazy_stack_also_builds_a_screenful_on_each_side(self):
+        run = self.rows("ScrollView { LazyVStack(spacing: 0) { ForEach(0..<count, id: \\.self) { Row(name: \"r\\($0)\", height: 50) } } }.frame(height: 400)",
+                        {"all": [["scroll", "2000"], ["expect", "r40 0"]]})["all"]
+        self.assertEqual(self.names(run["trees"][1]), [f"r{n}" for n in range(32, 56)])
+
+    def test_a_check_scrolls_by_text(self):
+        source = ROW.replace("CONTENT", LONG)
+        results = self.run_app(source, {
+            "missing": [["expect", "r0 0"], ["scroll", "r500 0"]], "back": [["scroll", "r99 0"], ["tap", "r99 0"], ["scroll", "r0 0"], ["scroll", "r99 1"], ["expect", "r99 1"]],
+        })
+        self.assertIn("does not show anywhere", results["missing"]["error"])
+        self.assertTrue(results["back"]["ok"], results["back"].get("error"))
+        plain = self.run_app(source.replace(LONG, 'Text("x")'), {"all": [["expect", "x"], ["scroll", "10"]]})["all"]
+        self.assertIn("Nothing to scroll", plain["error"])
+
+    def test_a_list_in_a_sheet_scrolls_and_the_one_behind_stays(self):
+        content = """List(0..<count, id: \\.self) { Row(name: "r\\($0)") }.sheet(isPresented: .constant(true)) {
+            List(0..<50, id: \\.self) { Row(name: "s\\($0)") } }"""
+        run = self.rows(content, {"all": [["expect", "s0 0"], ["absent", "r0 0"], ["scroll", "s40 0"], ["tap", "s40 0"], ["expect", "s40 1"]]})["all"]
+        self.assertNotIn("out r0", run["log"])
+        self.assertIn("out s0", run["log"])
+        behind = [node["title"] for node in self.nodes(run["trees"][-1][0]["backdrop"]) if node.get("title", "").startswith("r")]
+        self.assertEqual(behind[0], "r0 0")
+        self.assertLess(len(behind), 20)
+
+    def test_a_reader_scrolls_to_rows_that_are_not_built(self):
+        run = self.run_app(READER, {"all": [
+            ["tap", "Middle"], ["tap", "r50"], ["expect", "Log 50"], ["tap", "End"], ["expect", "The end"], ["absent", "r50"],
+            ["tap", "Nowhere"], ["expect", "The end"],
+        ]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        boxes = {item["title"]: item["rect"] for item in layout.positions(run["trees"][1])}
+        ends = [boxes[name][1] + boxes[name][3] / 2 for name in ("r45", "r50", "r55")]
+        self.assertAlmostEqual(ends[1] - ends[0], 200, delta=0.1)
+        scroll = next(item for item in self.nodes(run["trees"][1]) if item["kind"] == "scroll")
+        self.assertAlmostEqual(scroll["offset"][1], 50 * 40 + 20 - 200, delta=0.1)
+
+    def nodes(self, nodes):
+        for node in nodes:
+            yield node
+            yield from self.nodes(node.get("children", ()))
+
+    def test_rows_in_grids_and_sections_keep_their_state(self):
+        grid = """ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 100)), GridItem(.fixed(50))], spacing: 10) {
+            ForEach(0..<count, id: \\.self) { Row(name: "r\\($0)", height: 90) } } }.frame(height: 400)"""
+        sections = """List { ForEach(0..<20, id: \\.self) { part in Section("s\\(part)") {
+            ForEach(0..<3, id: \\.self) { Row(name: "r\\(part * 3 + $0)") } } } }.frame(height: 400)"""
+        for name, content in (("grid", grid), ("sections", sections)):
+            with self.subTest(name):
+                run = self.rows(content, {"all": [["tap", "r1 0"], ["scroll", "r50 0"], ["tap", "r50 0"], ["scroll", "r1 1"], ["scroll", "r50 1"], ["expect", "r50 1"]]})["all"]
+                self.assertNotIn("r1", self.names(run["trees"][2]))
+
+    def test_widths_match_those_that_are_drawn(self):
+        """The app measures without kerning, so its widths differ a little."""
+        lines = [line for line in TEXTS if "\n" not in line and line.isascii()]
+        source = LINES.replace("TEXTS", json.dumps(lines)).split("struct Root")[0] + """struct Root: View {
+            var body: some View { ScrollView(.horizontal) { LazyHStack(spacing: 0) {
+                ForEach(0..<texts.count, id: \\.self) { Text(texts[$0]); Text(texts[$0]).font(.title2).bold() } } } }
+        }"""
+        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        ours = next(node["offset"][0] for node in self.nodes(run["trees"][-1]) if "offset" in node) + 402
+        drawn = sum(text.width(line, font) for line in lines for font in (text.Font(17), text.Font(22, 700)))
+        self.assertAlmostEqual(ours / drawn, 1, delta=0.01)
+
+    def test_places_match_those_that_are_drawn(self):
+        """The app measures the rows it leaves out, and layout.py the ones it shows. A row must not move by a scroll."""
+        source = LINES.replace("TEXTS", json.dumps(TEXTS, ensure_ascii=False))
+        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 12]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        known = {}
+        for tree in run["trees"]:
+            offset = next((node["offset"][1] for node in self.nodes(tree) if "offset" in node), 0)
+            for item in layout.positions(tree):
+                if item["title"].startswith("Row "):
+                    known.setdefault(item["title"], []).append(item["rect"][1] + offset)
+        self.assertTrue(any(len(places) > 1 for places in known.values()))
+        for title, places in known.items():
+            with self.subTest(title, places=places):
+                self.assertLess(max(places) - min(places), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

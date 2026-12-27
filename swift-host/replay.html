@@ -157,7 +157,8 @@ const message = $("#message");
 const image = $("img");
 const layout = $("#phone");
 const verbs = {tap: "Tap", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
-               expect: "Expect", absent: "Expect absent", eventually: "Wait for", did: "Check that the app did"};
+               expect: "Expect", absent: "Expect absent", eventually: "Wait for", did: "Check that the app did",
+               swipe: "Swipe", move: "Move", scroll: "Scroll to"};
 let current, selected, last, layouts, variants;
 let unavailable = phone === null ? "Phone layout omitted to keep this replay within 16 MiB." :
   "Phone layout needs a complete, supported trace.";
@@ -175,6 +176,9 @@ function describe(i) {
   const [op, target, value] = current.steps[i - 1];
   if (op === "maestro") return `${value} (${target})`;
   let label = `${verbs[op]} ${target}`;
+  if (op === "scroll" && !isNaN(target)) return `Scroll by ${target} points`;
+  if (op === "swipe") return `${label} ${value}`;
+  if (op === "move") return `${label} to ${value}`;
   if (op === "eventually") label += ` within ${value} ms`;
   else if (value !== undefined) label += ` = ${JSON.stringify(value)}`;
   return label;

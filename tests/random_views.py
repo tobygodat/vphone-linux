@@ -320,7 +320,7 @@ class Writer:
                                                               "write", "write", "change", "task"]
         if depth < 3:
             kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier", "sheet", "alert", "item"]
-            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2
+            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2 + ["lazy"] * 2
         if links:
             kinds += ["link"] * 4
         kind = rng.choice(kinds)
@@ -407,6 +407,13 @@ class Writer:
             return f"VStack {{ {inside()} }}{self.drawing(names, inside)}"
         if kind == "list":
             return self.list(names, inside, n)
+        if kind == "lazy":
+            rows = f"ForEach(0..<{rng.randint(5, 40)}, id: \\.self) {{ far{n} in {self.child(names | {f'far{n}': ('let', 'Int')}, below, f'tag + \".{n}f\\(far{n})\"')} }}"
+            holder = rng.choice(["LazyVStack", "LazyVStack(spacing: 3)", "LazyVGrid(columns: [GridItem(.adaptive(minimum: 90)), GridItem(.fixed(60))])",
+                                 "List", "LazyHStack"])
+            body = f"{holder} {{ {inside()}\n{rows} }}"
+            around = {"List": body, "LazyHStack": f"ScrollView(.horizontal) {{ {body} }}"}.get(holder, f"ScrollView {{ {body} }}")
+            return f"{around}.frame(height: {rng.choice([120, 300])})"
         if kind == "card":
             return f"Card(tag: {tag}, number: {self.value(names, 'Int')}) {{ {inside()} }}"
         if kind == "link":
@@ -551,6 +558,11 @@ def play(app, folder, seed, steps):
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
                 return count, None
+            if rng.random() < 0.1 and '"skip"' in a:
+                step = ["scroll", str(rng.choice([-900, -150, 60, 300, 2000]))]
+                done.append(step)
+                a, b = ours.send(step), full.send(step)
+                continue
             rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
             if rows and rng.random() < 0.3:
                 row = rng.choice(rows)

@@ -8,6 +8,7 @@
 | `serif.json` | The same for Source Serif 4 at optical size 22, for European Latin letters and punctuation. Read only when an app has serif text |
 | `Inter.woff2` | The same font for drawing, reduced to European Latin letters, punctuation and a few symbols (45 KB) |
 | `fitted.json` | The correction: one scale for each weight, one letter spacing for each size, two values for digits (up to 22 points and above), one for word spaces, a few for each other font design, and one for each script that Inter lacks |
+| `swift_advances.py` | Makes [../Advances.swift](../Advances.swift), with which an app measures its own rows to find those in view. It has no kerning, so its widths are a little less exact |
 | `make.py` | Makes the first three from the two fonts |
 | `fit.py` | Makes `fitted.json` from [swiftui-reference](https://github.com/tobygodat/swiftui-reference), and says how close it is |
 
@@ -44,4 +45,5 @@ pip install fonttools brotli uharfbuzz numpy
 # ofl/sourceserif4 of github.com/google/fonts at b1748ccf964b7a3507317005b54e34c421cd2337.
 python3 make.py Inter-4.1.zip SourceSerif4.ttf
 python3 fit.py path/to/swiftui-reference     # fits, then prints how close it is
+python3 swift_advances.py path/to/swiftui-reference
 ```

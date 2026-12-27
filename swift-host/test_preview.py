@@ -849,6 +849,31 @@ struct Quote: View {
             browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_scroll_buttons_reach_rows_out_of_view(self):
+        app = self.base / "Long.swift"
+        app.write_text("""import SwiftUI
+            struct Line: View { let id: Int; @State private var n = 0; var body: some View { Button("Row \\(id) \\(n)") { n += 1 } } }
+            @main struct Main: App { var body: some Scene { WindowGroup { List(0..<200, id: \\.self) { Line(id: $0) } } } }""")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            for options in ((), ("--live",)):
+                page.goto(self.serve(*options, app))
+                row = page.get_by_role("button", name="Row 12 0", exact=True)
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_be_visible()
+                page.locator("#down").click()
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_have_count(0)
+                row.click()
+                expect(page.get_by_role("button", name="Row 12 1", exact=True)).to_be_visible()
+                page.locator("#up").click()
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_be_visible()
+                self.assertIn('["scroll","-600"]', page.locator("#json").text_content())
+            page.goto(self.serve(HERE / "examples/Mixer.swift"))
+            expect(page.get_by_role("button", name="Vocals", exact=True)).to_be_visible()
+            expect(page.locator("#down")).to_be_hidden()
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_record_symbol_values_and_disabled_rows(self):
         mixer = HERE / "examples/Mixer.swift"
         with sync_playwright() as api:

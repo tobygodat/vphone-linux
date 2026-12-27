@@ -569,6 +569,39 @@ class HotTests(unittest.TestCase):
                     self.assertIn(expected, titles)
                 self.finish(process)
 
+    def test_edits_to_rows_out_of_view(self):
+        """A patch reaches the rows built after it, and what is scrolled away keeps its state."""
+        for holder in ("List {", "ScrollView { LazyVStack {"):
+            source = f"""import SwiftUI
+                struct Line: View {{ let id: Int; @State private var n = 0; var body: some View {{ Button("Row \\(id) \\(n)") {{ n += 1 }}.frame(height: 60) }} }}
+                struct Desk: View {{
+                    var body: some View {{ {holder} ForEach(0..<90, id: \\.self) {{ Line(id: $0) }} }} {"}" * (holder.count("{") - 1)} }}
+                }}
+                @main struct Main: App {{ var body: some Scene {{ WindowGroup {{ Desk() }} }} }}
+                """
+            app = self.work / "Desk.swift"
+            for name, old, new, result in (
+                ("text", '"Row ', '"Line ', "patched"), ("action", "n += 1", "n += 10", "patched"), ("count", "0..<90", "0..<80", "restarted"),
+            ):
+                with self.subTest(name, holder=holder):
+                    app.write_text(source)
+                    process, _ = self.start([app], "--hot")
+                    for step in (["tap", "Row 1 0"], ["scroll", "Row 60 0"], ["tap", "Row 60 0"]):
+                        self.send(process, *step)
+                    app.write_text(source.replace(old, new))
+                    reply = self.send(process, "reload")
+                    self.assertEqual(reply["reload"], result, reply)
+                    if result == "restarted":
+                        self.finish(process)
+                        continue
+                    word = "Line" if name == "text" else "Row"
+                    self.assertIn(f"{word} 60 1", [item["title"] for item in reply["items"]])
+                    items = self.send(process, "tap", f"{word} 60 1")["items"]
+                    self.assertIn(f"{word} 60 {11 if name == 'action' else 2}", [item["title"] for item in items])
+                    items = self.send(process, "scroll", f"{word} 1 1")["items"]
+                    self.assertIn(f"{word} 1 1", [item["title"] for item in items])
+                    self.finish(process)
+
     def test_views_with_unchanged_inputs_show_the_new_code(self):
         app = self.work / "Redraws.swift"
         app.write_text(base := REDRAWS.replace("MADE", ""))
