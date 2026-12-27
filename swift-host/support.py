@@ -101,7 +101,7 @@ class Support:
             copy = folder / f"rewritten-{index}.swift"
             copy.write_text(text, encoding="utf-8")
             roots.append({"type": "file", "name": str(path), "external-contents": str(copy)})
-        (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "roots": roots}))
+        (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
         return ["-vfsoverlay", folder / "overlay.json"]
 
     def build(self, run, flags, clang, library, target, work):

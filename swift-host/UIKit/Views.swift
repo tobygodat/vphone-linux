@@ -30,10 +30,9 @@
     public private(set) lazy var view: UIView! = UIView(frame: UIScreen.main.bounds)
     public let presentedViewController: UIViewController? = nil
 
-    public init(nibName: String?, bundle: Bundle?) {
+    public init(nibName: String? = nil, bundle: Bundle? = nil) {
         if let nibName { Launch.fail("\(nibName).xib: the host can't load nib files.") }
     }
-    public override convenience init() { self.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { nil }
 
     open func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
