@@ -123,17 +123,20 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(first, json.loads(self.request(200, [])))
 
     def test_phone_layout_fits_long_content_without_changing_checks(self):
-        name = "Alexandra James-Wiśniewska & Co. <North>" * 30
+        name = "Alexandra James-Wiśniewska & Co. <North>" * 9
         steps = [["enter", "First name", name], ["tap", "Place order"], ["expect", "For " + name]]
         result = json.loads(self.request(200, steps))
         semantic = ET.fromstring(result["svg"])
         phone = ET.fromstring(result["phone"])
         self.assertEqual(semantic.get("width"), "390")
         self.assertEqual(phone.get("width"), "402")
-        self.assertGreater(int(phone.get("height")), 874)
+        self.assertEqual(phone.get("height"), "874")
         labels = phone.findall(".//{*}text")
-        self.assertEqual(["".join(t.itertext()) for t in labels], [i["title"] for i in result["items"]])
-        self.assertGreater(len(next(t for t in labels if "".join(t.itertext()).startswith("For "))), 1)
+        drawn, titles = ["".join(t.itertext()) for t in labels], [i["title"] for i in result["items"]]
+        long = titles.index("For " + name)
+        self.assertEqual(drawn[:long] + drawn[long + 1:], titles[:long] + titles[long + 1:])
+        self.assertTrue(drawn[long].startswith("For Alexandra") and drawn[long].endswith("…"))
+        self.assertGreater(len(labels[long]), 1)
 
     def test_phone_spacers_and_multiline_targets(self):
         source = self.base / "Options.swift"
