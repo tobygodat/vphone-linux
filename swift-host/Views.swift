@@ -262,9 +262,36 @@ public protocol ObservableObject: AnyObject {}
     public var projectedValue: Self { self }
 }
 
-public enum Font: String, Sendable, Encodable {
-    case largeTitle, title, title2, headline, body, subheadline, caption
-    public enum Weight: Sendable { case regular, medium, semibold, bold, heavy, black }
+public struct Font: RawRepresentable, Sendable, Hashable, Encodable {
+    public enum Weight: Int, Sendable { case regular = 400, medium = 500, semibold = 600, bold = 700, heavy = 800, black = 900 }
+    public enum Design: Sendable { case `default` }
+    public static let largeTitle = Font("largeTitle")
+    public static let title = Font("title")
+    public static let title2 = Font("title2")
+    public static let headline = Font("headline")
+    public static let body = Font("body")
+    public static let subheadline = Font("subheadline")
+    public static let caption = Font("caption")
+
+    public let rawValue: String
+    let size: Double?
+    let weight: Weight?
+
+    private init(_ name: String, size: Double? = nil, weight: Weight? = nil) {
+        rawValue = name
+        self.size = size
+        self.weight = weight
+    }
+
+    public init?(rawValue: String) {
+        let styles: [Self] = [.largeTitle, .title, .title2, .headline, .body, .subheadline, .caption]
+        guard let style = styles.first(where: { $0.rawValue == rawValue }) else { return nil }
+        self = style
+    }
+
+    public static func system(size: Double, weight: Weight, design: Design = .default) -> Font {
+        Font(system(size: size).rawValue, size: size, weight: weight)
+    }
 
     public static func system(size: Double) -> Font {
         switch size {
@@ -385,6 +412,8 @@ struct Node {
     var autocapitalization: UITextAutocapitalizationType?
     var maxWidth: Double?
     var maxHeight: Double?
+    var frameWidth: Double?
+    var frameHeight: Double?
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
@@ -407,7 +436,15 @@ extension View {
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
-    public func font(_ font: Font) -> some View { modify { $0.font = font } }
+    public func font(_ font: Font) -> some View {
+        modify {
+            if let size = font.size, !(1...1024).contains(size) {
+                Host.unsupported = "Use a system font size from 1 to 1024."
+                return
+            }
+            $0.font = font
+        }
+    }
     public func fontWeight(_ weight: Font.Weight) -> some View {
         modify { $0.bold = weight != .regular && weight != .medium }
     }
@@ -449,6 +486,18 @@ extension View {
     }
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
+    }
+    public func frame(width: Double? = nil, height: Double? = nil) -> some View {
+        modify {
+            guard width != nil || height != nil,
+                  [width, height].compactMap({ $0 }).allSatisfy({ $0 > 0 && $0 <= 100_000 }),
+                  ["row", "column", "text", "button", "field"].contains($0.kind) else {
+                Host.unsupported = "Use a positive frame up to 100000 on a stack, text, button or field."
+                return
+            }
+            $0.frameWidth = width ?? $0.frameWidth
+            $0.frameHeight = height ?? $0.frameHeight
+        }
     }
     public func frame(maxWidth: Double, maxHeight: Double? = nil) -> some View {
         modify {

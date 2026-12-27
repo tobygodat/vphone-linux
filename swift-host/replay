@@ -32,6 +32,10 @@ NODE_KEYS = {
     "bold",
     "alignment",
     "font",
+    "fontSize",
+    "fontWeight",
+    "frameWidth",
+    "frameHeight",
     "foreground",
     "background",
     "gradient",
@@ -125,6 +129,14 @@ def nodes(tree):
             if type(number) not in (int, float) or not -100000 <= number <= 100000:
                 raise ValueError("Invalid layout")
         kind = node["kind"]
+        for key in ("frameWidth", "frameHeight"):
+            if key in node and (type(node[key]) not in (int, float) or not 0 < node[key] <= 100000):
+                raise ValueError("Invalid fixed frame")
+        if "fontSize" in node or "fontWeight" in node:
+            size, weight = node.get("fontSize"), node.get("fontWeight")
+            if (type(size) not in (int, float) or not 1 <= size <= 1024
+                    or type(weight) is not int or weight not in range(400, 901, 100)):
+                raise ValueError("Invalid system font")
         if kind in ("row", "column", "overlay"):
             yield from nodes(node["children"])
         elif kind in ("text", "button", "field", "toggle"):

@@ -106,7 +106,13 @@ private extension String {
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
-            if let font = node.font { self += ",\"font\":\"\(font.rawValue)\"" }
+            if let font = node.font {
+                self += ",\"font\":\"\(font.rawValue)\""
+                if let size = font.size, let weight = font.weight {
+                    try appendNumber("fontSize", size)
+                    self += ",\"fontWeight\":\(weight.rawValue)"
+                }
+            }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
             if let gradient = node.gradient {
@@ -128,6 +134,8 @@ private extension String {
                 else { try appendNumber("maxWidth", width) }
             }
             if let height = node.maxHeight { try appendNumber("maxHeight", height) }
+            if let width = node.frameWidth { try appendNumber("frameWidth", width) }
+            if let height = node.frameHeight { try appendNumber("frameHeight", height) }
             if let padding = node.edgePadding {
                 self += ",\"edgePadding\":"
                 self += String(decoding: try JSONEncoder().encode(padding), as: UTF8.self)
