@@ -158,4 +158,4 @@ struct Root: View {
         }
     }
 }
-""", [["tap", "Size"]], failure="Picker needs one Text")
+""", [["tap", "Size"], ["expect", "Set"]], failure="Picker needs one Text")
