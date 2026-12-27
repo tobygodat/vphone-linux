@@ -1,0 +1,27 @@
+{
+  "book a ferry": [
+    ["expect", "Choose a harbor"],
+    ["tap", "North"],
+    ["expect", "2 sailings"],
+    ["expect", "09:15 Skerry Point"],
+    ["tap", "Book Skerry Point"],
+    ["expect", "Booked SKR-11"]
+  ],
+  "retry until the harbor answers": [
+    ["tap", "South"],
+    ["expect", "Timed out. Try again."],
+    ["tap", "South"],
+    ["expect", "The harbor office answered 503"],
+    ["tap", "South"],
+    ["expect", "No sailings today"]
+  ],
+  "wait for the notice": [
+    ["tap", "Show notice"],
+    ["absent", "Bring a coat"],
+    ["eventually", "Bring a coat", "1000"]
+  ],
+  "a harbor without an answer is offline": [
+    ["tap", "West"],
+    ["expect", "You are offline"]
+  ]
+}

@@ -26,10 +26,11 @@ class Support:
         self.compiled = compiled
         self.modules = [name for name, pattern in NEEDS.items() if pattern.search(text)]
         if compiled:
-            for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json")):
+            for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json"),
+                               ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
-        self.flags = [flag for name in sorted(self.modules) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
             self.symbols = None
@@ -39,7 +40,8 @@ class Support:
         return bool(self.modules or self.compiled)
 
     def inputs(self):
-        names = {"VPhoneAssets": "Assets.swift", "VPhoneStrings": "Strings.swift", "FoundationNetworking": "Offline.c"}
+        names = {"VPhoneAssets": "Assets.swift", "VPhoneStrings": "Strings.swift", "FoundationNetworking": "Offline.c",
+                 "VPhoneResponses": "Responses.swift"}
         return [HERE / "support" / file for name, file in names.items() if name in self.modules]
 
     def identity(self):

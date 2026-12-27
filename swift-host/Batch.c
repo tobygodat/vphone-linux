@@ -18,6 +18,11 @@
 extern int __real_main(int, char **);
 extern void swift_host_load_codecs(void);
 
+/* support/Responses.swift replaces these in apps that use --responses. */
+__attribute__((weak)) void swift_host_start(void) {}
+__attribute__((weak)) int swift_host_settle(int elapsed) { (void)elapsed; return 0; }
+__attribute__((weak)) const char *swift_host_note(int kind) { (void)kind; return NULL; }
+
 static void fail(const char *what) {
     perror(what);
     _exit(2);
