@@ -297,6 +297,8 @@ class Writer:
             f"clipShape(Circle().inset(by: {number}))", f"mask {{ Rectangle().opacity({number} / 8) }}",
             f"background({gradient}, in: Capsule())", f"overlay({color}.opacity(0.2))", f"overlay {{ {inside()} }}",
             f"background {{ {inside()} }}", f"overlay {{ Circle().trim(from: 0, to: {number} / 8).stroke({gradient}, lineWidth: {number}) }}",
+            f"overlay {{ Path {{ $0.addArc(center: .zero, radius: 9, startAngle: .zero, endAngle: .degrees({number}), clockwise: {flag}) }}.stroke({color}) }}",
+            f"clipShape(Path(CGRect(x: 0, y: 0, width: {number}, height: 9)))",
             f"overlay {{ RoundedRectangle(cornerRadius: {number}).strokeBorder({color}, style: StrokeStyle(lineWidth: 2, dash: [{number} + 1])) }}",
         ])
 

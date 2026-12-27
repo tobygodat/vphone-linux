@@ -7,13 +7,14 @@ from render import fade
 CURVE = 0.5522847498
 FADE = {1: 1, 2: 0.5, 3: 0.25, 4: 0.2, 5: 0.15}
 LABELS = {1: "primary", 2: "secondary", 3: "#3c3c434d", 4: "#3c3c432e", 5: "#3c3c4329"}
-SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven"}
+SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven", "path"}
 KINDS = {
     "color": {"color"}, "soft": {"color"}, "level": {"level"}, "tint": set(),
     "linear": {"stops", "from", "to"}, "radial": {"stops", "center", "radii"},
     "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
 }
-DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke"}
+DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer"}
+MARKS = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
 
 
 def channels(color):
@@ -95,6 +96,30 @@ def outline(shape, box):
     return [part for part in parts if part[0] != part[-1]]
 
 
+def drawn(elements, x, y):
+    """The parts of an app's own path as lines and curves, and whether each part is closed."""
+    parts, start, at = [], (0, 0), (0, 0)
+    for mark, *numbers in elements:
+        points = [(x + a, y + b) for a, b in zip(numbers[::2], numbers[1::2])]
+        if mark == "M":
+            start = at = points[0]
+            parts.append(([], False))
+            continue
+        if mark == "Z":
+            if parts and at != start:
+                parts[-1][0].append((at, start))
+            if parts:
+                parts[-1] = parts[-1][0], True
+            at = start
+            continue
+        if mark == "Q":
+            handle, end = points
+            points = [tuple(a + (b - a) * 2 / 3 for a, b in zip(side, handle)) for side in (at, end)] + [end]
+        parts[-1][0].append((at, *points))
+        at = points[-1]
+    return [(lines, closed) for lines, closed in parts if lines]
+
+
 def point(part, t):
     points = list(part)
     while len(points) > 1:
@@ -144,16 +169,25 @@ def trim(parts, start, end):
 
 def path(shape, box):
     """The `d` of a shape's path."""
-    parts = outline(shape, box)
+    subpaths = drawn(shape["path"], box[0], box[1]) if shape["shape"] == "path" else [(outline(shape, box), True)]
+    # Dashes go on along the last side only if the path has that side and does not end with Z.
     whole = not any(shape.get("stroke", [0, 0, 0, ()])[3])
     if "trim" in shape and shape["trim"] != [0, 1]:
-        parts, whole = trim(parts, *shape["trim"]), False
-    if not parts:
-        return ""
-    text = [f"M{parts[0][0][0]:g} {parts[0][0][1]:g}"]
-    for part in parts:
-        text.append(("L" if len(part) == 2 else "C") + " ".join(f"{x:g} {y:g}" for x, y in part[1:]))
-    return "".join(text) + ("Z" if whole else "")
+        kept = trim([part for parts, _ in subpaths for part in parts], *shape["trim"])
+        subpaths, starts = [], {parts[0][0] for parts, _ in subpaths if parts}
+        for part in kept:
+            if not subpaths or subpaths[-1][0][-1][-1] != part[0] or shape["shape"] == "path" and part[0] in starts:
+                subpaths.append(([], False))
+            subpaths[-1][0].append(part)
+    text = []
+    for parts, closed in subpaths:
+        if not parts:
+            continue
+        text.append(f"M{parts[0][0][0]:g} {parts[0][0][1]:g}")
+        for part in parts:
+            text.append(("L" if len(part) == 2 else "C") + " ".join(f"{x:g} {y:g}" for x, y in part[1:]))
+        text.append("Z" if closed and whole else "")
+    return "".join(text)
 
 
 def even(stops):
@@ -290,6 +324,14 @@ def valid_detail(key, value):
         return real(value)
     if key == "trim":
         return reals(value, 2, 0, 1)
+    if key == "even":
+        return value is True
+    if key == "path":
+        return (isinstance(value, list) and len(value) <= 100_000 and (not value or value[0][:1] == ["M"]) and all(
+            isinstance(part, list) and part and isinstance(part[0], str) and part[0] in MARKS and reals(part[1:], MARKS[part[0]])
+            for part in value))
+    if key == "outer":
+        return isinstance(value, list) and 1 <= len(value) <= 2 and real(value[0], 0) and (len(value) == 1 or valid_detail("stroke", value[1]))
     return (key == "stroke" and isinstance(value, list) and len(value) == 5 and value[0] in ("butt", "round", "square")
             and value[1] in ("miter", "round", "bevel") and real(value[2], 0) and isinstance(value[3], list)
             and len(value[3]) <= 64 and all(real(v, 0) for v in value[3]) and real(value[4]))
@@ -297,5 +339,5 @@ def valid_detail(key, value):
 
 def valid_shape(shape):
     return isinstance(shape, dict) and "shape" in shape and shape.keys() <= DETAILS and all(
-        valid_detail(key, value) for key, value in shape.items()) and (shape["shape"] != "uneven" or "corners" in shape)
+        valid_detail(key, value) for key, value in shape.items()) and (shape["shape"] != "uneven" or "corners" in shape) and (shape["shape"] != "path" or "path" in shape)
 

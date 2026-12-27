@@ -1108,7 +1108,8 @@ class Canvas:
         """Draws everything inside as one picture and changes that."""
         if kind == "clip":
             name = self.name()
-            self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"/></clipPath><g clip-path="url(#{name})">')
+            rule = ' clip-rule="evenodd"' if values[0].get("even") else ""
+            self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"{rule}/></clipPath><g clip-path="url(#{name})">')
         else:
             self.lines.append(f'<g filter="url(#{self.filter(kind, values)})">')
         yield
@@ -1236,7 +1237,7 @@ class Canvas:
         shadow = (env.get("paint") or {}).get("shadow")
         if shadow:
             self.lines.append(f'<g filter="url(#{self.filter("shadow", [*shadow[1:], shadow[0]])})">')
-        if node.keys() & {"trim", "inset", "stroke", "corners", "cornerSize"}:
+        if node.keys() & {"trim", "inset", "stroke", "corners", "cornerSize", "path"}:
             self.outlined(node, box, color)
         elif shape == "ellipse":
             line = node.get("line", node.get("innerLine"))
@@ -1259,12 +1260,17 @@ class Canvas:
 
     def outlined(self, node, box, color):
         """A shape that needs a path: trimmed, dashed, inset or with uneven corners."""
-        width = node.get("line", node.get("innerLine"))
+        width, pen = node.get("line", node.get("innerLine")), node.get("stroke")
+        if "outer" in node:
+            # The outline of a stroke, filled, looks like that stroke.
+            width, pen = node["outer"][0], (node["outer"][1:] or [None])[0]
         shape = {key: node[key] for key in paint.DETAILS & node.keys()}
         shape["inset"] = shape.get("inset", 0) + node.get("innerLine", 0) / 2
-        look = f'fill="{color}"'
+        look = f'fill="{color}"' + (' fill-rule="evenodd"' if node.get("even") else "")
         if width is not None:
-            cap, join, miter, dash, phase = node.get("stroke", ("butt", "miter", 10, [], 0))
+            if pen:
+                shape["stroke"] = pen
+            cap, join, miter, dash, phase = pen or ("butt", "miter", 10, [], 0)
             look = (f'fill="none" stroke="{color}" stroke-width="{width:g}" stroke-linecap="{cap}" stroke-linejoin="{join}" '
                     f'stroke-miterlimit="{max(1, miter):g}"')
             if any(dash):
@@ -1576,7 +1582,7 @@ def valid_node(node):
             good = valid_gradient(value)
         elif key == "paint":
             good = paint.valid_paint(value, PHONE_COLORS)
-        elif key in ("corners", "cornerSize", "inset", "trim", "stroke"):
+        elif key in paint.DETAILS - {"shape", "radius"}:
             good = node["kind"] == "fill" and paint.valid_detail(key, value)
         elif key == "symbol":
             good = valid_symbol(value)
@@ -1604,6 +1610,8 @@ def valid_node(node):
         return "children" in node and (("navigationBar" not in node and "toolbar" not in node) or bool(node["children"]))
     if node["kind"] == "progress":
         return "parts" in node
+    if node.get("shape") == "path":
+        return "path" in node
     if node["kind"] == "toggle" and node.get("value") not in ("on", "off"):
         return False
     return node["kind"] in ("fill", "spacer", "divider") or "title" in node
