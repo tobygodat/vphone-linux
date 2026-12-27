@@ -8,7 +8,7 @@ public struct DatePickerComponents: OptionSet, Sendable {
 }
 
 /// The styles of the system. A style with its own `makeBody` does not compile.
-public protocol DatePickerStyle { var _look: _DatePickerLook { get } }
+@preconcurrency @MainActor public protocol DatePickerStyle { var _look: _DatePickerLook { get } }
 public enum _DatePickerLook: Sendable { case compact, graphical, wheel }
 public struct DefaultDatePickerStyle: DatePickerStyle { public init() {}; public var _look: _DatePickerLook { .compact } }
 public struct CompactDatePickerStyle: DatePickerStyle { public init() {}; public var _look: _DatePickerLook { .compact } }
