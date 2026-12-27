@@ -25,6 +25,8 @@ SCALES = {"small": 0.797, "medium": 1, "large": 1.286}
 GROWTH = {100: -0.057, 200: -0.045, 300: -0.019, 400: 0, 500: 0.016, 600: 0.029, 700: 0.045, 800: 0.07, 900: 0.092}
 # The room beside and above a symbol in its frame, on both sides together, in ems. `.resizable()` leaves it out.
 ROOM = (0.2, 0.16)
+# From the middle of a symbol down to the baseline of the text beside it, in ems: half the height of a capital letter.
+DROP = 0.352
 # The frame of a symbol that was not recorded, in thirds of a point at 17 points: in a circle or a square, and others.
 ENCLOSED, USUAL = (59, 59), (62, 58)
 GAP = 14
@@ -341,6 +343,12 @@ def size(node, env, font, resizable=False):
     return tuple(round(max(side / 51 + GROWTH[font.weight] - room, 0.05) * scale * 3) / 3 for side, room in zip(frame, less))
 
 
+def within(node, env, font, box):
+    """The part of a symbol's frame that iOS fills, and reports as the place of the image."""
+    width, height = size(node, env, font, True)
+    return box._replace(x=box.x + (box.w - width) / 2, y=box.y + (box.h - height) / 2, w=width, h=height)
+
+
 def draw(canvas, node, env, box):
     """Draw a symbol on the canvas, unless there is no icon for its name."""
     name = named(node, env)
@@ -354,11 +362,11 @@ def draw(canvas, node, env, box):
     font = canvas.type(env)
     weight, stretch = font.weight, 1
     em = font.size * SCALES[env.get("symbolScale", "medium")]
-    own = size(node, env, font, True)
     if "stretch" in node:
+        own = size(node, env, font, True)
         em, stretch = em * box.h / own[1], box.w / box.h * own[1] / own[0]
     else:
-        box = box._replace(x=box.x + (box.w - own[0]) / 2, y=box.y + (box.h - own[1]) / 2, w=own[0], h=own[1])
+        box = within(node, env, font, box)
     style = env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}
     levels = style.get("levels", ())
     mode = env.get("symbolMode") or ("palette" if levels else "monochrome")
