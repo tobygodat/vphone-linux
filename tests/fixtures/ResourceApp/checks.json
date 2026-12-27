@@ -1,0 +1,16 @@
+{
+  "log": [
+    ["expect", "4 birds"],
+    ["expect", "4 birds in 2 places"],
+    ["expect", "Grey heron seen by Ana"],
+    ["expect", "Tip"],
+    ["expect", "Stand still for ten minutes."],
+    ["expect", "Share \"log\""],
+    ["expect", "weather"],
+    ["value", "Add one", "Icons/feather"],
+    ["tap", "Add one"],
+    ["expect", "5 birds"],
+    ["tap", "Check weather"],
+    ["eventually", "offline true", "3000"]
+  ]
+}

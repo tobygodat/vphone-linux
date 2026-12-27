@@ -306,8 +306,23 @@ public struct Font: RawRepresentable, Sendable, Hashable, Encodable {
 public enum PreviewLayout: Sendable { case fixed(width: Double, height: Double) }
 public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedProminent }
-public enum Color: String, Sendable, Encodable {
-    case primary, secondary, white, black, blue, red, orange, green, purple, yellow, indigo, mint
+public struct Color: Hashable, Sendable {
+    let rawValue: String
+    private init(_ name: String) { rawValue = name }
+    @_spi(Resources) public init(hex: String) { rawValue = hex }
+
+    public static let primary = Color("primary")
+    public static let secondary = Color("secondary")
+    public static let white = Color("white")
+    public static let black = Color("black")
+    public static let blue = Color("blue")
+    public static let red = Color("red")
+    public static let orange = Color("orange")
+    public static let green = Color("green")
+    public static let purple = Color("purple")
+    public static let yellow = Color("yellow")
+    public static let indigo = Color("indigo")
+    public static let mint = Color("mint")
 
     @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Color {
         if edges != .all { Host.unsupported = "Color supports only edgesIgnoringSafeArea(.all)." }
@@ -316,6 +331,13 @@ public enum Color: String, Sendable, Encodable {
 
     public func cornerRadius(_ radius: Double) -> RoundedColor {
         RoundedColor(color: self, radius: radius)
+    }
+}
+
+extension Color: Encodable {
+    public func encode(to encoder: any Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(rawValue)
     }
 }
 
@@ -480,10 +502,10 @@ extension View {
     public func cornerRadius(_ radius: Double) -> some View { modify { $0.radius = radius } }
     public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
-    public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
+    @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
-    public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
+    @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
     public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
         modify { $0.textFieldStyle = style }
@@ -523,31 +545,82 @@ extension View {
 
 public struct Text: View, Primitive {
     fileprivate let title: String
-    public init(_ title: String) { self.title = title }
+    @_disfavoredOverload public init(_ title: String) { self.title = title }
+    public init(verbatim title: String) { self.title = title }
     public var body: Group { return Group([Node(kind: "text", title: title)]) }
 }
 
+@_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
+    Host.unsupported = Host.unsupported ?? problem
+}
+
+public enum ContentMode: Sendable { case fit, fill }
+
 public struct Image: View, Primitive {
-    private let name: String
+    public enum TemplateRenderingMode: Sendable { case template, original }
+
+    fileprivate let name: String
+    fileprivate var picture: SymbolBox?
     public init(systemName: String) { name = systemName }
-    public func resizable() -> ResizableImage { ResizableImage(name: name) }
-    public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true)]) }
+
+    @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
+        self.name = name
+        picture = SymbolBox(width: width, height: height, file: file, template: template ? true : nil)
+    }
+
+    public func resizable() -> ResizableImage { ResizableImage(image: self) }
+    public func renderingMode(_ mode: TemplateRenderingMode?) -> Image {
+        var image = self
+        if let mode { image.picture?.template = mode == .template ? true : nil }
+        return image
+    }
+    public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture)]) }
 }
 
 public enum SymbolRenderingMode: String, Sendable, Encodable { case monochrome, multicolor }
 
 struct SymbolBox: Encodable {
-    let width: Double
-    let height: Double
+    var width: Double
+    var height: Double
     var mode: SymbolRenderingMode = .monochrome
     var leading = true
+    var file: String?
+    var fit: Fit?
+    var template: Bool?
+
+    enum Fit: String, Encodable { case fill, stretch }
 }
 
-public struct ResizableImage {
-    fileprivate let name: String
+public struct ResizableImage: View, Primitive {
+    fileprivate let image: Image
+    fileprivate var fit: ContentMode?
 
-    @MainActor public func frame(width: Double, height: Double) -> SizedImage {
-        SizedImage(name: name, box: SymbolBox(width: width, height: height))
+    public func aspectRatio(contentMode: ContentMode) -> Self { ResizableImage(image: image, fit: contentMode) }
+    public func scaledToFit() -> Self { aspectRatio(contentMode: .fit) }
+    public func scaledToFill() -> Self { aspectRatio(contentMode: .fill) }
+    public func renderingMode(_ mode: Image.TemplateRenderingMode?) -> Self {
+        ResizableImage(image: image.renderingMode(mode), fit: fit)
+    }
+
+    public func frame(width: Double? = nil, height: Double? = nil) -> SizedImage {
+        guard var box = image.picture else {
+            return SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
+        }
+        let ratio = fit == nil ? nil : box.width / box.height
+        box.fit = fit == nil ? .stretch : fit == .fill ? .fill : nil
+        (box.width, box.height) = (
+            width ?? height.flatMap { h in ratio.map { h * $0 } } ?? box.width,
+            height ?? width.flatMap { w in ratio.map { w / $0 } } ?? box.height
+        )
+        return SizedImage(name: image.name, box: box)
+    }
+
+    public var body: Group {
+        guard let box = image.picture else {
+            Host.unsupported = "Give a resizable symbol a width and height with frame."
+            return Group([])
+        }
+        return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body
     }
 }
 
@@ -563,7 +636,7 @@ public struct SizedImage: View, Primitive {
 
     public var body: Group {
         guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
-            Host.unsupported = "Use a positive symbol frame up to 100000."
+            Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
@@ -571,12 +644,24 @@ public struct SizedImage: View, Primitive {
     }
 }
 
+extension View {
+    public func aspectRatio(contentMode: ContentMode) -> some View {
+        modify { if $0.symbol?.file != nil { $0.symbol?.fit = contentMode == .fill ? .fill : nil } }
+    }
+    public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
+    public func scaledToFill() -> some View { aspectRatio(contentMode: .fill) }
+}
+
 public struct Label: View, Primitive {
     public let body: Group
-    public init(_ title: String, systemImage: String) {
+    @_disfavoredOverload public init(_ title: String, systemImage: String) {
+        self.init { Text(title) } icon: { Image(systemName: systemImage) }
+    }
+    public init(title: () -> Text, icon: () -> Image) {
+        let (title, icon) = (title(), icon())
         body = HStack {
-            Image(systemName: systemImage)
-            Text(title)
+            icon
+            title
         }.body
     }
 }
@@ -644,7 +729,7 @@ private extension Group {
 
 public struct Button: View, Primitive {
     public let body: Group
-    public init(_ title: String, action: @escaping () -> Void) {
+    @_disfavoredOverload public init(_ title: String, action: @escaping () -> Void) {
         self.init(action: action) { Text(title) }
     }
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
@@ -654,7 +739,7 @@ public struct Button: View, Primitive {
 
 public struct Toggle: View, Primitive {
     public let body: Group
-    public init(_ title: String, isOn: Binding<Bool>) {
+    @_disfavoredOverload public init(_ title: String, isOn: Binding<Bool>) {
         self.init(isOn: isOn) { Text(title) }
     }
     public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
@@ -669,7 +754,7 @@ public struct TextField: View, Primitive {
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
-    public init(_ title: String, text: Binding<String>) {
+    @_disfavoredOverload public init(_ title: String, text: Binding<String>) {
         node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 })
     }
     public var body: Group { return Group([node]) }
@@ -930,7 +1015,7 @@ public struct NavigationLink: View, Primitive {
         body = Group { $0.link(label, destination: destination) }
     }
 
-    public init(_ title: String, @ViewBuilder destination: @escaping () -> Group) {
+    @_disfavoredOverload public init(_ title: String, @ViewBuilder destination: @escaping () -> Group) {
         self.init(destination: destination) { Text(title) }
     }
 
@@ -938,7 +1023,7 @@ public struct NavigationLink: View, Primitive {
         self.init(destination: { destination }, label: label)
     }
 
-    public init(_ title: String, destination: some View) {
+    @_disfavoredOverload public init(_ title: String, destination: some View) {
         self.init(destination: destination) { Text(title) }
     }
 }
@@ -999,7 +1084,7 @@ public struct Form: View, Primitive {
 public struct Section: View, Primitive {
     public let body: Group
 
-    public init(_ title: String? = nil, @ViewBuilder content: () -> Group) {
+    @_disfavoredOverload public init(_ title: String? = nil, @ViewBuilder content: () -> Group) {
         body = content().map { rows in
             var children: [Node] = []
             if let title {
@@ -1037,7 +1122,7 @@ extension Text {
 }
 
 extension TextField {
-    public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+    @_disfavoredOverload public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         let locale = format.locale.resolved(for: "LC_MONETARY")
         let currency = format.locale(locale)
         node = Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
@@ -1119,7 +1204,7 @@ public struct Picker<Selection: Hashable>: View {
     private let options: [(Selection, Node)]
     private var style = PickerStyle.automatic
 
-    public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
+    @_disfavoredOverload public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
         self.title = title
         self.selection = selection
         let choices = content()

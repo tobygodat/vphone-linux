@@ -102,6 +102,12 @@ class RealEngine(WebEngine):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
 
+    def test_says_that_resources_are_not_loaded(self):
+        data = self.work / "data.json"
+        data.write_text("[]")
+        report, _ = self.swift(EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json", "--resources", data)
+        self.assertIn("doesn't read them yet", json.loads(report.stdout)["resources"]["skipped"][0])
+
     def test_failed_step_and_build_error(self):
         checks = self.work / "wrong.json"
         checks.write_text((EXAMPLES / "market.json").read_text().replace('"$54"', '"$57"'))
