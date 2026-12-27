@@ -407,7 +407,7 @@ Construct a fresh child at each position. The host rejects duplicate IDs, reused
 
 Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.
 
-`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A view whose publisher sends something new after every rebuild fails the scenario.
+`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A publisher that has finished, such as `Just`, is heard again each time the screen changes. Values sent by a button action or a timer arrive once that action has ended. A view whose publisher sends something new after every rebuild fails the scenario.
 
 **Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. The wait still takes real time. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
 
@@ -417,9 +417,9 @@ Apps that `import Combine` build unchanged against [an independent module](Combi
 
 `Date()`, `Task.sleep` and `asyncAfter` keep using the real clock.
 
-As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject` and `@Published`. Every other Combine name needs `import Combine`. Apps that never name Combine compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
+As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject` and `@Published`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
 
-The order of values, completions and cancellations matches [a recording from an iPhone simulator](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CombineOrder.main.json) for subjects, `@Published`, `combineLatest`, `zip`, `merge`, `tryMap`, `catch`, `prefix` and `receive(on:)`. The rest, including every timing operator and `.onReceive`, follows Apple's documentation and [OpenCombine's](https://github.com/OpenCombine/OpenCombine) tests. The module sends nothing for requests of zero values, where Apple stops the app.
+The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app. After a redraw, a finished publisher is also heard again in child views that Apple would not have rebuilt.
 
 ### Forms
 

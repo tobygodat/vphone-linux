@@ -49,11 +49,8 @@ private struct Frame {
     let waitedMS: Int?
 
     init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
-        var json = ""
-        if tree.contains(where: { $0.needsOrder }) { try json.appendOrdered(tree, isRoot: true) }
-        else { try json.appendNodes(tree) }
         self.step = step
-        self.treeJSON = json
+        treeJSON = try Node.json(of: tree)
         self.waitedMS = waitedMS
     }
 }
@@ -81,6 +78,18 @@ private struct Trace {
         json += "}"
         return json
     }
+}
+
+extension Node {
+    static func json(of nodes: [Node]) throws -> String {
+        var json = ""
+        if nodes.contains(where: { $0.needsOrder }) { try json.appendOrdered(nodes, isRoot: true) }
+        else { try json.appendNodes(nodes) }
+        return json
+    }
+
+    /// What a screen shows, for telling whether it changed.
+    static func text(of nodes: [Node]) -> String { (try? json(of: nodes)) ?? "" }
 }
 
 func quoted(_ text: String) throws -> String {

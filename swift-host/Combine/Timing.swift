@@ -82,7 +82,8 @@ public struct ImmediateScheduler: Scheduler, Sendable {
     }
 }
 
-/// Passes each event to a closure that decides when to run it. Ending the link drops events still waiting.
+/// Passes each event to a closure that decides when to run it. Cancelling drops events still waiting, unless the
+/// upstream has already completed.
 private final class Shift<S: Subscriber>: Subscriber, Subscription, CustomStringConvertible, @unchecked Sendable {
     let description: String
     private let lock = Lock()
@@ -121,10 +122,11 @@ private final class Shift<S: Subscriber>: Subscriber, Subscription, CustomString
     }
     func request(_ demand: Subscribers.Demand) { lock { link.subscription }?.request(demand) }
     func cancel() {
-        lock {
-            subscriber = nil
+        let subscription: (any Subscription)? = lock {
+            if !link.isOver { subscriber = nil }
             return link.take()
-        }?.cancel()
+        }
+        subscription?.cancel()
     }
 }
 
@@ -389,11 +391,13 @@ extension Publishers {
             }
             let options = options
             var values: Output = []
-            func flush(_ paced: Paced<S, Upstream.Output>) {
-                let group = paced.lock {
+            func take(_ paced: Paced<S, Upstream.Output>) -> Output {
+                paced.lock {
                     defer { values = [] }
                     return values
                 }
+            }
+            func send(_ group: Output, _ paced: Paced<S, Upstream.Output>) {
                 if !group.isEmpty { paced.send(group) }
             }
             upstream.subscribe(Paced(
@@ -402,19 +406,23 @@ extension Publishers {
                     let timer = Once()
                     paced.replaceTimer(timer)
                     timer.keep(scheduler.schedule(after: scheduler.now.advanced(by: interval), interval: interval,
-                                                  tolerance: scheduler.minimumTolerance, options: options) { flush(paced) })
+                                                  tolerance: scheduler.minimumTolerance, options: options) { send(take(paced), paced) })
                 },
                 next: { (paced, input: Upstream.Output) in
                     let full = paced.lock {
                         values.append(input)
                         return values.count >= limit
                     }
-                    if full { flush(paced) }
+                    guard full else { return }
+                    let group = take(paced)
+                    scheduler.schedule(options: options) { send(group, paced) }
                 },
                 end: { paced, completion in
                     paced.replaceTimer(nil)
-                    if case .finished = completion { flush(paced) }
-                    paced.finish(completion)
+                    scheduler.schedule(options: options) {
+                        if case .finished = completion { send(take(paced), paced) }
+                        paced.finish(completion)
+                    }
                 }))
         }
     }
