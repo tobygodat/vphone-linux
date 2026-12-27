@@ -238,7 +238,7 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
                     shutil.copytree(root / path, place / Path(path).name, dirs_exist_ok=True)
                 elif (root / path).exists():
                     shutil.copy(root / path, place)
-    command = ["swiftc", *options, *flags(), *package_flags, *copies, *objects, str(LIBRARY / "Locale.o"),
+    command = ["swiftc", *options, *package_flags, *flags(), *copies, *objects, str(LIBRARY / "Locale.o"),
                *link("VphoneAdapter", "VphoneShims", "VphoneFrameworks"), "-Xlinker", "--export-dynamic-symbol=vphone_delegates",
                "-diagnostic-style=llvm", "-o", str(work / "app")]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)

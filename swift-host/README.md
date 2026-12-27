@@ -740,7 +740,9 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 [Images, colors, strings and data files](RESOURCES.md) load as they do for the default host.
 
-**Swift packages** are fetched once, at the commits in `Package.resolved`, or at the lowest version the project allows. They are then built offline and never copied into your project. Only packages with a permissive license are used. Packages with binaries, macros or Objective-C sources are not, nor are CocoaPods and Carthage. If the app imports one, the build error gives the reason.
+**Swift packages** are fetched once, at the commits in `Package.resolved`, or at the lowest version the project allows. They are then built offline and never copied into your project. Only packages with a permissive license are used. Packages with binaries, macros or Objective-C sources are not. If the app imports one, the build error gives the reason.
+
+**CocoaPods and Carthage** dependencies are fetched the same way, from their own repositories, at the versions in `Podfile.lock` or `Cartfile.resolved`. Without those files, the lowest version the project allows is used. No install step or script runs, and a pod that has only a binary download is left out. Kingfisher, Alamofire and Lottie 3 build from their own source, with the small edits listed in `web/packages.py`.
 
 **Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. `reached` lists the calls a check actually made to them and what the app got instead, such as `NWPathMonitor: the network always reads as offline`. If the app stops, the same lines are in its `app.log`. Mail and message composers report that they can't send, and stop the app if it opens one anyway. Requests stay offline, and `--responses` isn't supported yet.
 

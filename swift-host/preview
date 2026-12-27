@@ -410,19 +410,24 @@ class Watch:
             args = argparse.Namespace(sources=copies, view=self.args.view, selection=self.resources, **language)
             return build(args, RUN)
 
-    def replay(self, revision, steps, timeout):
+    def build(self, revision=None):
+        """Build the sources as they are now, unless that is done. Return why it failed, if it did."""
         current, sources, language, error = self.scan()
-        if revision != current:
+        if error or self.built == current or revision not in (None, current):
+            return error
+        try:
+            self.app = self.build_snapshot(sources, language)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print(error, file=sys.stderr)
+            return diagnostic(error)
+        self.built = current
+        return None
+
+    def replay(self, revision, steps, timeout):
+        if revision != self.revision():
             return None
-        if error:
+        if error := self.build(revision):
             return {"buildError": error}
-        if revision != self.built:
-            try:
-                self.app = self.build_snapshot(sources, language)
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                print(error, file=sys.stderr)
-                return {"buildError": diagnostic(error)}
-            self.built = revision
         if revision == self.revision():
             return frame(self.app, steps, timeout)
 
@@ -636,6 +641,9 @@ def serve(app):
                 "steps": steps,
             }
             print("Watch mode reruns your Swift code on every save and refresh.", file=sys.stderr)
+            # The first build on a machine compiles the whole host, too long for a page to wait for.
+            # If the app itself does not compile, the page says why.
+            server.watch.build()
         else:
             if args.hot:
                 from hot import Hot

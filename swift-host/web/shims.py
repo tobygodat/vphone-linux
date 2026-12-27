@@ -27,6 +27,12 @@ DRAWING = """import UIKitWebCore
 public typealias CGContext = UIGraphicsRecordingContext
 public typealias CGPath = UIKitWebCore.CGPath
 public typealias CGMutablePath = UIKitWebCore.CGMutablePath
+public typealias CGPathFillRule = UIKitWebCore.CGPathFillRule
+public typealias CGGradient = UIGraphicsGradient
+public typealias CGGradientDrawingOptions = UIKitWebCore.CGGradientDrawingOptions
+public typealias CAShapeLayerLineCap = CGLineCap
+public typealias CAShapeLayerLineJoin = CGLineJoin
+public typealias CAAction = UIKitWebCore.CAAction
 """
 TRUST = """import FoundationNetworking
 extension URLProtectionSpace { public var _vphoneServerTrust: SecTrust? { nil } }
