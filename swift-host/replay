@@ -7,14 +7,47 @@ import hashlib
 import json
 import os
 import stat
+import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from render import render
+from render import PHONE_COLORS, PHONE_TYPE, render
 
 MIB = 1024 * 1024
+PAGE_LIMIT = 16 * MIB
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3}
 CAPTURES = {"tap", "enter", "enterEnabled", "eventually"}
+TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
+NODE_KEYS = {
+    "kind",
+    "title",
+    "value",
+    "identifier",
+    "children",
+    "gap",
+    "padding",
+    "radius",
+    "shadowRadius",
+    "disabled",
+    "bold",
+    "alignment",
+    "font",
+    "foreground",
+    "background",
+    "labelBackground",
+    "style",
+    "tint",
+    "navigationTitle",
+    "keyboardType",
+    "textFieldStyle",
+    "autocapitalization",
+    "maxWidth",
+    "edgePadding",
+}
+
+
+def json_text(data):
+    return json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
 
 
 @contextmanager
@@ -80,7 +113,7 @@ def evidence(root, result):
         return b""
 
 
-def labels(tree):
+def nodes(tree):
     if not isinstance(tree, list):
         raise TypeError("Invalid tree")
     for node in tree:
@@ -92,23 +125,58 @@ def labels(tree):
                 raise ValueError("Invalid layout")
         kind = node["kind"]
         if kind in ("row", "column", "overlay"):
-            yield from labels(node["children"])
+            yield from nodes(node["children"])
         elif kind in ("text", "button", "field", "toggle"):
             if not isinstance(node["title"], str) or not isinstance(node.get("value", ""), str):
                 raise ValueError("Invalid label")
-            if kind == "text":
-                yield node["title"]
         elif kind not in ("spacer", "divider"):
             raise ValueError("Unknown node")
+        yield node
+
+
+def supports_phone(scene):
+    if len(scene) > 4096:
+        return False
+    characters = 0
+    for node in scene:
+        kind = node["kind"]
+        if node.keys() - NODE_KEYS or ("children" in node and kind not in ("row", "column", "overlay")):
+            return False
+        width = node.get("maxWidth", "infinity")
+        if width != "infinity" and (type(width) not in (float, int) or not 0 <= width <= 100000):
+            return False
+        if any(type(node.get(key, False)) is not bool for key in ("bold", "disabled")):
+            return False
+        if node.get("textFieldStyle", "roundedBorder") != "roundedBorder":
+            return False
+        if node.get("style", "bordered") not in ("bordered", "borderedProminent"):
+            return False
+        if kind == "toggle" and node.get("value") not in ("on", "off"):
+            return False
+        font = node.get("font", "body")
+        if not isinstance(font, str) or font not in PHONE_TYPE:
+            return False
+        for key in ("background", "labelBackground", "foreground", "tint"):
+            color = node.get(key, "primary")
+            if not isinstance(color, str) or color not in PHONE_COLORS:
+                return False
+        if kind in ("text", "button", "field", "toggle"):
+            characters += len(node["title"]) + len(node.get("value", ""))
+        if characters > 32768:
+            return False
+    return True
 
 
 class Replay:
     def __init__(self):
         self.images = {}
+        self.phone_images = {}
+        self.phone_frames = {}
+        self.phone_size = 0
         self.cases = []
         self.runs = []
         self.seen = {}
-        self.remaining = 16 * MIB
+        self.remaining = PAGE_LIMIT
         self.input_left = 512 * MIB
 
     def account(self, size):
@@ -116,14 +184,21 @@ class Replay:
         if self.remaining < 0:
             raise ValueError("Replay exceeds 16 MiB. Use a smaller suite.")
 
-    def image(self, tree):
-        svg = render(tree).encode()
+    def image(self, tree, *, phone=False):
+        images = self.phone_images if phone else self.images
+        svg = render(tree, phone=phone).encode()
         key = hashlib.sha256(svg).digest()
-        if key not in self.images:
+        if key not in images:
             data = base64.b64encode(svg).decode()
-            self.account(len(data) + 3)
-            self.images[key] = len(self.images), data
-        return self.images[key][0]
+            if phone:
+                self.phone_size += len(data) + 3
+                if self.phone_size > PAGE_LIMIT:
+                    images.clear()
+                    raise ValueError("Phone images exceed 16 MiB")
+            else:
+                self.account(len(data) + 3)
+            images[key] = len(images), data
+        return images[key][0]
 
     def frames(self, case, data):
         trace = json.loads(data)
@@ -149,22 +224,36 @@ class Replay:
             or set(actual) - set(expected)
         ):
             raise ValueError("Invalid frame sequence")
-        if actual != expected:
-            case["warning"] = "Incomplete trace. Only available screens are shown."
         frames = []
+        phone = actual == expected and self.phone_size <= PAGE_LIMIT
         for frame in trace["frames"]:
-            text = list(labels(frame["tree"]))
-            waited = frame.get("waited_ms")
-            if waited is not None and (type(waited) is not int or waited < 0):
-                raise ValueError("Invalid wait time")
-            frames.append({"step": frame["step"], "image": self.image(frame["tree"]), "wait": waited})
+            try:
+                tree = frame["tree"]
+                scene = list(nodes(tree))
+                waited = frame.get("waited_ms")
+                if waited is not None and (type(waited) is not int or waited < 0):
+                    raise ValueError("Invalid wait time")
+                phone = phone and supports_phone(scene)
+                frames.append({"step": frame["step"], "image": self.image(tree), "wait": waited})
+            except TRACE_ERRORS:
+                phone = False
+        if len(frames) != len(expected):
+            case["warning"] = "Incomplete trace. Only available screens are shown."
+            case["missing"] = sorted(set(expected) - {f["step"] for f in frames})
+        if phone:
+            try:
+                self.phone_frames[len(self.cases)] = [
+                    self.image(f["tree"], phone=True) for f in trace["frames"]
+                ]
+            except TRACE_ERRORS:
+                pass
         if (
             failed
-            and actual
-            and actual[-1] == expected[-1]
+            and frames
+            and frames[-1]["step"] == expected[-1]
             and steps[failed - 1][0] in ("expect", "absent", "eventually")
         ):
-            case["text"] = text
+            case["text"] = [node["title"] for node in scene if node["kind"] == "text"]
         return frames
 
     def add(self, root, result, index):
@@ -183,12 +272,26 @@ class Replay:
             else:
                 try:
                     case["frames"] = self.frames(case, data)
-                except (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError):
+                except TRACE_ERRORS:
                     case["warning"] = "Missing or invalid trace. Only the worker report is available."
-            self.account(len(json.dumps(case).replace("<", "\\u003c")))
+            self.account(len(json_text(case)) + 1)
             self.seen[key] = len(self.cases)
             self.cases.append(case)
         self.runs.append(self.seen[key])
+
+    def phone_payload(self):
+        if self.phone_size > PAGE_LIMIT:
+            return None
+        if not self.phone_frames:
+            return ""
+        data = {"frames": self.phone_frames, "images": [value for _, value in self.phone_images.values()]}
+        raw = json_text(data).encode()
+        if len(raw) > PAGE_LIMIT:
+            return None
+        packed = zlib.compress(raw, level=1)
+        if 4 * ((len(packed) + 2) // 3) > self.remaining:
+            return None
+        return base64.b64encode(packed).decode()
 
     def page(self, root):
         report = json.loads(read(root, "report.json", 16 * MIB))
@@ -206,21 +309,16 @@ class Replay:
         failed = sum(not result["ok"] for result in results)
         if report["failed"] != failed or report["ok"] is not (failed == 0):
             raise ValueError("Inconsistent report totals")
-        payload = {
-            "runs": self.runs,
-            "cases": self.cases,
-            "images": [value for _, value in self.images.values()],
-            "failed": failed,
-        }
         template = Path(__file__).with_suffix(".html").read_text()
         script = template.split("<script>")[1].split("</script>")[0]
         digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
-        page = template.replace("SCRIPT_HASH", digest).replace(
-            "REPORT_JSON", json.dumps(payload).replace("<", "\\u003c")
-        )
-        if len(page.encode()) > 16 * MIB:
-            raise ValueError("Replay exceeds 16 MiB. Use a smaller suite.")
-        return page
+        template = template.replace("SCRIPT_HASH", digest)
+        payload = {"runs": self.runs, "cases": [], "images": [], "phone": None, "failed": failed}
+        self.account(len(template.encode()) + len(json_text(payload)))
+        payload["cases"] = self.cases
+        payload["images"] = [value for _, value in self.images.values()]
+        payload["phone"] = self.phone_payload()
+        return template.replace("REPORT_JSON", json_text(payload))
 
 
 def main():

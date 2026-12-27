@@ -119,11 +119,15 @@ Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewh
 
 The file opens on the first failure. Choose a numbered run to inspect a repeat. Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
 
-The command needs Python 3.10+, not Swift or a server. It reads `report.json` and redraws the recorded `trace.json` trees with the Linux host renderer. It ignores SVG files and absolute paths in the report. The browser runs no app code. Missing or inconsistent traces leave the worker verdict visible. A crash or timeout can leave only an error and a log.
+Complete recordings open in the recorder’s [Phone layout](PREVIEW.md). Clear **Phone layout** for the original 390-wide semantic drawing. Switching keeps the same run, step and side of the comparison. Neither drawing is a device screenshot. Checks use recorded values, not the drawing.
+
+The command needs Python 3.10+, not Swift or a server. It reads `report.json` and redraws the recorded `trace.json` trees with the Linux host renderer. It ignores SVG files and absolute paths in the report. The browser runs no app code. Missing or inconsistent traces leave the worker verdict visible. A gap shows no screen until the next capture. A crash or timeout can leave only an error and a log.
 
 **Keep the HTML private.** It contains scenario names, steps, entered values, screens, and error messages. For failures without a completion count, it includes up to the last 4 KiB of `app.log`. Review these before sharing. The command neither uploads results nor collects sources or environment variables.
 
 Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. If the suite exceeds a total limit, run fewer scenarios.
+
+The page explains when only the semantic drawing is available. Phone layout needs a complete, supported trace with at most 4,096 nodes and 32,768 label and value characters per screen. The exporter omits the optional layouts if their decoded data exceeds 16 MiB or the page would exceed its limit. Browsers without `DecompressionStream` can still show the semantic drawings.
 
 ## Check your own code
 
@@ -214,7 +218,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
-| Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) also offers **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
+| Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 Unsupported APIs normally fail at compile time. No UIKit, image assets, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
@@ -282,7 +286,7 @@ The label becomes the control's visible title and updates after each action. `To
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
-`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only the recorder's **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
+`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 
 ### Preview declarations
 

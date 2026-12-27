@@ -1,5 +1,6 @@
 """Build a real private recording, relocate it and compare with the source runner."""
 
+import base64
 import hashlib
 import http.client
 import json
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,6 +135,10 @@ class SwiftBundle(unittest.TestCase):
         page = host.parent / "replay.html"
         self.assertEqual(page.stat().st_mode & 0o777, 0o600)
         self.assertIn("For Mara", page.read_text())
+        payload = json.loads(page.read_text().split('type="application/json">')[1].split("</script>")[0])
+        phone = json.loads(zlib.decompress(base64.b64decode(payload["phone"])))
+        last = phone["frames"]["0"][-1]
+        self.assertEqual(base64.b64decode(phone["images"][last]).decode(), failure["phone"])
 
     def compare(self, source, replay):
         dirs = [Path(s["output"]) for s in (source, replay)]
