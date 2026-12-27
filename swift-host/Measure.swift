@@ -25,6 +25,8 @@ struct Typeface {
     var exactWeight: Font.Weight?
     /// What modifiers such as `lineLimit` set for the texts inside.
     var settings: [String: String] = [:]
+    /// How to draw symbols.
+    var look: SymbolLook?
     /// How much `minimumScaleFactor` shrinks the text.
     var scale = 1.0
 
@@ -34,6 +36,7 @@ struct Typeface {
         if node.bold != nil || node.weight != nil { exactWeight = node.weight }
         isBold = node.bold ?? isBold
         style = node.style ?? style
+        if let look = node.look as? SymbolLook { self.look = self.look.map { look.inside($0) } ?? look }
         for setting in node.text { settings[setting.key] = setting.value }
     }
     func number(_ key: String) -> Double? { settings[key].flatMap { Double($0) } }
@@ -288,8 +291,9 @@ private final class CircleBox: Sized {
 }
 
 private final class ImageBox: Sized {
-    let own: Size, stretches: Bool
-    init(_ own: Size, stretches: Bool) { (self.own, self.stretches) = (own, stretches) }
+    let own: Size, stretches: Bool, base: Double?
+    init(_ own: Size, stretches: Bool, base: Double? = nil) { (self.own, self.stretches, self.base) = (own, stretches, base) }
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? { base }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         stretches ? Size(width: width ?? own.width, height: height ?? own.height) : own
     }
@@ -809,12 +813,16 @@ extension Alignment {
     }
 
     private func image(_ node: Node, _ face: Typeface) -> Sized {
-        if let (width, height) = node.stretch { return ImageBox(Size(width: width, height: height), stretches: true) }
-        return ImageBox(icon(node, face), stretches: false)
+        let isFile = node.symbol?.file != nil
+        if let (width, height) = node.stretch {
+            return ImageBox(isFile ? Size(width: width, height: height) : SymbolSizes.size(node.title ?? "", face, isResizable: true), stretches: true)
+        }
+        let own = icon(node, node.title, face)
+        return ImageBox(own, stretches: false, base: isFile ? own.height : own.height / 2 + 0.352 * face.size)
     }
 
-    private func icon(_ node: Node, _ face: Typeface) -> Size {
-        node.symbol.map { Size(width: $0.width, height: $0.height) } ?? Size(width: face.size * 1.2, height: face.height(1))
+    private func icon(_ node: Node, _ name: String?, _ face: Typeface) -> Size {
+        node.symbol.map { Size(width: $0.width, height: $0.height) } ?? SymbolSizes.size(name ?? "", face)
     }
 
     /// The texts that `+` joined, or the only one.
@@ -846,7 +854,7 @@ extension Alignment {
         let isField = node.kind == "field"
         let title = isField ? node.value.flatMap { $0.isEmpty ? nil : $0 } ?? node.title : node.title
         let text = TextBox(runs(title, isField ? nil : node.parts, face), face, limit: isField ? 1 : nil, in: self)
-        return node.kind == "button" && node.value != nil ? PairBox(text, icon(node, face)) : text
+        return node.kind == "button" && node.value != nil ? PairBox(text, icon(node, node.value, face)) : text
     }
 
     private func plain(_ node: Node, _ face: Typeface, isRow: Bool?) -> Sized {
