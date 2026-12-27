@@ -65,7 +65,7 @@ class Search(unittest.TestCase):
                 @State private var query = ""
                 var body: some View {
                     NavigationStack {
-                        Results(query: query).navigationTitle("Fruit").searchable(text: $query, prompt: "Find fruit")
+                        Results(query: query).navigationTitle("Fruit").searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find fruit")
                     }
                 }
             }
@@ -98,11 +98,14 @@ class Search(unittest.TestCase):
                     }.searchable(text: $query, isPresented: $isOpen)
                 }
             }
-        """, [["tap", "Search now"], ["tap", "Close"], ["tap", "Next"], ["expect", "Second"]])
+        """, [["tap", "Search now"], ["tap", "close"], ["tap", "Next"], ["expect", "Second"]])
         for step in range(3):
             self.named(trees[step])
-        self.assertEqual(list(self.places(trees[0])), ["One", "Search", "Closed", "Search now", "Next"])
-        self.assertEqual(list(self.places(trees[1])), ["Search", "Close", "Open", "Search now", "Next"])
+        self.assertEqual(list(self.places(trees[0])), ["One", "Closed", "Search now", "Next", "Search"])
+        self.assertEqual(list(self.places(trees[1])), ["Open", "Search now", "Next", "Search", "close"])
+        self.assertEqual(self.places(trees[0])["Search"], [28, 808, 346, 28])
+        self.assertEqual(self.places(trees[1])["Search"], [8, 500, 326, 28])
+        self.assertEqual(self.places(trees[1])["close"], [351, 495, 38, 38])
         self.assertEqual(self.places(trees[2]), self.places(trees[0]))
         self.assertNotIn("Search", {node.get("title") for node, _ in leaves(trees[3])})
 
