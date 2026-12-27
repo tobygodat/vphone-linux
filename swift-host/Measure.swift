@@ -372,6 +372,10 @@ private final class BarBox: Sized {
     override func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 100, height: 4) }
 }
 
+private final class SliderBox: Sized {
+    override func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 0, height: 31) }
+}
+
 /// A symbol and a title in a button.
 private final class PairBox: Sized {
     let label: Sized, icon: Size
@@ -895,6 +899,7 @@ extension Alignment {
         let count = min(node.labelSteps ?? 0, node.steps.count)
         let label = steps(label(node, face), node.steps[..<count], face)
         let control: Sized = switch node.kind {
+        case "toggle" where node.text.contains { $0.key == "labelHidden" }: ImageBox(Size(width: 62, height: 28), stretches: false)
         case "toggle": ToggleBox(label)
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7)
         default: ButtonBox(label, isBordered: face.style != nil, isFull: node.isNavigationLink && face.isInRow && face.style == nil)
@@ -947,6 +952,7 @@ extension Alignment {
         switch node.kind {
         case "text": return node.isSymbol ? image(node, face) : TextBox(runs(node.title, node.parts, face), face, limit: nil, in: self)
         case "progress": return progress(node, face)
+        case "slider": return SliderBox()
         case "fill": return node.shape?.kind == .circle ? CircleBox() : Sized()
         case "spacer": return SpacerBox(isRow, node.gap ?? 8)
         case "divider": return DividerBox(isRow ?? false)
