@@ -329,6 +329,20 @@ class SwiftDrawing(unittest.TestCase):
         self.assertEqual(drawn(["clip", {"shape": "rounded", "radius": 32}]), drawn(["clip", {"shape": "rounded", "radius": 17}]))
         self.assertEqual(drawn(["corners", 32]), drawn(["corners", 17]))
 
+    def test_an_infinite_corner_radius_makes_a_pill(self):
+        (tree,) = self.exercise("""
+            VStack {
+                Text("a").frame(width: 48, height: 34).background(.red).cornerRadius(.infinity)
+                Text("b").frame(width: 48, height: 34).clipShape(RoundedRectangle(cornerRadius: .infinity))
+                Text("c").frame(width: 48, height: 34).background(Color.red.cornerRadius(.infinity))
+            }
+        """, [["expect", "a"]])
+        svg = ET.fromstring(render(tree, phone=True))
+        corners, shape = svg.findall(".//{*}clipPath/*")
+        self.assertEqual(corners.get("rx"), "17")
+        self.assertNotIn("10000", ET.tostring(shape, encoding="unicode"))
+        self.assertIn("17", [rect.get("rx") for rect in svg.findall(".//{*}rect")])
+
     def test_gradients_mix_on_python_3_10(self):
         with patch.object(paint.math, "cbrt", create=True, side_effect=AttributeError):
             self.assertEqual(paint.mix("#ff0000", "#ff0000", 0.5)[:7], "#ff0000")
