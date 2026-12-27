@@ -1,10 +1,19 @@
 """Changes to the pinned engine's source: what a check needs to drive it, and what apps need without Objective-C or a browser."""
 
+import json
 import re
+import shutil
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import text as fonts  # noqa: E402
+from render import PHONE_TYPE  # noqa: E402
+
 UIKIT = "Packages/UIKitWeb/Sources"
+TEXT = "Packages/WebGraphics/Sources/WebGraphics/Text"
+FONT = HERE.parent / "font"
 STRINGS = HERE.parent / "support/Strings.swift"
 COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
@@ -15,6 +24,7 @@ FILES = {
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
+    "Text.swift": TEXT,
 }
 # (file, text that must occur once, its replacement). @ stands for UIKIT.
 EDITS = [
@@ -158,7 +168,15 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      """\
         _NavigationStackHost(root: _vphoneScreen(AnyView(root)), path: path, values: values).environment(\\.editMode, editMode ?? $ownEditMode)
 """),
+    # Widths, line heights and line breaks are those of the default host's text.py, and Inter is drawn at those widths.
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoTextEngine.swift", """\
+        let family: String
+        switch font.family {
+        case "system", "system-rounded": family = "sans-serif"
+        case "system-serif": family = "serif"
+        case "system-monospaced": family = "monospace"
+        default: family = font.family
+        }
         cairo_select_font_face(context, family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight.value >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
         cairo_set_font_size(context, Double(font.size))
         var extents = cairo_text_extents_t()
@@ -166,22 +184,66 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
         let width = CGFloat(extents.x_advance)
 """,
      """\
-        var width = CGFloat(0)
-        for run in fontRuns(text, family) {
-            cairo_select_font_face(context, run.family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight.value >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
-            cairo_set_font_size(context, Double(font.size))
-            var extents = cairo_text_extents_t()
-            cairo_text_extents(context, run.text, &extents)
-            width += CGFloat(extents.x_advance)
+        let width = VphoneText.width(text, family: font.family, size: font.size, weight: font.weight.value, italic: font.italic, tabular: font.tabularDigits)
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+        let family: String
+        switch font.family {
+        case "system", "system-rounded": family = "sans-serif"
+        case "system-serif": family = "serif"
+        case "system-monospaced": family = "monospace"
+        default: family = font.family
         }
-"""),
-    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "            cairo_show_text(context, text)\n",
-     """\
-            for run in fontRuns(text, family) {
-                cairo_select_font_face(context, run.family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
-                cairo_show_text(context, run.text)
+        cairo_select_font_face(context, family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
+        cairo_set_font_size(context, Double(font.size))
+        cairo_move_to(context, Double(origin.x), Double(origin.y))
+        if font.letterSpacing != 0 {
+            var x = Double(origin.x)
+            for character in text {
+                let glyph = String(character)
+                cairo_move_to(context, x, Double(origin.y))
+                cairo_show_text(context, glyph)
+                var extents = cairo_text_extents_t()
+                cairo_text_extents(context, glyph, &extents)
+                x += extents.x_advance + Double(font.letterSpacing)
             }
-"""),
+        } else {
+            cairo_show_text(context, text)
+        }
+""",
+     "        showText(context, text, font, origin)\n"),
+    (f"{TEXT}/FontMetricsTable.swift", "            metrics.unroundedLineHeight = serif.lineHeight\n        }\n        return metrics\n",
+     "            metrics.unroundedLineHeight = serif.lineHeight\n        }\n        return VphoneText.adjust(metrics, for: font)\n"),
+    (f"{TEXT}/TextLayouter.swift", "{ (w * 2).rounded(.up) / 2 }", "{ VphoneText.up(w) }"),
+    (f"{TEXT}/TextLayouter.swift", "{ (value * 2 - 1e-9).rounded(.up) / 2 }", "{ VphoneText.up(value) }"),
+    (f"{TEXT}/TextLayouter.swift", "lineFonts.contains { $0.sizeCategory != nil }",
+     "lineFonts.contains { $0.sizeCategory != nil || $0.profile == \"iOS\" }"),
+    (f"{TEXT}/TextLayouter.swift", "guard hi == chars.count || isSpace(chars[hi - 1]) else",
+     "guard hi == chars.count || isSpace(chars[hi - 1]) || VphoneText.breaks(chars, at: hi) else"),
+    (f"{TEXT}/TextLayouter.swift", "let reportEnd = (hi < chars.count && chars[hi - 1] == \" \") ? hi : ink",
+     "let reportEnd = hi > lo && chars[hi - 1] == \"\\n\" ? hi - 1 : hi"),
+    (f"{TEXT}/TextLayouter.swift", "half(raw(lo, inkEnd(lo, hi))) > maxWidth", "raw(lo, inkEnd(lo, hi)) > maxWidth + VphoneText.slack"),
+    (f"{TEXT}/TextLayouter.swift", "half(raw(lo, end + 1)) <= maxWidth", "raw(lo, end + 1) <= maxWidth + VphoneText.slack"),
+    (f"{TEXT}/TextLayouter.swift", "half(prefixWidth(k) + ellipsisWidth(run)) <= limit", "prefixWidth(k) + ellipsisWidth(run) <= limit + VphoneText.slack"),
+    # How many lines fit a height, with heights rounded up to a pixel instead of half a point.
+    ("Sources/SwiftUIWebCore/API/Text.swift", ": font.sizeCategory != nil && metrics.unroundedLineHeight > 0 ?",
+     ": (font.sizeCategory != nil || font.profile == \"iOS\") && metrics.unroundedLineHeight > 0 ?"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "((unrounded + CGFloat(count - 1) * pitch) * 2 - 1e-9).rounded(.up) / 2 }",
+     "VphoneText.up(unrounded + CGFloat(count - 1) * pitch) }"),
+    # The text after a line break is not part of a line that ends in an ellipsis.
+    (f"{TEXT}/TextLayouter.swift", "            let end = chars.count\n            func ellipsisWidth",
+     "            let end = chars[lo...].firstIndex(of: \"\\n\") ?? chars.count\n            func ellipsisWidth"),
+    # iOS moves a word down so that a paragraph of any length doesn't end in one short word.
+    (f"{TEXT}/TextLayouter.swift", "if index - start == 1, !pieces[start].truncated", "if index > start, chars[pieces[index - 1].hi - 1] == \" \", !pieces[index - 1].truncated"),
+    (f"{TEXT}/TextLayouter.swift", "let first = pieces[start], second = piece", "let first = pieces[index - 1], second = piece"),
+    (f"{TEXT}/TextLayouter.swift", """\
+                            let width1 = raw(first.lo, ink1), width2 = raw(second.lo, ink2)
+                            let newWidth1 = raw(first.lo, inkEnd(first.lo, split)), newWidth2 = raw(split, ink2)
+                            if half(newWidth2) <= maxWidth, abs(newWidth1 - newWidth2) < abs(width1 - width2) {
+                                pieces[start] =""",
+     """\
+                            if raw(second.lo, ink2) <= maxWidth * Fit.short, raw(split, ink2) <= maxWidth + VphoneText.slack {
+                                pieces[index - 1] ="""),
     ("Sources/WebCoreData/Context.swift", "            newValue?._attach(self)\n",
      """\
             newValue?._attach(self)
@@ -519,9 +581,12 @@ def install(src):
         text = (HERE / "additions" / name).read_text()
         if name == "Strings.swift":
             text = string_tables() + text
+        if name == "Text.swift":
+            text += text_tables()
         (src / folder / f"Vphone{name}").write_text(text)
     with (src / "Package.swift").open("a") as manifest:
         manifest.write(TARGET)
+    shutil.copy(FONT / "Inter.woff2", src)
     (src / PRODUCT).mkdir()
     (src / PRODUCT / "Frameworks.swift").write_text("import SwiftUI\n")
 
@@ -535,7 +600,42 @@ def string_tables():
     return text.replace("LocalizedStringKey", "_VphoneKey")
 
 
+def text_tables():
+    """The numbers that text.py reads, as constants, so that an app has nothing to parse when it starts."""
+    def numbers(values):
+        return f"[{', '.join(map(str, values))}]"
+
+    def points(values):
+        return numbers(f"({place}, {value})" for place, value in (values.items() if isinstance(values, dict) else values))
+
+    def font(name, data):
+        cuts = ", ".join(
+            "[" + ", ".join(f"Cut(weight: {weight}, advances: {numbers(advances)})" for weight, advances in data[key].items()) + "]"
+            for key in ("advances", "large") if key in data)
+        return (f"    static let {name} = OpenFont(em: {data['em']}, chars: {numbers(map(ord, data['chars']))}, "
+                f"first: {numbers(data['first'])}, second: {numbers(data['second'])}, "
+                f"pairs: {numbers(value for row in data['pairs'] for value in row)}, columns: {len(data['pairs'][0])}, cuts: [{cuts}])\n")
+
+    def correction(name, data):
+        return (f"    static let {name} = Correction(scale: {points(data['scale'])}, spacing: {points(data['spacing'])}, "
+                f"digit: {points(data['digit'])}, space: {data['space']})\n")
+
+    fit = json.loads((FONT / "fitted.json").read_text())
+    rounded = fit["designs"]["rounded"]
+    pitch = ", ".join(f'"{style}": ({PHONE_TYPE[style][0]}, {value})' for style, value in fonts.PITCH.items())
+    return (
+        "\nenum Fit {\n" + font("inter", json.loads((FONT / fonts.INTER).read_text())) + font("serif", json.loads((FONT / fonts.SERIF).read_text()))
+        + correction("defaultFit", fit["default"]) + correction("serifFit", fit["serif"])
+        + f"    static let rounded = (scale: {rounded['scale']}, spacing: {rounded['spacing']}, digit: {rounded['digit']})\n"
+        f"    static let italic = {fit['designs']['italic']['spacing']}, monospaced = {fit['monospaced']}\n"
+        f"    static let cut: [(Double, Double)] = {points(fonts.CUT)}, emoji: [(Double, Double)] = {points(fit['emoji'])}\n"
+        f"    static let scripts: [String: Double] = [{', '.join(f'{json.dumps(name)}: {ems}' for name, ems in fit['scripts'].items())}]\n"
+        f"    static let ranges: [(String, UInt32, UInt32)] = [{', '.join(f'({json.dumps(name)}, {low}, {high})' for name, low, high in fonts.SCRIPTS)}]\n"
+        f"    static let ratio: CGFloat = {fonts.RATIO}, ascent: CGFloat = {fonts.ASCENT}, short: CGFloat = {fonts.SHORT}\n"
+        f"    static let pitch: [String: (CGFloat, CGFloat)] = [{pitch}]\n}}\n")
+
+
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), STRINGS, *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]

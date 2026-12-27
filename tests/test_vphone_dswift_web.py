@@ -12,12 +12,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 FIXTURE = ROOT / "tests/fixtures/web"
-sys.path.insert(0, str(ROOT / "swift-host/web"))
+sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
 import patches  # noqa: E402
 import project  # noqa: E402
 import source  # noqa: E402
+import text  # noqa: E402
 
 
 class WebEngine(unittest.TestCase):
@@ -196,6 +197,40 @@ class RealEngine(WebEngine):
         checks = self.work / "birds.json"
         checks.write_text(json.dumps({"log": steps}))
         self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
+
+    def test_text_has_the_default_hosts_size(self):
+        apple = json.loads((ROOT / "tests/fixtures/text.json").read_text())
+        cases = [(text.Font(*font), None, string) for font, strings in apple["strings"] for string, _ in strings[:4]]
+        cases += [(text.Font(size, weight, style=style), room, string) for (size, weight, style), room, string, _ in apple["paragraphs"]]
+        strange = ("One two\n\nthree", "the state-of-the-art e-mail", "a—b/c?d and/or", "你好，世界。今天下午", "🎉👩\u200d👩\u200d👧🇫🇷 ❤️ 1️⃣ ☀", "e\u0301 Ελλάδα Привет",
+                   "안녕하세요 שלום नमस्ते", "Donaudampfschifffahrtsgesellschaft", "x² 12:34 – 5%", "a much longer line that ends with an I")
+        cases += [(text.Font(17, 400, design, italic), room, string) for string in strange for room in (None, 90, 200)
+                  for design, italic in (("default", False), ("default", True), ("serif", False), ("rounded", False), ("monospaced", False))]
+        rows = []
+        for font, room, string in cases:
+            made = f".{font.style}" if font.style else f".system(size: {font.size}, design: .{font.design})"
+            weight = {100: "ultraLight", 200: "thin", 300: "light", 400: "regular", 500: "medium", 600: "semibold", 700: "bold",
+                      800: "heavy", 900: "black"}[font.weight]
+            slant = ".italic()" if font.italic else ""
+            frame = f".fixedSize(horizontal: false, vertical: true).frame(width: {room}, alignment: .leading)" if room else ".fixedSize()"
+            rows.append(f"Text(verbatim: {json.dumps(string, ensure_ascii=False)}).font({made}.weight(.{weight})){slant}{frame}")
+        app = self.work / "Texts.swift"
+        groups = [rows[at : at + 8] for at in range(0, len(rows), 8)]
+        app.write_text("import SwiftUI\n" + "".join(
+            f"struct Part{n}: View {{ var body: some View {{ VStack(alignment: .leading) {{\n" + "\n".join(group) + "\n} } }\n"
+            for n, group in enumerate(groups)) + "struct Texts: View { var body: some View { ScrollView { VStack(alignment: .leading) {\n"
+            + "\n".join("Group { " + "; ".join(f"Part{n}()" for n in range(at, min(at + 8, len(groups)))) + " }" for at in range(0, len(groups), 8))
+            + "\n} } } }\n")
+        checks = self.work / "texts.json"
+        checks.write_text(json.dumps({"a": [["expect", cases[0][2]]]}))
+        self.report(app, "--view", "Texts", "--checks", checks)
+        tree = json.loads(next(self.work.rglob("trace.json")).read_text())["frames"][0]["tree"]
+        self.assertEqual([item["title"] for item in tree], [string for _, _, string in cases])
+        for item, (font, room, string) in zip(tree, cases):
+            expected = text.size(text.lines(string, room or float("inf"), font), room, font)
+            with self.subTest(string, font=font, room=room):
+                for ours, theirs in zip(item["rect"][2:], expected):
+                    self.assertAlmostEqual(ours, theirs, delta=0.02)
 
     def test_failed_step_and_build_error(self):
         checks = self.work / "wrong.json"

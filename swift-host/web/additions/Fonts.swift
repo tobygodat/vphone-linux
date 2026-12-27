@@ -1,7 +1,9 @@
+import CCairo
 import Foundation
+import WebGraphics
 
 /// Cairo's own text calls draw a whole string in one font, so each script gets the font that has it.
-func fontRuns(_ text: String, _ family: String) -> [(text: String, family: String)] {
+private func fontRuns(_ text: String, _ family: String) -> [(text: String, family: String)] {
     var runs: [(text: String, family: String)] = []
     for character in text {
         let first = character.unicodeScalars.first!
@@ -9,9 +11,56 @@ func fontRuns(_ text: String, _ family: String) -> [(text: String, family: Strin
         case 0x1F000...0x1FAFF: "Noto Color Emoji"
         case _ where first.value > 0xFF && first.properties.isEmojiPresentation: "Noto Color Emoji"
         case 0x2E80...0xD7FF, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF, 0x20000...0x3FFFF: "Droid Sans Fallback"
+        case _ where family == "Inter Variable" && !isDrawnByInter(first.value): "DejaVu Sans"
         default: family
         }
         if runs.last?.family == face { runs[runs.count - 1].text.append(character) } else { runs.append((String(character), face)) }
     }
     return runs
+}
+
+/// What Inter.woff2 has, from DRAWN in swift-host/font/make.py.
+private func isDrawnByInter(_ code: UInt32) -> Bool {
+    switch code {
+    case 0x20...0x7E, 0xA0...0x17F, 0x218...0x21B, 0x2010...0x203A, 0x20A0...0x20BF, 0x2122, 0x2190...0x2193, 0x2212, 0x25A0...0x25CF,
+         0x2605, 0x2606, 0x2713...0x2717: true
+    default: false
+    }
+}
+
+/// Draws text with an open font, stretched to the width it was measured at.
+@MainActor func showText(_ context: OpaquePointer, _ text: String, _ font: DisplayFont, _ origin: CGPoint) {
+    let family = switch font.family {
+    case "system-serif": "serif"
+    case "system-monospaced": "monospace"
+    default: "Inter Variable"
+    }
+    func width(_ text: String) -> Double {
+        Double(VphoneText.width(text, family: font.family, size: font.size, weight: font.weight, italic: font.italic, tabular: font.tabularDigits))
+    }
+    let options = cairo_font_options_create()
+    cairo_font_options_set_variations(options, "wght=\(font.weight)")
+    cairo_set_font_options(context, options)
+    cairo_font_options_destroy(options)
+    cairo_set_font_size(context, Double(font.size))
+    var x = Double(origin.x)
+    let spacing = Double(font.letterSpacing)
+    let whole = spacing == 0 && !font.tabularDigits
+    for run in fontRuns(text, family) {
+        let bold = font.weight >= 600 && run.family != "Inter Variable"
+        cairo_select_font_face(context, run.family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
+                               bold ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
+        for part in whole ? [run.text] : run.text.map({ String($0) }) {
+            var extents = cairo_text_extents_t()
+            cairo_text_extents(context, part, &extents)
+            let room = width(part)
+            cairo_save(context)
+            cairo_translate(context, x, Double(origin.y))
+            if extents.x_advance > 0, room > 0 { cairo_scale(context, room / extents.x_advance, 1) }
+            cairo_move_to(context, 0, 0)
+            cairo_show_text(context, part)
+            cairo_restore(context)
+            x += room + spacing
+        }
+    }
 }
