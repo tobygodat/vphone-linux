@@ -28,7 +28,7 @@ import Foundation
         nonmutating set { stored.save(newValue) }
     }
 
-    @MainActor public var projectedValue: Binding<Value> { stored.binding }
+    @preconcurrency @MainActor public var projectedValue: Binding<Value> { stored.binding }
 }
 
 extension AppStorage {

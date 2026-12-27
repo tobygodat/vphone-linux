@@ -270,6 +270,11 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 
 **Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error, and so does `--docker`, which uses Swift 6.4.4. A local Swift 6.2.3 or 6.3.3 accepts that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
+**Code outside the main actor can use views and state, as in older apps.** The host marks `View`, `App`, `Scene`, `ViewModifier`, `PreviewProvider`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `DismissAction` and `OpenURLAction` as Apple does. A call from code without an actor compiles in Swift 5 mode and gives a warning in Swift 6 mode.
+
+- **Some warnings do not appear on Apple.** Apple ties `@State`, `Binding`, `@ViewBuilder`, `@Environment`, `@FocusState`, `@SceneStorage`, `@Bindable`, `PresentationMode`, `ToolbarItemGroup`, `@ToolbarContentBuilder`, `Alert`, `ActionSheet` and the binding of `@AppStorage` to no actor. Here they belong to the main actor, so Swift 6 mode warns about code that Apple accepts silently.
+- **Using state from a background thread stops the app.** Apple updates the screen when `DispatchQueue.global().async { count = 1 }` sets a `@State`. Here `app.log` says "@State was set from a background thread". The same goes for reading it, for setting it through a `Binding`, and for `@SceneStorage`, `@FocusState`, `dismiss` and `openURL`. Move the change into `DispatchQueue.main.async` and check it with [`eventually`](#check-a-delayed-update).
+
 ## Run Maestro flows
 
 If you already have [Maestro](https://github.com/mobile-dev-inc/Maestro) flows, pass the YAML file to `--checks`:
@@ -343,6 +348,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
+| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
@@ -353,7 +359,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No animation, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No frames between animated states, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -444,6 +450,12 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 `ProgressView` is one element, as for UI tests on iOS. Its name joins its labels: `["value", "Boarding", "40%"]`. A spinner has the value `1`. `expect` also finds each label alone. The sizes are Apple's. The spinner always shows the same position, and its colors are not checked against Apple.
 
 `baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners. `accentColor` sets only the tint: unlike on Apple, `Color.accentColor` stays blue, and `accentColor(nil)` keeps the color from outside.
+
+### Animation
+
+**Nothing moves.** `withAnimation`, `.animation`, `.transition` and `$value.animation()` compile in their usual forms, and the next screen is the final one. There are no frames in between, so checks can't catch a view halfway. Durations, delays and curves have no effect. An animation with `repeatForever` is drawn in the state it moves to.
+
+The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. Prints and state then match a recording from iOS 27.2. It doesn't wait for the duration, so work that your app times against an animation can come in another order than on iOS. If each end starts another animation, the scenario fails.
 
 ### Scrolling and appearing
 
