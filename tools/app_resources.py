@@ -13,6 +13,7 @@ HOST = Path(__file__).resolve().parents[1] / "swift-host"
 if str(HOST) not in sys.path:
     sys.path.insert(0, str(HOST))
 
+import responses  # noqa: E402
 from resources import CODE, collect, compile_resources, folder, read, watched  # noqa: E402
 
 INFO = re.compile(r"\binfoDictionary\b|\bforInfoDictionaryKey\b|\bbundleIdentifier\b")
@@ -21,6 +22,7 @@ INFO = re.compile(r"\binfoDictionary\b|\bforInfoDictionaryKey\b|\bbundleIdentifi
 class Selection:
     def __init__(self, args):
         self.args = args
+        self.responses = getattr(args, "responses", None)
         self.entries = collect(args.resource_paths)
         self.folders = [f for path in args.resource_paths if path.is_dir() for f in (path, *path.rglob("*")) if f.is_dir()]
         self.missing = []
@@ -160,12 +162,13 @@ class Selection:
             self.info = None
 
     def files(self):
-        return [*self.folders, *watched(self.entries)]
+        answers = responses.files(self.responses) if self.responses else ()
+        return [*self.folders, *watched(self.entries), *answers]
 
     @contextmanager
     def compiled(self, sources):
         """Yield a private compiled folder for run, or None, and what it holds."""
-        if not (self.entries or self.info):
+        if not (self.entries or self.info or self.responses):
             yield None, None
             return
         with tempfile.TemporaryDirectory(prefix="swift-resources-") as temp:
@@ -175,9 +178,11 @@ class Selection:
                 dark=self.args.dark, info=self.info, sources=sources,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
+            if self.responses:
+                report["responses"] = responses.compile_responses(self.responses, out / "bundle")
             yield out if any((out / "bundle").iterdir()) else None, report
 
 
 def summary(report):
-    parts = [f"{report[key]} {key}" for key in ("images", "colors", "strings", "files") if report[key]]
+    parts = [f"{report[key]} {key}" for key in ("images", "colors", "strings", "files", "responses") if report.get(key)]
     return ", ".join(parts) or "none"

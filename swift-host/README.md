@@ -257,7 +257,7 @@ If a button starts a main-actor task, add `eventually` to the JSON you pass to `
 
 `eventually` checks exact visible text like `expect`. The last string is a limit in milliseconds (`"1"` to `"60000"`, no leading zeros). A match returns immediately. Otherwise the host services the Linux main run loop and rebuilds the same root until it observes a match or reaches the deadline. It never repeats the tap. A brief intermediate state can escape observation.
 
-Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
+Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. With [`--responses`](RESOURCES.md#answer-requests-from-a-file), the host also finishes started work after each action. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
 
 The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
 

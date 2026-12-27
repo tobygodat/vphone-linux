@@ -19,7 +19,7 @@
 | Data files | `Bundle.main` lookups by name, type and folder reference | Localized files use the run's language. No `Bundle.module` or other bundles. |
 | `Info.plist` | Version, name and identifier from the project settings, when the source reads them | No other build settings |
 | `.strings`, `.stringsdict`, `.xcstrings` | `Text`, buttons, titles, `String(localized:)`, `LocalizedStringKey`, `LocalizedStringResource`, `NSLocalizedString`. Arguments, positions, plurals and substitutions. | One language per run: `--language`, or the project's. Missing translations use the project's language, then the key. `NSLocalizedString` returns only the *other* plural form. |
-| `URLSession` | Types resolve in files that import only Foundation | [Offline](#requests-stay-offline) |
+| `URLSession` | Types resolve in files that import only Foundation | [Offline](#requests-stay-offline), or [answered from a file](#answer-requests-from-a-file) |
 
 Bundled fonts load as data files, but `Font.custom` isn't available and nothing draws with them.
 
@@ -42,8 +42,62 @@ Apps that name a `URLSession` type get no internet access. Name lookups and conn
 
 A packed app that uses these types also needs `libcurl4` on the worker.
 
+## Answer requests from a file
+
+`--responses FILE.json` gives an app's requests known answers, so you can check the screens that need data. The app's source stays unedited.
+
+```sh
+./vphone swift swift-host/examples/Ferries/Ferries.swift \
+  --responses swift-host/examples/Ferries/responses.json --checks swift-host/examples/Ferries/checks.json
+```
+
+Each key is a method and a full URL:
+
+```json
+{
+  "GET https://api.example.com/birds?day=today": {"file": "birds.json", "headers": {"Content-Type": "application/json"}},
+  "POST https://api.example.com/birds": {"status": 201, "json": {"id": 7}},
+  "GET https://api.example.com/news": [{"error": "timedOut"}, {"text": "All quiet", "wait": 400}]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status`, `headers` | 200 and none by default. Only the headers you list are sent. |
+| `file`, `text` or `json` | The body, empty by default. `file` is a path inside the folder of the responses file. Symlinks are refused. |
+| `error` | Fail with a `URLError` instead: `timedOut`, `notConnectedToInternet`, `cannotFindHost`, `networkConnectionLost` and others. A wrong name lists them all. |
+| `wait` | Delay in milliseconds |
+
+A list answers repeated requests in order, and the last answer repeats. The order of query items doesn't matter. End a URL with `?*` to accept any query. Request headers and bodies aren't compared.
+
+**A request that isn't in the file fails as if offline.** The report, a failed check and `explore` list it under `unanswered`, written as the key to add:
+
+```
+Not in the responses file: GET https://api.example.com/birds?day=monday
+```
+
+### When answers arrive
+
+After each action, the host hands over answers one at a time and lets the app finish its work before it draws the screen. Answers that are due together follow the order of the file. So `["tap", "Load"]` can be followed directly by `["expect", "Heron"]`.
+
+An answer with `wait` arrives only during [`eventually`](README.md#check-a-delayed-update). Use it to check a loading screen:
+
+```json
+[["tap", "Load"], ["expect", "Loading…"], ["eventually", "Heron", "1000"]]
+```
+
+The option works with `explore`, `--live`, recordings and [`./swift-host/preview`](PREVIEW.md). A pack includes its answers. To change them, build a new pack.
+
+### Limits
+
+- `data(from:)`, `data(for:)`, `dataTask`, uploads, delegates and `Data(contentsOf:)` work, with `URLSession.shared` or your own sessions. Downloads to a file fail and are listed. Web sockets fail as before.
+- Redirects reach the app as plain 3xx answers. Cookies aren't stored. `WWW-Authenticate` is refused.
+- An answer with `wait` can't reach code that blocks the main thread for it. The scenario times out.
+- `Task.sleep`, `asyncAfter` and timers use the real clock.
+- An app that never stops loading fails with "its screen never settles".
+
 ## Project files are data
 
 The reader never runs project scripts or fetches anything. It refuses symlinks and paths outside the project. Limits: 64 MiB per file, 32 MiB per strings file, 1 MiB per `Contents.json`, 16,384 pixels per image side, 20,000 files and 512 MiB in total.
 
-Run `python3 tests/test_vphone_dswift_resources.py -v` to check all of this with the Bird Log app.
+Run `python3 tests/test_vphone_dswift_resources.py -v` to check all of this with the Bird Log app, and `python3 tests/test_vphone_dswift_responses.py -v` to check the answers with the [Ferries](examples/Ferries/Ferries.swift) app.
