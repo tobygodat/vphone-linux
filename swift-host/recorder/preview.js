@@ -139,6 +139,7 @@ function drawScreen({svg, phone: light, items, failed}) {
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
   const counts = controlCounts(items);
+  let editing = live ? controls.querySelector("input:focus") : null;
   let index = 0;
   items.forEach(({kind, title, target, value, disabled}, i) => {
     const label = labels[i];
@@ -169,11 +170,20 @@ function drawScreen({svg, phone: light, items, failed}) {
 
     const tag = field ? "input" : "button";
     let control = controls.children[index++];
-    if (control?.dataset.kind !== kind || control.dataset.target !== target) {
+    if (editing && field && !disabled && matches.enabled === 1 && editing.dataset.target === target) {
+      while (control !== editing) {
+        control.remove();
+        control = controls.children[index - 1];
+      }
+      editing = null;
+    }
+    if (control === editing || control?.dataset.kind !== kind || control.dataset.target !== target ||
+        (live && !field && control.getAttribute("aria-label") !== (title || target))) {
       const next = document.createElement(tag);
       next.dataset.kind = kind;
       next.dataset.target = target;
-      if (control) control.replaceWith(next);
+      if (control === editing) editing.before(next);
+      else if (control) control.replaceWith(next);
       else controls.append(next);
       control = next;
     }
@@ -340,14 +350,30 @@ function idle() {
   live.timer = setTimeout(() => endLive("Session ended", "No actions for two minutes."), live.idle * 1000);
 }
 
+function stillAvailable(before, after, [op, target]) {
+  if (isCheck(op)) return true;
+  const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
+  const previous = matches(before);
+  const current = matches(after);
+  return previous.length === 1 && current.length === 1 &&
+    previous[0].kind === current[0].kind && previous[0].title === current[0].title;
+}
+
 async function advance() {
   running = true;
   disableTools();
   clearTimeout(live.timer);
   const {signal} = live.controller;
+  const visible = lastFrame.items;
   try {
     while (steps.length < pending.length) {
       const step = pending[steps.length];
+      if (visible !== lastFrame.items && !stillAvailable(visible, lastFrame.items, step)) {
+        pending = steps;
+        show(lastFrame);
+        setStatus("Screen changed", "The control changed. Check the screen and try again.");
+        break;
+      }
       if (step[0] === "eventually") {
         $("#inspect").inert = $("#screen").inert = true;
         setStatus("Waiting…", `Waiting for ${JSON.stringify(step[1])} (up to ${step[2]} ms).`);

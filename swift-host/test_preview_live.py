@@ -40,14 +40,23 @@ func log(_ event: String) {
 
 struct Counter: View {
     @State var count = 0
+    @State var note = ""
+    @State var reviewing = false
     var body: some View {
         Text("Count \(count)")
+        if note.count % 2 == 1 { Button("Clear") { note = "" } }
+        TextField("Note", text: $note)
         Button(access(getenv("MARKER"), F_OK) == 0 ? "Changed" : "Add") {
             log("add")
             count += 1
         }.accessibilityIdentifier("plus")
         Button("Crash") { raise(SIGKILL) }
         Button("Block") { log("blocked"); sleep(60) }
+        if reviewing {
+            Button("Dispatch") { log("dispatch") }.accessibilityIdentifier("action")
+        } else {
+            Button("Review") { usleep(300000); reviewing = true }.accessibilityIdentifier("action")
+        }
     }
 }
 """
@@ -211,6 +220,40 @@ class LivePreviewTests(unittest.TestCase):
         large = [["absent", "A" * 16400]]
         revision = self.request("/live/step", large, revision)["revision"]
         self.request("/live/step", large, revision, 413)
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_edit_survives_controls_appearing_and_disappearing_before_field(self):
+        self.serve()
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            page.goto(self.origin)
+            field = page.locator("#controls input")
+            field.focus()
+            original = field.element_handle()
+            for position, letter in enumerate("note", 1):
+                page.keyboard.type(letter)
+                expect(page.locator("#count")).to_have_text(str(position))
+                self.assertTrue(original.evaluate("e => e === document.activeElement"))
+                self.assertEqual(original.evaluate("e => e.selectionStart"), position)
+            expect(field).to_have_value("note")
+            page.get_by_role("button", name="Review").dblclick()
+            expect(page.locator("#timing")).to_have_text("Screen changed")
+            expect(page.locator("#count")).to_have_text("5")
+            self.assertNotIn("dispatch", self.ledger.read_text())
+            page.get_by_role("button", name="Dispatch").click()
+            expect(page.locator("#count")).to_have_text("6")
+            self.assertEqual(self.ledger.read_text().count("dispatch"), 1)
+            page.locator("#stop").click()
+            page.locator("#reset").click()
+            page.get_by_role("button", name="Review").click()
+            page.mouse.down()
+            expect(page.get_by_role("button", name="Dispatch")).to_be_visible()
+            page.mouse.up()
+            page.locator("#stop").click()
+            expect(page.locator("#reset")).to_be_enabled()
+            self.assertEqual(self.ledger.read_text().count("dispatch"), 1)
+            browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_two_tabs_entries_wait_export_and_fresh_checks(self):
