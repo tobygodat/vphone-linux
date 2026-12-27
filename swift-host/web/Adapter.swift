@@ -8,6 +8,7 @@ private struct Leaf {
     enum Source { case semantics, segment, paint }
 
     var kind: String
+    var role: String?
     var title: String
     var value: String?
     var identifier: String?
@@ -22,6 +23,7 @@ private struct Leaf {
 
     var json: [String: Any] {
         var fields: [String: Any] = ["kind": kind, "title": title]
+        if let role = source == .paint ? "drawn" : role { fields["role"] = role }
         if let value { fields["value"] = value }
         if let identifier { fields["identifier"] = identifier }
         if isControl { fields["disabled"] = disabled }
@@ -39,12 +41,17 @@ private struct Outcome {
 
 @MainActor private final class Screen {
     let runtime: Runtime
-    let size = CGSize(width: 390, height: 844)
+    let size: CGSize
     var clock = 0.0
     var leaves: [Leaf] = []
 
     init(_ runtime: Runtime) {
         self.runtime = runtime
+        // Width x height, then the safe area's top and bottom, to compare with a recorded device.
+        let device = (ProcessInfo.processInfo.environment["VPHONE_WINDOW"] ?? "390x844,0,0")
+            .split { "x,".contains($0) }.compactMap { Double($0) }
+        size = CGSize(width: device[0], height: device[1])
+        runtime.safeAreaInsets = EdgeInsets(top: device[2], leading: 0, bottom: device[3], trailing: 0)
         runtime.hostPlatformProfile = .iOS
         settle()
     }
@@ -100,8 +107,8 @@ private struct Outcome {
         let id = node.identifier, runtime = runtime
         let activate = { runtime.activate(semanticsIdentifier: id) }
         var leaf = Leaf(
-            kind: "text", title: node.label, value: node.value, identifier: node.accessibilityIdentifier,
-            disabled: !node.isEnabled, frame: node.frame
+            kind: "text", role: node.role == .text ? nil : node.role.rawValue, title: node.label, value: node.value,
+            identifier: node.accessibilityIdentifier, disabled: !node.isEnabled, frame: node.frame
         )
         switch node.role {
         case .button, .link:
