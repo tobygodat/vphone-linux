@@ -7,7 +7,7 @@ import Glibc
 /// Apple lets any thread use a view's state. Here it belongs to the main thread, and an app that uses it from another
 /// one stops, because that could show an old value or crash now and then.
 enum MainThread {
-    /// A number in glibc, but a pointer in the static library of packed and Arm apps.
+    /// A number in glibc, but a pointer in the library that Arm guests use.
     private struct Thread: @unchecked Sendable { let id = pthread_self() }
     private static let main = Thread()
 
