@@ -133,7 +133,7 @@ class Rows(View):
         self.shown = box = Rect(x, y, *self.size(width, height))
         margin = self.style.margin
         if not self.node.get("bare"):
-            color = "#f2f2f7" if self.style.cards else "#ffffff"
+            color = draw.shade("#f2f2f7" if self.style.cards else "#ffffff")
             draw.rect(box, color)
             draw.spill(box, color)
         seen = draw.bleed(box, ("bottom",))
@@ -168,7 +168,7 @@ class Rows(View):
         elif self.style.cards:
             radius = 26 if self.style.margin else 0
             corners = [radius * first, radius * first, radius * last, radius * last]
-            draw.lines.append(f'<path d="{paint.path({"shape": "uneven", "corners": corners}, card)}" fill="#fff"/>')
+            draw.lines.append(f'<path d="{paint.path({"shape": "uneven", "corners": corners}, card)}" fill="{draw.shade("#fff")}"/>')
 
     def line(self, row, card, place, starts, draw):
         """Separators run from the row's first text to the edge of the row."""
@@ -176,7 +176,7 @@ class Rows(View):
         end = card.x + card.w - (16 if self.style.margin else 0)
         for edge, y, shown in (("top", card.y, first and not self.style.cards), ("bottom", card.y + card.h, not last or not self.style.cards)):
             if row.traits.get(edge, shown):
-                draw.rect(Rect(starts[0], y - 1 / 3, max(0, end - starts[0]), 1 / 3), draw.color(row.traits.get(edge + "Tint", "#c6c6c8")))
+                draw.rect(Rect(starts[0], y - 1 / 3, max(0, end - starts[0]), 1 / 3), draw.color(row.traits.get(edge + "Tint", draw.shade("#c6c6c8"))))
 
 
 class Opened(View):

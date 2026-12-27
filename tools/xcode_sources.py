@@ -88,7 +88,19 @@ def reject(node, *keys):
             raise ValueError(f"unsupported {key} in {node['isa']}")
 
 
+def within(name):
+    """`View/../Main.swift` is `Main.swift`. A path that climbs out of its folder keeps its `..`, which is refused."""
+    parts = []
+    for part in name.split("/"):
+        if part == ".." and parts and parts[-1] != "..":
+            parts.pop()
+        else:
+            parts.append(part)
+    return "/".join(parts)
+
+
 def local_path(base, name, observe):
+    name = within(name)
     if (not name or not name.isprintable() or any(c in name for c in "$\\~")
             or any(part in ("", ".", "..") for part in name.split("/"))):
         raise ValueError(f"unsafe project path: {name!r}")
