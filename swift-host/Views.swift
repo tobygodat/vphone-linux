@@ -224,11 +224,18 @@ private struct Reporter {
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
+            } else if view.report.outerFirst {
+                if let action = view.report.appear { changes.append((view, action)) }
             } else if let action = view.report.appear {
                 actions.append(action)
             }
         }
-        if changes.count > 1 { changes.sort { $0.view.updates(before: $1.view) } }
+        if changes.count > 1 {
+            // Preferences come before anything else.
+            changes = [true, false].flatMap { first in
+                changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
+            }
+        }
         actions = changes.map(\.action) + actions + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
         shown = appearing
         for action in actions { action() }

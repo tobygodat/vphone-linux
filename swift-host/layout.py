@@ -689,9 +689,9 @@ class Anchor(Wrapper):
 
 
 class Message(View):
-    """An alert or dialog, as recorded on iOS 27. The height of a field in an alert is an estimate."""
+    """An alert or dialog, as recorded on iOS 27."""
 
-    EDGE, INSET, BUTTON, FIELD = 16, 30, 48, 44
+    EDGE, INSET, BUTTON, FIELD = 16, 30, 48, 35
 
     def __init__(self, nodes, style, draw):
         super().__init__()
@@ -716,9 +716,11 @@ class Message(View):
             y += tall
         y += (20 if len(self.texts) == 1 else 20.33) if self.texts else 0
         full = self.width - 2 * self.EDGE
-        for part in self.fields:
-            yield part, Rect(self.EDGE, y, full, self.FIELD)
-            y += self.FIELD + 8
+        for index, part in enumerate(self.fields):
+            y += 13 if index else 3
+            yield part, Rect(self.INSET, y, room, self.FIELD)
+            y += self.FIELD
+        y += 26 if self.fields else 0
         wide = (full - 8) / 2 if self.paired else full
         for index, part in enumerate(self.buttons):
             yield part, Rect(self.EDGE + (index * (wide + 8) if self.paired else 0), y, wide, self.BUTTON)
@@ -741,9 +743,11 @@ class Message(View):
                 draw.label(label, label.lines(box.w, None), box)
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
-                draw.rect(box, "#76768024", box.h / 2)
+                around = Rect(box.x - 14, box.y - 6, box.w + 28, box.h + 12) if node["kind"] == "field" else box
+                draw.rect(around, "#76768024", around.h / 2)
                 high = label.line
-                draw.label(label, label.lines(box.w - 24, high), Rect(box.x + 12, box.y + (box.h - high) / 2, box.w - 24, high))
+                pad = 0 if node["kind"] == "field" else 12
+                draw.label(label, label.lines(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
 
 
 class Builder:
@@ -946,6 +950,7 @@ class Canvas:
         self.screen = self.height
         self.roof = 0
         self.boxes = {}
+        self.shrink = None
         self.start()
 
     def start(self):
@@ -962,11 +967,14 @@ class Canvas:
 
     @contextmanager
     def sheet(self, node):
-        """What is drawn inside goes on a sheet, whose height is an estimate unless it is the full one."""
+        """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges."""
         before = self.roof, self.top
         full = self.screen - (self.top or 40)
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
+        start, scale = len(self.lines), (self.width - 16) / self.width
+        if top > self.screen - full:
+            self.shrink = scale, 8, self.height * (1 - scale) - 8
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
@@ -974,11 +982,21 @@ class Canvas:
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), "#3c3c434d", 2.5)
+        if self.shrink:
+            scale, x, y = self.shrink
+            hits = [re.sub(r'data-hit="([^"]*)"', lambda m: 'data-hit="{:g} {:g} {:g} {:g}"'.format(*self.shrunk(Rect(*map(float, m[1].split())))), line)
+                    for line in self.lines[start:]]
+            self.lines[start:] = [f'<g transform="translate({x:g} {y:g}) scale({scale:g})">', *hits, "</g>"]
+            self.shrink = None
         self.roof, self.top = before
+
+    def shrunk(self, box):
+        scale, x, y = self.shrink
+        return Rect(x + box.x * scale, y + box.y * scale, box.w * scale, box.h * scale)
 
     def mark(self, node, box):
         if "place" in node:
-            self.boxes.setdefault(node["place"], box)
+            self.boxes.setdefault(node["place"], self.shrunk(box) if self.shrink else box)
 
     @property
     def safe(self):
@@ -1177,6 +1195,8 @@ def scene(canvas, nodes):
     safe = canvas.safe
     w, h = message.size(None, None)
     x, y = safe.x + (safe.w - w) / 2, safe.y + (safe.h - h) / 2
+    if message.fields and canvas.top:
+        y = max(safe.y, 304 - h / 2)
     if style == "dialog" and anchor:
         x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
         y = anchor.y - 13 - h

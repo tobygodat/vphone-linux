@@ -460,7 +460,7 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 - A confirmation dialog shows neither its Cancel button nor, unless `titleVisibility` is `.visible`, its title. iOS 27 does the same.
 - `["tap", "vphone.dismiss"]` stands for swiping a sheet down or tapping outside a dialog. It runs a dialog's Cancel action, and fails for an alert, a cover or a sheet with `interactiveDismissDisabled()`.
 
-Order, elements and places follow recordings of Apple's simulator. The height of `.medium` and other partial detents, and of a text field in an alert, are estimates.
+Order, elements and places follow recordings of Apple's simulator. A sheet below its full height is drawn at 96% of its size, as there. Its grabber is drawn but is no button here. An alert with a field stands higher, above the keyboard.
 
 ### Tabs and tool bars
 
