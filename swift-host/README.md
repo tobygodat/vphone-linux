@@ -105,6 +105,50 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 - The first failure stops the session without an export. A failed action or assertion exits `1` with `ok: false`, `step`, `error`, and the last items. Invalid input, a changed source or replay prefix, a build error, or a process timeout exits `2`. Restart after errors. Successful inspection or recording exits `0`.
 - Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server, shared session, or SVG output. Keep replies and recordings private.
 
+### Steer several live sessions from one command
+
+Use `explore --live --sessions N` to keep 1–64 independent copies of the same app open. One local command supervises all the apps. Each has its own Linux process, state, and working directory. This requires Linux pidfd support (kernel 5.3+ and Python with `os.pidfd_open`). The limit is not a memory guarantee. Start small for large apps.
+
+Try two Market sessions from the checkout. The script reads the controls from each screen, gives the two buyers different names, and checks both receipts.
+
+```sh
+python3 - <<'PY'
+import json, subprocess
+cmd = ["./vphone", "swift", "explore", "--demo", "--live", "--sessions", "2", "--record", "buyers.json"]
+with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+    for _ in range(8):
+        row = json.loads(p.stdout.readline())
+        if not row["ok"]:
+            raise SystemExit(row)
+        i, step = row["session"], row["step"]
+        name = f"Buyer {i}"
+        if step == 3:
+            print(i, "checked", name)
+            continue
+        if step == 2:
+            action = ["expect", f"For {name}"]
+        else:
+            title = "First name" if step == 0 else "Place order"
+            item, = [x for x in row["items"] if x["title"] == title]
+            action = [item["action"], item["target"]]
+            if step == 0:
+                action.append(name)
+        print(json.dumps([i, step + 1, action]), file=p.stdin, flush=True)
+    p.stdin.close()
+    print(p.stdout.read())
+    raise SystemExit(p.wait())
+PY
+./vphone swift swift-host/examples/Market.swift --checks buyers.json
+```
+
+For a newly packed Market worker, use `["./vphone-check/run", "explore", "--live", "--sessions", "2", "--record", "buyers.json"]` and verify with `./vphone-check/run --checks buyers.json`.
+
+- Each screen adds `session` (1 through N). Read step 0 before sending the first command for that session. Replies across sessions may arrive in any order.
+- Send `[session, next_step, check_step]` followed by a newline. For example, `[2,1,["tap","more"]]` sends the first action to session 2. Wait for its reply before sending step 2 to that session. You can steer another session during a wait.
+- An app failure ends that session. You can keep using the others until EOF. A malformed command, wrong step number, or changed input file ends the whole command with `session: null`. Any failure prevents export.
+- The step and history limits apply per session. The line limit includes the envelope. The internal Swift reply limit is 1 MiB per screen. Keep reading stdout: the command stops if output stalls for `--timeout` seconds.
+- Close stdin to finish all sessions. `--record` saves one ordinary suite (`Session 1`, `Session 2`, …) only after clean exit, with an assertion in every session. The final `recorded` message reports the session count. Run the suite separately to verify it.
+
 ## Inspect a finished run offline
 
 Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. From a checkout, run:
