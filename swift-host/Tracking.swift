@@ -7,13 +7,15 @@ import Glibc
 /// Apple lets any thread use a view's state. Here it belongs to the main thread, and an app that uses it from another
 /// one stops, because that could show an old value or crash now and then.
 enum MainThread {
-    private static let main = pthread_self()
+    /// A number in glibc, but a pointer in the static library of packed and Arm apps.
+    private struct Thread: @unchecked Sendable { let id = pthread_self() }
+    private static let main = Thread()
 
     /// Call this on the main thread first.
     static func note() { _ = main }
 
     static func require(for what: StaticString) {
-        if pthread_equal(main, pthread_self()) == 0 {
+        if pthread_equal(main.id, pthread_self()) == 0 {
             fatalError("\(what) from a background thread. This host needs the main thread for it. Use DispatchQueue.main.async or @MainActor.")
         }
     }
