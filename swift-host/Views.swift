@@ -266,6 +266,7 @@ struct Node {
     var font: Font?
     var bold: Bool?
     var isSymbol = false
+    var isList = false
     var foreground: Color?
     var background: Color?
     var padding: Double?
@@ -518,7 +519,7 @@ public struct List: View, Primitive {
     public let body: Group
 
     public init(@ViewBuilder content: () -> Group) {
-        body = VStack(alignment: .leading, content: content).body
+        body = content().map { [Node(kind: "column", children: $0, gap: 8, alignment: .leading, isList: true)] }
     }
 
     public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {

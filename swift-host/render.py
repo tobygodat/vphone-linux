@@ -103,6 +103,18 @@ def phone_width(node):
     return max(44 if kind != "text" else 0, width + 2 * inset)
 
 
+def navigation_content(node):
+    if "children" not in node:
+        return node
+    children = [navigation_content(child) for child in node["children"]]
+    if node.get("navigationList"):
+        column = {"kind": "column", "gap": 0, "alignment": "leading", "maxWidth": "infinity"}
+        rows = [{**column, "padding": 16, "children": [child]} for child in children]
+        children = [{**column, "padding": 20, "children": rows}]
+        return {**node, "children": children, "flex": True}
+    return {**node, "children": children}
+
+
 def phone_navigation(stack):
     bar, *content = stack["children"]
     inline = stack["navigationBar"] == "inline"
@@ -120,7 +132,12 @@ def phone_navigation(stack):
         toolbar["children"].append({"kind": "spacer", "padding": 22})
     elif not inline or len(toolbar["children"]) == 1 and toolbar["children"][0]["kind"] == "back":
         toolbar["children"].append({"kind": "spacer"})
-    body = {"kind": "column", "children": content, "alignment": stack["alignment"], "gap": stack["gap"]}
+    body = {
+        "kind": "column",
+        "children": [navigation_content(node) for node in content],
+        "alignment": stack["alignment"],
+        "gap": stack["gap"],
+    }
     return {
         **stack,
         "gap": 0,
