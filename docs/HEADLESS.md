@@ -162,8 +162,8 @@ Step 6 expects `$54`. The message and `0001/004.svg` show `$57`, and pickup stil
 Native mode uses the [host cache](../swift-host/README.md#check-your-own-code) and your environment.
 Both modes run your code. **Use trusted files only and keep the results private.**
 
-`--docker` uses the digest-pinned `swift:6.2.3-jammy` image. On x86-64, the first pull
-transfers 1.23 GB and used 5.24 GB on disk with Docker 29's containerd image store.
+`--docker` uses the digest-pinned `swift:6.4.4-jammy` image. On x86-64, the first pull
+transfers 1.35 GB and used 5.71 GB on disk with Docker 29's containerd image store.
 Docker runs the whole batch without networking, as your numeric user and group.
 It mounts `swift-host/` and external input files read-only, plus the new output directory
 and a writable build cache at `$XDG_CACHE_HOME/vphone-swift-docker` (default `~/.cache/vphone-swift-docker`).
@@ -192,7 +192,7 @@ Add `--view MyView` if you have a root view instead of an `@main App`.
 Use a new archive name each time. Repack after a Swift edit.
 To build without Docker or a download, omit `--docker`. Install the full
 Linux Swift 6 toolchain with static libraries, Clang, GNU `strip` and `readelf`,
-plus Python 3.10+ with `lzma`. We tested Swift 6.2.3.
+plus Python 3.10+ with `lzma`. We tested Swift 6.2.3 and 6.4.4.
 
 Transfer the archive privately. Check `sha256sum market.tar.xz` against the
 builder's digest. Extract it in a new directory on the worker:
@@ -256,8 +256,8 @@ Executables can retain strings and paths such as `#filePath`.
 Keep secrets out of code and recordings. Checksums detect changes, not authorship.
 The packer rejects extra shared libraries and does not collect app assets.
 The Swift license comes from the builder. The accompanying notices cover
-[Foundation](https://github.com/swiftlang/swift-foundation/blob/swift-6.2.3-RELEASE/NOTICE.txt)
-and [ICU](https://github.com/unicode-org/icu/blob/release-74-2/LICENSE) for the pinned toolchain.
+[Foundation](https://github.com/swiftlang/swift-foundation/blob/swift-6.4.4-RELEASE/NOTICE.txt)
+and [ICU](https://github.com/unicode-org/icu/blob/release-76-1/LICENSE) for the pinned toolchain.
 Review your own dependencies and notices before sharing.
 
 ## Try the Linux demo without a phone

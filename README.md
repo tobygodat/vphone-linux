@@ -26,7 +26,7 @@ cd vphone-linux
 ```
 
 Already in the fork? Run just the last line. With Linux Swift 6 and Clang on `PATH`, omit `--docker`.
-Otherwise, Docker pulls the pinned image once (1.23 GB download, about 5.24 GB on disk on x86-64).
+Otherwise, Docker pulls the pinned image once (1.35 GB download, about 5.71 GB on disk on x86-64).
 The runner caches builds. You need no submodules, VM setup, GPU or Apple SDK.
 
 Expect `2/2 passed` for Market's delivery and pickup checks, then the screen and report paths.

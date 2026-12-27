@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
-IMAGE = "swift:6.2.3-jammy@sha256:33c73fc133767cdaafde26f0f9967c96ab25ff77618b7df1eabf46140bf2b6e6"
+IMAGE = "swift:6.4.4-jammy@sha256:4249be9d1cdb1bd41d99d0c47c3df8f8bbeb5e89d844ccbe5875c23eb38b43f7"
 
 
 def run_options(parser):
@@ -76,7 +76,7 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     source_options(parser)
     parser.add_argument("--checks", type=Path, metavar="JSON", help="named scenarios exported for swift-host")
     parser.add_argument("--demo", action="store_true", help="use the Market app and its two scenarios")
-    parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.2.3 (pulls 1.23 GB if missing)")
+    parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.4.4 (pulls 1.35 GB if missing)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
                         help="build a private x86-64 Linux worker instead of running the suite")
     run_options(parser)
@@ -316,7 +316,7 @@ def host_command(args, output):
 
 def invoke(command, project):
     if command[0] == "docker":
-        print("Docker: pinned Swift 6.2.3 (1.23 GB download if missing)", file=sys.stderr)
+        print("Docker: pinned Swift 6.4.4 (1.35 GB download if missing)", file=sys.stderr)
     process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
     if not process.stdout or process.returncode not in (0, 1, 2):
         raise ValueError(f"{command[0]} exited {process.returncode} without a Swift host result")
