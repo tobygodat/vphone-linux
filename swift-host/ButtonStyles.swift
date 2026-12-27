@@ -100,6 +100,19 @@ extension Button {
     }
 }
 
+extension Group {
+    /// Keeps the place of the views inside, so that `--hot` can load an edit that adds a built-in style.
+    var withoutButtonMaker: Group {
+        guard case .deferred = content else { return self }
+        return Group { tree in
+            var values = tree.environment
+            guard values.buttonMaker != nil else { return tree.render(self) }
+            values.buttonMaker = nil
+            return tree.with(values) { tree.render(self) }
+        }
+    }
+}
+
 extension View {
     public func buttonStyle<Style: ButtonStyle>(_ style: Style) -> some View {
         let maker = ButtonMaker { role, label, isLink, action in
@@ -116,12 +129,12 @@ extension View {
 
     public func buttonStyle<Style: PrimitiveButtonStyle>(_ style: Style) -> some View {
         if let look = (style as? BuiltInButtonStyle)?.look {
-            return group.environment { $0.buttonMaker = nil }.modify {
+            return group.withoutButtonMaker.modify {
                 $0.style = $0.style ?? look
                 if look == .plain || look == .borderless { $0.ordered = true }
             }
         }
-        if style is BuiltInButtonStyle { return group.environment { $0.buttonMaker = nil } }
+        if style is BuiltInButtonStyle { return group.withoutButtonMaker }
         let maker = ButtonMaker { role, label, _, action in
             PrimitiveStyled(style: Inputs.fresh(style), configuration: .init(role: role, label: .init(body: label), action: action)).group
                 .environment { $0.buttonMaker = nil }.map { nodes in

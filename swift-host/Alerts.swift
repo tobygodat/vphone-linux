@@ -52,7 +52,7 @@ private extension View {
         let group = group
         return Group { tree in
             tree.present(over: group, style, id: id(), close: close, content: Group { tree in
-                tree.render(Reading.track(message).nodes(style, close: close))
+                tree.render(Reading.track(message).nodes(style, close: close).withoutButtonMaker)
             })
         }
     }

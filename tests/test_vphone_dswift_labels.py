@@ -116,6 +116,28 @@ class Labels(unittest.TestCase):
         """, [["expect", "Out"]], status=1)
         self.assertIn("can't hold another control", failure)
 
+    def test_rich_buttons_in_a_row_and_a_tool_bar(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var log = "none"
+                var body: some View {
+                    NavigationStack {
+                        List {
+                            Text("Log \\(log)")
+                            NavigationLink { Text("There") } label: { HStack { VStack { Text("Row"); Text("two") }; Spacer(); Text("$5") } }
+                            Button { log = "cell" } label: { HStack { Image(systemName: "star"); VStack { Text("Cell"); Text("low") } } }
+                        }
+                        .toolbar { ToolbarItem { Button { log = "bar" } label: { HStack { Text("Up"); Image(systemName: "star") } } } }
+                    }
+                }
+            }
+        """, [["tap", "Cell, low"], ["expect", "Log cell"], ["tap", "Up"], ["expect", "Log bar"], ["tap", "Row, two, $5"], ["expect", "There"]])
+        self.named(trees[0])
+        places = {item["title"]: item["rect"] for item in layout.positions(trees[0])}
+        # Both fill their cell, and the bar item keeps the bar's height.
+        self.assertEqual([places[title][2] for title in ("Row, two, $5", "Cell, low")], [370, 370])
+        self.assertEqual(places["Up"][3], 36)
+
     def test_styles(self):
         """The case that VPHO-95 recorded on iOS. Accessibility joins a primitive style's views into one button."""
         _, trees = self.exercise("""

@@ -419,6 +419,8 @@ PATCHED = {
     "two files": [("Shop.swift", "count * 2", "count * 3"), ("Model.swift", '"Hello \\(name)"', '"Hey \\(name)"')],
     "modifiers, a ZStack and a ScrollView around a child with state": [("Shop.swift", ROW, "ScrollView { ZStack { " + ROW.strip() + KEPT + " } }")],
     "button action": [("Shop.swift", "count += 1", "count += 5")],
+    "label of a button": [("Shop.swift", 'Text(name)', 'Button { count += 3 } label: { VStack { Text(name); Text("low") } }')],
+    "tap on a stack": [("Shop.swift", 'Text(name)', 'VStack { Text(name); Button("In") {} }.onTapGesture { count += 4 }')],
 }
 
 # A patch of these would show a wrong screen, crash, or miss the edit. Each must rebuild and say why.

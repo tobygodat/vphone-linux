@@ -526,7 +526,8 @@ class Stack(View):
         self.last = {"firstTextBaseline": False, "lastTextBaseline": True}.get(alignment)
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
         self.plan = {}
-        self.text = bool(children) and all(child.text for child in children)
+        shown = [child for child in children if axis or not isinstance(child, Spacer)]
+        self.text = bool(shown) and all(child.text for child in shown)
 
     def spacing(self, first, second):
         """The default gap. The three for text were recorded with the body font, and used for others."""
