@@ -86,21 +86,24 @@ def reject(node, *keys):
             raise ValueError(f"unsupported {key} in {node['isa']}")
 
 
-def local_path(base, name):
+def local_path(base, name, observe):
     if (not name or not name.isprintable() or any(c in name for c in "$\\~")
             or any(part in ("", ".", "..") for part in name.split("/"))):
         raise ValueError(f"unsafe project path: {name!r}")
     for part in name.split("/"):
         base /= part
+        observe(base)
         if base.is_symlink():
             raise ValueError(f"symlink in project path: {base}")
     return base
 
 
-def synchronized_files(folder, excluded):
+def synchronized_files(folder, excluded, observe):
     pending = [folder]
     while pending:
-        for path in pending.pop().iterdir():
+        directory = pending.pop()
+        observe(directory)
+        for path in directory.iterdir():
             if path.is_symlink():
                 raise ValueError(f"symlink in synchronized folder: {path}")
             if path in excluded or path.name == ".DS_Store":
@@ -120,8 +123,9 @@ def synchronized_files(folder, excluded):
 
 
 class Project:
-    def __init__(self, base, data):
+    def __init__(self, base, data, observe):
         self.base = base
+        self.observe = observe
         self.objects = field(data, "objects", dict)
         self.root = self.obj(field(data, "rootObject"), "PBXProject")
         reject(self.root, "projectDirPath", "projectRoot", "projectReferences", "packageReferences")
@@ -202,7 +206,7 @@ class Project:
             if kind != "PBXGroup" or "path" in node:
                 parts.append(field(node, "path"))
             if ref == self.main:
-                return local_path(self.base, "/".join(reversed(parts)))
+                return local_path(self.base, "/".join(reversed(parts)), self.observe)
             if ref not in self.parents:
                 raise ValueError(f"missing parent group for {ref}")
             ref, kind = self.parents[ref], "PBXGroup"
@@ -226,11 +230,11 @@ class Project:
             if entry.get("target") != target or set(entry) != {"isa", "target", "membershipExceptions"}:
                 raise ValueError("unsupported synchronized membership exception")
             for name in field(entry, "membershipExceptions", list):
-                path = local_path(folder, name)
+                path = local_path(folder, name, self.observe)
                 if not path.is_file() or path in excluded:
                     raise ValueError(f"invalid membership exception: {name}")
                 excluded.add(path)
-        return sorted(synchronized_files(folder, excluded))
+        return sorted(synchronized_files(folder, excluded, self.observe))
 
     def explicit_file(self, ref):
         item = self.obj(ref, "PBXBuildFile")
@@ -259,18 +263,20 @@ class Project:
         return [self.explicit_file(ref) for ref in sources]
 
 
-def resolve(bundle):
+def resolve(bundle, *, observe=lambda path: None):
+    """Report paths before inspecting them so a watcher can invalidate the selection."""
     base = bundle.parent.resolve(strict=True)
-    file = local_path(base, f"{bundle.name}/project.pbxproj")
+    file = local_path(base, f"{bundle.name}/project.pbxproj", observe)
     if not file.is_file() or file.stat().st_size > 2_000_000:
         raise ValueError(f"expected a regular project.pbxproj up to 2 MB in {bundle}")
-    project = Project(base, parse(file.read_text(encoding="utf-8")))
+    project = Project(base, parse(file.read_text(encoding="utf-8")), observe)
     target = project.app_target()
     paths = project.sources(target)
     if not paths:
         raise ValueError("no Swift sources in app target")
     names, files = set(), set()
     for path in paths:
+        observe(path)
         if path.suffix != ".swift" or path.name == "Package.swift" or not path.is_file():
             raise ValueError(f"expected a regular Swift source: {path}")
         stat = path.stat()

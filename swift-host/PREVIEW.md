@@ -16,6 +16,17 @@ Select **Phone layout** by the view name for a light, 402 × 874 preview with ce
 
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default view, CLI captures, packed runs and offline HTML replay keep the 390-wide semantic drawing.
 
+## Open a local Xcode app project
+
+Pass one [supported project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) with a trusted, deterministic app. Record a flow, select **Export JSON**, then replay the download unchanged:
+
+```sh
+./swift-host/preview "My Store.xcodeproj" --watch
+./vphone swift "My Store.xcodeproj" --checks ~/Downloads/checks.json
+```
+
+The preview reads the app target's Swift sources. It doesn't build with Xcode, run project scripts, resolve dependencies, apply build settings or load resources. With `--watch`, editing `project.pbxproj` or changing membership in the app's synchronized folder rechecks the recording. If the project becomes invalid, fix it and save again. Use `--view` only with explicit Swift files.
+
 ## Recheck on save
 
 Use `--watch` only for **trusted, deterministic samples without external side effects**. Each open tab reruns the code on save and refresh.
@@ -102,7 +113,7 @@ Type a new note, choose **Save note**, then select its text. Use those same sour
 ## Limits and privacy
 
 - Use deterministic, side-effect-free samples. Each update replays the entire recording in a new process, including previous button actions. File writes or network calls can repeat. **This is not a sandbox.**
-- Watch mode follows only the selected files, not directories or imports. It detects replacements at those paths and waits briefly for rapid saves to settle. It compiles private copies of the files, so `#filePath` differs. The [build cache](README.md#check-your-own-code) reuses the host and unchanged app builds. A change to any selected source rebuilds the app as one module.
+- With explicit files, watch mode follows only those paths, not directories or imports. It detects replacements and waits briefly for rapid saves to settle. It compiles private copies of the files, so `#filePath` differs. The [build cache](README.md#check-your-own-code) reuses the host and unchanged app builds. A change to any selected source rebuilds the app as one module.
 - The server binds only to `127.0.0.1`. `--port NUMBER` picks a port instead of requesting a free one. The browser cannot change the app, supply paths, or upload code. Host and origin checks guard against unrelated websites, not other local programs. Don't expose or proxy the server.
 - A recording supports 128 steps and a 32 KiB request body. `--timeout SECONDS` changes the five-second limit per replay. Use unique control titles or accessibility identifiers. **Inspect** lists the visible text and controls, not arbitrary Swift variables.
 - Downloaded checks contain the recorded inputs and expected text. Use test data and keep the files private.

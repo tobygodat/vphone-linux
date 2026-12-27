@@ -2,7 +2,6 @@
 """Record checks against a trusted Swift view in a local browser."""
 
 import argparse
-import hashlib
 import itertools
 import json
 import os
@@ -105,18 +104,56 @@ def stamp(path):
 
 
 class Watch:
-    def __init__(self, args):
+    def __init__(self, args, bundle):
+        self.bundle = bundle
         self.sources = [path.resolve(strict=True) for path in args.sources]
         self.view = args.view
         self.session = secrets.token_hex(16)
+        self.scan_lock = threading.Lock()
+        self.observed = {}
+        self.previous = None
+        self.generation = 0
         self.built = None
         self.stopped = False
 
-    def revision(self):
-        stamps = [stamp(path) for path in self.sources]
-        return self.session + ":" + hashlib.sha256(str(stamps).encode()).hexdigest()
+    def scan(self):
+        with self.scan_lock:
+            if self.observed and all(stamp(p) == old for p, old in self.observed.items()):
+                return self.current
+            observed = {}
 
-    def build_snapshot(self):
+            def observe(path):
+                if path not in observed:
+                    observed[path] = stamp(path)
+
+            sources = self.sources
+            metadata = error = None
+            if self.bundle:
+                from xcode_sources import resolve
+
+                project = self.bundle / "project.pbxproj"
+                observe(project)
+                metadata = observed[project]
+                try:
+                    sources, _ = resolve(self.bundle, observe=observe)
+                except (OSError, RuntimeError, ValueError) as problem:
+                    sources = []
+                    error = diagnostic(problem)
+            else:
+                for path in sources:
+                    observe(path)
+            inputs = metadata, [(path, observed[path]) for path in sources], error
+            if inputs != self.previous:
+                self.previous = inputs
+                self.generation += 1
+            self.observed = observed
+            self.current = f"{self.session}:{self.generation}", sources, error
+            return self.current
+
+    def revision(self):
+        return self.scan()[0]
+
+    def build_snapshot(self, sources):
         cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "vphone-swift-preview"
         with ExitStack() as cleanup:
             for slot in itertools.count():
@@ -128,7 +165,7 @@ class Watch:
                 cleanup.callback(folder.rmdir)
                 break
             copies = []
-            for source in self.sources:
+            for source in sources:
                 if source.resolve(strict=True) != source or not source.is_file():
                     raise ValueError(f"Restore {source.name} as a regular file.")
                 copy = folder / source.name
@@ -139,11 +176,14 @@ class Watch:
             return RUN["build"](argparse.Namespace(sources=copies, view=self.view), eventual=True)[0]
 
     def replay(self, revision, steps, timeout):
-        if revision != self.revision():
+        current, sources, error = self.scan()
+        if revision != current:
             return None
+        if error:
+            return {"buildError": error}
         if revision != self.built:
             try:
-                self.app = self.build_snapshot()
+                self.app = self.build_snapshot(sources)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 print(error, file=sys.stderr)
                 return {"buildError": diagnostic(error)}
@@ -288,8 +328,11 @@ class Preview(BaseHTTPRequestHandler):
 def serve(app):
     parser = argparse.ArgumentParser(description=__doc__)
     if app is None:
-        parser.add_argument("sources", type=Path, nargs="*", help="Swift files (default: Market example)")
-        parser.add_argument("--view", help="Root view type for sources without an @main App")
+        sys.path.insert(0, str(HERE.parent / "tools"))
+        from vphone_swift import resolve_sources, source_options
+
+        source_options(parser)
+        parser.epilog = 'Defaults to Market. Example: ./swift-host/preview "My Store.xcodeproj" --watch'
         parser.add_argument("--watch", action="store_true", help="Replay trusted, side-effect-free code on save")
         parser.add_argument("--checks", type=Path, help="Start --watch with one exported recording")
     else:
@@ -305,6 +348,7 @@ def serve(app):
         if args.checks and not args.watch:
             parser.error("--checks requires --watch")
         name = args.view or args.sources[0].name
+        bundle = resolve_sources(args)
     else:
         name = "Packed app"
         if args.timeout > 86400:
@@ -319,7 +363,7 @@ def serve(app):
         server.host = f"127.0.0.1:{server.server_port}"
         server.deadline = args.timeout
         server.lock = threading.Lock()
-        server.watch = Watch(args) if args.watch else None
+        server.watch = Watch(args, bundle) if args.watch else None
         if server.watch:
             name, steps = recording(args.checks) if args.checks else (server.name, [])
             server.initial = {

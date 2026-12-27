@@ -329,7 +329,7 @@ async function run(next, replay = false) {
       }
       if (frame.buildError) {
         pending = steps;
-        unavailable("Build failed", frame.buildError, "Fix the Swift error and save to replay.");
+        unavailable("Build failed", frame.buildError, "Fix the error and save to replay.");
         break;
       }
       if (frame.error && !frame.failed) {

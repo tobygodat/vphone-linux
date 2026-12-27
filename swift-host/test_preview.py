@@ -20,6 +20,8 @@ HERE = Path(__file__).resolve().parent
 MARKET = HERE / "examples" / "Market.swift"
 NOTEBOOK = [HERE / "examples" / "Notebook.swift", "--view", "Notebook"]
 PRESS = HERE / "fixtures" / "Press.swift"
+PROJECT = HERE.parent / "tests/fixtures/SwiftProject"
+BUNDLE = "Lap Book.xcodeproj"
 PRINT = [["enterEnabled", "Title", "Dune"], ["tap", "Print proof"], ["expect", "Queued"]]
 WAIT = ["eventually", "Printed", "2000"]
 CHECKOUT = [
@@ -229,6 +231,108 @@ class PreviewTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn(b"Traceback", result.stderr)
+
+    def test_preview_project(self):
+        self.origin = self.serve(PROJECT / BUNDLE)
+        self.assertIn("Laps: 0", json.loads(self.request(200, path="/initial"))["svg"])
+        self.assertIn("Laps: 1", json.loads(self.request(200, [["tap", "Finish lap"]]))["svg"])
+
+    def test_watch_project_membership(self):
+        root = shutil.copytree(PROJECT, self.base / "Project copy")
+        bundle = root / BUNDLE
+        metadata = bundle / "project.pbxproj"
+        original = metadata.read_text()
+        views = root / "Lap Book/Views"
+        self.origin = self.serve(bundle, "--watch", "--checks", root / "checks.json")
+        initial = json.loads(self.request(200, path="/initial"))
+        steps = initial["steps"]
+        self.assertEqual(steps, json.loads((root / "checks.json").read_text())["first lap"])
+
+        def revision():
+            return json.loads(self.request(200, path="/initial"))["revision"]
+
+        def replay(status):
+            return json.loads(self.request(status, steps, **{"X-Revision": revision()}))
+
+        self.assertIn("Laps: 1", replay(200)["svg"])
+        (views / "Old Timer.swift").touch()
+        (root / "Tests/LapTests.swift").touch()
+        self.assertEqual(revision(), initial["revision"])
+        other = views / "Added.swift"
+        other.write_text('#error("New member")')
+        self.request(409, steps, **{"X-Revision": initial["revision"]})
+        self.assertIn("New member", replay(422)["buildError"])
+        before = revision()
+        excluded = '"Views/Old Timer.swift",'
+        metadata.write_text(original.replace(excluded, excluded + ' "Views/Added.swift",'))
+        self.request(409, steps, **{"X-Revision": before})
+        self.assertIn("Laps: 1", replay(200)["svg"])
+        metadata.write_text(original.replace("bundle.unit-test", "application"))
+        self.assertIn("one app target", replay(422)["buildError"])
+        metadata.write_text(original)
+        other.unlink()
+        self.assertIn("Laps: 1", replay(200)["svg"])
+        before = revision()
+        metadata.touch()
+        self.request(409, steps, **{"X-Revision": before})
+        view = views / "Lap Count.swift"
+        view.write_text(view.read_text().replace("+= 1", "+= 2"))
+        self.assertIn("Laps: 2", replay(422)["svg"])
+
+    def test_watch_explicit_source_phase(self):
+        root = self.base / "Explicit"
+        bundle = root / "Store.xcodeproj"
+        bundle.mkdir(parents=True)
+        metadata = bundle / "project.pbxproj"
+        project = (PROJECT / BUNDLE / "project.pbxproj").read_text()
+        group = """
+        book = {isa = PBXGroup; children = (first, second); sourceTree = "<group>"; };
+        first = {isa = PBXFileReference; path = First.swift; sourceTree = "<group>"; lastKnownFileType = sourcecode.swift; };
+        second = {isa = PBXFileReference; path = Second.swift; sourceTree = "<group>"; lastKnownFileType = sourcecode.swift; };
+        a = {isa = PBXBuildFile; fileRef = first; };
+        b = {isa = PBXBuildFile; fileRef = second; };
+        """
+        project = project[: project.index("        book =")] + group + project[project.index("        specs =") :]
+        project = project.replace("fileSystemSynchronizedGroups = (book,);", "")
+        phase = "PBXSourcesBuildPhase; files = ("
+        metadata.write_text(project.replace(phase, phase + "a"))
+        (root / "First.swift").write_text(MARKET.read_text())
+        second = root / "Second.swift"
+        second.write_text(MARKET.read_text().replace("delivery ? 6", "delivery ? 9"))
+        self.origin = self.serve(bundle, "--watch")
+
+        def revision():
+            return {"X-Revision": json.loads(self.request(200, path="/initial"))["revision"]}
+
+        first = revision()
+        self.assertIn(b"For Mara", self.request(200, CHECKOUT, **first))
+        second.touch()
+        self.assertEqual(first, revision())
+        metadata.write_text(project.replace(phase, phase + "b"))
+        self.request(409, CHECKOUT, **first)
+        self.assertIn(b"$57", self.request(422, CHECKOUT, **revision()))
+        second.unlink()
+        self.assertIn(b"Second.swift", self.request(422, CHECKOUT, **revision()))
+        second.write_text(MARKET.read_text())
+        self.assertIn(b"For Mara", self.request(200, CHECKOUT, **revision()))
+
+    def test_reject_invalid_project_inputs_before_serving(self):
+        root = shutil.copytree(PROJECT, self.base / "Invalid project")
+        bundle = root / BUNDLE
+        metadata = bundle / "project.pbxproj"
+        metadata.write_text(metadata.read_text().replace("bundle.unit-test", "application"))
+        for args, error in [
+            ([bundle, "--watch"], "one app target"),
+            ([bundle, MARKET], "one .xcodeproj"),
+            ([bundle, "--view", "LapCount"], "one .xcodeproj"),
+        ]:
+            result = subprocess.run(
+                [HERE / "preview", *args], env=self.env, capture_output=True, timeout=5, text=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(result.stdout)
+            self.assertIn(error, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_overlay_does_not_hide_the_label_under_the_pointer(self):
