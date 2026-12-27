@@ -5,17 +5,23 @@ from functools import lru_cache
 from html import escape
 
 class Palette(dict):
-    """Named colors, plus the #rrggbb or #rrggbbaa values an app's asset catalog defines."""
+    """Named colors, those names with an opacity such as red@80, and #rrggbb or #rrggbbaa values."""
 
     def __contains__(self, color):
-        return super().__contains__(color) or HEX.fullmatch(color) is not None
+        name, faded, alpha = color.partition("@")
+        return super().__contains__(name) and (not faded or ALPHA.fullmatch(alpha) is not None) or HEX.fullmatch(color) is not None
 
     def __missing__(self, color):
-        if not HEX.fullmatch(color):
+        if color not in self:
             raise KeyError(color)
-        return color
+        name, faded, alpha = color.partition("@")
+        if not faded:
+            return color
+        solid = self[name]
+        return solid + alpha if len(solid) == 7 else "#" + "".join(2 * c for c in solid[1:]) + alpha
 
 
+ALPHA = re.compile(r"[0-9a-f]{2}")
 HEX = re.compile(r"#[0-9a-f]{6}(?:[0-9a-f]{2})?")
 IMAGE_FILE = re.compile(r"[0-9a-f]{24}\.(?:png|jpg|svg)")
 COLORS = Palette({
@@ -31,12 +37,23 @@ COLORS = Palette({
     "yellow": "#ffda75",
     "white": "#fff",
     "black": "#000",
+    "gray": "#8e8e93",
+    "accentColor": "#14634a",
+    "teal": "#1d7f8c",
+    "cyan": "#1a86b0",
+    "pink": "#c72c5b",
+    "brown": "#8a6a45",
+    "clear": "#00000000",
 })
 SIZES = {
     "caption": 12,
     "subheadline": 14,
     "body": 16,
     "headline": 17,
+    "caption2": 11,
+    "footnote": 13,
+    "callout": 15,
+    "title3": 20,
     "title2": 22,
     "title": 27,
     "largeTitle": 32,
@@ -53,16 +70,26 @@ PHONE_COLORS = Palette({
     "purple": "#af52de",
     "mint": "#00c7b4",
     "yellow": "#ffcc00",
+    "accentColor": "#0785f5",
+    "teal": "#00c3d0",
+    "cyan": "#00c0e8",
+    "pink": "#ff2d55",
+    "brown": "#ac7f5e",
 })
 PHONE_TYPE = {
     "caption": (12, 15),
     "subheadline": (15, 20),
     "body": (17, 22),
     "headline": (17, 22),
+    "caption2": (11, 13),
+    "footnote": (13, 18),
+    "callout": (16, 21),
+    "title3": (20, 25),
     "title2": (22, 28),
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
+FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, sans-serif", "monospaced": "Liberation Mono, monospace"}
 DISCLOSURE_WIDTH = 24
 DARK_SURFACES = {"primary", "secondary", "indigo", "black"}
 CUSTOM_LINK_KEYS = {
@@ -76,8 +103,13 @@ POINTS = {
 
 
 def is_dark(color):
-    if color is None or not color.startswith("#"):
-        return color in DARK_SURFACES
+    if color is None:
+        return False
+    if not color.startswith("#"):
+        name, _, alpha = color.partition("@")
+        return name in DARK_SURFACES and int(alpha or "ff", 16) >= 128
+    if int(color[7:] or "ff", 16) < 128:
+        return False
     red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
     return 0.299 * red + 0.587 * green + 0.114 * blue < 128
 
@@ -143,6 +175,11 @@ def font_weight(node, default=400):
             return 700 if node["bold"] else 400
         return node["fontWeight"]
     return 700 if node.get("bold") or node.get("font") == "headline" else default
+
+
+def typeface(node):
+    family = f' font-family="{FAMILIES[node["fontDesign"]]}"' if "fontDesign" in node else ""
+    return family + (' font-style="italic"' if node.get("italic") else "")
 
 
 def phone_width(node):
@@ -246,8 +283,8 @@ def text_width(label):
 def measure(node, parent, phone, gradients):
     kind = node["kind"]
     pad = node.get("padding", 0)
-    if "font" not in node and "fontSize" in parent:
-        node.update(fontSize=parent["fontSize"], fontWeight=parent["fontWeight"])
+    if "font" not in node:
+        node.update((key, parent[key]) for key in ("fontSize", "fontWeight", "fontDesign", "italic") if key in parent)
     if phone and not (node.get("navigationList") and node.get("flex")):
         node["surface"] = parent.get("background", parent.get("surface"))
     for key in ("font", "bold", "foreground", "tint", "style"):
@@ -617,7 +654,7 @@ def phone_label(node, x, y, width, h, margin, emit, frame):
         spans.append(f'<tspan x="{x:g}" y="{baseline + i * line:g}"{fit}>{printable(text)}</tspan>')
     emit(
         f'<text fill="{color}" font-size="{size}" font-weight="{node["weight"]}" '
-        f'text-anchor="{anchor}" xml:space="preserve">{"".join(spans)}</text>'
+        f'text-anchor="{anchor}"{typeface(node)} xml:space="preserve">{"".join(spans)}</text>'
     )
     if kind != "text":
         emit("</g>")
@@ -748,7 +785,7 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             fit = f' textLength="{max(1, width):g}" lengthAdjust="spacingAndGlyphs"'
         emit(
             f'<text x="{x:g}" y="{y + h / 2 + size * 0.35:g}" fill="{color}" font-size="{size}" '
-            f'font-weight="{weight}" text-anchor="{anchor}"{fit}>{printable(node["label"])}</text>'
+            f'font-weight="{weight}" text-anchor="{anchor}"{typeface(node)}{fit}>{printable(node["label"])}</text>'
         )
         if frame and kind != "text":
             emit("</g>")

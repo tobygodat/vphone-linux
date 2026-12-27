@@ -10,7 +10,7 @@ To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swi
 
 ## Try the examples
 
-Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 on Ubuntu 22.04 and 24.04 x86-64, and Swift 6.4.4 on 24.04. Run from the repository root:
+Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 and 6.4.4 on Ubuntu 22.04 and 24.04 x86-64. Run from the repository root:
 
 ```sh
 ./swift-host/run swift-host/examples/Market.swift \
@@ -264,7 +264,7 @@ Swift optimizes each of these files separately, so it can't inline or specialize
 
 Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-version 5` to `./swift-host/run`. If the app target sets **Default Actor Isolation** to `MainActor`, add `--default-isolation MainActor`. An [Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) supplies both settings itself.
 
-**Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error. Swift 6.2.3, which `--docker` uses, and 6.3.3 accept that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
+**Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error, and so does `--docker`, which uses Swift 6.4.4. A local Swift 6.2.3 or 6.3.3 accepts that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
 ## Check a delayed update
 
@@ -321,11 +321,13 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color or linear gradient behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. No projected model bindings or automatic redraws. |
+| `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. No automatic redraws. |
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
+| Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
+| [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
-| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
+| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Modifiers set attributes, not ordered layers. |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -463,7 +465,7 @@ Button(action: { editing = false }) { Text("Finish") }
     .disabled(!editing)
 ```
 
-The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.font(.system(size:))` and `.fontWeight` approximate the requested style with the host's font sizes and two weights. `.font(.system(size: 19, weight: .semibold))` sets a numeric size (1–1024) and weight in the SVG. Only the default design is available.
+The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws two weights, regular and bold.
 
 Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each positive and at most 100,000. The frame includes plain padding. Widths can shrink to fit the screen. A fixed height reserves space but does not clip overflowing content.
 
@@ -472,6 +474,20 @@ Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical 
 `.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 
 `.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height.
+
+### Colors and fonts
+
+```swift
+Text("Sold out")
+    .font(.system(.title3, design: .rounded, weight: .semibold))
+    .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
+```
+
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
+
+`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
+
+When two `.font` or `.foregroundColor` calls apply to the same view, the inner one wins, as on Apple platforms.
 
 ### Preview declarations
 
@@ -520,5 +536,7 @@ App and engine code run without a network, as your user, on a read-only root. No
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
 
 Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` for framed controls, gradients, bindings and replay.
+
+Run `python3 tests/test_vphone_dswift_values.py -v` for colors, fonts, model bindings and Foundation names.
 
 Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 tests/test_vphone_dswift_edits.py -v` to check edits, errors and warnings across files. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.

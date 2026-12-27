@@ -11,7 +11,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from render import IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
+from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
 PAGE_LIMIT = 16 * MIB
@@ -21,7 +21,7 @@ TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3}
 CAPTURES = {"tap", "enter", "enterEnabled", "eventually"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
-DRAWING_HINTS = {"fontSize", "fontWeight", "frameWidth", "frameHeight", "symbol", "gradient"}
+DRAWING_HINTS = {"fontSize", "fontWeight", "fontDesign", "italic", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {
     "kind",
     "title",
@@ -198,8 +198,11 @@ def valid_hints(node):
         size, weight = node.get("fontSize"), node.get("fontWeight")
         if type(size) not in (int, float) or not 1 <= size <= 1024:
             return False
-        if type(weight) is not int or weight not in range(400, 901, 100):
+        if type(weight) is not int or weight not in range(100, 901, 100):
             return False
+    design = node.get("fontDesign", "serif")
+    if not isinstance(design, str) or design not in FAMILIES or node.get("italic", True) is not True:
+        return False
     if "symbol" in node:
         box = node["symbol"]
         if not (
