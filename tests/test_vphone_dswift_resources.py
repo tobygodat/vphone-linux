@@ -238,6 +238,37 @@ class SwiftResources(Case):
         self.view(body, steps, files="Localizable.xcstrings", extra=["--language", "ru"],
                   helpers='let plain = "%lld files"')
 
+    def test_titles_of_alerts_dialogs_tabs_and_pickers(self):
+        words = {"Really?": "Wirklich?", "Delete": "Entfernen", "Choose": "Auswahl", "Keep": "Behalten", "Home": "Start",
+                 "Inbox": "Eingang", "Size": "Maß"}
+        table = {"sourceLanguage": "en", "version": "1.0", "strings": {
+            key: {"localizations": {"de": {"stringUnit": {"state": "translated", "value": value}}}} for key, value in words.items()}}
+        (self.work / "Localizable.xcstrings").write_text(json.dumps(table))
+        body = """
+        TabView {
+            VStack {
+                Asks()
+                Picker("Size", selection: .constant(1)) { Text("One").tag(1); Text("Two").tag(2) }
+            }.tabItem { Text("Home") }
+            Tab("Inbox", systemImage: "tray") { Text("Mail") }
+        }
+        """
+        helpers = """
+        struct Asks: View {
+            @State private var alert = false
+            @State private var dialog = false
+            var body: some View {
+                Button("Alert") { alert = true }
+                    .alert("Really?", isPresented: $alert) { Button("Delete", role: .destructive) {} }
+                Button("Dialog") { dialog = true }
+                    .confirmationDialog("Choose", isPresented: $dialog, titleVisibility: .visible) { Button("Keep", role: .cancel) {}; Button("Delete") {} }
+            }
+        }
+        """
+        steps = [["value", "Maß", "One"], ["expect", "Start"], ["tap", "Alert"], ["expect", "Wirklich?"], ["tap", "Entfernen"],
+                 ["tap", "Dialog"], ["expect", "Auswahl"], ["tap", "Entfernen"], ["tap", "Eingang"], ["expect", "Mail"]]
+        self.view(body, steps, files="Localizable.xcstrings", extra=["--language", "de"], helpers=helpers)
+
     def test_stringsdict_and_foundation_lookup(self):
         folder = self.work / "res/fr.lproj"
         folder.mkdir(parents=True)

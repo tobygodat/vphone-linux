@@ -872,7 +872,7 @@ class Builder:
         bars = [Bar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
-            bars.append(Limits(Padding(name, 3.67, 16, 7.66, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
+            bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         return bars
 
     def glass(self, node, env):

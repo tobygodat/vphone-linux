@@ -22,7 +22,7 @@ NEEDS = {
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets")}
-SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/Strings.swift", "VPhoneStorage": "support/Storage.swift",
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift"}
 
