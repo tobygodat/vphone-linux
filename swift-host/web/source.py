@@ -152,10 +152,12 @@ def transform(text, ios=True):
         ("NSURLAuthenticationMethodClientCertificate", "_vphoneClientCertificateMethod"),
         ("protectionSpace.serverTrust", "protectionSpace._vphoneServerTrust"),
         ("Unmanaged<CFString>", "Unmanaged<AnyObject>"),
+        ("MeasurementFormatter", "_VphoneMeasurementFormatter"),
     ):
         text = text.replace(name, stand_in)
     text = re.sub(r"Unmanaged\.passRetained\((\w+) as CFString\)", r"Unmanaged.passRetained(\1 as AnyObject)", text)
     text = re.sub(r"(?<![\w.])Progress\(\)", "Progress(totalUnitCount: 0)", text)
+    text = re.sub(r"(\bpthread_mutexattr_settype\([^,\n]+, *)(PTHREAD_MUTEX_\w+)\)", r"\1Int32(\2))", text)
     text = re.sub(r"\bNSSelectorFromString\(", "_vphoneSelector(", text)
     if "UTType" in text:
         text = IMPORT.sub(r"\1; import UniformTypeIdentifiers", text, count=1)
