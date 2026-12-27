@@ -598,24 +598,41 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 
 ## Run apps the default host can't compile
 
-`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI than this host. It is opt-in and needs Docker:
+`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI and UIKit than this host. It is opt-in and needs Docker:
 
 ```sh
 ./vphone swift --demo --engine web
+./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
-Use the same steps for more controls:
+### Xcode projects
+
+With this engine an `.xcodeproj` may have several targets, linked frameworks, Swift packages and Core Data models. The app target with the most Swift files is used, or name one with `--target`. The command copies the sources, makes these changes to the copy, and leaves yours alone:
+
+- `os(iOS)` and `targetEnvironment(simulator)` are true, and `@UIApplicationMain` becomes `@main`.
+- `#selector`, `@objc`, `@NSManaged` and delegate classes work through generated Swift, because Linux has no Objective-C runtime. A selector that no generated code can call stops the app and says so.
+- Core Data classes are generated from the model.
+
+[Images, colors, strings and data files](RESOURCES.md) load as they do for the default host.
+
+**Swift packages** are fetched once, at the commits in `Package.resolved`, or at the lowest version the project allows. They are then built offline and never copied into your project. Only packages with a permissive license are used. Packages with binaries, macros or Objective-C sources are not, nor are CocoaPods and Carthage. If the app imports one, the build error gives the reason.
+
+**Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. Mail and message composers report that they can't send, and stop the app if it opens one anyway. Requests stay offline, and `--responses` isn't supported yet.
+
+### More controls
 
 | Control | Steps |
 |---|---|
 | Slider | `["enter", "Speed", "7"]`, then `["value", "Speed", "7"]` |
 | Stepper | `["tap", "Guests, Increment"]` or `["tap", "Guests, Decrement"]` |
 | Menu picker | `["tap", "Size"]`, then `["tap", "Large"]`. Check it with `["value", "Size", "Large"]` |
-| Segmented picker | `["tap", "Two"]` |
+| Segmented picker, tab bar | `["tap", "Two"]` |
 
 **Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
+
+Before each check, the engine finishes work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
 
 ### Differences between the engines
 
@@ -624,13 +641,15 @@ Use the same steps for more controls:
 | `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
 | `Darkroom` example | Passes | Passes, with 6 lenient steps: list titles and rows are drawn but not exposed as controls |
 | Picker over a bare range, such as `ForEach(2..<100)` | A selection of `2` picks the option at position 2 | A selection of `2` picks the option `2` |
+| A button with a picture and text | Named by its text. The picture is its value | Named by both, such as `Icons/feather Add one` |
 | Trace | Nested tree | Flat list with a `rect` for each element |
-| [Images, colors, strings and data files](RESOURCES.md) | Loaded | Not loaded yet. The command says so |
-| Fonts | SVG text, measured approximately | DejaVu Sans outlines, so line breaks differ from an iPhone |
+| An asset that is missing or damaged | Fails the scenario | Draws nothing |
+| Fonts | SVG text, measured approximately | DejaVu Sans outlines, with fallbacks for Chinese, Japanese, Korean and emoji. Line breaks differ from an iPhone |
+| Optimization | `-O` | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.
 
-App and engine code run without a network, as your user, on a read-only root. No engine source is in this repository. Read the engine's `LICENSE` and `NOTICE` before you share a binary built with it.
+App, package and engine code run without a network, as your user, on a read-only root. No engine or package source is in this repository. `web/patches.py` lists every change to the engine. It uses this host's own [Combine](Combine) module. Read the engine's `LICENSE` and `NOTICE`, and each package's license, before you share a binary built with them.
 
 ## Verify the host
 

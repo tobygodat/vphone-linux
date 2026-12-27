@@ -682,6 +682,7 @@ def main():
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--web", metavar="ENGINE", help=argparse.SUPPRESS)
+    parser.add_argument("--web-project", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--portable", action="store_true", help=argparse.SUPPRESS)
     dest = parser.add_mutually_exclusive_group(required=True)
     dest.add_argument("--output", type=Path, help="New directory for report, traces and SVGs")
@@ -705,6 +706,7 @@ def main():
     elif args.web:
         sys.path.insert(0, str(HERE / "web"))
         from build import app as build_app
+        from build import stand_ins
 
         app, build_state = build_app(args)
     else:
@@ -713,6 +715,8 @@ def main():
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
     if args.web:
         report["engine"] = args.web
+        if modules := stand_ins(args.sources):
+            report["stand_ins"] = modules
     if args.prepare:
         if args.jobs != 1 or args.repeat != 1:
             raise ValueError("Use vphone test --parallel for prepared apps")
