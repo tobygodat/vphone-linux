@@ -21,9 +21,9 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
-    "Color.swift": "Packages/WebGraphics/Sources/WebGraphics/Images",
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Map.swift": "Sources/MapKit",
     "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
@@ -349,6 +349,62 @@ struct _IOSBorderlessButtonBody: View {
      "            .modifier(_VphoneButtonLook(font: size.font, color: label))\n"),
     ("Sources/SwiftUIWebCore/API/Button.swift", "            height = metrics.buttonHeight\n",
      "            height = isIOS ? 0 : metrics.buttonHeight  // An iPhone's is its label and padding, at every font.\n"),
+    # Layers that draw themselves, or animate a property of their own.
+    ("@/UIKitWebCore/Layers/CALayer.swift", "    open var name: String?\n", """\
+    open var name: String?
+    open var actions: [String: Any]?
+    var _vphoneValues: [String: CGFloat] = [:]
+    var _vphoneDrawing: [DisplayCommand] = []
+    var _vphoneMoved = false
+    open class func needsDisplay(forKey key: String) -> Bool { false }
+    open func action(forKey event: String) -> (any CAAction)? { actions?[event] as? any CAAction }
+    open func draw(in ctx: UIGraphicsRecordingContext) {}
+    open var isGeometryFlipped = false
+    open func contentsAreFlipped() -> Bool { isGeometryFlipped != (superlayer?.contentsAreFlipped() ?? false) }
+    open func presentation() -> CALayer? { _vphonePresentation() }
+"""),
+    ("@/UIKitWebCore/Layers/CALayer.swift", "    open func display() { view?.display(self) }\n",
+     "    open func display() { if let view { view.display(self) } else { _vphoneRecord() } }\n"),
+    ("@/UIKitWebCore/Layers/CALayer.swift", "    open var lineDashPattern: [CGFloat]? ", "    open var lineDashPattern: [NSNumber]? "),
+    ("@/UIKitWebCore/Layers/LayerPainting.swift", "dash: lineDashPattern ?? []", "dash: lineDashPattern?.map { CGFloat($0.doubleValue) } ?? []"),
+    ("@/UIKitWebCore/Layers/LayerPainting.swift", "        displayIfNeeded()\n",
+     "        let moves = animating && _vphoneAnimates()\n        if moves || _vphoneMoved { needsDisplayCall = true }\n"
+     "        _vphoneMoved = moves\n        displayIfNeeded()\n"),
+    ("@/UIKitWebCore/Layers/LayerPainting.swift", "            emitter.paintParticles(into: &list, context: child)\n        }\n",
+     "            emitter.paintParticles(into: &list, context: child)\n        }\n        _vphonePaint(into: &list, context: child, in: rect)\n"),
+    ("@/UIKitWebCore/Layers/LayerAnimation.swift", "    case strokeStart, strokeEnd, lineWidth, fillColor, strokeColor\n",
+     "    case strokeStart, strokeEnd, lineWidth, fillColor, strokeColor\n    case custom(String)\n"),
+    ("@/UIKitWebCore/Layers/LayerAnimation.swift", "        } else if layer.view == nil, layer.isCommitted, let group",
+     "        } else if layer.view == nil, layer.isCommitted, !(layer.actions?[\"\\(property)\"] is NSNull), let group"),
+    ("@/UIKitWebCore/Layers/PropertyAnimator.swift", "        case .strokeColor: return .color((self as? CAShapeLayer)?.strokeColor.flatMap { RGBA(cgColor: $0) })\n",
+     "        case .strokeColor: return .color((self as? CAShapeLayer)?.strokeColor.flatMap { RGBA(cgColor: $0) })\n"
+     "        case .custom(let key): return .scalar(Double(_vphoneValues[key] ?? 0))\n"),
+    ("@/UIKitWebCore/Layers/PropertyAnimator.swift", "        case .strokeColor: (self as? CAShapeLayer)?.strokeColor = value.color.map { $0.cgColor }\n",
+     "        case .strokeColor: (self as? CAShapeLayer)?.strokeColor = value.color.map { $0.cgColor }\n"
+     "        case .custom(let key): _vphoneValues[key] = CGFloat(value.scalar)\n"),
+    ("@/UIKitWebCore/Layers/CAAnimation.swift", ".strokeStart, .strokeEnd, .lineWidth:", ".strokeStart, .strokeEnd, .lineWidth, .custom:"),
+    ("@/UIKitWebCore/Layers/CAAnimation.swift", "    public let keyPath: String?\n", "    open var keyPath: String?\n"),
+    ("@/UIKitWebCore/Layers/CAAnimation.swift", """\
+        guard let keyPath, let property = LayerKeyPath(keyPath) else { return [] }
+        let model = property.value(of: layer)
+        // Additive""", """\
+        guard let keyPath, let property = LayerKeyPath(keyPath) ?? LayerKeyPath(custom: keyPath, of: layer) else { return [] }
+        let model = property.value(of: layer)
+        // Additive"""),
+    ("@/UIKitWebCore/Drawing/GraphicsContext.swift", "    public var isPathEmpty: Bool { path.isEmpty }\n", """\
+    public var isPathEmpty: Bool { path.isEmpty }
+    public func replacePathWithStrokedPath() { path = path.strokedPath(strokeStyle) }
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphics/Images/CGImage.swift", "#if os(WASI)\nextension CGColor {",
+     "import func WebFoundation._vphoneReport\nextension CGColor {"),
+    ("Packages/WebGraphics/Sources/WebGraphics/Images/CGImage.swift", "\n#endif\npublic func CGColorSpaceCreateDeviceGray()",
+     "\npublic func CGColorSpaceCreateDeviceGray()"),
+    ("Packages/WebGraphics/Sources/WebGraphics/Images/CGImage.swift", """\
+options: CFDictionary?) -> CGColor? {
+""", """\
+options: Any?) -> CGColor? {
+        if space.numberOfComponents != 1, space.name != CGColorSpace.sRGB { _vphoneReport("CGColor.converted", "colors stay in sRGB") }
+"""),
     # The views of a label stand side by side.
     ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
      """\

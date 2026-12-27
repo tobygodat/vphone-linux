@@ -316,6 +316,10 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_layers_draw_themselves_and_animate_their_own_properties(self):
+        report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
         checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
