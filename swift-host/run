@@ -32,6 +32,11 @@ def combine_sources(text):
     return sorted(p for p in core.parent.glob("*.swift") if p.name not in unused)
 
 
+def observes(text):
+    """Only @Observable apps pay for loading the Observation library."""
+    return re.search(rb"\b(Observable|Observation\w*|withObservationTracking)\b", text)
+
+
 def needs_model_names(text):
     """Apple's Foundation offers ObservableObject and @Published itself. Foundation on Linux does not."""
     return re.search(rb"\b(ObservableObject|Published)\b", text) and not re.search(
@@ -230,6 +235,8 @@ def build(args, *, eventual=False, portable=False, flow=False):
         host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
+    if any(map(observes, texts)):
+        host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
