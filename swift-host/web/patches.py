@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import text as fonts  # noqa: E402
+from reports import ENGINE, insert  # noqa: E402
 from render import PHONE_TYPE  # noqa: E402
 
 UIKIT = "Packages/UIKitWeb/Sources"
@@ -21,6 +22,7 @@ FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
@@ -289,7 +291,10 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
      """\
     static let height: CGFloat = 64
-    open var enablesReturnKeyAutomatically = false
+    open var enablesReturnKeyAutomatically = false {
+        didSet {
+        }
+    }
 """),
     ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", """\
     #if canImport(ObjectiveC)
@@ -578,6 +583,9 @@ def install(src):
         if text.count(old) != 1:
             raise ValueError(f"{path.relative_to(src)} needs exactly one {old.strip()!r}. Update the engine pin and patches.py together")
         texts[path] = text.replace(old, new)
+    for name, places in ENGINE.items():
+        path = src / name
+        texts[path] = insert(texts.get(path) or path.read_text(), places, name)
     link = src / UIKIT / "UIKitWebCore/Layers/CADisplayLink.swift"
     texts[link] = "import WebFoundation\n" + texts[link]
     for path, text in texts.items():
@@ -650,4 +658,4 @@ def text_tables():
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), HERE / "reports.py", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
