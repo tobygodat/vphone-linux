@@ -242,6 +242,10 @@ def row_widths(children, room):
     return widths
 
 
+def has_disclosure(node):
+    return node.get("disclosure") or any(has_disclosure(child) for child in node.get("children", ()))
+
+
 def fit(node, width):
     kind = node["kind"]
     node["w"] = width
@@ -254,6 +258,9 @@ def fit(node, width):
         node["springs"] = [child] if child.get("springs") else []
     elif kind in ("column", "row"):
         children = node["children"]
+        if node.get("navigationList") and node.get("flex") and "background" not in node and has_disclosure(node):
+            node["grouped"] = True
+            children[0]["gap"] = 26
         gap = max(0, len(children) - 1) * node["gap"]
         if kind == "row":
             for child, w in zip(children, row_widths(children, max(0, width - gap))):
@@ -423,6 +430,19 @@ def phone_label(node, x, y, width, h, margin, emit):
         emit("</g>")
 
 
+def draw_list(rows, x, y, width, height, emit):
+    pad = min(width / 2, rows["padding"])
+    inset = min(16, pad)
+    top = pad - rows["gap"] / 2
+    emit(rect(x, y, width, height, "#f2f2f7"))
+    emit(rect(x + inset, y + top, width - inset * 2, rows["h"] - top * 2, "#fff", 24))
+    y += top
+    for row in rows["children"][:-1]:
+        y += row["h"] + rows["gap"]
+        indent = min(row.get("padding", 0), width - pad * 2)
+        emit(rect(x + pad + indent, y, width - pad * 2 - indent, 0.5, "#d8d8dc"))
+
+
 def draw(node, x, y, width, emit, phone=False, margin=0):
     kind, h = node["kind"], node["h"]
     if "background" in node:
@@ -438,6 +458,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
         w = min(width, child["w"])
         draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit, phone, margin)
     elif kind == "column":
+        if phone and node.get("grouped"):
+            draw_list(node["children"][0], x, y, width, h, emit)
         align = {"leading": 0, "center": 0.5, "trailing": 1}[node["alignment"]]
         for child in node["children"]:
             w = min(child["w"], width) if phone or child["kind"] == "text" else width
