@@ -84,6 +84,7 @@ private enum Identity: Hashable {
     case appear
     case id(AnyHashable)
     case beside
+    case presented(AnyHashable)
 }
 
 #if VPHONE_COMBINE
@@ -158,6 +159,9 @@ private struct Reporter {
     private(set) var environment = EnvironmentValues()
     var preferences = PreferenceValues()
     let tasks = RunningTasks()
+    /// Screens that the views being built show over this one.
+    var presented: [Node] = []
+    private(set) var level = PresentationSlot()
     fileprivate private(set) var screen: NavigationScreen?
     weak var focus: FieldFocus? {
         didSet { if oldValue !== focus { oldValue?.draft = nil } }
@@ -228,20 +232,34 @@ private struct Reporter {
         report { render(group) } as: { Report(appear: appear, disappear: disappear) }
     }
 
-    func report(_ content: () -> [Node], as report: () -> Report) -> [Node] {
+    /// `first` puts the report before those of the content, so that it hears first that both are gone.
+    func report(first: Bool = false, _ content: () -> [Node], as report: () -> Report) -> [Node] {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (appearing.count, choices)
         let nodes = content()
         let report = report()
-        var index = choices == before ? start : appearing.count
-        if choices != before, !report.outerFirst {
+        var index = first || choices == before ? start : appearing.count
+        if index > start, !report.outerFirst {
             // The same view's inner modifiers go first.
             while index > start, appearing[index - 1].place.starts(with: path),
                   appearing[index - 1].place.dropFirst(path.count).allSatisfy({ $0 == .appear }) { index -= 1 }
         }
         appearing.insert(Reporter(place: path, report: report), at: index)
         return nodes
+    }
+
+    /// Builds a screen of its own. Returns the screens that it shows over itself.
+    func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ environment: EnvironmentValues, _ content: () -> Void) -> [Node] {
+        let outer = (level, screen, preferences, presented, self.environment)
+        (level, screen, preferences, presented, self.environment) = (slot, nil, PreferenceValues(), [], environment)
+        path.append(.presented(id))
+        defer {
+            path.removeLast()
+            (level, screen, preferences, presented, self.environment) = outer
+        }
+        content()
+        return presented
     }
 
     func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
@@ -268,10 +286,11 @@ private struct Reporter {
     private func rebuild() -> [Node] {
         appearing = []
         preferences = PreferenceValues()
+        presented = []
         #if VPHONE_COMBINE
         receivers.reset()
         #endif
-        let nodes = render(root.group)
+        let nodes = Presentation.stack(render(root.group), presented)
         previous = current
         current = [:]
         return nodes
@@ -540,6 +559,11 @@ struct Node {
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
+    var role: ButtonRole?
+    /// A dialog points at this view.
+    var isAnchor = false
+    var sheetOptions: SheetOptions?
+    var presentation: Presentation?
 }
 
 extension View {
@@ -645,7 +669,7 @@ extension View {
 }
 
 public struct Text: View, Primitive {
-    fileprivate let title: String
+    let title: String
     @_disfavoredOverload public init(_ title: String) { self.title = title }
     public init(verbatim title: String) { self.title = title }
     public var body: Group { return Group([Node(kind: "text", title: title)]) }
@@ -839,6 +863,7 @@ public struct Button: View, Primitive {
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         body = label().control("button", tap: action)
     }
+    init(body: Group) { self.body = body }
 }
 
 public struct Toggle: View, Primitive {

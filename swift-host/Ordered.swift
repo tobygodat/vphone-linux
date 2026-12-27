@@ -41,6 +41,18 @@ extension String {
             if let axes = node.scrollAxes {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
+            if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
+            if node.isAnchor { self += ",\"anchor\":true" }
+            if let presentation = node.presentation {
+                self += ",\"presentation\":\"\(presentation.style.rawValue)\",\"backdrop\":"
+                try appendOrdered(presentation.backdrop)
+                if let options = node.sheetOptions {
+                    if let detent = options.detent { try appendNumber("detent", detent.height) }
+                    if let color = options.background { self += ",\"background\":\"\(color.rawValue)\"" }
+                    if let radius = options.cornerRadius { try appendNumber("radius", radius) }
+                    if let shows = options.showsIndicator { self += ",\"indicator\":\(shows)" }
+                }
+            }
             if let shape = node.shape {
                 self += ",\"shape\":\"\(shape.kind.rawValue)\""
                 if shape.radius > 0 { try appendNumber("radius", shape.radius) }

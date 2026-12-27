@@ -582,6 +582,72 @@ class Scroll(View):
             self.child.place(x, y, *self.inner(width, height), draw)
 
 
+class Anchor(Wrapper):
+    """The view that a dialog points at."""
+
+    def place(self, x, y, width, height, draw):
+        draw.anchor = Rect(x, y, *self.size(width, height))
+        super().place(x, y, width, height, draw)
+
+
+class Message(View):
+    """An alert or dialog, as recorded on iOS 27. The height of a field in an alert is an estimate."""
+
+    EDGE, INSET, BUTTON, FIELD = 16, 30, 48, 44
+
+    def __init__(self, nodes, style, draw):
+        super().__init__()
+        self.style = style
+        self.width = 320 if style == "alert" else 240
+        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {"font": n.get("font", "subheadline")}, draw) for n in nodes if n["kind"] == "text"]
+        self.fields = [(n, Label(n, {}, draw, lines=1)) for n in nodes if n["kind"] == "field"]
+        colors = {"destructive": "red"}
+        self.buttons = [(n, Label(n, {"foreground": colors.get(n.get("role"), "primary"), "fontWeight": 500}, draw, lines=1))
+                        for n in nodes if n["kind"] == "button"]
+        room = (self.width - 2 * self.EDGE - 8) / 2
+        self.paired = style == "alert" and len(self.buttons) == 2 and all(label.size(None, None)[0] + 24 <= room for _, label in self.buttons)
+
+    def layout(self):
+        """Each part with its box inside the panel, then None with the whole height."""
+        y = 22 if self.texts else self.EDGE
+        room = self.width - 2 * self.INSET
+        for index, text in enumerate(self.texts):
+            y += 7.33 if index else 0
+            tall = text.size(room, None)[1]
+            yield (text.node, text), Rect(self.INSET, y, room, tall)
+            y += tall
+        y += (20 if len(self.texts) == 1 else 20.33) if self.texts else 0
+        full = self.width - 2 * self.EDGE
+        for part in self.fields:
+            yield part, Rect(self.EDGE, y, full, self.FIELD)
+            y += self.FIELD + 8
+        wide = (full - 8) / 2 if self.paired else full
+        for index, part in enumerate(self.buttons):
+            yield part, Rect(self.EDGE + (index * (wide + 8) if self.paired else 0), y, wide, self.BUTTON)
+            if not self.paired or index:
+                y += self.BUTTON + 8
+        yield None, Rect(0, 0, self.width, y - 8 + self.EDGE)
+
+    def measure(self, width, height):
+        *_, (_, box) = self.layout()
+        return box.w, box.h
+
+    def place(self, x, y, width, height, draw):
+        draw.rect(Rect(x, y, *self.size(width, height)), "#f7f7f9", 34, 16)
+        for part, box in self.layout():
+            if part is None:
+                continue
+            node, label = part
+            box = Rect(x + box.x, y + box.y, box.w, box.h)
+            if node["kind"] == "text":
+                draw.label(label, label.lines(box.w, None), box)
+                continue
+            with draw.control(node, {"disabled": node.get("disabled")}, box, False):
+                draw.rect(box, "#76768024", box.h / 2)
+                high = label.line
+                draw.label(label, label.lines(box.w - 24, high), Rect(box.x + 12, box.y + (box.h - high) / 2, box.w - 24, high))
+
+
 class Builder:
     def __init__(self, draw):
         self.draw = draw
@@ -590,6 +656,8 @@ class Builder:
         return [self.view(node, env, axis) for node in nodes]
 
     def view(self, node, env, axis=None):
+        if node.get("anchor"):
+            return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
         own = {key: node[key] for key in INHERITED if key in node}
         if "font" in own:
@@ -718,16 +786,38 @@ class Canvas:
         self.palette = PHONE_COLORS if phone else COLORS
         self.width, self.height = (402, 874) if phone else (390, 680)
         self.top, self.bottom = (62, 34) if phone else (0, 0)
-        self.lists = []
-        self.covers = False
+        self.screen = self.height
+        self.roof = 0
         self.boxes = {}
         self.start()
 
     def start(self):
         self.lines = []
         self.names = 0
+        self.open()
+
+    def open(self):
+        self.lists = []
+        self.covers = False
         self.edge = self.top
         self.under = None
+        self.anchor = None
+
+    @contextmanager
+    def sheet(self, node):
+        """What is drawn inside goes on a sheet, whose height is an estimate unless it is the full one."""
+        before = self.roof, self.top
+        full = self.screen - (self.top or 40)
+        top = self.screen - min(full, node.get("detent", full))
+        self.roof = self.top = top
+        box = Rect(0, top, self.width, self.height - top)
+        radius = node.get("radius", 38)
+        with self.clip(Rect(*box[:3], box.h + radius), radius):
+            self.rect(box, self.color(node["background"]) if "background" in node else "#fff")
+            yield
+            if node.get("indicator"):
+                self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), "#3c3c434d", 2.5)
+        self.roof, self.top = before
 
     def mark(self, node, box):
         if "place" in node:
@@ -753,7 +843,7 @@ class Canvas:
 
     def bleed(self, box, edges=("top", "bottom")):
         """The box, continued to the edge of the screen where it touches the safe area."""
-        top = 0 if "top" in edges and abs(box.y - self.edge) < 0.5 else box.y
+        top = self.roof if "top" in edges and abs(box.y - self.edge) < 0.5 else box.y
         end = self.height if "bottom" in edges and self.ends(box) else box.y + box.h
         return Rect(box.x, top, box.w, end - top)
 
@@ -903,19 +993,53 @@ class Canvas:
         ])
 
 
+def scene(canvas, nodes):
+    """Draws a screen over those behind it. Returns how much taller the picture must be to show all of it."""
+    top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
+    if top is None:
+        return content(canvas, nodes)
+    style = top["presentation"]
+    if style == "cover":
+        return content(canvas, top["children"])
+    start = len(canvas.lines)
+    scene(canvas, top["backdrop"])
+    canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
+    if style != "dialog":
+        canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
+    if style == "sheet":
+        with canvas.sheet(top):
+            return content(canvas, top["children"])
+    anchor = canvas.anchor
+    canvas.open()
+    message = Message(top["children"], style, canvas)
+    safe = canvas.safe
+    w, h = message.size(None, None)
+    x, y = safe.x + (safe.w - w) / 2, safe.y + (safe.h - h) / 2
+    if style == "dialog" and anchor:
+        x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+        y = anchor.y - 13 - h
+        if y < safe.y:
+            y = min(anchor.y + anchor.h + 13, safe.y + safe.h - h)
+    message.place(x, y, None, None, canvas)
+    return 0
+
+
+def content(canvas, nodes):
+    canvas.open()
+    views = Builder(canvas).views(nodes, {}, 1)
+    root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    x, y, w, h = canvas.safe
+    cw, ch = root.size(w, h)
+    root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
+    return max(0, ch - h, *(view.content(view.shown.w) - view.shown.h for view in canvas.lists if canvas.ends(view.shown)))
+
+
 def draw(tree, *, phone=False):
     """Draw the screen, taller than the phone if its content needs it, since nobody can scroll a picture."""
     canvas = Canvas(phone)
     for _ in range(3):
-        canvas.lists = []
-        views = Builder(canvas).views(tree, {}, 1)
-        root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
-        x, y, w, h = canvas.safe
-        cw, ch = root.size(w, h)
         canvas.start()
-        root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
-        lists = [view.content(view.shown.w) - view.shown.h for view in canvas.lists if canvas.ends(view.shown)]
-        extra = max(0, ch - h, *lists)
+        extra = scene(canvas, tree)
         if extra < 1 or canvas.height + extra > MAX_HEIGHT:
             break
         canvas.height += math.ceil(extra)
@@ -942,19 +1066,16 @@ def positions(tree):
         return result
 
     canvas = Canvas(True)
-    views = Builder(canvas).views(number(tree), {}, 1)
-    root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
-    x, y, w, h = canvas.safe
-    cw, ch = root.size(w, h)
-    root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
+    scene(canvas, number(tree))
     return [{**found[place], "rect": [round(v, 2) for v in box]} for place, box in sorted(canvas.boxes.items())]
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "anchor"}
 SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse"}
 CHOICES = {
-    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider"},
+    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "presentation"},
+    "presentation": {"sheet", "cover", "alert", "dialog"}, "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {"bordered", "borderedProminent"},
     "shape": SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
 }
@@ -1018,11 +1139,11 @@ def valid_node(node):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True
-        elif key in ("disabled", "bold", "italic"):
+        elif key in ("disabled", "bold", "italic", "indicator"):
             good = type(value) is bool
-        elif key in ("foreground", "tint"):
+        elif key in ("foreground", "tint", "background"):
             good = valid_color(value)
-        elif key in ("gap", "radius", "line", "innerLine"):
+        elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
         elif key == "fontSize":
             good = real(value, 1, 1024)
@@ -1041,11 +1162,15 @@ def valid_node(node):
         elif key == "axes":
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
         elif key == "children":
-            good = node["kind"] in ("row", "column", "layers", "scroll") and isinstance(value, list)
+            good = node["kind"] in ("row", "column", "layers", "scroll", "presentation") and isinstance(value, list)
+        elif key == "backdrop":
+            good = node["kind"] == "presentation" and isinstance(value, list)
         else:
             good = key == "steps" and isinstance(value, list) and all(isinstance(s, list) and s and valid_step(s) for s in value)
         if not good:
             return False
+    if node["kind"] == "presentation":
+        return node.keys() >= {"presentation", "backdrop", "children"}
     if node["kind"] == "scroll":
         return "axes" in node and "children" in node
     if node["kind"] in ("row", "column", "layers"):
@@ -1063,5 +1188,6 @@ def checked(tree):
         for step in node.get("steps", ()):
             if step[0] == "behind":
                 yield from checked(step[2])
+        yield from checked(node.get("backdrop", ()))
         yield from checked(node.get("children", ()))
         yield node
