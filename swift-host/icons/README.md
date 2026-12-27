@@ -26,6 +26,10 @@ The recorded frame grows with the font size, `.imageScale` and the weight, by ru
 
 An icon keeps its own proportions and is centered in the frame, so it can leave more room on two sides than Apple's.
 
+In a `VStack` with default spacing, a symbol has no gap to a text, a button, a label or another symbol. Above any other view it leaves 3 points, and below one 2. A symbol with a fixed height counts as another view. The case `SymbolStacks` recorded this.
+
+A tab bar shows the solid form of a symbol that has one. That follows Apple's documentation and is not recorded.
+
 ## What an app carries
 
 A pack takes only the icons whose names can come from the app's sources and data files, and no icon file if the app names no symbol. A name put together from other pieces, or fetched from a server, can miss its icon there and draws as a plate.
