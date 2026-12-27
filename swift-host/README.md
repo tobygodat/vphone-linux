@@ -161,7 +161,18 @@ With a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker
 
 Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewhere, add `--output review.html`. Choose a new filename each time.
 
-The file opens on the first failure. Choose a numbered run to inspect a repeat. Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
+By default, the file contains all runs and opens on the first failure. Choose a numbered run to inspect a repeat.
+
+If the whole suite won't fit in one page, export one saved result instead:
+
+```sh
+./swift-host/replay runs/kit --run first-failure --output failure.html
+./swift-host/replay runs/kit --run 2 --output second.html
+```
+
+`--run` counts from 1 in report order, including repeats. `first-failure` selects the first failed run in that order, not the first to finish. A missing position or an all-pass report with `first-failure` produces an error and no file. The exporter validates the full report but reads evidence only for the selected run. Its page shows the original position and that run’s verdict, not a suite verdict.
+
+Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
 
 Complete recordings open in the recorder’s [Phone layout](PREVIEW.md). Clear **Phone layout** for the original 390-wide semantic drawing. Switching keeps the same run, step and side of the comparison. Neither drawing is a device screenshot. Checks use recorded values, not the drawing.
 
@@ -169,7 +180,7 @@ The command needs Python 3.10+, not Swift or a server. It reads `report.json` an
 
 **Keep the HTML private.** It contains scenario names, steps, entered values, screens, and error messages. For failures without a completion count, it includes up to the last 4 KiB of `app.log`. Review these before sharing. The command neither uploads results nor collects sources or environment variables.
 
-Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. If the suite exceeds a total limit, run fewer scenarios.
+Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. The same limits apply with `--run`, including the size of the original `report.json`.
 
 The page explains when only the semantic drawing is available. Phone layout needs a complete, supported trace with at most 4,096 nodes and 32,768 label and value characters per screen. The exporter omits the optional layouts if their decoded data exceeds 16 MiB or the page would exceed its limit. Browsers without `DecompressionStream` can still show the semantic drawings.
 

@@ -140,6 +140,12 @@ class SwiftBundle(unittest.TestCase):
         phone = json.loads(zlib.decompress(base64.b64decode(payload["phone"])))
         last = phone["frames"]["0"][-1]
         self.assertEqual(base64.b64decode(phone["images"][last]).decode(), failure["phone"])
+        selected = host.parent / "failure.html"
+        subprocess.run([bundle / "replay", host.parent, "--run", "first-failure", "--output", selected],
+                       env=env, check=True)
+        single = json.loads(selected.read_text().split('type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(single.pop("selection"), {"index": 1, "total": 1})
+        self.assertEqual(single, payload)
 
     def compare(self, source, replay):
         dirs = [Path(s["output"]) for s in (source, replay)]
