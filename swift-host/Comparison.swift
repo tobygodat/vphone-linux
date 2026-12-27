@@ -18,6 +18,7 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         let offset: Int
         let attach: (UnsafeRawPointer, AnyObject?, ViewTree) -> AnyObject
         let install: (UnsafeRawPointer) -> Void
+        let renew: (UnsafeMutableRawPointer) -> Void
     }
 
     private static var known: [ObjectIdentifier: Inputs] = [:]
@@ -73,6 +74,17 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         }
     }
 
+    /// A copy with state of its own.
+    static func fresh<V>(_ value: V) -> V {
+        let properties = of(V.self).properties
+        guard !properties.isEmpty else { return value }
+        var copy = value
+        withUnsafeMutableBytes(of: &copy) { bytes in
+            for property in properties { property.renew(bytes.baseAddress! + property.offset) }
+        }
+        return copy
+    }
+
     /// The stored properties of a struct, or nil when the runtime can't list them all, as for an enum.
     static func members(of type: Any.Type, at offset: Int) -> [(offset: Int, type: Any.Type)]? {
         var members: [(Int, Any.Type)] = []
@@ -97,7 +109,8 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
 
     private func add<P: StateProperty>(_ type: P.Type, at offset: Int) {
         properties.append(Property(offset: offset) { $0.assumingMemoryBound(to: P.self).pointee.attach(to: $1, in: $2) }
-            install: { $0.assumingMemoryBound(to: P.self).pointee.install() })
+            install: { $0.assumingMemoryBound(to: P.self).pointee.install() }
+            renew: { $0.assumingMemoryBound(to: P.self).pointee = $0.assumingMemoryBound(to: P.self).pointee.fresh() })
     }
 
     private func makeFields() -> [(offset: Int, isSame: Comparison)] {
