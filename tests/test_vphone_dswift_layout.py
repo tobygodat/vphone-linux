@@ -43,7 +43,7 @@ class Recorder(layout.Canvas):
 
 def placed(tree):
     made = []
-    with patch.object(layout, "Canvas", lambda phone: made.append(Recorder(phone)) or made[-1]):
+    with patch.object(layout, "Canvas", lambda *given: made.append(Recorder(*given)) or made[-1]):
         layout.draw(tree, phone=True)
     return made[-1].boxes
 
