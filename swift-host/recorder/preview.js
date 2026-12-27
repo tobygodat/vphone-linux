@@ -5,6 +5,7 @@ const timing = $("#timing");
 const message = $("#message");
 const exact = $("#exact");
 const limit = $("#limit");
+const phone = $("#phone");
 const isEntry = op => op === "enter" || op === "enterEnabled";
 const isCheck = op => op === "expect" || op === "value" || op === "eventually";
 let steps = [];
@@ -65,14 +66,22 @@ $("#assertion").onsubmit = event => {
 };
 
 function position(control, label, kind, box) {
-  const toggle = kind === "toggle";
-  const rect = toggle ? label.previousElementSibling.previousElementSibling : label.previousElementSibling;
-  const x = toggle ? label.x.baseVal[0].value : rect.x.baseVal.value;
-  const y = rect.y.baseVal.value - (toggle ? 8 : 0);
+  const hit = label.parentElement.dataset.hit;
+  let x, y, width, height;
+  if (hit) {
+    [x, y, width, height] = hit.split(" ").map(Number);
+  } else {
+    const toggle = kind === "toggle";
+    const rect = toggle ? label.previousElementSibling.previousElementSibling : label.previousElementSibling;
+    x = toggle ? label.x.baseVal[0].value : rect.x.baseVal.value;
+    y = rect.y.baseVal.value - (toggle ? 8 : 0);
+    width = rect.x.baseVal.value + rect.width.baseVal.value - x;
+    height = rect.height.baseVal.value + (toggle ? 16 : 0);
+  }
   control.style.left = `${100 * x / box.width}%`;
   control.style.top = `${100 * y / box.height}%`;
-  control.style.width = `${100 * (rect.x.baseVal.value + rect.width.baseVal.value - x) / box.width}%`;
-  control.style.height = `${100 * (rect.height.baseVal.value + (toggle ? 16 : 0)) / box.height}%`;
+  control.style.width = `${100 * width / box.width}%`;
+  control.style.height = `${100 * height / box.height}%`;
 }
 
 function controlCounts(items) {
@@ -89,7 +98,8 @@ function controlCounts(items) {
   return counts;
 }
 
-function draw({svg, items, failed}) {
+function draw(frame) {
+  const {failed} = frame;
   const missed = failed ? steps[failed - 1] : null;
   const correction = missed?.[0] === "expect";
   const editText = correction || missed?.[0] === "eventually";
@@ -105,7 +115,15 @@ function draw({svg, items, failed}) {
   $("#screen").inert = false;
   controls.inert = !!failed;
   $("#inspect").inert = false;
-  const picture = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+  drawScreen(frame);
+}
+
+phone.onchange = () => drawScreen(lastFrame);
+
+function drawScreen({svg, phone: light, items, failed}) {
+  const correction = failed && steps[failed - 1][0] === "expect";
+  $("#screen").classList.toggle("phone", phone.checked);
+  const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
   const labels = picture.querySelectorAll("text");
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
@@ -213,6 +231,7 @@ function displaySteps({failed, waited} = {}) {
 
 function disableTools() {
   const busy = running || (watch && !revision);
+  phone.disabled = busy || !lastFrame;
   $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;

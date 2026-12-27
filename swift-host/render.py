@@ -26,6 +26,79 @@ SIZES = {
     "title": 27,
     "largeTitle": 32,
 }
+PHONE_COLORS = {
+    **COLORS,
+    "primary": "#000",
+    "secondary": "#65656b",
+    "green": "#32c65b",
+    "indigo": "#5856d6",
+    "blue": "#0785f5",
+    "red": "#f43b32",
+    "orange": "#ff9500",
+    "purple": "#af52de",
+    "mint": "#00c7b4",
+    "yellow": "#ffcc00",
+}
+PHONE_TYPE = {
+    "caption": (12, 15),
+    "subheadline": (15, 20),
+    "body": (17, 22),
+    "headline": (17, 22),
+    "title2": (22, 28),
+    "title": (28, 34),
+    "largeTitle": (34, 41),
+}
+
+
+def advance(c):
+    if c in "il'":
+        return 0.22
+    if c in " I.,:;!|ft/":
+        return 0.28
+    if c in "r-()[]":
+        return 0.35
+    if c in "mwMW@%":
+        return 0.86
+    if ord(c) >= 0x2E80:
+        return 1.0
+    return 0.66 if c.isupper() else 0.54
+
+
+def wrap(label, ems, field):
+    start = last_space = 0
+    used = 0
+    for i, char in enumerate(label):
+        if used + advance(char) > ems + 0.001 and i > start:
+            if field:
+                yield label[: max(0, i - 2)] + "…"
+                return
+            end = last_space if last_space > start else i
+            yield label[start:end]
+            start = end
+            used = sum(map(advance, label[start:i]))
+        used += advance(char)
+        if char.isspace():
+            last_space = i + 1
+    yield label[start:]
+
+
+def phone_width(node):
+    kind = node["kind"]
+    size, line = PHONE_TYPE[node.get("font", "body")]
+    bold = node.get("bold") or node.get("font") == "headline"
+    node.update(size=size, line=line, em=size * (1.04 if bold else 1), weight=700 if bold else 400)
+    inset = 0
+    if kind == "button" and "labelBackground" not in node and ("style" in node or "value" in node):
+        inset = 12
+    if kind == "field" and "textFieldStyle" in node:
+        inset = 8
+    node["inset"] = inset
+    width = sum(map(advance, node["label"])) * node["em"]
+    if kind == "toggle":
+        width += 70
+    if kind == "button" and "value" in node:
+        width += 16 + 14 * text_width(node["value"])
+    return max(44 if kind != "text" else 0, width + 2 * inset)
 
 
 @lru_cache(maxsize=256)
@@ -33,7 +106,7 @@ def text_width(label):
     return sum(0.34 if c in " i.,l!I" else 0.69 for c in label)
 
 
-def measure(node, parent):
+def measure(node, parent, phone=False):
     kind = node["kind"]
     pad = node.get("padding", 0)
     for key in ("font", "bold", "foreground", "tint", "style"):
@@ -42,13 +115,13 @@ def measure(node, parent):
     if parent.get("disabled"):
         node["disabled"] = True
     if kind == "overlay":
-        child, = node["children"]
-        measure(child, node)
+        (child,) = node["children"]
+        measure(child, node, phone)
         w, h = child["w"], child["h"]
     elif kind in ("row", "column"):
         children = node["children"]
         for child in children:
-            measure(child, node)
+            measure(child, node, phone)
         gap = node.get("gap", 0) * max(0, len(children) - 1)
         width = [c["w"] for c in children]
         height = [c["h"] for c in children]
@@ -61,20 +134,92 @@ def measure(node, parent):
     elif kind == "divider":
         w, h = 0, 1
     else:
-        size = SIZES[node.get("font", "body")]
         label = node.get("value") if kind == "field" else None
         node["label"] = label or node["title"]
-        w = size * text_width(node["label"])
-        h = size * 1.3
-        if kind == "button" and "value" in node:
-            w += 16 + 14 * text_width(node["value"])
-        if "labelBackground" in node:
-            w, h = max(w, 44 - 2 * pad), max(h, 44 - 2 * pad)
-        elif kind != "text":
-            w = max(w + (66 if kind == "toggle" else 32), 44)
-            h = max(h + 16, 44)
+        if phone:
+            w, h = phone_width(node), 0
+        else:
+            size = SIZES[node.get("font", "body")]
+            w = size * text_width(node["label"])
+            h = size * 1.3
+            if kind == "button" and "value" in node:
+                w += 16 + 14 * text_width(node["value"])
+            if "labelBackground" in node:
+                w, h = max(w, 44 - 2 * pad), max(h, 44 - 2 * pad)
+            elif kind != "text":
+                w = max(w + (66 if kind == "toggle" else 32), 44)
+                h = max(h + 16, 44)
+    if phone:
+        node["fill"] = (
+            kind in ("field", "toggle", "divider", "overlay")
+            or (kind == "button" and "value" in node)
+            or node.get("maxWidth") == "infinity"
+            or any(c["fill"] or (kind == "row" and c["kind"] == "spacer") for c in node.get("children", []))
+        )
     node["w"] = w + pad * 2
     node["h"] = h + pad * 2
+
+
+def row_widths(children, room):
+    widths = [c["w"] for c in children]
+    extra = room - sum(widths)
+    if extra < 0:
+        for index, i in enumerate(sorted(range(len(widths)), key=widths.__getitem__)):
+            widths[i] = min(widths[i], room / (len(widths) - index))
+            room -= widths[i]
+    else:
+        flexible = [i for i, c in enumerate(children) if c["fill"]]
+        for i in flexible:
+            widths[i] += extra / len(flexible)
+    return widths
+
+
+def fit(node, width):
+    kind = node["kind"]
+    node["w"] = width
+    pad = min(width / 2, node.get("padding", 0))
+    width -= 2 * pad
+    if kind == "overlay":
+        (child,) = node["children"]
+        fit(child, width if child["fill"] else min(width, child["w"]))
+        h = child["h"]
+        node["springs"] = [child] if child.get("springs") else []
+    elif kind in ("column", "row"):
+        children = node["children"]
+        gap = max(0, len(children) - 1) * node["gap"]
+        if kind == "row":
+            for child, w in zip(children, row_widths(children, max(0, width - gap))):
+                fit(child, w)
+            h = max((c["h"] for c in children), default=0)
+        else:
+            for child in children:
+                fit(child, width if child["fill"] else min(width, child["w"]))
+            h = sum(c["h"] for c in children) + gap
+            node["springs"] = [c for c in children if c["kind"] == "spacer" or c.get("springs")]
+    elif kind == "spacer":
+        h = 0
+    elif kind == "divider":
+        h = 0.5
+    else:
+        room = width - 2 * node["inset"] - (70 if kind == "toggle" else 0)
+        node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
+        h = len(node["lines"]) * node["line"]
+        if "labelBackground" in node:
+            h = max(h, 44 - 2 * pad)
+        elif kind == "button" and "value" in node:
+            h = max(44, node["line"] + 12)
+        elif node["inset"]:
+            h += 12
+        elif kind == "toggle":
+            h = max(h, 28)
+    node["h"] = h + 2 * pad
+
+
+def expand(node, extra):
+    node["h"] += extra
+    springs = node.get("springs", [])
+    for child in springs:
+        expand(child, extra / len(springs))
 
 
 def rect(x, y, w, h, color, radius=0, shadow=0):
@@ -82,6 +227,10 @@ def rect(x, y, w, h, color, radius=0, shadow=0):
     if shadow > 0:
         effect = f' filter="drop-shadow(0px 2px {min(16, shadow):g}px rgba(0,0,0,0.3))"'
     return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{radius:g}" fill="{color}"{effect}/>'
+
+
+def background(node, key, palette, x, y, width, h):
+    return rect(x, y, width, h, palette[node[key]], node.get("radius", 0), node.get("shadowRadius", 0))
 
 
 def printable(label):
@@ -111,21 +260,92 @@ def symbol_label(title, symbol, x, y, width, size, color):
     )
 
 
-def draw(node, x, y, width, emit):
+def phone_label(node, x, y, width, h, margin, emit):
+    kind, size = node["kind"], node["size"]
+    color = PHONE_COLORS[node.get("foreground", "primary")]
+    center = y + h / 2
+    anchor = "start"
+    if kind != "text":
+        hit = max(h, min(44, h + 2 * margin))
+        dim = (
+            ' opacity=".5"'
+            if (kind == "toggle" or "labelBackground" in node) and node.get("disabled")
+            else ""
+        )
+        emit(f'<g data-hit="{x:g} {center - hit / 2:g} {width:g} {hit:g}"{dim}>')
+    if kind == "button":
+        if "labelBackground" in node:
+            emit(background(node, "labelBackground", PHONE_COLORS, x, y, width, h))
+        else:
+            color = PHONE_COLORS[node.get("tint", "blue")]
+            prominent = node.get("style") == "borderedProminent"
+            if node["inset"]:
+                fill = color if prominent and not node.get("disabled") else "#76768024"
+                emit(rect(x, y, width, h, fill, 12 if "value" in node else h / 2))
+                if prominent:
+                    color = "#fff"
+        if "value" in node:
+            if node.get("disabled"):
+                color = "#65656b"
+            emit(symbol_label(node["label"], node["value"], x, center + size * 0.35, width, size, color))
+            emit("</g>")
+            return
+        anchor, x = "middle", x + width / 2
+        if "labelBackground" in node:
+            width -= 2 * node.get("padding", 0)
+    elif kind == "field":
+        if node["inset"]:
+            emit(rect(x, y, width, h, "#76768018", 8))
+        if not node["value"]:
+            color = "#20202880"
+        x += node["inset"]
+    elif kind == "toggle":
+        on = node["value"] == "on"
+        tint = PHONE_COLORS[node.get("tint", "green")]
+        emit(rect(x + width - 62, center - 14, 62, 28, tint if on else "#30303840", 14))
+        emit(rect(x + width - (38 if on else 60), center - 12, 36, 24, "#fff", 12))
+        width -= 70
+    elif node.get("maxWidth") == "infinity":
+        anchor, x = "middle", x + width / 2
+    if node.get("disabled") and kind != "toggle" and "labelBackground" not in node:
+        color = "#30303870"
+    width = max(1, width - 2 * node["inset"])
+    line = node["line"]
+    baseline = center - (len(node["lines"]) - 1) * line / 2 + size * 0.35
+    spans = []
+    for i, text in enumerate(node["lines"]):
+        length = sum(map(advance, text)) * node["em"]
+        fit = ""
+        if length > width * 0.9:
+            fit = f' textLength="{min(length, width):g}" lengthAdjust="spacingAndGlyphs"'
+        spans.append(f'<tspan x="{x:g}" y="{baseline + i * line:g}"{fit}>{printable(text)}</tspan>')
+    emit(
+        f'<text fill="{color}" font-size="{size}" font-weight="{node["weight"]}" '
+        f'text-anchor="{anchor}" xml:space="preserve">{"".join(spans)}</text>'
+    )
+    if kind != "text":
+        emit("</g>")
+
+
+def draw(node, x, y, width, emit, phone=False, margin=0):
     kind, h = node["kind"], node["h"]
     if "background" in node:
-        emit(rect(x, y, width, h, COLORS[node["background"]], node.get("radius", 0), node.get("shadowRadius", 0)))
+        palette = PHONE_COLORS if phone else COLORS
+        emit(background(node, "background", palette, x, y, width, h))
     pad = 0 if "labelBackground" in node else node.get("padding", 0)
+    if phone:
+        pad = min(width / 2, pad)
+        margin += pad
     x, y, width, h = x + pad, y + pad, width - pad * 2, h - pad * 2
     if kind == "overlay":
-        child, = node["children"]
+        (child,) = node["children"]
         w = min(width, child["w"])
-        draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit)
+        draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit, phone, margin)
     elif kind == "column":
         align = {"leading": 0, "center": 0.5, "trailing": 1}[node["alignment"]]
         for child in node["children"]:
-            w = min(child["w"], width) if child["kind"] == "text" else width
-            draw(child, x + (width - w) * align, y, w, emit)
+            w = min(child["w"], width) if phone or child["kind"] == "text" else width
+            draw(child, x + (width - w) * align, y, w, emit, phone, node["gap"] / 2)
             y += child["h"] + node["gap"]
     elif kind == "row":
         children = node["children"]
@@ -138,10 +358,13 @@ def draw(node, x, y, width, emit):
             w = child["w"] * min(1, room / used) if used else 0
             if child["kind"] == "spacer":
                 w = max(0, room - used) / spacers
-            draw(child, x, y + (h - child["h"]) / 2, w, emit)
+            offset = (h - child["h"]) / 2
+            draw(child, x, y + offset, w, emit, phone, margin + offset)
             x += w + node["gap"]
     elif kind == "divider":
-        emit(rect(x, y, width, 1, "#becac4"))
+        emit(rect(x, y, width, 0.5, "#c6c6c8") if phone else rect(x, y, width, 1, "#becac4"))
+    elif phone and kind != "spacer":
+        phone_label(node, x, y, width, h, margin, emit)
     elif kind != "spacer":
         size = SIZES[node.get("font", "body")]
         color = COLORS[node.get("foreground", "primary")]
@@ -152,15 +375,16 @@ def draw(node, x, y, width, emit):
             emit('<g opacity="0.44">')
         if kind == "button":
             if "labelBackground" in node:
-                emit(rect(x, y, width, h, COLORS[node["labelBackground"]], node.get("radius", 0),
-                          node.get("shadowRadius", 0)))
+                emit(background(node, "labelBackground", COLORS, x, y, width, h))
             else:
                 prominent = node.get("style") == "borderedProminent"
                 emit(rect(x, y, width, h, tint if prominent else "#e6eee9", 12))
                 color = "#fff" if prominent else tint
             weight = 700
             if "value" in node:
-                emit(symbol_label(node["label"], node["value"], x, y + h / 2 + size * 0.35, width, size, color))
+                emit(
+                    symbol_label(node["label"], node["value"], x, y + h / 2 + size * 0.35, width, size, color)
+                )
                 if node.get("disabled"):
                     emit("</g>")
                 return
@@ -186,19 +410,31 @@ def draw(node, x, y, width, emit):
             emit("</g>")
 
 
-def render(tree):
+def render(tree, *, phone=False):
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
-    measure(root, {})
-    height = max(680, round(root["h"]) + 1)
+    measure(root, {}, phone)
+    if phone:
+        width, font, paper = 402, "Liberation Sans, sans-serif", "#fff"
+        fit(root, width if root["fill"] else min(width, root["w"]))
+        top, bottom = 52, 24
+        height = max(874, round(root["h"]) + top + bottom + 1)
+        if root["springs"]:
+            expand(root, height - top - bottom - root["h"])
+        x, y = (width - root["w"]) / 2, (height - bottom + top - root["h"]) / 2
+    else:
+        width, font, paper = 390, "Inter, DejaVu Sans, sans-serif", "#fffefa"
+        height = max(680, round(root["h"]) + 1)
+        root["w"], x, y = width, 0, 0
     if len(tree) == 1 and tree[0]["kind"] == "overlay":
         tree[0]["h"] = height
+        y = 0
     lines = [
         (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="390" height="{height}" '
-            f'viewBox="0 0 390 {height}" font-family="Inter, DejaVu Sans, sans-serif">'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'viewBox="0 0 {width} {height}" font-family="{font}">'
         ),
-        rect(0, 0, 390, height, "#fffefa"),
+        rect(0, 0, width, height, paper),
     ]
-    draw(root, 0, 0, 390, lines.append)
+    draw(root, x, y, root["w"], lines.append, phone)
     lines.append("</svg>")
     return "\n".join(lines)
