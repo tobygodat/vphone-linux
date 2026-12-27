@@ -657,7 +657,7 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 **Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
 
-Before each check, the engine finishes work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
+Before each check, the engine finishes animations, such as a navigation push, and work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. A screen that another one covers gets `onDisappear`, and its `.task` is cancelled until it shows again. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
 
 ### Differences between the engines
 
