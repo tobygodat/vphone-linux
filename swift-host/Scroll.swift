@@ -1,14 +1,3 @@
-public enum Axis: String, Sendable, CaseIterable {
-    case horizontal, vertical
-
-    public struct Set: OptionSet, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
-        public static let horizontal = Set(rawValue: 1)
-        public static let vertical = Set(rawValue: 2)
-    }
-}
-
 /// Shows its content from the start and clips the rest. Checks reach all of it, as they do in a list.
 public struct ScrollView: View, Primitive {
     public let body: Group

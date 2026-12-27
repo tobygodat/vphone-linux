@@ -154,7 +154,7 @@ extension String {
             try appendFont(node)
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background ?? back?.foreground { self += ",\"background\":\"\(background.rawValue)\"" }
-            if let gradient = node.gradient ?? back?.gradient { try appendObject("gradient", gradient) }
+            if let gradient = node.gradient ?? back?.gradient { self += ",\"gradient\":" + gradient }
             if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
             if let border = node.border {
                 self += ",\"border\":\"\(border.color.rawValue)\""
@@ -199,15 +199,17 @@ extension Node {
     fileprivate func shows(_ text: String) -> Bool { visibleText == text || label == text }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
+        if isHidden { return [] }
         let disabled = parent || self.disabled == true
-        var behind: [Node] = []
+        var behind: [Node] = [], front: [Node] = []
         if ordered {
             for case .behind(let nodes, _) in steps.reversed() { behind += nodes.flatMap { $0.leaves(disabled: disabled) } }
+            for case .front(let nodes, _) in steps { front += nodes.flatMap { $0.leaves(disabled: disabled) } }
         }
-        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } }
+        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } + front }
         var leaf = self
         leaf.disabled = disabled
-        return behind + [leaf]
+        return behind + [leaf] + front
     }
 }
 
