@@ -238,6 +238,34 @@ class SwiftLayout(unittest.TestCase):
             self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.66)
             self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
 
+    def test_default_gaps_follow_the_edges_of_views(self):
+        """The gaps below a text, above a text, below a box and above a box, from the case EdgeSpacing on an iPhone 17 Pro with iOS 27.2."""
+        box = "Rectangle().frame(width: 30, height: 30)"
+        cases = (
+            ('Text("Word").padding()', 10.66, 6.43, 8, 8),
+            ('Text("Word").padding(.horizontal)', 2, 2, 6.43, 10.66),
+            ('Text("Word").padding(.bottom)', 2, 6.43, 6.43, 8),
+            ('VStack { Text("Word"); Button("Word") {} }.padding()', 10.66, 6.43, 8, 8),
+            ('VStack { Text("Word"); BOX }', 2, 6.43, 6.43, 8),
+            ('VStack { BOX; Text("Word") }', 10.66, 2, 8, 10.66),
+            ('HStack { Text("Word"); BOX }', 10.66, 6.43, 6.43, 10.66),
+            ('HStack { Text("Word"); Image(systemName: "star") }', 2, 2, 6.43, 10.66),
+            ('HStack { Image(systemName: "star"); BOX }', 10.66, 6.43, 2, 3),
+            ('ZStack { Text("Word"); BOX }', 10.66, 6.43, 6.43, 10.66),
+            ('Text("Word").frame(height: 40)', 10.66, 6.43, 8, 8),
+            ('Text("Word").frame(width: 80)', 2, 2, 6.43, 10.66),
+            ('Button("Word") {}.buttonStyle(.bordered)', 10.66, 6.43, 8, 8),
+            ('VStack { Text("Word"); Spacer(minLength: 0) }', 2, 0, 6.43, 0),
+        )
+        stacks = [f'VStack {{ Text("Word"); {view}; Text("Word"); }}\nVStack {{ {box}; {view}; {box} }}'.replace("BOX", box) for view, *_ in cases]
+        (tree,) = self.exercise("VStack { " + "\n".join(f"Group {{ {stack} }}" for stack in stacks[:7]) + "\nGroup { "
+                                + "\n".join(f"Group {{ {stack} }}" for stack in stacks[7:]) + ' }\nText("end") }', [["expect", "end"]])
+        nodes = tree[0]["children"]
+        for index, (view, *gaps) in enumerate(cases):
+            with self.subTest(view):
+                ours = [gap for node in nodes[2 * index:2 * index + 2] for gap in layout.Builder(layout.Canvas(True)).view(node, {}).gaps]
+                self.assertEqual([round(gap, 2) for gap in ours], gaps)
+
     def test_disappear_runs_once_and_may_change_the_screen(self):
         tree = self.exercise("""
             VStack {

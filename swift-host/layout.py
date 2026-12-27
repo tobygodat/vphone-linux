@@ -44,14 +44,18 @@ def joined(inner, outer):
     return inner if inner == "none" else ".".join(dict.fromkeys(f"{outer}.{inner}".split(".")))
 
 
+BOX, TEXT, SYMBOL = (frozenset([kind]) for kind in ("box", "text", "symbol"))
+# The default gaps of a column that iOS 27.2 gives with the body font, by what is above and below. Other pairs with a symbol have none.
+GAPS = {("text", "text"): 2, ("text", "box"): 10.66, ("box", "text"): 6.43, ("symbol", "box"): 3, ("box", "symbol"): 2}
+
+
 class View:
     """A view with nothing inside. Subclasses answer `measure` and draw themselves in `place`."""
 
     priority = 0
     depth = 0
-    text = False
-    # A symbol without a frame of its own, which stands closer to its neighbours.
-    glyph = False
+    # What stands at the top and at the bottom. It decides the default gaps to the views above and below.
+    ends = BOX, BOX
 
     def __init__(self):
         self.sizes = {}
@@ -77,6 +81,7 @@ class Spacer(View):
     """Takes what the other views leave, and only along its stack."""
 
     priority = -math.inf
+    ends = frozenset(), frozenset()
 
     def __init__(self, axis=None, least=8):
         super().__init__()
@@ -115,17 +120,15 @@ class Fill(View):
 class Label(View):
     """A text or symbol, or the text of a control."""
 
-    text = True
-
     def __init__(self, node, env, draw, *, color=None, lines=None):
         super().__init__()
         self.node, self.env, self.color, self.limit = node, env, color, lines
         self.type = draw.type(env)
         self.font, self.weight, self.line = self.type.size, self.type.weight, fonts.height(1, self.type)
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
-        self.text = not node.get("isSymbol")
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
-        self.glyph = self.icon is not None and "file" not in node.get("symbol", {})
+        end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
+        self.ends = end, end
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]
@@ -239,7 +242,7 @@ class Wrapper(View):
     def __init__(self, child):
         super().__init__()
         self.child = child
-        self.priority, self.text, self.glyph, self.depth = child.priority, child.text, child.glyph, child.depth
+        self.priority, self.ends, self.depth = child.priority, child.ends, child.depth
 
     def measure(self, width, height):
         return self.child.size(width, height)
@@ -266,6 +269,8 @@ class Control(Wrapper):
         super().__init__(child)
         self.node, self.env = node, env
         self.chrome = (12, 7) if node["kind"] == "button" and "style" in env else (0, 0)
+        if self.chrome[1]:
+            self.ends = BOX, BOX
         self.full = node.get("navigationLink") and env.get("row") and not self.chrome[0]
 
     def inner(self, width, height):
@@ -292,6 +297,7 @@ class Padding(Wrapper):
     def __init__(self, child, top, leading, bottom, trailing):
         super().__init__(child)
         self.edges = top, leading, bottom, trailing
+        self.ends = tuple(BOX if pad else end for pad, end in zip((top, bottom), child.ends))
 
     def inner(self, width, height):
         top, leading, bottom, trailing = self.edges
@@ -331,7 +337,8 @@ class Frame(Aligned):
     def __init__(self, child, width, height, alignment):
         super().__init__(child, alignment)
         self.fixed = width, height
-        self.glyph = self.glyph and height is None
+        if height is not None:
+            self.ends = BOX, BOX
 
     def inner(self, width, height):
         return tuple(proposed if own is None else own for own, proposed in zip(self.fixed, (width, height)))
@@ -520,6 +527,11 @@ class SafeArea(Wrapper):
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
 
 
+def together(children):
+    """The top and bottom of views that stand side by side or on each other."""
+    return tuple(frozenset().union(*(child.ends[i] for child in children)) for i in (0, 1))
+
+
 class Stack(View):
     """A row (axis 0) or column (axis 1). A row may align the first or last baselines of its texts instead of a side."""
 
@@ -529,19 +541,17 @@ class Stack(View):
         self.last = {"firstTextBaseline": False, "lastTextBaseline": True}.get(alignment)
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
         self.plan = {}
-        self.glyph = bool(children) and all(child.glyph for child in children)
-        self.text = bool(children) and not self.glyph and all(child.text or child.glyph for child in children)
+        if children:
+            self.ends = (children[0].ends[0], children[-1].ends[1]) if axis else together(children)
 
     def spacing(self, first, second):
-        """The default gap. The three for text were recorded with the body font, and used for others. Those for symbols are the
-        same for each font, in the case SymbolStacks."""
+        """The default gap, as recorded in EdgeSpacing and SymbolStacks. Two edges with several kinds take the largest gap of a pair.
+        Two boxes count only when there is no other pair."""
+        above, below = first.ends[1], second.ends[0]
         if self.axis == 0:
             return 8
-        if first.glyph or second.glyph:
-            return 0 if (first.glyph or first.text) and (second.glyph or second.text) else 3 if first.glyph else 2
-        if not (first.text or second.text):
-            return 8
-        return 2 if first.text and second.text else 10.66 if first.text else 6.43
+        gaps = [GAPS.get((a, b), 0) for a in above for b in below if (a, b) != ("box", "box")]
+        return max(gaps) if gaps else 8 if above and below else 0
 
     def split(self, size):
         return size if self.axis == 0 else size[::-1]
@@ -630,8 +640,8 @@ class Layers(View):
     def __init__(self, children, alignment):
         super().__init__()
         self.children, self.alignment = children, [PLACES.get(name, 0.5) for name in alignment]
-        self.glyph = bool(children) and all(child.glyph for child in children)
-        self.text = bool(children) and not self.glyph and all(child.text or child.glyph for child in children)
+        if children:
+            self.ends = together(children)
 
     def measure(self, width, height):
         sizes = [child.size(width, height) for child in self.children]
