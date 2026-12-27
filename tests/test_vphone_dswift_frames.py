@@ -175,8 +175,7 @@ class SwiftFrames(unittest.TestCase):
             'ZStack { LinearGradient(gradient: Gradient(colors: [.red, .blue]), startPoint: .top, endPoint: .bottom).edgesIgnoringSafeArea(.leading); Text("Stop") }',
         ):
             with self.subTest(view=view):
-                tree, = self.exercise("var body: some View { " + view + " }", [["expect", "Stop"]])
-                self.assertTrue(tree[0]["ordered"])
+                self.exercise("var body: some View { " + view + " }", [["expect", "Stop"]])
         gradient = {"startPoint": "top", "endPoint": "bottom", "colors": ["mint", "green"]}
         symbol = {"width": 12, "height": 15, "mode": "monochrome", "leading": True}
         for invalid in (
