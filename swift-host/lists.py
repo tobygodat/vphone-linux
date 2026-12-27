@@ -1,9 +1,11 @@
 """Lists and forms for `layout.py`: where rows, headers and footers go, by the frames that Apple's recordings show."""
 
 from collections import namedtuple
+from itertools import islice
 
 import paint
 from layout import MAX_HEIGHT, Rect, View, real, valid_color
+from render import leaves
 
 # Space beside the cards, beside the content of a row, above a section without a header, and between sections.
 # A header or footer takes the place of half of the space between sections. Cards have a color of their own.
@@ -136,6 +138,7 @@ class Rows(View):
             draw.spill(box, color)
         seen = draw.bleed(box, ("bottom",))
         with draw.clip(seen, 0):
+            start = len(draw.lines)
             for row, top, tall, place in self.layout(box.w)[:-1]:
                 if y + top >= seen.y + seen.h:
                     break
@@ -152,12 +155,16 @@ class Rows(View):
                 draw.cell = None
                 if place:
                     self.line(row, card, place, draw.texts[:1] or [card.x + leading], draw)
+            drawn = sum(line.count("<text ") - line.count("<text data-aside") for line in draw.lines[start:])
+            for _ in islice(leaves(self.node["children"]), drawn, None):
+                draw.lines.append(f'<g data-hit="{seen.x:g} {seen.y + seen.h:g} 0 0"><text/></g>')
 
     def back(self, row, card, place, draw):
         first, last = place
         if "background" in row.traits:
-            for view in self.builder.views(row.traits["background"], {}):
-                view.place(*card, draw)
+            with draw.aside():
+                for view in self.builder.views(row.traits["background"], {}):
+                    view.place(*card, draw)
         elif self.style.cards:
             radius = 26 if self.style.margin else 0
             corners = [radius * first, radius * first, radius * last, radius * last]
@@ -188,12 +195,15 @@ class Opened(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         room = self.WIDE * len(self.actions)
-        self.content.place(x + room if self.leads else x - room, y, width, height, draw)
+        if not self.leads:
+            self.content.place(x - room, y, width, height, draw)
         for index, (view, color) in enumerate(self.actions):
             at = x + index * self.WIDE if self.leads else x + (width or w) - (index + 1) * self.WIDE
             draw.rect(Rect(at + 2, y + (h - 40) / 2, self.WIDE - 4, 40), draw.color(color), 20)
             vw, vh = view.size(self.WIDE - 4, None)
             view.place(at + (self.WIDE - vw) / 2, y + (h - vh) / 2, self.WIDE - 4, None, draw)
+        if self.leads:
+            self.content.place(x + room, y, width, height, draw)
 
 
 def valid_list(node):

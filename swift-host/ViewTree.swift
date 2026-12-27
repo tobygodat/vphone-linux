@@ -242,7 +242,7 @@ private final class ViewRecord<V: View>: Record {
     private var choices = 0
     private var shown: [Appearance] = []
     var screen: NavigationScreen?
-    let openRow = OpenRow()
+    var rowActions: RowActing?
     weak var focus: FieldFocus? {
         didSet {
             guard oldValue !== focus else { return }

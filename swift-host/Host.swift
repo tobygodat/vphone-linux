@@ -312,7 +312,7 @@ extension Node {
                     break
                 }
             } else if op == "swipe" || op == "move" {
-                if let failure = root.openRow.perform(step, in: tree) {
+                if let failure = root.rowActions.map({ $0.perform(step, in: tree) }) ?? "Nothing to \(op): this screen has no list with actions" {
                     trace.failure = failure
                     break
                 }
@@ -353,7 +353,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
-                    root.openRow.close()
+                    root.rowActions?.close()
                     tree = settled(root)
                     trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }

@@ -1039,9 +1039,17 @@ class Canvas:
         if box.w > 0 and box.h > 0:
             sized_symbol(drawn, *box, self.lines.append, self.phone)
 
+    @contextmanager
+    def aside(self):
+        """Marks text that is no element of its own. The preview page expects one other `<text>` for each element."""
+        start = len(self.lines)
+        yield
+        self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
+
     @alone
     def pair(self, label, node, env, icon, text):
-        self.symbol({**node, "title": node["value"]}, env, icon)
+        with self.aside():
+            self.symbol({**node, "title": node["value"]}, env, icon)
         self.label(label, label.lines(text.w, None), text)
 
     @alone

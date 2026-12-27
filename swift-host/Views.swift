@@ -166,8 +166,21 @@ struct Node {
     var steps: [LayoutStep] = []
     var ordered = false
     var isHidden = false
-    var row: Kept<RowTraits>?
-    var list: Kept<ListTraits>?
+    /// What Lists.swift knows about a list and its rows.
+    var row: Note?
+    var list: Note?
+}
+
+/// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
+/// so that apps without a list do not link Lists.swift.
+class Note {
+    /// JSON keys, each after a comma.
+    func json() throws -> String { "" }
+}
+protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol RowActing: AnyObject {
+    func close()
+    func perform(_ step: [String], in tree: [Node]) -> String?
 }
 
 extension View {
@@ -532,7 +545,7 @@ public struct Divider: View, Primitive {
 public struct ForEach: View, Primitive {
     fileprivate let rows: [(AnyHashable, Group)]
     fileprivate var tagsAreOffsets = false
-    var edits: RowEdits?
+    var edits: RowMarking?
 
     public var body: Group {
         return Group { tree in

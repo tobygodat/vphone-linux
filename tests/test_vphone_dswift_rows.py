@@ -5,6 +5,7 @@ tests/fixtures/lists holds each app and the frame SwiftUI gave every element on 
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "tests/fixtures/lists"
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
     import layout
+    import render
 
 EDITS = """import SwiftUI
 struct Root: View {
@@ -38,6 +40,20 @@ struct Root: View {
                     .swipeActions(edge: .leading) { Button("Pin") { log = "pin" } }
                 Text("still")
             }
+        }
+    }
+}
+"""
+
+LONG = """import SwiftUI
+struct Root: View {
+    var body: some View {
+        VStack {
+            Text("Top")
+            List(0..<500) { i in
+                Button {} label: { Label("Row \\(i)", systemImage: "star") }.listRowBackground(Text("under"))
+            }
+            Text("End")
         }
     }
 }
@@ -131,6 +147,20 @@ class SwiftRows(unittest.TestCase):
         self.assertLess(boxes["mail"][0], 0)
         self.assertGreater(boxes["Trash"][0], 200)
         self.assertGreater(boxes["Flag"][0], boxes["Trash"][0])
+
+    def test_pictures_have_one_text_for_each_element(self):
+        """The preview page pairs them in order. Rows that are not drawn have an empty one."""
+        trees = self.run_app(LONG, "Root", {"all": [["expect", "End"]]})["all"]["trees"]
+        trees += self.run_app(EDITS, "Root", {"all": [["swipe", "mail", "left"], ["swipe", "mail", "right"], ["expect", "Pin"]]})["all"]["trees"]
+        self.assertEqual(len(trees), 4)
+        for number, tree in enumerate(trees):
+            titles = [node["title"] for node, _ in render.leaves(tree)]
+            for phone in (False, True):
+                with self.subTest(screen=number, phone=phone):
+                    texts = re.findall(r"<text(?! data-aside)[^>]*?(?:/>|>(.*?)</text>)", render.render(tree, phone=phone))
+                    self.assertEqual(len(texts), len(titles))
+                    for text, title in zip(texts, titles, strict=True):
+                        self.assertIn(re.sub("<[^>]*>", "", text), ("", title))
 
     def test_unsafe_saved_lists_are_refused(self):
         row = {"kind": "text", "title": "A", "row": {"insets": [None, 1, 2, 3], "top": True, "topTint": "red"}}
