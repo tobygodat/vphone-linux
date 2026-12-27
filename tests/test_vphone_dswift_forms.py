@@ -92,15 +92,17 @@ struct Root: View {
     @FocusState private var editingRent: Bool
     @FocusState private var editingFee: Bool
     var body: some View {
-        VStack {
-            TextField("Rent", value: $rent, format: .currency(code: "USD"))
-                .keyboardType(.decimalPad).focused($editingRent)
-            TextField("Fee", value: $fee, format: .currency(code: "USD")).focused($editingFee)
-            Text(rent + fee, format: .currency(code: "USD"))
-            Button("Waive") { fee = 0 }
-        }.toolbar {
-            if editingRent { Button("Set rent") { editingRent = false } }
-            if editingFee { Button("Set fee") { editingFee = false } }
+        NavigationStack {
+            VStack {
+                TextField("Rent", value: $rent, format: .currency(code: "USD"))
+                    .keyboardType(.decimalPad).focused($editingRent)
+                TextField("Fee", value: $fee, format: .currency(code: "USD")).focused($editingFee)
+                Text(rent + fee, format: .currency(code: "USD"))
+                Button("Waive") { fee = 0 }
+            }.toolbar {
+                if editingRent { Button("Set rent") { editingRent = false } }
+                if editingFee { Button("Set fee") { editingFee = false } }
+            }
         }
     }
 }
