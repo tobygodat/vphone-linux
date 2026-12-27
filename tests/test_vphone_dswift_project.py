@@ -71,7 +71,7 @@ class SwiftProject(unittest.TestCase):
         self.assertEqual(failed["failed_step"], 3)
         self.assertIn("Laps: 2", failed["error"])
 
-    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_language_mode_and_isolation_come_from_the_project(self):
         (self.root / "Lap Book/Views/Lap Count.swift").write_text("""import SwiftUI
 final class Lap: ObservableObject {
@@ -88,8 +88,10 @@ extension LapCount: View {
     }
 }
 """)
-        version = subprocess.check_output(["swiftc", "--version"], text=True)
-        rejects = tuple(map(int, re.search(r"Swift version (\d+)\.(\d+)", version).groups())) >= (6, 4)
+        rejects = True
+        if not TOOLCHAIN:
+            version = subprocess.check_output(["swiftc", "--version"], text=True)
+            rejects = tuple(map(int, re.search(r"Swift version (\d+)\.(\d+)", version).groups())) >= (6, 4)
         for settings, mode, isolation, accepted in [
             ("SWIFT_VERSION = 5.0;", "5", "nonisolated", True),
             ("SWIFT_VERSION = 6.0; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;", "6", "MainActor", True),
@@ -98,7 +100,7 @@ extension LapCount: View {
         ]:
             with self.subTest(settings=settings):
                 (self.root / METADATA).write_text(SYNC.replace("buildSettings = {", "buildSettings = {" + settings))
-                summary = self.invoke(status=0 if accepted else 2)
+                summary = self.invoke(*TOOLCHAIN, status=0 if accepted else 2)
                 self.assertEqual((summary["project"]["swift_version"], summary["project"]["default_isolation"]),
                                  (mode, isolation))
                 if not accepted:

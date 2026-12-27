@@ -10,7 +10,7 @@ To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swi
 
 ## Try the examples
 
-Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 on Ubuntu 22.04 and 24.04 x86-64, and Swift 6.4.4 on 24.04. Run from the repository root:
+Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 and 6.4.4 on Ubuntu 22.04 and 24.04 x86-64. Run from the repository root:
 
 ```sh
 ./swift-host/run swift-host/examples/Market.swift \
@@ -237,7 +237,7 @@ Swift optimizes each of these files separately, so it can't inline or specialize
 
 Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-version 5` to `./swift-host/run`. If the app target sets **Default Actor Isolation** to `MainActor`, add `--default-isolation MainActor`. An [Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) supplies both settings itself.
 
-**Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error. Swift 6.2.3, which `--docker` uses, and 6.3.3 accept that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
+**Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error, and so does `--docker`, which uses Swift 6.4.4. A local Swift 6.2.3 or 6.3.3 accepts that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
 ## Run Maestro flows
 
