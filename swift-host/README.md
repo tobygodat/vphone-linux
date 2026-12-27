@@ -689,7 +689,7 @@ Button(action: { editing = false }) { Text("Finish") }
     .disabled(!editing)
 ```
 
-The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws two weights, regular and bold.
+The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text.
 
 Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. Other views, zero sizes and alignments use the [ordered layout](#layers-frames-and-shapes). The frame includes plain padding. Widths can shrink to fit the screen. A fixed height reserves space but does not clip overflowing content.
 
