@@ -1,0 +1,17 @@
+{
+  "lists": [
+    ["expect", "Open Milk"],
+    ["expect", "Row Milk"],
+    ["tap", "Add"],
+    ["expect", "Open Bread, Milk"],
+    ["tap", "Rename"],
+    ["expect", "Open Butter, Milk"],
+    ["expect", "Row Butter"],
+    ["tap", "Finish"],
+    ["expect", "Open Milk"],
+    ["tap", "Reopen"],
+    ["expect", "Open Butter, Milk"],
+    ["tap", "Delete"],
+    ["expect", "Open Milk"]
+  ]
+}
