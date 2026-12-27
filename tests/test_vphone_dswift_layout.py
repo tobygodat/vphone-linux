@@ -179,6 +179,29 @@ class SwiftLayout(unittest.TestCase):
         ys = {"".join(t.itertext()): float(t[0].get("y")) for t in svg.findall(".//{*}text")}
         self.assertAlmostEqual(ys["Row 2"] - ys["Row 1"], 52, delta=0.5)
 
+    def test_default_gaps_and_navigation_bars_match_apple(self):
+        """Positions from an iPhone 17 Pro: the bar takes 106 points with a large title and none without one."""
+        body = """
+            NavigationStack {
+                VStack {
+                    Button("Top") {}
+                    HStack { Text("a"); Text("b") }
+                    ZStack { Text("back"); Text("front") }
+                    Color.gray.frame(width: 60, height: 60).accessibilityIdentifier("box")
+                    Text("end").frame(maxWidth: .infinity)
+                }%s
+            }
+        """
+        for title, middle in (("", 451), ('.navigationTitle("Home")', 504)):
+            (tree,) = self.exercise(body % title, [["expect", "end"]])
+            boxes = dict(placed(tree))
+            top, end = boxes["Top"], boxes["end"]
+            self.assertAlmostEqual((top.y + end.y + end.h) / 2, middle, delta=0.7)
+            gaps = [boxes["a"].y - top.y, boxes["back"].y - boxes["a"].y]
+            self.assertEqual([round(gap, 1) for gap in gaps], [22.3, 22.3])
+            self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.66)
+            self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
+
     def test_older_screens_keep_their_drawing(self):
         (tree,) = self.exercise("""
             ZStack {

@@ -265,7 +265,6 @@ class Aligned(Wrapper):
     def __init__(self, child, alignment):
         super().__init__(child)
         self.alignment = [PLACES.get(name, 0.5) for name in alignment]
-        self.text = False
 
     def inner(self, width, height):
         return width, height
@@ -410,9 +409,13 @@ class Stack(View):
         self.axis, self.children, self.alignment = axis, children, alignment
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
         self.plan = {}
+        self.text = bool(children) and all(child.text for child in children)
 
     def spacing(self, first, second):
-        return 2 if self.axis == 1 and first.text and second.text else 8
+        """The default gap. The three for text were recorded with the body font, and used for others."""
+        if self.axis == 0 or not (first.text or second.text):
+            return 8
+        return 2 if first.text and second.text else 10.66 if first.text else 6.43
 
     def split(self, size):
         return size if self.axis == 0 else size[::-1]
@@ -464,7 +467,7 @@ class Layers(View):
     def __init__(self, children, alignment):
         super().__init__()
         self.children, self.alignment = children, [PLACES.get(name, 0.5) for name in alignment]
-        self.text = False
+        self.text = bool(children) and all(child.text for child in children)
 
     def measure(self, width, height):
         sizes = [child.size(width, height) for child in self.children]
@@ -617,6 +620,8 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Control(Label(n, {**env, "foreground": env.get("tint", "accentColor")}, self.draw), n, env) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
+        if not back and not title:
+            return []
         inline = node["navigationBar"] == "inline"
         row = [Frame(view, 44, 44, ("center", "center")) for view in back]
         if title and inline:
