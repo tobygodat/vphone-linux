@@ -36,7 +36,7 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "render.py", "preview", "recorder/index.html", "recorder/preview.css",
+    "run", "live_pool.py", "render.py", "preview", "recorder/index.html", "recorder/preview.css",
     "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
@@ -54,6 +54,9 @@ The executable includes the Swift runtime and Foundation. See notices/.
 
 Open results/replay.html offline. Clear Phone layout to see the original
 semantic drawing. Switching never runs the app. Keep this file private.
+For one result only, use a position starting at 1 or the first failure:
+./replay results --run 2 --output second.html
+./replay results --run first-failure --output failure.html
 
 To record a new test, run ./preview and open the printed loopback URL on
 this machine. Use only deterministic apps without external side effects.

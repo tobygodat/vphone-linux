@@ -105,6 +105,50 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 - The first failure stops the session without an export. A failed action or assertion exits `1` with `ok: false`, `step`, `error`, and the last items. Invalid input, a changed source or replay prefix, a build error, or a process timeout exits `2`. Restart after errors. Successful inspection or recording exits `0`.
 - Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server, shared session, or SVG output. Keep replies and recordings private.
 
+### Steer several live sessions from one command
+
+Use `explore --live --sessions N` to keep 1–64 independent copies of the same app open. One local command supervises all the apps. Each has its own Linux process, state, and working directory. This requires Linux pidfd support (kernel 5.3+ and Python with `os.pidfd_open`). The limit is not a memory guarantee. Start small for large apps.
+
+Try two Market sessions from the checkout. The script reads the controls from each screen, gives the two buyers different names, and checks both receipts.
+
+```sh
+python3 - <<'PY'
+import json, subprocess
+cmd = ["./vphone", "swift", "explore", "--demo", "--live", "--sessions", "2", "--record", "buyers.json"]
+with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+    for _ in range(8):
+        row = json.loads(p.stdout.readline())
+        if not row["ok"]:
+            raise SystemExit(row)
+        i, step = row["session"], row["step"]
+        name = f"Buyer {i}"
+        if step == 3:
+            print(i, "checked", name)
+            continue
+        if step == 2:
+            action = ["expect", f"For {name}"]
+        else:
+            title = "First name" if step == 0 else "Place order"
+            item, = [x for x in row["items"] if x["title"] == title]
+            action = [item["action"], item["target"]]
+            if step == 0:
+                action.append(name)
+        print(json.dumps([i, step + 1, action]), file=p.stdin, flush=True)
+    p.stdin.close()
+    print(p.stdout.read())
+    raise SystemExit(p.wait())
+PY
+./vphone swift swift-host/examples/Market.swift --checks buyers.json
+```
+
+For a newly packed Market worker, use `["./vphone-check/run", "explore", "--live", "--sessions", "2", "--record", "buyers.json"]` and verify with `./vphone-check/run --checks buyers.json`.
+
+- Each screen adds `session` (1 through N). Read step 0 before sending the first command for that session. Replies across sessions may arrive in any order.
+- Send `[session, next_step, check_step]` followed by a newline. For example, `[2,1,["tap","more"]]` sends the first action to session 2. Wait for its reply before sending step 2 to that session. You can steer another session during a wait.
+- An app failure ends that session. You can keep using the others until EOF. A malformed command, wrong step number, or changed input file ends the whole command with `session: null`. Any failure prevents export.
+- The step and history limits apply per session. The line limit includes the envelope. The internal Swift reply limit is 1 MiB per screen. Keep reading stdout: the command stops if output stalls for `--timeout` seconds.
+- Close stdin to finish all sessions. `--record` saves one ordinary suite (`Session 1`, `Session 2`, …) only after clean exit, with an assertion in every session. The final `recorded` message reports the session count. Run the suite separately to verify it.
+
 ## Inspect a finished run offline
 
 Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. From a checkout, run:
@@ -117,7 +161,18 @@ With a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker
 
 Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewhere, add `--output review.html`. Choose a new filename each time.
 
-The file opens on the first failure. Choose a numbered run to inspect a repeat. Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
+By default, the file contains all runs and opens on the first failure. Choose a numbered run to inspect a repeat.
+
+If the whole suite won't fit in one page, export one saved result instead:
+
+```sh
+./swift-host/replay runs/kit --run first-failure --output failure.html
+./swift-host/replay runs/kit --run 2 --output second.html
+```
+
+`--run` counts from 1 in report order, including repeats. `first-failure` selects the first failed run in that order, not the first to finish. A missing position or an all-pass report with `first-failure` produces an error and no file. The exporter validates the full report but reads evidence only for the selected run. Its page shows the original position and that run’s verdict, not a suite verdict.
+
+Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
 
 Complete recordings open in the recorder’s [Phone layout](PREVIEW.md). Clear **Phone layout** for the original 390-wide semantic drawing. Switching keeps the same run, step and side of the comparison. Neither drawing is a device screenshot. Checks use recorded values, not the drawing.
 
@@ -125,7 +180,7 @@ The command needs Python 3.10+, not Swift or a server. It reads `report.json` an
 
 **Keep the HTML private.** It contains scenario names, steps, entered values, screens, and error messages. For failures without a completion count, it includes up to the last 4 KiB of `app.log`. Review these before sharing. The command neither uploads results nor collects sources or environment variables.
 
-Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. If the suite exceeds a total limit, run fewer scenarios.
+Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. The same limits apply with `--run`, including the size of the original `report.json`.
 
 The page explains when only the semantic drawing is available. Phone layout needs a complete, supported trace with at most 4,096 nodes and 32,768 label and value characters per screen. The exporter omits the optional layouts if their decoded data exceeds 16 MiB or the page would exceed its limit. Browsers without `DecompressionStream` can still show the semantic drawings.
 
@@ -216,6 +271,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
+| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state). No Combine publishers, projected model bindings or automatic redraws. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
@@ -228,7 +284,7 @@ Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then
 
 `ZStack` accepts a `Color` followed by one foreground view, such as a `VStack`. The host centers the foreground over the color. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Partial edge sets fail the scenario.
 
-`trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
+`trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG accepts `.background(color, in: RoundedRectangle(cornerRadius: 14))` and `.border(color, width: 1)`. It approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
 
 ### Navigate between screens
 
@@ -266,7 +322,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. The buttons run their Swift callbacks.
 
-The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, or a flat `HStack` with at most one of each and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
+The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
 An image alone displays its symbol name as text. With both text and an image, the text selects the button and the symbol name is its `value`. The SVG shows both. The recorder exposes the name as the button description and as a check in **Inspect**. The host does not load or validate symbols.
 
@@ -275,6 +331,8 @@ An image alone displays its symbol name as text. With both text and an image, th
 Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` on first access and keeps it for the same lifetime as `@State`. Later initializers for the same view identity do not replace it. `@Published` properties participate in Swift Observation. The host reads the new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
@@ -293,6 +351,8 @@ The label becomes the control's visible title and updates after each action. `To
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
 `.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
+
+`.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height.
 
 ### Preview declarations
 

@@ -1,3 +1,5 @@
+import Observation
+
 @MainActor public protocol View {
     associatedtype Body: View
     @ViewBuilder var body: Body { get }
@@ -74,6 +76,17 @@ private enum Identity: Hashable {
 
 @MainActor private protocol StateProperty {
     func attach(to previous: AnyObject?) -> AnyObject
+}
+
+@MainActor private protocol ModelProperty: StateProperty {
+    func install()
+}
+
+@MainActor func installRootModels(_ root: any View) {
+    guard !(root is any CustomReflectable) else { return }
+    for property in Mirror(reflecting: root).children {
+        (property.value as? any ModelProperty)?.install()
+    }
 }
 
 @MainActor final class ViewTree {
@@ -175,6 +188,60 @@ private enum Identity: Hashable {
     }
 }
 
+public protocol ObservableObject: AnyObject {}
+
+@Observable @propertyWrapper public final class Published<Value> {
+    public var wrappedValue: Value
+
+    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+}
+
+@MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: ModelProperty {
+    private enum Storage {
+        case initial(@MainActor () -> Object)
+        case resolved(Object)
+    }
+
+    private enum Installation: Sendable {
+        case pending(@MainActor () -> Object)
+        case installed(State<Storage>)
+    }
+
+    private var installation: Installation
+
+    public nonisolated init(wrappedValue make: @autoclosure @escaping @MainActor () -> Object) {
+        installation = .pending(make)
+    }
+
+    private var state: State<Storage> {
+        switch installation {
+        case .pending(let make):
+            let state = State(wrappedValue: Storage.initial(make))
+            installation = .installed(state)
+            return state
+        case .installed(let state):
+            return state
+        }
+    }
+
+    fileprivate func install() { _ = state }
+
+    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
+        state.attach(to: previous)
+    }
+
+    public var wrappedValue: Object {
+        switch state.wrappedValue {
+        case .initial(let make):
+            let object = make()
+            state.wrappedValue = .resolved(object)
+            return object
+        case .resolved(let object):
+            return object
+        }
+    }
+}
+
 @MainActor @propertyWrapper public struct Binding<Value> {
     private let getValue: () -> Value
     private let setValue: (Value) -> Void
@@ -233,6 +300,11 @@ public struct RoundedColor: Sendable {
     }
 }
 
+public struct RoundedRectangle: Sendable {
+    fileprivate let radius: Double
+    public init(cornerRadius: Double) { radius = cornerRadius }
+}
+
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
@@ -273,6 +345,7 @@ struct Node {
     var padding: Double?
     var labelBackground: Color?
     var radius: Double?
+    var border: (color: Color, width: Double)?
     var style: ButtonStyle?
     var tint: Color?
     var shadowRadius: Double = 0
@@ -283,6 +356,7 @@ struct Node {
     var textFieldStyle: RoundedBorderTextFieldStyle?
     var autocapitalization: UITextAutocapitalizationType?
     var maxWidth: Double?
+    var maxHeight: Double?
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
@@ -313,6 +387,12 @@ extension View {
     public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = color } }
     public func foregroundColor(_ color: Color) -> some View { foregroundStyle(color) }
     public func background(_ color: Color) -> some View { modify { $0.background = color } }
+    public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
+        background(color.cornerRadius(shape.radius))
+    }
+    public func border(_ color: Color, width: Double = 1) -> some View {
+        modify { $0.border = (color, width) }
+    }
     public func background(_ fill: RoundedColor) -> some View {
         modify {
             $0.background = fill.color
@@ -342,7 +422,18 @@ extension View {
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
     }
-    public func frame(maxWidth: Double) -> some View { modify { $0.maxWidth = maxWidth } }
+    public func frame(maxWidth: Double, maxHeight: Double? = nil) -> some View {
+        modify {
+            $0.maxWidth = maxWidth
+            if let maxHeight {
+                guard maxHeight.isFinite && maxHeight >= 0 else {
+                    Host.unsupported = "Use a finite, nonnegative maxHeight."
+                    return
+                }
+                $0.maxHeight = maxHeight
+            }
+        }
+    }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
         group.control("button", tap: action)
@@ -359,6 +450,16 @@ public struct Image: View, Primitive {
     private let name: String
     public init(systemName: String) { name = systemName }
     public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true)]) }
+}
+
+public struct Label: View, Primitive {
+    public let body: Group
+    public init(_ title: String, systemImage: String) {
+        body = HStack {
+            Image(systemName: systemImage)
+            Text(title)
+        }.body
+    }
 }
 
 private extension Node {

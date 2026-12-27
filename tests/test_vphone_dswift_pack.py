@@ -53,7 +53,8 @@ class SwiftBundle(unittest.TestCase):
         (self.work / "vphone-check").rename(bundle)
         manifest = json.loads((bundle / "manifest.json").read_bytes())
         paths = {"app", "run", "README.txt", "LICENSE", "checks.json", "vphone_swift.py", "swift-host/run",
-                 "swift-host/render.py", "notices/Swift.txt", "notices/Foundation.txt", "notices/ICU.txt",
+                 "swift-host/render.py", "swift-host/live_pool.py", "notices/Swift.txt", "notices/Foundation.txt",
+                 "notices/ICU.txt",
                  "preview", "replay", "swift-host/preview", "swift-host/replay", "swift-host/replay.html",
                  "swift-host/recorder/index.html", "swift-host/recorder/preview.css",
                  "swift-host/recorder/preview.js"}
@@ -139,6 +140,12 @@ class SwiftBundle(unittest.TestCase):
         phone = json.loads(zlib.decompress(base64.b64decode(payload["phone"])))
         last = phone["frames"]["0"][-1]
         self.assertEqual(base64.b64decode(phone["images"][last]).decode(), failure["phone"])
+        selected = host.parent / "failure.html"
+        subprocess.run([bundle / "replay", host.parent, "--run", "first-failure", "--output", selected],
+                       env=env, check=True)
+        single = json.loads(selected.read_text().split('type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(single.pop("selection"), {"index": 1, "total": 1})
+        self.assertEqual(single, payload)
 
     def compare(self, source, replay):
         dirs = [Path(s["output"]) for s in (source, replay)]

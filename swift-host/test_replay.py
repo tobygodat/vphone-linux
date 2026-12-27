@@ -61,7 +61,7 @@ class ReplayTests(unittest.TestCase):
             (worker / "trace.json").write_text(json.dumps(trace))
         return worker
 
-    def generate(self, *, status=0, direct=False):
+    def generate(self, *options, status=0, direct=False):
         failed = sum(not x["ok"] for x in self.results)
         report = {
             "ok": not failed,
@@ -72,7 +72,7 @@ class ReplayTests(unittest.TestCase):
         }
         (self.host / "report.json").write_text(json.dumps(report))
         args = [self.host, "--output", self.output] if direct else [self.root]
-        result = subprocess.run([REPLAY, *args], check=False, capture_output=True, text=True, timeout=10)
+        result = subprocess.run([REPLAY, *args, *options], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, status, result.stderr)
         if status:
             self.assertNotIn("Traceback", result.stderr)
@@ -82,6 +82,81 @@ class ReplayTests(unittest.TestCase):
         self.assertNotIn("/unrelated/private", page)
         self.assertNotIn(ATTACK, page)
         return json.loads(page.split('type="application/json">')[1].split("</script>")[0])
+
+    def test_select_one_position_not_a_name_or_suite_verdict(self):
+        self.record()
+        self.results[0]["name"] = "private sibling"
+        self.record("Expected Saved")
+        self.record()
+        self.record("exit", crash=True).joinpath("app.log").write_bytes(b"secret prefix" + b"x" * 4096)
+        self.results[1]["steps"][0][1] = 'Save ]}, "results": [\n🌱'
+        for choice, index in (("first-failure", 2), ("0003", 3), ("4", 4)):
+            with self.subTest(choice=choice):
+                payload = self.generate("--run", choice, direct=index == 3)
+                self.assertEqual(payload["selection"], {"index": index, "total": 4})
+                self.assertEqual(payload["runs"], [0])
+                self.assertEqual(payload["failed"], int(index != 3))
+                (case,) = payload["cases"]
+                result = self.results[index - 1]
+                for key in ("name", "ok", "steps", "error", "completed", "failed_step"):
+                    self.assertEqual(case.get(key), result.get(key))
+                self.assertNotIn("private sibling", self.output.read_text())
+                if index == 4:
+                    self.assertEqual(case["log"], "x" * 4096)
+                    self.assertFalse(payload["images"])
+                else:
+                    tree = frame(1, "Still pending" if index == 2 else "Saved")["tree"]
+                    self.assertEqual(base64.b64decode(payload["images"][1]).decode(), render(tree))
+                    phone = phone_data(payload)
+                    self.assertEqual(base64.b64decode(phone["images"][1]).decode(), render(tree, phone=True))
+                self.output.unlink()
+
+    def test_selection_requires_a_match_and_a_complete_report(self):
+        self.record()
+        for choice in ("0", "-1", "1.5", "2", "10001", "first-failure"):
+            self.generate("--run", choice, status=2)
+        self.record()
+        self.results[1]["directory"] = "../private"
+        self.generate("--run", "1", status=2)
+        self.results[1]["directory"] = "0002"
+        self.generate("--run", "1", status=0)
+        self.output.unlink()
+        report = self.host / "report.json"
+        data = report.read_text()
+        for broken in (
+            data[:-1],
+            data + " x",
+            data.replace('"failed": 0', '"failed": 1'),
+            data.replace('"scenarios": 2', '"scenarios": 1'),
+            data.replace('"results":', '"results": [], "results":'),
+            data.replace('"0002"', '"0002", "ok": true'),
+            data.replace('"0002"', '"0002", "extra": NaN'),
+            data.replace('"results": [', '"results": [null,'),
+            data.replace('"results": [', '"results": [["fake"],'),
+            json.dumps({"results": [json.loads(data)], "ok": True, "failed": 0, "scenarios": 1}),
+        ):
+            with self.subTest(broken=broken):
+                report.write_text(broken)
+                result = subprocess.run([REPLAY, self.root, "--run", "1"], capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn(b"Traceback", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_selection_never_follows_links_or_borrows_a_trace(self):
+        one = self.record()
+        two = self.record()
+        (two / "trace.json").unlink()
+        (two / "trace.json").symlink_to(one / "trace.json")
+        payload = self.generate("--run", "2")
+        self.assertIn("warning", payload["cases"][0])
+        self.assertFalse(payload["images"])
+        self.assertFalse(payload["phone"])
+        self.output.unlink()
+        target = self.root / "other"
+        target.write_text("do not overwrite")
+        self.output.symlink_to(target)
+        self.generate("--run", "1", status=2)
+        self.assertEqual(target.read_text(), "do not overwrite")
 
     def test_unique_evidence_per_repeat_and_shared_images(self):
         for _ in range(64):

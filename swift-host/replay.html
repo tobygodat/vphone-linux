@@ -55,6 +55,7 @@ button:enabled:active, summary:active { background: #ccdbd0; }
 #picker { display: flex; align-items: center; gap: 4px; }
 #jump { color: var(--error); flex-shrink: 0; }
 #name { font-size: .9375rem; margin: 8px 0; }
+#picker[hidden] + div #name { font-size: 1rem; font-weight: 600; color: var(--ink); }
 #message { margin-top: 16px; }
 #message p { margin-top: 8px; }
 #message b { display: block; font-size: 1rem; white-space: pre-wrap; }
@@ -148,7 +149,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
 <script id="report" type="application/json">REPORT_JSON</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {cases, images, runs, failed, phone} = JSON.parse($("#report").textContent);
+const {cases, images, runs, failed, phone, selection} = JSON.parse($("#report").textContent);
 $("#report").remove();
 const run = $("#run");
 const list = $("ol");
@@ -216,13 +217,14 @@ function selectStep(i) {
 }
 
 function selectRun() {
-  current = cases[runs[run.selectedIndex]];
-  variants = layouts?.frames[runs[run.selectedIndex]];
+  const id = runs[selection ? 0 : run.selectedIndex];
+  current = cases[id];
+  variants = layouts?.frames[id];
   layout.parentElement.hidden = !variants;
   $("#layoutNote").textContent = variants ? "" : unavailable;
   const {steps, ok, completed, failed_step: failure, warning, log, error} = current;
   last = failure ?? completed ?? -1;
-  $("#name").hidden = current.name.length <= 16;
+  $("#name").hidden = !selection && current.name.length <= 16;
   $("#name").textContent = current.name;
   message.replaceChildren();
   const pass = completed === 1 ? "1 step passed" : `All ${completed} steps passed`;
@@ -270,15 +272,21 @@ function selectRun() {
   selectStep(last);
 }
 
-add($("#totals"), "span", `${failed} failed`, failed ? "failed" : "");
-add($("#totals"), "span", `${runs.length - failed} passed`, "passed");
-const options = document.createDocumentFragment();
-runs.forEach((id, i) => {
-  const item = cases[id];
-  add(options, "option", `${String(i + 1).padStart(4, "0")}   ${item.ok ? "Passed" : "Failed"}   ${item.name}`);
-});
-run.append(options);
-run.selectedIndex = failed ? runs.findIndex(id => !cases[id].ok) : 0;
+if (selection) {
+  $("#picker").hidden = true;
+  $("#totals").textContent = `Selected run ${selection.index} of ${selection.total}`;
+  document.title = `Run ${selection.index} of ${selection.total} · Linux Swift replay`;
+} else {
+  add($("#totals"), "span", `${failed} failed`, failed ? "failed" : "");
+  add($("#totals"), "span", `${runs.length - failed} passed`, "passed");
+  const options = document.createDocumentFragment();
+  runs.forEach((id, i) => {
+    const item = cases[id];
+    add(options, "option", `${String(i + 1).padStart(4, "0")}   ${item.ok ? "Passed" : "Failed"}   ${item.name}`);
+  });
+  run.append(options);
+  run.selectedIndex = failed ? runs.findIndex(id => !cases[id].ok) : 0;
+}
 run.onchange = selectRun;
 $("#jump").onclick = () => {
   let next = run.selectedIndex;

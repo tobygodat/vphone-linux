@@ -231,6 +231,14 @@ def measure(node, parent, phone=False):
         )
     node["w"] = w + pad * 2
     node["h"] = h + pad * 2
+    if not phone and "maxHeight" in node:
+        limit_height(node)
+
+
+def limit_height(node):
+    if node["h"] > node["maxHeight"]:
+        node["overflow"] = node["h"] - node["maxHeight"]
+        node["h"] = node["maxHeight"]
 
 
 def row_widths(children, room):
@@ -305,9 +313,13 @@ def fit(node, width):
         elif kind == "toggle":
             h = max(h, 28)
     node["h"] = h + 2 * pad
+    if "maxHeight" in node:
+        limit_height(node)
 
 
 def expand(node, extra):
+    if "maxHeight" in node:
+        extra = min(extra, node["maxHeight"] - node["h"])
     node["h"] += extra
     springs = node.get("springs", [])
     for child in springs:
@@ -457,6 +469,20 @@ def draw_list(rows, x, y, width, height, emit):
 
 def draw(node, x, y, width, emit, phone=False, margin=0):
     kind, h = node["kind"], node["h"]
+    if "border" in node:
+        content = node.copy()
+        color = (PHONE_COLORS if phone else COLORS)[content.pop("border")]
+        draw(content, x, y, width, emit, phone, margin)
+        stroke = min(width, h, node["borderWidth"])
+        if stroke > 0:
+            emit(
+                f'<rect x="{x + stroke / 2:g}" y="{y + stroke / 2:g}" width="{width - stroke:g}" '
+                f'height="{h - stroke:g}" fill="none" stroke="{color}" stroke-width="{stroke:g}"/>'
+            )
+        return
+    if "overflow" in node:
+        y -= node["overflow"] / 2
+        h += node["overflow"]
     if "background" in node:
         palette = PHONE_COLORS if phone else COLORS
         emit(background(node, "background", palette, x, y, width, h))
