@@ -27,6 +27,9 @@ Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+
 
 ./vphone swift swift-host/examples/Rally.swift \
   --checks swift-host/examples/rally.json --output runs/rally
+
+./vphone swift swift-host/examples/Darkroom/*.swift \
+  --checks swift-host/examples/Darkroom/checks.json --output runs/prints
 ```
 
 Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
@@ -130,7 +133,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 }
 ```
 
-- `tap` invokes a button, toggles a switch, or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
@@ -194,6 +197,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
+| [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
@@ -209,13 +213,35 @@ Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then
 
 `trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
 
+### Navigate between screens
+
+Run `./swift-host/preview swift-host/examples/Darkroom/*.swift`. Enter `Mira` to enable the links. Open **Night ferry**, select **Add copy**, enter `Matte`, then tap **Queue prints**. Select **On file: 2 × Matte** to record a check. Tap **Back** and check both frame summaries. Open **Night ferry** again. The order stays on file, but the new draft starts at one copy. Choose **Export JSON** to [replay the recording](PREVIEW.md).
+
+Use `NavigationStack` in a view body or directly inside `WindowGroup`. For example:
+
+```swift
+NavigationStack {
+    List {
+        NavigationLink("Frames") { FrameList() }
+        NavigationLink { Settings() } label: { Text("Settings") }
+    }
+    .navigationTitle("Library")
+}
+```
+
+`NavigationLink` also accepts `destination: SomeView()` with a title or a button-style label. Links and Back are ordinary buttons in the trace. Use `["tap", "Frames"]`, `["tap", "Back"]`, or `["tap", "vphone.back"]` if your app has another **Back** control. Only the top screen participates in actions and assertions.
+
+Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `.navigationBarTitleDisplayMode` chooses an approximate font, not a scrolling bar. `NavigationView` supports one root. Without links it keeps its previous title metadata only.
+
+The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, path or value routing, deep links, programmatic dismissal and system gestures are unsupported.
+
 ### List rows and taps
 
 Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then **Reverse**. In **Inspect**, choose `channel-0 = "speaker.slash"`. Tap **Vocals** again and check `channel-0 = "speaker.wave.2"`. Checking the channel title alone would miss a broken tap.
 
 `List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. The host draws a static column. There is no virtualization, scrolling model, selection, or swipe action.
 
-`NavigationView` accepts one root and does not navigate. `.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. The buttons run their Swift callbacks. Navigation titles remain metadata.
+`.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. The buttons run their Swift callbacks.
 
 The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, or a flat `HStack` with at most one of each and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
@@ -241,7 +267,7 @@ Button(action: { editing = false }) { Text("Finish") }
 
 The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.font(.system(size:))` and `.fontWeight` approximate the requested style with the host's font sizes and two weights.
 
-`navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. The SVG does not draw these hints. Navigation titles do not match `expect`. The host does not navigate, show a keyboard, or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
+`navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
 `.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only the recorder's **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 

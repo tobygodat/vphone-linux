@@ -69,6 +69,7 @@ private enum Identity: Hashable {
     case item(AnyHashable)
     case view(ObjectIdentifier)
     case property(Int)
+    case screen(Int)
 }
 
 @MainActor private protocol StateProperty {
@@ -80,6 +81,7 @@ private enum Identity: Hashable {
     private var path: [Identity] = []
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
+    private var screen: NavigationScreen?
 
     init(_ root: any View) { self.root = root }
 
@@ -273,6 +275,7 @@ struct Node {
     var tint: Color?
     var shadowRadius: Double = 0
     var navigationTitle: String?
+    var titleDisplayMode: NavigationBarItem.TitleDisplayMode?
     var keyboardType: UIKeyboardType?
     var textFieldStyle: RoundedBorderTextFieldStyle?
     var autocapitalization: UITextAutocapitalizationType?
@@ -534,17 +537,150 @@ public struct List: View, Primitive {
     }
 }
 
-public struct NavigationView: View, Primitive {
-    public let body: Group
+public enum NavigationBarItem {
+    public enum TitleDisplayMode: Sendable { case automatic, inline, large }
+}
 
-    public init(@ViewBuilder content: () -> Group) {
-        body = content().map { nodes in
-            guard nodes.count == 1 else {
+extension View {
+    public func navigationBarTitleDisplayMode(_ mode: NavigationBarItem.TitleDisplayMode) -> some View {
+        modify { $0.titleDisplayMode = mode }
+    }
+}
+
+private struct NavigationScreen {
+    let selections: Binding<[[Identity]]>
+    let selection: [Identity]?
+    var destination: (() -> Group)?
+    var hasLinks = false
+}
+
+private extension ViewTree {
+    func link(_ label: Group, destination: @escaping () -> Group) -> [Node] {
+        guard let selections = screen?.selections else {
+            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
+            return []
+        }
+        let key = path
+        screen?.hasLinks = true
+        if screen?.selection == key {
+            screen?.destination = destination
+        }
+        return render(label.control("button") { selections.wrappedValue.append(key) })
+    }
+
+    func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
+        guard screen == nil else {
+            Host.unsupported = "Nested navigation containers are unsupported."
+            return []
+        }
+        defer { screen = nil }
+        let keys = selections.wrappedValue
+        var content = root
+        var depth = 0
+        while true {
+            let selection = depth < keys.count ? keys[depth] : nil
+            screen = NavigationScreen(selections: selections, selection: selection)
+            let nodes = render(content, at: .screen(depth))
+            if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
             }
-            return nodes
+            if selection == nil {
+                if legacy && depth == 0 && screen?.hasLinks == false { return nodes }
+                let bar = navigationBar(for: nodes, selections: selections)
+                return [Node(kind: "column", children: bar + nodes, gap: 18, alignment: .leading)]
+            }
+            guard let destination = screen?.destination else {
+                Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
+                return []
+            }
+            depth += 1
+            content = destination()
         }
+    }
+
+    func navigationBar(for nodes: [Node], selections: Binding<[[Identity]]>) -> [Node] {
+        var title: String?
+        var mode: NavigationBarItem.TitleDisplayMode?
+        func readTitles(_ nodes: [Node]) {
+            for node in nodes {
+                if let text = node.navigationTitle {
+                    if let title, title != text {
+                        Host.unsupported = "Use one navigation title per screen."
+                    }
+                    title = text
+                }
+                if let style = node.titleDisplayMode {
+                    if let mode, mode != style {
+                        Host.unsupported = "Use one title display mode per screen."
+                    }
+                    mode = style
+                }
+                if let children = node.children { readTitles(children) }
+            }
+        }
+        readTitles(nodes)
+        var header: [Node] = []
+        let isRoot = selections.wrappedValue.isEmpty
+        if !isRoot {
+            header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: {
+                selections.wrappedValue.removeLast()
+            }))
+        }
+        if let title, !title.isEmpty {
+            let font: Font = switch mode ?? .automatic {
+            case .automatic: isRoot ? .title : .headline
+            case .inline: .headline
+            case .large: .largeTitle
+            }
+            header.append(Node(kind: "text", title: title, font: font, bold: true))
+        }
+        if header.isEmpty { return [] }
+        header.append(Node(kind: "spacer"))
+        return [Node(kind: "row", children: header, gap: 14)]
+    }
+}
+
+public struct NavigationStack: View {
+    @State private var selections: [[Identity]] = []
+    private let root: () -> Group
+
+    public init(@ViewBuilder root: @escaping () -> Group) { self.root = root }
+
+    public var body: Group {
+        return Group { $0.stack(root(), selections: $selections) }
+    }
+}
+
+public struct NavigationView: View {
+    @State private var selections: [[Identity]] = []
+    private let content: () -> Group
+
+    public init(@ViewBuilder content: @escaping () -> Group) { self.content = content }
+
+    public var body: Group {
+        return Group { $0.stack(content(), selections: $selections, legacy: true) }
+    }
+}
+
+public struct NavigationLink: View, Primitive {
+    public let body: Group
+
+    public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
+        let label = label()
+        body = Group { $0.link(label, destination: destination) }
+    }
+
+    public init(_ title: String, @ViewBuilder destination: @escaping () -> Group) {
+        self.init(destination: destination) { Text(title) }
+    }
+
+    public init(destination: some View, @ViewBuilder label: () -> Group) {
+        self.init(destination: { destination }, label: label)
+    }
+
+    public init(_ title: String, destination: some View) {
+        self.init(destination: destination) { Text(title) }
     }
 }
 
