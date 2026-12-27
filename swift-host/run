@@ -217,6 +217,10 @@ def launch(app, directory, steps, timeout, *, save_log=True):
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             return process.pid, f"Timed out after {timeout}s"
+        except BaseException:
+            if process.returncode is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            raise
         if process.returncode:
             return process.pid, f"App exited {process.returncode}" + ("; see app.log" if save_log else "")
     return process.pid, None
@@ -334,6 +338,19 @@ def live_app(app):
 
 
 @contextmanager
+def cancellation(timeout):
+    def cancel(signum, frame):
+        if signum == signal.SIGALRM:
+            raise ValueError(f"Timed out after {timeout}s")
+        raise SystemExit(128 + signum)
+
+    with ExitStack() as stack:
+        for sig in (signal.SIGALRM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            stack.callback(signal.signal, sig, signal.signal(sig, cancel))
+        yield
+
+
+@contextmanager
 def exploration(app, timeout, live):
     if not live:
         previous = []
@@ -347,15 +364,7 @@ def exploration(app, timeout, live):
         yield replay
         return
 
-    def cancel(signum, frame):
-        if signum == signal.SIGALRM:
-            raise ValueError(f"Timed out after {timeout}s")
-        raise SystemExit(128 + signum)
-
-    with ExitStack() as stack:
-        for sig in (signal.SIGALRM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-            stack.callback(signal.signal, sig, signal.signal(sig, cancel))
-        process, send, receive = stack.enter_context(live_app(app))
+    with cancellation(timeout), live_app(app) as (process, send, receive):
         failed = False
 
         def inspect(steps):
@@ -438,6 +447,39 @@ def batch(app, output, cases, jobs, timeout):
     return results
 
 
+def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=False):
+    output.mkdir(parents=True)
+    results = None
+    if batched and len(cases) > 1 and timeout <= 2**31 - 1:
+        results = batch(app, output, cases, jobs, timeout)
+    if results is None and len(cases) == 1:
+        results = [scenario(app, output, 1, *cases[0], timeout)]
+    if results is None:
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = [
+                pool.submit(scenario, app, output, i, name, steps, timeout)
+                for i, (name, steps) in enumerate(cases, 1)
+            ]
+            results = [future.result() for future in futures]
+    failed = sum(not result["ok"] for result in results)
+    report.update(
+        ok=not failed,
+        failed=failed,
+        scenarios=len(results),
+        jobs=jobs,
+        elapsed_ms=round((time.monotonic() - start) * 1000),
+        output=str(output),
+    )
+    with (output / "report.json").open("w") as file:
+        json.dump(dict(report, results=results), file, default=Script.decode)
+        file.write("\n")
+    if failed:
+        report["first_failure"] = next(result for result in results if not result["ok"])
+    return report
+
+
 def prepare(path, app, args):
     import shlex
 
@@ -497,37 +539,10 @@ def main():
             report["prepared"] = str(args.prepare)
         print(json.dumps(dict(report, ok=True)))
         return 0
-    output = args.output.resolve()
-    output.mkdir(parents=True)
-    cases = list(suite.items()) * args.repeat
-    results = None
-    if (not args.binary or args.portable) and len(cases) > 1 and args.timeout <= 2**31 - 1:
-        results = batch(app, output, cases, args.jobs, args.timeout)
-    if results is None:
-        import concurrent.futures
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futures = [
-                pool.submit(scenario, app, output, i, name, steps, args.timeout)
-                for i, (name, steps) in enumerate(cases, 1)
-            ]
-            results = [future.result() for future in futures]
-    failed = sum(not result["ok"] for result in results)
-    report.update(
-        ok=not failed,
-        failed=failed,
-        scenarios=len(results),
-        jobs=args.jobs,
-        elapsed_ms=round((time.monotonic() - start) * 1000),
-        output=str(output),
-    )
-    with (output / "report.json").open("w") as file:
-        json.dump(dict(report, results=results), file, default=Script.decode)
-        file.write("\n")
-    if failed:
-        report["first_failure"] = next(result for result in results if not result["ok"])
+    check(app, args.output.resolve(), list(suite.items()) * args.repeat, report, start,
+          jobs=args.jobs, timeout=args.timeout, batched=not args.binary or args.portable)
     print(json.dumps(report, default=Script.decode))
-    return int(bool(failed))
+    return int(not report["ok"])
 
 
 if __name__ == "__main__":
