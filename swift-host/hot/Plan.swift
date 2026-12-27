@@ -33,6 +33,7 @@ struct Unit {
     var names: Set<String>
     var mayCallItself: Bool
     var places: [Place]
+    var feeds: [Feed]
     /// The declaration around the body: text before the new name, text after it.
     var before: String
     var after: String
@@ -42,6 +43,16 @@ struct Unit {
 struct Place: Equatable {
     var name: String
     var path: [String]
+    /// Names in the conditions and row data around it, which decide whether it exists.
+    var deciders: Set<String> = []
+}
+
+/// A value that gets another name: a local constant, or an argument of a call.
+struct Feed: Equatable {
+    var name: String?
+    var call: String?
+    var text: String
+    var names: Set<String>
 }
 
 struct File {
@@ -97,7 +108,9 @@ final class Contents: SyntaxVisitor {
     var returns = false
     var readsLine = false
     var places: [Place] = []
+    var feeds: [Feed] = []
     private var path: [String] = []
+    private var deciders: [Set<String>] = []
     private var depth = 0
     private let cuts: [Range<AbsolutePosition>]
 
@@ -115,16 +128,30 @@ final class Contents: SyntaxVisitor {
     override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
         let name = node.baseName.identifier?.name ?? node.baseName.text
         names.insert(name)
-        places.append(Place(name: name, path: path))
+        places.append(Place(name: name, path: path, deciders: deciders.reduce(into: []) { $0.formUnion($1) }))
         if !inherited.contains(node.id) { own.insert(name) }
         return .visitChildren
     }
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
         if node.base?.is(SuperExprSyntax.self) == true { inherited.insert(node.declName.id) }
-        if let step = move(node) { path.append(step) }
+        if let step = move(node) {
+            path.append(step)
+            deciders.append(node.parent?.as(FunctionCallExprSyntax.self).map { Contents($0.arguments).names } ?? [])
+        }
         return .visitChildren
     }
-    override func visitPost(_ node: MemberAccessExprSyntax) { if move(node) != nil { path.removeLast() } }
+    override func visitPost(_ node: MemberAccessExprSyntax) {
+        if move(node) != nil { path.removeLast(); deciders.removeLast() }
+    }
+    override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
+        if let value = node.initializer?.value {
+            let names = Contents(value).names
+            for token in node.pattern.tokens(viewMode: .sourceAccurate) {
+                if let name = token.identifier?.name { feeds.append(Feed(name: name, text: compact(value), names: names)) }
+            }
+        }
+        return .visitChildren
+    }
     /// What a call like `.background(Card())` adds to the place of the view before the dot.
     private func move(_ node: MemberAccessExprSyntax) -> String? {
         let name = node.declName.baseName.text
@@ -142,6 +169,11 @@ final class Contents: SyntaxVisitor {
                 launches.append(compact(part))
                 launchNames.formUnion(Contents(part).names)
             }
+        }
+        let call = node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName ?? node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName
+        for argument in node.arguments {
+            feeds.append(Feed(name: argument.label?.identifier?.name, call: call?.identifier?.name,
+                              text: compact(argument.expression), names: Contents(argument.expression).names))
         }
         return .visitChildren
     }
@@ -163,17 +195,21 @@ final class Contents: SyntaxVisitor {
     override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
         walk(node.conditions)
         path.append("if " + compact(node.conditions))
+        deciders.append(Contents(node.conditions).names)
         walk(node.body)
         path[path.count - 1] = "else " + compact(node.conditions)
         if let other = node.elseBody { walk(other) }
         path.removeLast()
+        deciders.removeLast()
         return .skipChildren
     }
     override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
         path.append(compact(node.subject))
+        let labels = node.cases.compactMap { $0.as(SwitchCaseSyntax.self)?.label }
+        deciders.append(labels.reduce(into: Contents(node.subject).names) { $0.formUnion(Contents($1).names) })
         return .visitChildren
     }
-    override func visitPost(_ node: SwitchExprSyntax) { path.removeLast() }
+    override func visitPost(_ node: SwitchExprSyntax) { path.removeLast(); deciders.removeLast() }
     override func visit(_ node: SwitchCaseSyntax) -> SyntaxVisitorContinueKind {
         path.append(compact(node.label))
         return .visitChildren
@@ -192,9 +228,10 @@ final class Contents: SyntaxVisitor {
         // Stacks do not take part in a view's identity. Repeated rows are found by their data.
         path.append(["VStack", "HStack", "ZStack", "ScrollView", "Group"].contains(name) ? "" : name.first?.isUppercase == true
             ? name + (owner.map { compact($0.arguments) } ?? "") : "closure")
+        deciders.append(["ForEach", "List"].contains(name) ? owner.map { Contents($0.arguments).names } ?? [] : [])
         return .visitChildren
     }
-    override func visitPost(_ node: ClosureExprSyntax) { depth -= 1; path.removeLast() }
+    override func visitPost(_ node: ClosureExprSyntax) { depth -= 1; path.removeLast(); deciders.removeLast() }
     override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { depth += 1; return .visitChildren }
     override func visitPost(_ node: FunctionDeclSyntax) { depth -= 1 }
     private func local() -> SyntaxVisitorContinueKind {
@@ -356,7 +393,8 @@ final class Scanner: SyntaxVisitor {
             opaque: opaque, returns: contents.returns, getter: getter, launches: contents.launches.joined(separator: "\n"),
             launchNames: contents.launchNames, names: contents.names,
             mayCallItself: contents.own.contains(name.identifier?.name ?? name.text),
-            places: contents.places.map { Place(name: $0.name, path: $0.path.filter { !$0.isEmpty }) },
+            places: contents.places.map { Place(name: $0.name, path: $0.path.filter { !$0.isEmpty }, deciders: $0.deciders) },
+            feeds: contents.feeds,
             before: (marked + ["private"] + kept + [keyword]).joined(separator: " "), after: after))
     }
 }
@@ -396,11 +434,46 @@ func statefulNames(_ files: [String: File]) -> Set<String> {
     return found
 }
 
+/// Names of values that decide which views with state exist, directly or through other values.
+struct Deciders {
+    var names: Set<String> = []
+    /// Views and functions with such a choice inside. Their arguments may decide it under another name.
+    private var choosing: Set<String> = []
+
+    init(_ files: [String: File], stateful: Set<String>) {
+        let units = files.values.flatMap(\.units)
+        for unit in units {
+            for place in unit.places where stateful.contains(place.name) && !place.deciders.isEmpty {
+                names.formUnion(place.deciders)
+                choosing.insert(unit.name == "body" ? unit.type?.split(separator: ".").last.map(String.init) ?? "" : unit.name)
+            }
+        }
+        names.remove("body")
+        var size = 0
+        while names.count > size {
+            size = names.count
+            for unit in units {
+                if names.contains(unit.name) { names.formUnion(unit.names) }
+                for feed in unit.feeds where has(feed) { names.formUnion(feed.names) }
+            }
+            names.remove("body")
+        }
+    }
+
+    func has(_ feed: Feed) -> Bool {
+        if let name = feed.name, names.contains(name) { return true }
+        // A function can use another name inside than its argument label. A view can do so only without a label.
+        guard let call = feed.call, choosing.contains(call) else { return false }
+        return feed.name == nil || call.first?.isLowercase == true
+    }
+}
+
 func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws -> [String: String] {
     guard old.keys == new.keys else { throw Rebuild(reason: "The app's files changed.") }
     var sources: [String: String] = [:]
     let launched = launchNames(new)
     let stateful = statefulNames(old).union(statefulNames(new))
+    let deciders = [Deciders(old, stateful: stateful), Deciders(new, stateful: stateful)]
     let launchTypes = new.values.reduce(into: Set<String>()) { $0.formUnion($1.launchTypes) }
     let targets = Dictionary(grouping: new.values.flatMap(\.units)) { "\($0.type ?? "").\($0.target)" }
     for (path, after) in new.sorted(by: { $0.key < $1.key }) {
@@ -429,6 +502,9 @@ func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws 
             if unit.opaque && unit.type == "View" { throw reject("may move the state of a view it is used on") }
             func children(_ unit: Unit) -> [Place] { unit.places.filter { stateful.contains($0.name) } }
             if children(was) != children(unit) { throw reject("moves a child view that may have its own state") }
+            if deciders.contains(where: { choice in
+                (choice.names.contains(unit.name) && unit.name != "body") || was.feeds.filter(choice.has) != unit.feeds.filter(choice.has)
+            }) { throw reject("decides which child views exist") }
             if targets["\(unit.type ?? "").\(unit.target)"]!.count > 1 { throw reject("has overloads") }
             let name = "__hot\(generation)_\(index)"
             var thunk = "\(unit.before) \(name)\(unit.after) \(unit.body)"

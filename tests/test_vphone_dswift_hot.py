@@ -95,6 +95,68 @@ struct Details: View {
     }
 }
 '''
+CHOICES = '''import SwiftUI
+
+@main struct Choices: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Item: Identifiable { let id: Int }
+
+struct Screen: View {
+    @State private var count = 0
+    private var limit: Int { 5 }
+    private var isShort: Bool { count < limit }
+    private var kind: Int { count + 10 }
+    private var items: [Item] { [Item(id: 1), Item(id: 2)] }
+    private var level: Int { count * 2 }
+    private var amount: Int { count + 3 }
+    private var caption: String { "Count \\(count)" }
+
+    @ViewBuilder private func extra(for value: Int) -> some View {
+        if value < 9 { Row(name: "extra") }
+    }
+
+    var body: some View {
+        let isWide = count < 20
+        Text(caption)
+        Button("Add") { count += 1 }
+        if isShort { Row(name: "short") } else { Row(name: "short") }
+        switch kind {
+        case 0..<20: Row(name: "kind")
+        default: Row(name: "kind")
+        }
+        ForEach(items) { item in Row(name: "item\\(item.id)") }
+        if isWide { Row(name: "wide") } else { Row(name: "wide") }
+        Panel(depth: level, title: caption)
+        extra(for: amount)
+    }
+}
+
+struct Panel: View {
+    let depth: Int
+    let title: String
+    var body: some View {
+        Text(title)
+        if depth < 9 { Row(name: "panel") } else { Row(name: "panel") }
+    }
+}
+
+struct Row: View {
+    let name: String
+    @State private var taps = 0
+    var body: some View { Button("\\(name) \\(taps)") { taps += 1 } }
+}
+'''
+# Each edit changes which child views exist without touching the condition. A patch would reset what the user tapped.
+DECIDERS = {
+    "condition": ("Bool { count < limit }", "Bool { count > limit }", "Screen.isShort"),
+    "condition through another helper": ("Int { 5 }", "Int { 0 }", "Screen.limit"),
+    "switch": ("Int { count + 10 }", "Int { count + 30 }", "Screen.kind"),
+    "rows": ("[Item(id: 1), Item(id: 2)]", "[Item(id: 3), Item(id: 4)]", "Screen.items"),
+    "local constant": ("let isWide = count < 20", "let isWide = count > 20", "Screen.body"),
+    "value given to a child view": ("Int { count * 2 }", "Int { count + 20 }", "Screen.level"),
+    "argument of a child view": ("depth: level", "depth: level + 20", "Screen.body"),
+    "value given to a function": ("Int { count + 3 }", "Int { count + 30 }", "Screen.amount"),
+}
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).disabled(false).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
@@ -238,6 +300,34 @@ class HotTests(unittest.TestCase):
         self.assertIn("Row 4 wide open", [item["title"] for item in reply["items"]])
         screens = [self.send(process, *step)["items"] for step in AFTER]
         self.assertEqual(screens, expected[len(BEFORE) + 1:])
+        self.finish(process)
+
+    def test_helpers_that_decide_which_children_exist_rebuild(self):
+        app = self.work / "Choices.swift"
+        app.write_text(CHOICES)
+        process, first = self.start([app], "--hot")
+        rows = [["tap", item["title"]] for item in first["items"] if item["title"].endswith(" 0") and item["kind"] == "button"]
+        self.finish(process)
+        steps = [["tap", "Add"], *rows]
+        for name, (old, new, member) in DECIDERS.items():
+            with self.subTest(name):
+                self.assertEqual(CHOICES.count(old), 1)
+                process, _ = self.start([app], "--hot")
+                for step in steps:
+                    self.send(process, *step)
+                app.write_text(CHOICES.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
+                self.assertIn(f"Choices.swift: {member} decides which child views exist", reply["reason"])
+                self.finish(process)
+                app.write_text(CHOICES)
+        process, _ = self.start([app], "--hot")
+        for step in steps:
+            before = self.send(process, *step)
+        app.write_text(CHOICES.replace('"Count ', '"Total '))
+        reply = self.send(process, "reload")
+        self.assertEqual(reply["reload"], "patched", reply)
+        self.assertEqual([item["title"].replace("Total", "Count") for item in reply["items"]], [item["title"] for item in before["items"]])
         self.finish(process)
 
     def test_unsafe_edits_rebuild_with_a_reason(self):
