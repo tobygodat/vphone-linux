@@ -96,7 +96,8 @@ AFTER = [["tap", "Add"], ["tap", "Toggle row"], ["enter", "Note", "later"]]
 # Each edit must be patched. Every later screen must equal the screen of a fresh build.
 PATCHED = {
     "text and layout": [("Shop.swift", 'Text(name)', 'HStack { Text(name).bold(); Text("new") }')],
-    "removed view": [("Shop.swift", "            Text(name)\n", "")],
+    "view added below children with state": [("Shop.swift", "            Details()\n", "            Details()\n            Text(name)\n")],
+    "views removed from a leaf view": [("Model.swift", "        Text(Dog().sound())\n", "")],
     "private property": [("Shop.swift", "count * 2", "count * 10")],
     "opaque type changes": [("Shop.swift", 'Text("Plain heading")', 'VStack { Text("Big"); Text("heading") }.padding()')],
     "same name elsewhere": [("Shop.swift", 'item.name + "s"', 'item.name + "!"')],
@@ -126,6 +127,11 @@ REBUILT = {
     "first state": ("base() + 1", "base() + 5", "opening() may have been used to create the app's first state"),
     "first state, indirectly": ("Int { 2 }", "Int { 7 }", "base() may have been used"),
     "app": ('"Corner shop"', '"Night shop"', "Shop.title runs only when the app starts"),
+    # Without a rebuild, the row would quietly go back to "closed".
+    "child with state moves": ("            Text(name)\n", "", "moves a child view that may have its own state"),
+    "child with state in a condition": ("            Row(value: count) { Text(\"inner \\(count)\") }",
+                                        "            if count > 0 { Row(value: count) { Text(\"inner \\(count)\") } }",
+                                        "moves a child view that may have its own state"),
     "local type": ('{ item.name + "s" }', '{ struct S { let t = "Milk" }; return S().t }', "declares a type inside"),
     "needs a missing name": ("count * 2", "count * 2 + missing", None),
 }

@@ -32,9 +32,16 @@ struct Unit {
     var launchNames: Set<String>
     var names: Set<String>
     var mayCallItself: Bool
+    var places: [Place]
     /// The declaration around the body: text before the new name, text after it.
     var before: String
     var after: String
+}
+
+/// Where in a view's body a name is used. The app finds a child view's state by its type and this path.
+struct Place: Equatable {
+    var name: String
+    var path: [String]
 }
 
 struct File {
@@ -44,6 +51,8 @@ struct File {
     var imports: [String] = []
     var annotated = ""
     var launchTypes: Set<String> = []
+    /// Names whose views have state of their own, or may contain some that a caller passed in.
+    var stateful: Set<String> = []
     var broken = false
     var conditional = false
     var readsLine = false
@@ -52,7 +61,7 @@ struct File {
 /// What the standard library and Foundation can call by themselves while the first state is built.
 let implicit: Set<String> = [
     "hash", "description", "debugDescription", "encode", "next", "makeIterator", "errorDescription",
-    "startIndex", "endIndex", "index", "rawValue", "count",
+    "startIndex", "endIndex", "index", "rawValue", "count", "id",
 ]
 
 func compact(_ node: some SyntaxProtocol, skipping cuts: [Range<AbsolutePosition>] = []) -> String {
@@ -79,6 +88,8 @@ final class Contents: SyntaxVisitor {
     var problem: String?
     var returns = false
     var readsLine = false
+    var places: [Place] = []
+    private var path: [String] = []
     private var depth = 0
     private let cuts: [Range<AbsolutePosition>]
 
@@ -96,6 +107,7 @@ final class Contents: SyntaxVisitor {
     override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
         let name = node.baseName.identifier?.name ?? node.baseName.text
         names.insert(name)
+        places.append(Place(name: name, path: path))
         if !inherited.contains(node.id) { own.insert(name) }
         return .visitChildren
     }
@@ -122,12 +134,42 @@ final class Contents: SyntaxVisitor {
         problem = problem ?? "uses #\(node.macroName.text)"
         return .visitChildren
     }
+    override func visit(_ node: CodeBlockItemSyntax) -> SyntaxVisitorContinueKind {
+        let views = node.parent?.as(CodeBlockItemListSyntax.self)?.filter { !$0.item.is(DeclSyntax.self) } ?? []
+        path.append(views.count > 1 ? "\(views.firstIndex { $0.id == node.id } ?? -1)" : "")
+        return .visitChildren
+    }
+    override func visitPost(_ node: CodeBlockItemSyntax) { path.removeLast() }
+    override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
+        walk(node.conditions)
+        path.append("if")
+        walk(node.body)
+        path[path.count - 1] = "else"
+        if let other = node.elseBody { walk(other) }
+        path.removeLast()
+        return .skipChildren
+    }
+    override func visit(_ node: SwitchCaseSyntax) -> SyntaxVisitorContinueKind {
+        path.append(compact(node.label))
+        return .visitChildren
+    }
+    override func visitPost(_ node: SwitchCaseSyntax) { path.removeLast() }
     override func visit(_ node: ReturnStmtSyntax) -> SyntaxVisitorContinueKind {
         if depth == 0 { returns = true }
         return .visitChildren
     }
-    override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind { depth += 1; return .visitChildren }
-    override func visitPost(_ node: ClosureExprSyntax) { depth -= 1 }
+    override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind {
+        depth += 1
+        var call = node.parent
+        while let next = call, !next.is(FunctionCallExprSyntax.self), !next.is(CodeBlockItemSyntax.self) { call = next.parent }
+        let owner = call?.as(FunctionCallExprSyntax.self)
+        let name = owner?.calledExpression.trimmedDescription ?? ""
+        // Stacks do not take part in a view's identity. Repeated rows are found by their data.
+        path.append(["VStack", "HStack", "Group"].contains(name) ? "" : name.first?.isUppercase == true
+            ? name + (owner.map { compact($0.arguments) } ?? "") : "closure")
+        return .visitChildren
+    }
+    override func visitPost(_ node: ClosureExprSyntax) { depth -= 1; path.removeLast() }
     override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { depth += 1; return .visitChildren }
     override func visitPost(_ node: FunctionDeclSyntax) { depth -= 1 }
     private func local() -> SyntaxVisitorContinueKind {
@@ -143,6 +185,7 @@ final class Contents: SyntaxVisitor {
 final class Scanner: SyntaxVisitor {
     var file = File()
     private var types: [(name: String, clause: String, problem: String?)] = []
+    private var hosts: [String: Set<String>] = [:]
     private var cuts: [Range<AbsolutePosition>] = []
     private var marks: [AbsolutePosition] = []
 
@@ -161,12 +204,13 @@ final class Scanner: SyntaxVisitor {
         return scanner.file
     }
 
-    private func enter(_ name: String, clause: String = "", _ attributes: AttributeListSyntax, _ inherited: InheritanceClauseSyntax?)
-        -> SyntaxVisitorContinueKind {
+    private func enter(_ name: String, clause: String = "", _ attributes: AttributeListSyntax, _ inherited: InheritanceClauseSyntax?,
+                       generic: GenericParameterClauseSyntax? = nil) -> SyntaxVisitorContinueKind {
         let outer = types.last
         let odd = Self.unknown(attributes, allowed: ["MainActor", "Observable", "available", "main"])
         types.append((outer.map { "\($0.name).\(name)" } ?? name, clause, outer?.problem ?? odd.map { "is in a type with \($0)" }))
         let parents = inherited?.inheritedTypes.map { $0.type.trimmedDescription.split(separator: ".").last.map(String.init) ?? "" } ?? []
+        hosts[types.last!.name] = Set(generic?.parameters.filter { $0.inheritedType?.trimmedDescription.contains("View") ?? true }.map(\.name.text) ?? [])
         if !Set(parents).isDisjoint(with: ["App", "Scene"]) { file.launchTypes.insert(types.last!.name) }
         return .visitChildren
     }
@@ -187,7 +231,9 @@ final class Scanner: SyntaxVisitor {
         file.conditional = true
         return .skipChildren
     }
-    override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { enter(node.name.text, node.attributes, node.inheritanceClause) }
+    override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { 
+        enter(node.name.text, node.attributes, node.inheritanceClause, generic: node.genericParameterClause)
+    }
     override func visitPost(_ node: StructDeclSyntax) { types.removeLast() }
     override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind { enter(node.name.text, node.attributes, node.inheritanceClause) }
     override func visitPost(_ node: ClassDeclSyntax) { types.removeLast() }
@@ -206,6 +252,19 @@ final class Scanner: SyntaxVisitor {
     override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+        if let type = types.last?.name {
+            let wrapped = Self.unknown(node.attributes, allowed: ["Binding", "ObservedObject", "MainActor", "ViewBuilder", "available"]) != nil
+            if wrapped {
+                file.stateful.insert(type.split(separator: ".").last.map(String.init) ?? type)
+            }
+            // A stored view, or a closure that makes one, comes from the caller and may have state.
+            for binding in node.bindings where binding.accessorBlock == nil && !wrapped {
+                let kind = binding.typeAnnotation?.type.trimmedDescription ?? ""
+                if hosts[type]?.contains(kind) == true || kind.contains("View") || kind.contains("Group") || kind.contains("->") {
+                    file.stateful.insert(binding.pattern.trimmedDescription)
+                }
+            }
+        }
         guard node.bindings.count == 1, let binding = node.bindings.first, binding.initializer == nil,
               let name = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier,
               let type = binding.typeAnnotation?.type, let block = binding.accessorBlock else { return .skipChildren }
@@ -272,6 +331,7 @@ final class Scanner: SyntaxVisitor {
             opaque: opaque, returns: contents.returns, getter: getter, launches: contents.launches.joined(separator: "\n"),
             launchNames: contents.launchNames, names: contents.names,
             mayCallItself: contents.own.contains(name.identifier?.name ?? name.text),
+            places: contents.places.map { Place(name: $0.name, path: $0.path.filter { !$0.isEmpty }) },
             before: (marked + ["private"] + kept + [keyword]).joined(separator: " "), after: after))
     }
 }
@@ -296,10 +356,26 @@ func launchNames(_ files: [String: File]) -> Set<String> {
     return found
 }
 
+/// Names that draw a view with state of its own, directly or through other views.
+func statefulNames(_ files: [String: File]) -> Set<String> {
+    var found = files.values.reduce(into: Set(["onReceive", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
+    let units = files.values.flatMap(\.units)
+    var grew = true
+    while grew {
+        grew = false
+        for unit in units where !unit.names.isDisjoint(with: found) {
+            let owner = unit.name == "body" ? unit.type?.split(separator: ".").last.map(String.init) ?? "" : unit.name
+            if found.insert(owner).inserted { grew = true }
+        }
+    }
+    return found
+}
+
 func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws -> [String: String] {
     guard old.keys == new.keys else { throw Rebuild(reason: "The app's files changed.") }
     var sources: [String: String] = [:]
     let launched = launchNames(new)
+    let stateful = statefulNames(old).union(statefulNames(new))
     let launchTypes = new.values.reduce(into: Set<String>()) { $0.formUnion($1.launchTypes) }
     let targets = Dictionary(grouping: new.values.flatMap(\.units)) { "\($0.type ?? "").\($0.target)" }
     for (path, after) in new.sorted(by: { $0.key < $1.key }) {
@@ -325,6 +401,8 @@ func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws 
             if launched.contains(unit.name), !(unit.opaque && unit.name == "body") {
                 throw reject("may have been used to create the app's first state")
             }
+            func children(_ unit: Unit) -> [Place] { unit.places.filter { stateful.contains($0.name) } }
+            if children(was) != children(unit) { throw reject("moves a child view that may have its own state") }
             if targets["\(unit.type ?? "").\(unit.target)"]!.count > 1 { throw reject("has overloads") }
             let name = "__hot\(generation)_\(index)"
             var thunk = "\(unit.before) \(name)\(unit.after) \(unit.body)"
