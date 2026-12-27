@@ -341,6 +341,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
+| [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
+| [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
@@ -419,6 +421,29 @@ The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fif
 - Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
 
 An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple.
+
+### Text and progress
+
+```swift
+VStack(alignment: .leading) {
+    (Text("Ferry ").bold() + Text("to the north island")).lineLimit(1).minimumScaleFactor(0.8)
+    ProgressView("Boarding", value: 0.4).tint(.green)
+}
+```
+
+A screen with one of these is an [ordered screen](#layers-frames-and-shapes). What Apple's recordings show, and the host does too:
+
+- The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `lineLimit(nil)` lifts a limit around it.
+- `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
+- `lineLimit` and `@Environment(\.lineLimit)` don't know about each other yet: reading the value gives nil, and setting it doesn't shorten text.
+- `lineSpacing` starts from the height of a line. Body lines are 20.33 points high and normally 22 apart, so `lineSpacing(6)` puts them 26.33 apart.
+- `HStack(alignment: .firstTextBaseline)` puts a view without text on the line with its lower edge.
+
+A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textCase` changes the title, so after `.textCase(.uppercase)` a check needs `["tap", "SAVE"]`.
+
+`ProgressView` is one element, as for UI tests on iOS. Its name joins its labels: `["value", "Boarding", "40%"]`. A spinner has the value `1`. `expect` also finds each label alone. The sizes are Apple's. The spinner always shows the same position, and its colors are not checked against Apple.
+
+`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners.
 
 ### Scrolling and appearing
 
