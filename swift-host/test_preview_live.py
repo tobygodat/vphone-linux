@@ -81,7 +81,7 @@ class LivePreviewTests(unittest.TestCase):
             os.environ,
             XDG_CACHE_HOME=str(self.root / "cache"),
             TMPDIR=str(self.work),
-            MARKER=str(self.marker),
+            MARKER=str(self.marker), VPHONE_REBUILD="1",
             LEDGER=str(self.ledger),
         )
 
