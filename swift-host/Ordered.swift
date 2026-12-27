@@ -33,7 +33,7 @@ extension String {
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection), ("toolbar", node.isToolbar),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
-                ("tabs", node.isTabs), ("docked", node.isDocked), ("selected", node.isSelected), ("prominent", node.isProminent),
+                ("tabs", node.isTabs), ("docked", node.isDocked), ("bare", node.isBare), ("selected", node.isSelected), ("prominent", node.isProminent),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }

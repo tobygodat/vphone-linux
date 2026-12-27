@@ -24,6 +24,9 @@ WEIGHTS = {"ultraLight": 100, "thin": 200, "light": 300, "regular": 400, "medium
            "black": 900}
 NAMES = sorted({name for name, *_ in text.SCRIPTS} | {"other"})
 OTHER = 0.6
+# Where digits, and all serif text, get their own values. In between, the values change evenly.
+DIGITS = [22, 24]
+SERIF_SIZES = [17, 28]
 SCRIPT_FONTS = [text.Font(17), text.Font(17, 600), text.Font(12), text.Font(24)]
 
 
@@ -48,39 +51,56 @@ def samples(reference, case):
 
 
 def plain_parts(string, style):
-    """The width in Inter, in ems, with the numbers of digits and of characters."""
-    inter = text.inter_at(style.weight)
-    parts = [inter[char] for char in string]
-    kerning = sum(before[1][after[2]] for before, after in zip(parts, parts[1:])) / text.metrics().em
-    return sum(part[0] for part in parts) + kerning, sum(map(str.isdigit, string)), len(string)
+    """The width in the open font, in ems, with the numbers of characters, digits and spaces."""
+    font = text.advances(style)
+    parts = [font[char] for char in string]
+    kerning = sum(before[1][after[2]] for before, after in zip(parts, parts[1:])) / font.font.em
+    return sum(part[0] for part in parts) + kerning, len(string), sum(map(str.isdigit, string)), string.count(" ")
 
 
 def fit(reference):
     import numpy as np
 
     def solve(rows, wanted):
-        return np.linalg.lstsq(np.array(rows, float), np.array(wanted), rcond=None)[0]
+        return [float(value) for value in np.linalg.lstsq(np.array(rows, float), np.array(wanted), rcond=None)[0]]
+
+    def places(points, at):
+        """How much each known point counts at a place between them."""
+        return [text.between([(point, float(point == other)) for point in points], at) for other in points]
+
+    def fit_font(chosen, sizes, digits, space):
+        """A scale for each weight, a spacing and a value for digits at each given size, and perhaps one value for spaces."""
+        weights = sorted({style.weight for style, *_ in chosen})
+        rows = []
+        for style, string, _ in chosen:
+            advance, count, numbers, spaces = plain_parts(string, style)
+            rows.append([*(advance * (style.weight == weight) for weight in weights), *(count * part for part in places(sizes, style.size)),
+                         *(numbers * part for part in places(digits, style.size)), *([spaces] if space else [])])
+        values = iter(round(value, 4) for value in solve(rows, [wide for *_, wide in chosen]))
+        named = {key: {f"{place:g}": next(values) for place in at} for key, at in (("scale", weights), ("spacing", sizes), ("digit", digits))}
+        return {**named, "space": next(values, 0)}
 
     known = samples(reference, "TextStyles") + samples(reference, "TextSizes")
     # iOS rounds widths up to a pixel, which adds half of one on average.
     known = [(style, string, (wide - text.PIXEL / 2) / style.size) for style, string, wide, _ in known]
-    plain = [item for item in known if item[0].design == "default" and not item[0].italic]
-    sizes, weights = (sorted({item[0][i] for item in plain}) for i in (0, 1))
-    rows, wanted = [], []
-    for style, string, wide in plain:
-        advance, digits, count = plain_parts(string, style)
-        rows.append([*(count * (style.size == s) for s in sizes), *(advance * (style.weight == w) for w in weights), digits])
-        wanted.append(wide)
-    result = [round(float(v), 4) for v in solve(rows, wanted)]
-    data = {"scale": dict(zip(map(str, weights), result[len(sizes):-1])), "spacing": dict(zip(map(str, sizes), result)),
-            "digit": result[-1], "designs": {}, "monospaced": 0, "scripts": dict.fromkeys(NAMES, 0), "emoji": {"17": 0}}
+    chosen = {design: [item for item in known if ("italic" if item[0].italic else item[0].design) == design]
+              for design in ("default", "italic", "rounded", "serif", "monospaced")}
+    data = {"default": fit_font(chosen["default"], sorted({style.size for style, *_ in chosen["default"]}), DIGITS, True),
+            "serif": fit_font(chosen["serif"], SERIF_SIZES, SERIF_SIZES[:1], False),
+            "designs": {}, "monospaced": 0, "scripts": dict.fromkeys(NAMES, 0), "emoji": {"17": 0}}
     save(data)
-    for design in ("rounded", "serif", "italic"):
-        chosen = [item for item in known if (item[0].italic if design == "italic" else item[0].design == design)]
-        rows = [[text.width(string, style._replace(design="default", italic=False)) / style.size, len(string)] for style, string, _ in chosen]
-        data["designs"][design] = [round(float(v), 4) for v in solve(rows, [wide for *_, wide in chosen])]
-    chosen = [item for item in known if item[0].design == "monospaced"]
-    data["monospaced"] = round(sum(wide for *_, wide in chosen) / sum(len(string) for _, string, _ in chosen), 4)
+    # What the other designs change in the numbers of the default one.
+    default = text.fitted()["default"]
+    rows, wanted = [], []
+    for style, string, wide in chosen["rounded"]:
+        advance, count, numbers, spaces = plain_parts(string, style)
+        rows.append([advance * text.between(default["scale"], style.weight), count, numbers])
+        wanted.append(wide - count * text.between(default["spacing"], style.size) - spaces * default["space"])
+    data["designs"]["rounded"] = dict(zip(("scale", "spacing", "digit"), (round(value, 4) for value in solve(rows, wanted))))
+    rows = [[len(string)] for _, string, _ in chosen["italic"]]
+    wanted = [wide - text.width(string, style._replace(italic=False)) / style.size for style, string, wide in chosen["italic"]]
+    data["designs"]["italic"] = {"spacing": round(solve(rows, wanted)[0], 4)}
+    data["monospaced"] = round(sum(wide for *_, wide in chosen["monospaced"]) / sum(len(string) for _, string, _ in chosen["monospaced"]), 4)
 
     left, emoji = defaultdict(list), defaultdict(list)
     for style, string, wide, _ in samples(reference, "TextScripts"):

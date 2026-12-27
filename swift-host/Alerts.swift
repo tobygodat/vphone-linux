@@ -1,11 +1,3 @@
-public struct ButtonRole: Equatable, Sendable {
-    let name: String
-    public static let destructive = ButtonRole(name: "destructive")
-    public static let cancel = ButtonRole(name: "cancel")
-    public static let confirm = ButtonRole(name: "confirm")
-    public static let close = ButtonRole(name: "close")
-}
-
 extension Button {
     public init(role: ButtonRole?, action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         self.init(body: Button(action: action, label: label).body.map { nodes in

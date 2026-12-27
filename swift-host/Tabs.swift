@@ -37,7 +37,11 @@
         let outer = (tree.tabs, tree.tag)
         (tree.tabs, tree.tag) = (nil, nil)
         defer { (tree.tabs, tree.tag) = outer }
-        return tree.hiding(unless: { isSelected }, content)
+        return tree.hiding(unless: { isSelected }) {
+            guard !tree.hasBars else { return content() }
+            let start = tree.reports.end
+            return tree.docked(content(), since: start)
+        }
     }
 }
 
@@ -150,7 +154,7 @@ extension View {
     public func tabItem(@ViewBuilder _ label: () -> Group) -> some View {
         let (group, label) = (group, label())
         var result = Group { tree in
-            guard let tabs = tree.tabs else { return tree.render(beside: group) }
+            guard let tabs = tree.tabs as? TabState else { return tree.render(beside: group) }
             return tabs.add(tree.tag ?? group.tag, item: label, content: { tree.render(beside: group) }, in: tree)
         }
         result.tag = group.tag

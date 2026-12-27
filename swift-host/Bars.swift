@@ -1,26 +1,3 @@
-/// Where an item goes in the bars of a navigation screen.
-public struct ToolbarItemPlacement: Equatable, Sendable {
-    enum Slot: String { case leading, title, trailing, bottom, keyboard }
-    let slot: Slot
-    let name: String
-
-    public static let automatic = Self(slot: .trailing, name: "automatic")
-    public static let principal = Self(slot: .title, name: "principal")
-    public static let navigation = Self(slot: .leading, name: "navigation")
-    public static let topBarLeading = Self(slot: .leading, name: "topBarLeading")
-    public static let topBarTrailing = Self(slot: .trailing, name: "topBarTrailing")
-    public static let navigationBarLeading = topBarLeading
-    public static let navigationBarTrailing = topBarTrailing
-    public static let primaryAction = Self(slot: .trailing, name: "primaryAction")
-    public static let confirmationAction = Self(slot: .trailing, name: "confirmationAction")
-    public static let cancellationAction = Self(slot: .leading, name: "cancellationAction")
-    public static let destructiveAction = Self(slot: .trailing, name: "destructiveAction")
-    public static let bottomBar = Self(slot: .bottom, name: "bottomBar")
-    public static let status = Self(slot: .bottom, name: "status")
-    /// On show while a field has the focus.
-    public static let keyboard = Self(slot: .keyboard, name: "keyboard")
-}
-
 @MainActor public protocol ToolbarContent {
     associatedtype Body: ToolbarContent
     @ToolbarContentBuilder var body: Body { get }
@@ -82,61 +59,26 @@ public struct ToolbarItemGroup: ToolbarContent {
     public static func buildLimitedAvailability(_ part: some ToolbarContent) -> ToolbarItems { part.resolved }
 }
 
-/// Bars whose visibility an app can change.
-public struct ToolbarPlacement: Hashable, Sendable {
-    let name: String
-    public static let automatic = Self(name: "automatic")
-    public static let navigationBar = Self(name: "navigationBar")
-    public static let tabBar = Self(name: "tabBar")
-    public static let bottomBar = Self(name: "bottomBar")
-    static let backButton = Self(name: "backButton")
-}
-
-/// What a view put in the bars of its navigation screen.
-struct BarItem {
-    let placement: ToolbarItemPlacement
-    let nodes: [Node]
-}
-
-extension Node {
-    /// Whether this view or one inside it hides the bar.
-    func hides(_ bar: ToolbarPlacement) -> Bool {
-        hiddenBars.contains(bar) || (children ?? []).contains { $0.hides(bar) }
-    }
-
-    /// A bar's items. Those on one side share a background, except a confirming one, which has its own color.
-    static func bar(_ items: [BarItem], _ slots: [ToolbarItemPlacement.Slot]) -> [Node] {
-        var result: [Node] = []
-        for slot in slots {
-            // Items without a placement stand left of the other trailing ones.
-            let here = items.filter { $0.placement.slot == slot }
-            let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where !group.isEmpty {
-                var node = Node(kind: "row", children: group.flatMap(\.nodes))
-                node.slot = slot.rawValue
-                node.isProminent = isProminent
-                result.append(node)
-            }
-        }
-        return result
-    }
-}
-
 extension View {
     public func toolbar(@ToolbarContentBuilder content: () -> ToolbarItems) -> some View {
         let (items, group) = (content().items, group)
         return Group { tree in
             @MainActor func render(_ item: ToolbarItems.Item) -> [Node] { tree.render(item.content, id: item.path) }
             guard tree.hasBars else {
-                // No bar belongs to this screen, so its controls go above the content.
+                // Apple shows only the bottom items here. The others stay above the content, so that checks can use them.
                 var (leading, trailing): ([Node], [Node]) = ([], [])
-                for item in items {
+                for item in items where item.placement.slot != .bottom {
                     let nodes = item.isPlain ? render(ToolbarItems.Item(placement: item.placement, content: item.content.padding(8).group, path: item.path))
                         : render(item)
                     if item.placement.slot == .leading { leading += nodes } else { trailing += nodes }
                 }
+                let content = tree.render(beside: group)
+                for item in items where item.placement.slot == .bottom {
+                    tree.reports.bars.append(BarItem(placement: item.placement, nodes: render(item)))
+                }
+                guard items.contains(where: { $0.placement.slot != .bottom }) || items.isEmpty else { return content }
                 let row = Node(kind: "row", children: leading + [Node(kind: "spacer")] + trailing, gap: 8, rowAlignment: .center)
-                var column = Node(kind: "column", children: [row] + tree.render(beside: group), gap: 8, alignment: .leading)
+                var column = Node(kind: "column", children: [row] + content, gap: 8, alignment: .leading)
                 column.isToolbar = true
                 return [column]
             }

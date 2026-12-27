@@ -1,0 +1,792 @@
+"""Load edited function bodies into a running app, and compare its screens with a fresh build of the same source."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SWIFT = [ROOT / "vphone", "swift"]
+SHOP = '''import SwiftUI
+
+@main struct Shop: App {
+    var title: String { "Corner shop" }
+    var body: some Scene { WindowGroup { Counter(title: title) } }
+}
+
+func opening() -> Int { base() + 1 }
+private func base() -> Int { 2 }
+func size(_ tree: Tree) -> Int {
+    var total = 1
+    for child in tree.children { total += size(child) }
+    return total
+}
+
+extension View { func framed() -> some View { self.padding(2) } }
+
+struct Tree { var children: [Tree] = [] }
+
+struct Counter: View {
+    let title: String
+    @State private var count = opening()
+    @State private var note = ""
+    @State private var shown = 0
+    private func arrival() -> Int { 1 }
+    private var total: Int { count * 2 }
+    private var heading: some View { Text("Plain heading") }
+    private var explicit: some View { return Text("Explicit") }
+    private var place: String { "\\(#fileID)" }
+    private var item: Item { Item(name: "Tea") }
+    private var name: String { item.name + "s" }
+    private func label(_ value: Int) -> String { "Total \\(value)" }
+    private func label(_ value: String) -> String { "Note \\(value)" }
+    static func price<T: CustomStringConvertible>(_ value: T) -> String { "Price \\(value)" }
+
+    var body: some View {
+        VStack {
+            Text(title)
+            heading
+            explicit
+            Text(name)
+            Text(place)
+            Text(label(total))
+            Text(label(note))
+            Text(Self.price(4))
+            Text("Size \\(size(Tree(children: [Tree(), Tree(children: [Tree()])])))")
+            Button("Add") { count += 1 }
+            TextField("Note", text: $note)
+            if count >= 0 { Text("Shown \\(shown)").onAppear { shown += arrival() } }
+            Row(value: count) { Text("inner \\(count)") }
+            Details()
+        }.framed()
+    }
+}
+'''
+MODEL = '''import SwiftUI
+
+struct Item { var name: String }
+
+struct Row<Value: Equatable, Content: View>: View {
+    let value: Value
+    @State private var opened = false
+    private let content: Content
+    init(value: Value, @ViewBuilder content: () -> Content) { self.value = value; self.content = content() }
+    private var status: String { opened ? "open" : "closed" }
+    var body: some View {
+        content
+        Text("Row \\(value) \\(status)")
+        Button("Toggle row") { opened.toggle() }
+    }
+}
+
+class Animal { func sound() -> String { "noise" } }
+final class Dog: Animal { override func sound() -> String { "woof after " + super.sound() } }
+protocol Named { var name: String { get } }
+extension Named { func greeting() -> String { "Hello \\(name)" } }
+struct Person: Named { let name = "Ada" }
+
+struct Details: View {
+    var body: some View {
+        Text(Dog().sound())
+        Text(Person().greeting())
+    }
+}
+'''
+CHOICES = '''import SwiftUI
+
+@main struct Choices: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Item: Identifiable { let id: Int }
+
+struct Screen: View {
+    @State private var count = 0
+    private var limit: Int { 5 }
+    private var isShort: Bool { count < limit }
+    private var kind: Int { count + 10 }
+    private var items: [Item] { [Item(id: 1), Item(id: 2)] }
+    private var level: Int { count * 2 }
+    private var amount: Int { count + 3 }
+    private var caption: String { "Count \\(count)" }
+
+    @ViewBuilder private func extra(for value: Int) -> some View {
+        if value < 9 { Row(name: "extra") }
+    }
+
+    var body: some View {
+        let isWide = count < 20
+        Text(caption)
+        Button("Add") { count += 1 }
+        if isShort { Row(name: "short") } else { Row(name: "short") }
+        switch kind {
+        case 0..<20: Row(name: "kind")
+        default: Row(name: "kind")
+        }
+        ForEach(items) { item in Row(name: "item\\(item.id)") }
+        if isWide { Row(name: "wide") } else { Row(name: "wide") }
+        Panel(depth: level, title: caption)
+        extra(for: amount)
+    }
+}
+
+struct Panel: View {
+    let depth: Int
+    let title: String
+    var body: some View {
+        Text(title)
+        if depth < 9 { Row(name: "panel") } else { Row(name: "panel") }
+    }
+}
+
+struct Row: View {
+    let name: String
+    @State private var taps = 0
+    var body: some View { Button("\\(name) \\(taps)") { taps += 1 } }
+}
+'''
+REDRAWS = '''import SwiftUI
+
+@main struct Redraws: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Item: Equatable {
+    let id: Int
+    var name: String
+    static func == (a: Item, b: Item) -> Bool { a.id == b.id }
+}
+
+final class Model: ObservableObject { @Published var taps = 0 }
+
+struct Screen: View {
+    private var item: Item { Item(id: 1, name: "Tea") }
+    var body: some View {
+        Text("Title")
+        Fixed()
+        Named(item: item)
+        MADE
+    }
+}
+
+struct Fixed: View {
+    @State private var taps = 0
+    var body: some View {
+        Text("Fixed text")
+        Button("Fixed \\(taps)") { taps += 1 }
+    }
+}
+
+struct Named: View {
+    let item: Item
+    var body: some View { Text(item.name) }
+}
+
+struct Holder: View {
+    @ObservedObject var model: Model
+    var body: some View { Button("Model \\(model.taps)") { model.taps += 1 } }
+}
+'''
+SHARED = '''import SwiftUI
+
+@main struct Shared: App {
+    @StateObject private var cart = Cart()
+    var body: some Scene { WindowGroup { Screen().environmentObject(cart) } }
+}
+
+final class Cart: ObservableObject { @Published var items = 1 }
+@Observable final class Settings { var volume = 5 }
+
+private struct LevelKey: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues {
+    var level: Int { get { self[LevelKey.self] } set { self[LevelKey.self] = newValue } }
+}
+struct Total: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+}
+
+struct Screen: View {
+    @State private var settings = Settings()
+    @State private var count = 0
+    @State private var tasks = 0
+    @State private var changes = 0
+    @State private var total = 0
+    private var shownLevel: Int { count + 3 }
+
+    var body: some View {
+        Text("Runs \\(tasks) \\(changes) \\(total)")
+        Button("Add") { count += 1 }
+        Text("Watched").task { tasks += 1 }
+        Text("Keyed").task(id: count) { tasks += 10 }
+        Text("Changing").onChange(of: count) { changes += 1 }
+        VStack {
+            ReadsCart()
+            ReadsSettings()
+            ReadsLevel()
+            ReadsStorage()
+        }
+        .environment(\\.level, shownLevel)
+        .environment(settings)
+        .onPreferenceChange(Total.self) { total = $0 }
+        Counter().modifier(Framed())
+    }
+}
+
+struct ReadsCart: View {
+    @EnvironmentObject private var cart: Cart
+    var body: some View { Button("Cart \\(cart.items)") { cart.items += 1 } }
+}
+struct ReadsSettings: View {
+    @Environment(Settings.self) private var settings
+    var body: some View { Button("Volume \\(settings.volume)") { settings.volume += 1 } }
+}
+struct ReadsLevel: View {
+    @Environment(\\.level) private var level
+    var body: some View { Text("Level \\(level)").preference(key: Total.self, value: 7) }
+}
+struct ReadsStorage: View {
+    @AppStorage("saved") private var saved = 2
+    var body: some View { Button("Saved \\(saved)") { saved += 1 } }
+}
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+struct Framed: ViewModifier {
+    @State private var marks = 0
+    func body(content: Content) -> some View {
+        Text("Frame")
+        content
+        Button("Mark \\(marks)") { marks += 1 }
+    }
+}
+'''
+SHARED_STEPS = [["tap", name] for name in ["Add", "Cart 1", "Volume 5", "Saved 2", "Counter 0", "Mark 0"]]
+# Each edit must show in the running app, with all values kept and no action run again.
+SHARED_PATCHED = {
+    "environment object": ('"Cart \\(', '"Basket \\('),
+    "observable from the environment": ('"Volume \\(', '"Loudness \\('),
+    "environment value": ('"Level \\(', '"Depth \\('),
+    "app storage": ('"Saved \\(', '"Stored \\('),
+    "value passed down": ("count + 3", "count + 30"),
+    "text beside actions": ('"Runs \\(', '"Ran \\('),
+    "action for the next change": ("changes += 1", "changes += 100"),
+    "view modifier": ('Text("Frame")', 'Text("Edge").bold()'),
+}
+SHARED_REBUILT = {
+    "task": ("tasks += 1 }", "tasks += 2 }", "changes an action such as onAppear"),
+    "task ID": ("task(id: count)", "task(id: count + 1)", "changes an action such as onAppear"),
+    "watched value": ("onChange(of: count)", "onChange(of: count + 1)", "would run an action again"),
+    "preference": ("value: 7", "value: 8", "would run an action again"),
+    "preference action": ("total = $0", "total = $0 + 1", "changes an action such as onAppear"),
+    "content of a view modifier": ("        content\n", "        if marks < 9 { content }\n", "moves a child view that may have its own state"),
+    "view modifier removed": (".modifier(Framed())", "", "moves a child view that may have its own state"),
+    "new identity": ("Counter().modifier", "Counter().id(count).modifier", "moves a child view that may have its own state"),
+    "new environment around state": ("Counter().modifier", "Counter().environment(\\.level, 1).modifier", "moves a child view that may have its own state"),
+    "new model passed down": (".environment(settings)", ".environment(Settings())", "got a new model object"),
+}
+# Each edit changes which child views exist without touching the condition. A patch would reset what the user tapped.
+DECIDERS = {
+    "condition": ("Bool { count < limit }", "Bool { count > limit }", "Screen.isShort"),
+    "condition through another helper": ("Int { 5 }", "Int { 0 }", "Screen.limit"),
+    "switch": ("Int { count + 10 }", "Int { count + 30 }", "Screen.kind"),
+    "rows": ("[Item(id: 1), Item(id: 2)]", "[Item(id: 3), Item(id: 4)]", "Screen.items"),
+    "local constant": ("let isWide = count < 20", "let isWide = count > 20", "Screen.body"),
+    "value given to a child view": ("Int { count * 2 }", "Int { count + 20 }", "Screen.level"),
+    "argument of a child view": ("depth: level", "depth: level + 20", "Screen.body"),
+    "value given to a function": ("Int { count + 3 }", "Int { count + 30 }", "Screen.amount"),
+}
+PRESENTED = '''import SwiftUI
+
+@main struct Presented: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var shown = false
+    @State private var other = false
+    @State private var asks = false
+    @State private var count = 0
+    private var heading: String { "Sheet" }
+    private var question: String { "Sure?" }
+    private var isAllowed: Bool { count >= 0 }
+
+    var body: some View {
+        Text("Behind \\(count)")
+        Button("Open") { shown = true }
+            .sheet(isPresented: $shown, onDismiss: { count += 1 }) {
+                Text(heading)
+                if isAllowed { Counter() }
+                Button("Ask") { asks = true }
+                    .alert(question, isPresented: $asks) {
+                        Button("Yes") { count += 10 }
+                        Button("No", role: .cancel) {}
+                    }
+            }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+# Edits while the sheet is open, and the steps to try afterwards.
+PRESENTED_PATCHED = {
+    "text on the sheet": ('"Sheet"', '"Page"'),
+    "text behind the sheet": ('"Behind ', '"Below '),
+    "alert title": ('"Sure?"', '"Certain?"'),
+    "alert action": ("count += 10", "count += 100"),
+    "child view": ('"Counter ', '"Clicks '),
+}
+# Without a rebuild, the counter on the sheet would start again or the sheet would be another one.
+PRESENTED_REBUILT = {
+    "child on the sheet moves": ("Text(heading)\n", "", "moves a child view that may have its own state"),
+    "condition on the sheet": ("Bool { count >= 0 }", "Bool { count > 0 }", "decides which child views exist"),
+    "other kind of screen": (".sheet(", ".fullScreenCover(", "moves a child view that may have its own state"),
+    "action after the sheet": ("count += 1 }", "count += 2 }", "moves a child view that may have its own state"),
+    "other binding": ("$shown", "$other", "moves a child view that may have its own state"),
+    "sheet on another view": ("            .sheet(", "            .padding().id(1).sheet(", "moves a child view that may have its own state"),
+}
+BARRED = '''import SwiftUI
+
+@main struct Barred: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var tab = "home"
+    @State private var count = 0
+    private var heading: String { "Bars" }
+    private var isAllowed: Bool { count >= 0 }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                VStack {
+                    Text("Sum \\(count)")
+                    if isAllowed { Counter() }
+                }
+                .navigationTitle(heading)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Add") { count += 1 } }
+                    ToolbarItem(placement: .bottomBar) { Text("Below") }
+                }
+            }
+            .tabItem { Text("Home") }.tag("home")
+            Counter().tabItem { Text("Other") }.tag("other")
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+# Each edit loads into the running app or rebuilds it. Both must show what a fresh build shows.
+BARRED_EDITS = {
+    "title": ('"Bars"', '"Rods"', "patched"),
+    "child view": ('"Counter ', '"Clicks ', "patched"),
+    "action of an item": ("count += 1 }", "count += 5 }", None),
+    "text of an item": ('"Below"', '"Under"', None),
+    "name of a tab": ('"Home"', '"House"', None),
+    "tag of a tab": ('.tag("other")', '.tag("another")', None),
+    "placement": (".topBarTrailing", ".topBarLeading", None),
+    "item goes away": ('                    ToolbarItem(placement: .bottomBar) { Text("Below") }\n', "", None),
+    "tab goes away": ('            Counter().tabItem { Text("Other") }.tag("other")\n', "", "restarted"),
+    "other tab content": ('Counter().tabItem', 'Text("New").tabItem', "restarted"),
+    "condition of a child": ("Bool { count >= 0 }", "Bool { count > 0 }", "restarted"),
+}
+KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
+        ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).fixedSize()"
+        ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
+        ".layoutPriority(1).accessibilityElement().border(Color.red, width: 2).opacity(0.9).shadow(radius: 2).offset(x: 1)"
+        ".scaleEffect(0.9).rotationEffect(.degrees(3)).clipShape(Circle()).clipped().zIndex(1).blur(radius: 1).position(x: 9)")
+ROW = '            Row(value: count) { Text("inner \\(count)") }'
+BEFORE = [["tap", "Add"], ["enter", "Note", "kept"], ["tap", "Toggle row"]]
+AFTER = [["tap", "Add"], ["tap", "Toggle row"], ["enter", "Note", "later"]]
+
+# Each edit must be patched. Every later screen must equal the screen of a fresh build.
+PATCHED = {
+    "text and layout": [("Shop.swift", 'Text(name)', 'HStack { Text(name).bold(); Text("new") }')],
+    "view added below children with state": [("Shop.swift", "            Details()\n", "            Details()\n            Text(name)\n")],
+    "views removed from a leaf view": [("Model.swift", "        Text(Dog().sound())\n", "")],
+    "private property": [("Shop.swift", "count * 2", "count * 10")],
+    "opaque type changes": [("Shop.swift", 'Text("Plain heading")', 'VStack { Text("Big"); Text("heading") }.padding()')],
+    "same name elsewhere": [("Shop.swift", 'item.name + "s"', 'item.name + "!"')],
+    "generic static function": [("Shop.swift", '"Price \\(value)"', '"Cost \\(value)"')],
+    "generic view": [("Model.swift", '"Row \\(value) \\(status)"', '"\\(status) row \\(value)"')],
+    "private member of a generic view": [("Model.swift", '"open"', '"wide open"')],
+    "class method and super": [("Model.swift", '"noise"', '"sound"'), ("Model.swift", '"woof after "', '"bark after "')],
+    "protocol extension": [("Model.swift", '"Hello \\(name)"', '"Hi \\(name)"')],
+    "two files": [("Shop.swift", "count * 2", "count * 3"), ("Model.swift", '"Hello \\(name)"', '"Hey \\(name)"')],
+    "modifiers, a ZStack and a ScrollView around a child with state": [("Shop.swift", ROW, "ScrollView { ZStack { " + ROW.strip() + KEPT + " } }")],
+    "button action": [("Shop.swift", "count += 1", "count += 5")],
+}
+
+# A patch of these would show a wrong screen, crash, or miss the edit. Each must rebuild and say why.
+REBUILT = {
+    "stored property": ("    @State private var note", "    @State private var extra = 1\n    @State private var note",
+                        "changed outside a function"),
+    "initial value": ('note = ""', 'note = "x"', "changed outside a function"),
+    "changed type": ("private var heading: some View", "private var heading: Text", "changed outside a function"),
+    "signature": ("private func label(_ value: Int)", "private func label(_ value: Int, _ more: Int = 0)",
+                  "changed outside a function"),
+    "new function": ("struct Tree {", "func extra() {}\nstruct Tree {", "changed outside a function"),
+    "import": ("import SwiftUI\n", "import SwiftUI\nimport Foundation\n", "changed outside a function"),
+    "calls itself": ("var total = 1", "var total = 10", "Shop.swift: size(_:) may call itself"),
+    "explicit return": ('return Text("Explicit")', 'return Text("Explicit").bold()', "explicit return"),
+    "macro": ('"\\(#fileID)"', '"in \\(#fileID)"', "Shop.swift: Counter.place uses #fileID"),
+    "overload": ('"Total \\(value)"', '"Sum \\(value)"', "has overloads"),
+    "first state": ("base() + 1", "base() + 5", "opening() may have been used to create the app's first state"),
+    "first state, indirectly": ("Int { 2 }", "Int { 7 }", "base() may have been used"),
+    "action that ran": ("shown += arrival()", "shown += 2", "changes an action such as onAppear"),
+    "condition of a child with an action": ("if count >= 0", "if count > 0", "moves a child view that may have its own state"),
+    "child gets onDisappear": ("            Text(name)\n", "            Text(name).onDisappear { count += 1 }\n",
+                               "moves a child view that may have its own state"),
+    "used by an action that ran": ("Int { 1 }", "Int { 3 }", "arrival() may have been used"),
+    "app": ('"Corner shop"', '"Night shop"', "Shop.title runs only when the app starts"),
+    # Without a rebuild, the row would quietly go back to "closed".
+    "child with state moves": ("            Text(name)\n", "", "moves a child view that may have its own state"),
+    "child with state in a condition": ("            Row(value: count) { Text(\"inner \\(count)\") }",
+                                        "            if count > 0 { Row(value: count) { Text(\"inner \\(count)\") } }",
+                                        "moves a child view that may have its own state"),
+    "child with state gets a background view": (ROW, ROW + ".background(Circle())", "moves a child view that may have its own state"),
+    "child with state gets a style behind it": (ROW, ROW + ".background(.tint)", "moves a child view that may have its own state"),
+    "child with state gets a styled border": (ROW, ROW + ".border(.tint)", "moves a child view that may have its own state"),
+    "child with state is disabled": (ROW, ROW + ".disabled(false)", "moves a child view that may have its own state"),
+    "child with state gets an overlay": (ROW, ROW + ".overlay { Circle() }", "moves a child view that may have its own state"),
+    "child with state ignores a safe area": (ROW, ROW + ".ignoresSafeArea(.container)", "moves a child view that may have its own state"),
+    "child with state gets a toolbar": (ROW, ROW + ".toolbar { Button(\"More\") {} }", "moves a child view that may have its own state"),
+    "child with state gets an optional color": (ROW, ROW + ".foregroundColor(.red)", "moves a child view that may have its own state"),
+    "modifier of the app": ("{ self.padding(2) }", "{ HStack { self.padding(2); Text(\"side\") } }",
+                            "framed() may move the state of a view it is used on"),
+    "local type": ('{ item.name + "s" }', '{ struct S { let t = "Milk" }; return S().t }', "declares a type inside"),
+    "needs a missing name": ("count * 2", "count * 2 + missing", None),
+}
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class HotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def setUp(self):
+        self.work = self.base / self._testMethodName
+        self.work.mkdir()
+
+    def write(self, edits=(), folder="app"):
+        app = self.work / folder
+        app.mkdir(exist_ok=True)
+        texts = {"Shop.swift": SHOP, "Model.swift": MODEL}
+        for file, old, new in edits:
+            self.assertEqual(texts[file].count(old), 1, old)
+            texts[file] = texts[file].replace(old, new)
+        for file, text in texts.items():
+            (app / file).write_text(text)
+        return sorted(app.glob("*.swift"))
+
+    def start(self, sources, *options):
+        process = subprocess.Popen([*SWIFT, "explore", "--live", *options, *sources], env=self.env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def finish():
+            process.kill()
+            process.communicate()
+
+        self.addCleanup(finish)
+        return process, json.loads(process.stdout.readline())
+
+    def send(self, process, *step):
+        process.stdin.write(json.dumps(step) + "\n")
+        process.stdin.flush()
+        return json.loads(process.stdout.readline())
+
+    def finish(self, process, status=0):
+        output, errors = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, status, output + errors)
+        return [json.loads(line) for line in output.splitlines()]
+
+    def fresh(self, edits, steps):
+        process, first = self.start(self.write(edits, "fresh"))
+        screens = [first["items"], *(self.send(process, *step)["items"] for step in steps)]
+        self.finish(process)
+        return screens
+
+    def test_patched_screens_match_a_fresh_build(self):
+        process, _ = self.start(self.write(), "--hot")
+        for name, edits in PATCHED.items():
+            with self.subTest(name):
+                self.write(edits)
+                reply = self.send(process, "reload")
+                self.assertEqual((reply["reload"], reply["step"]), ("patched", 0), reply)
+                self.assertEqual(reply["items"], self.fresh(edits, [])[0])
+        # The last of twelve patches over each other, then real use.
+        screens = [self.send(process, *step)["items"] for step in BEFORE + AFTER]
+        self.assertEqual(screens, self.fresh(edits, BEFORE + AFTER)[1:])
+        self.write()
+        self.send(process, "reload")
+        self.finish(process)
+
+    def test_state_survives_patches(self):
+        process, _ = self.start(self.write(), "--hot")
+        for step in BEFORE:
+            self.send(process, *step)
+        edits = PATCHED["modifiers, a ZStack and a ScrollView around a child with state"] + PATCHED["two files"] + PATCHED["opaque type changes"] + PATCHED["private member of a generic view"]
+        for i in range(1, len(edits) + 1):
+            self.write(edits[:i])
+            reply = self.send(process, "reload")
+            self.assertEqual((reply["reload"], reply["step"]), ("patched", len(BEFORE)), reply)
+        expected = self.fresh(edits, BEFORE + AFTER)
+        self.assertEqual(reply["items"], expected[len(BEFORE)])
+        self.assertIn("Row 4 wide open", [item["title"] for item in reply["items"]])
+        screens = [self.send(process, *step)["items"] for step in AFTER]
+        self.assertEqual(screens, expected[len(BEFORE) + 1:])
+        self.finish(process)
+
+    def test_helpers_that_decide_which_children_exist_rebuild(self):
+        app = self.work / "Choices.swift"
+        app.write_text(CHOICES)
+        process, first = self.start([app], "--hot")
+        rows = [["tap", item["title"]] for item in first["items"] if item["title"].endswith(" 0") and item["kind"] == "button"]
+        self.finish(process)
+        steps = [["tap", "Add"], *rows]
+        for name, (old, new, member) in DECIDERS.items():
+            with self.subTest(name):
+                self.assertEqual(CHOICES.count(old), 1)
+                process, _ = self.start([app], "--hot")
+                for step in steps:
+                    self.send(process, *step)
+                app.write_text(CHOICES.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
+                self.assertIn(f"Choices.swift: {member} decides which child views exist", reply["reason"])
+                self.finish(process)
+                app.write_text(CHOICES)
+        process, _ = self.start([app], "--hot")
+        for step in steps:
+            before = self.send(process, *step)
+        app.write_text(CHOICES.replace('"Count ', '"Total '))
+        reply = self.send(process, "reload")
+        self.assertEqual(reply["reload"], "patched", reply)
+        self.assertEqual([item["title"].replace("Total", "Count") for item in reply["items"]], [item["title"] for item in before["items"]])
+        self.finish(process)
+
+    def test_views_with_unchanged_inputs_show_the_new_code(self):
+        app = self.work / "Redraws.swift"
+        app.write_text(base := REDRAWS.replace("MADE", ""))
+        process, _ = self.start([app], "--hot")
+        self.send(process, "tap", "Fixed 0")
+        for old, new in [('"Fixed text"', '"New text"'), ('name: "Tea"', 'name: "Water"'), ('name: "Water"', 'name: "Milk"')]:
+            app.write_text(base := base.replace(old, new))
+            reply = self.send(process, "reload")
+            self.assertEqual(reply["reload"], "patched", reply)
+        titles = ["Title", "New text", "Fixed 1", "Milk"]
+        self.assertEqual([item["title"] for item in reply["items"]], titles)
+        self.assertEqual([item["title"] for item in self.send(process, "tap", "Fixed 1")["items"]],
+                         ["Title", "New text", "Fixed 2", "Milk"])
+        self.finish(process)
+
+    def test_a_patch_can_use_host_code_that_the_app_did_not_use(self):
+        app = self.work / "Redraws.swift"
+        app.write_text(base := REDRAWS.replace("MADE", ""))
+        process, _ = self.start([app], "--hot")
+        app.write_text(base.replace('Text("Fixed text")', """ScrollView {
+            Toggle("New toggle", isOn: .constant(true)).rotationEffect(.degrees(5))
+            Capsule().fill(AngularGradient(colors: [.red, .blue], center: .center))
+        }"""))
+        reply = self.send(process, "reload")
+        self.assertEqual(reply["reload"], "patched", reply)
+        self.assertEqual(reply["items"], self.fresh_screen(app))
+        self.assertIn("New toggle", [item["title"] for item in reply["items"]])
+        self.finish(process)
+
+    def fresh_screen(self, app):
+        process, first = self.start([app])
+        self.finish(process)
+        return first["items"]
+
+    def test_a_model_made_by_a_parent_is_not_lost_silently(self):
+        app = self.work / "Redraws.swift"
+        app.write_text(base := REDRAWS.replace("MADE", "Holder(model: Model())"))
+        process, _ = self.start([app], "--hot")
+        reply = self.send(process, "tap", "Model 0")
+        self.assertIn("Model 1", [item["title"] for item in reply["items"]])
+        app.write_text(base.replace('"Title"', '"New title"'))
+        reply = self.send(process, "reload")
+        self.assertEqual(reply["reload"], "restarted", reply)
+        self.assertIn("Holder got a new model object", reply["reason"])
+        self.finish(process)
+
+    def test_patches_reach_shared_values_and_run_no_action_again(self):
+        app = self.work / "Shared.swift"
+        app.write_text(text := SHARED)
+        process, first = self.start([app], "--hot")
+        self.assertIn("Runs 11 0 7", [item["title"] for item in first["items"]])
+        for step in SHARED_STEPS:
+            before = self.send(process, *step)
+        self.assertIn("Runs 21 1 7", [item["title"] for item in before["items"]])
+        for name, (old, new) in SHARED_PATCHED.items():
+            with self.subTest(name):
+                self.assertEqual(text.count(old), 1)
+                app.write_text(text := text.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "patched", reply)
+        titles = [item["title"] for item in reply["items"]]
+        self.assertEqual([title for title in titles if title.startswith(("Ran", "Basket", "Loud", "Depth", "Stored", "Counter", "Mark", "Edge"))],
+                         ["Ran 21 1 7", "Basket 2", "Loudness 6", "Depth 31", "Stored 3", "Edge", "Counter 1", "Mark 1"])
+        reply = self.send(process, "tap", "Add")
+        self.assertIn("Ran 31 101 7", [item["title"] for item in reply["items"]])
+        self.finish(process)
+
+    def test_edits_of_shared_values_that_a_patch_would_get_wrong_rebuild(self):
+        app = self.work / "Shared.swift"
+        for name, (old, new, reason) in SHARED_REBUILT.items():
+            with self.subTest(name):
+                self.assertEqual(SHARED.count(old), 1)
+                app.write_text(SHARED)
+                process, _ = self.start([app], "--hot")
+                for step in SHARED_STEPS:
+                    self.send(process, *step)
+                app.write_text(SHARED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
+                self.assertIn(reason, reply["reason"])
+                self.assertEqual(reply["items"], self.fresh_screen(app))
+                self.finish(process)
+
+    def test_edits_while_a_sheet_or_an_alert_is_open(self):
+        app, other = self.work / "Presented.swift", self.work / "fresh" / "Presented.swift"
+        other.parent.mkdir()
+        opened = [["tap", "Open"], ["tap", "Counter 0"]]
+        for name, (old, new) in PRESENTED_PATCHED.items():
+            for steps in (opened, [*opened, ["tap", "Ask"]]):
+                with self.subTest(name, steps=len(steps)):
+                    self.assertEqual(PRESENTED.count(old), 1)
+                    app.write_text(PRESENTED)
+                    process, _ = self.start([app], "--hot")
+                    for step in steps:
+                        self.send(process, *step)
+                    app.write_text(text := PRESENTED.replace(old, new))
+                    reply = self.send(process, "reload")
+                    self.assertEqual((reply["reload"], reply["step"]), ("patched", len(steps)), reply)
+                    after = [*([] if len(steps) == 2 else [["tap", "Yes"]]), ["tap", "vphone.dismiss"], ["tap", "Open"]]
+                    screens = [reply["items"], *(self.send(process, *step)["items"] for step in after)]
+                    self.finish(process)
+                    other.write_text(text)
+                    process, _ = self.start([other])
+                    title = "Clicks 0" if name == "child view" else "Counter 0"
+                    fresh = [self.send(process, *(["tap", title] if step == opened[1] else step))["items"] for step in [*steps, *after]]
+                    self.finish(process)
+                    self.assertEqual(screens, fresh[len(steps) - 1:])
+        for name, (old, new, reason) in PRESENTED_REBUILT.items():
+            with self.subTest(name):
+                self.assertEqual(PRESENTED.count(old), 1)
+                app.write_text(PRESENTED)
+                process, _ = self.start([app], "--hot")
+                for step in opened:
+                    self.send(process, *step)
+                app.write_text(PRESENTED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
+                self.assertIn(reason, reply["reason"])
+                self.assertEqual(reply["items"], self.fresh_screen(app))
+                self.finish(process)
+
+    def test_edits_of_tabs_and_tool_bars(self):
+        app, other = self.work / "Barred.swift", self.work / "fresh" / "Barred.swift"
+        other.parent.mkdir()
+        before = [["tap", "Other"], ["tap", "Counter 0"], ["tap", "Home"], ["tap", "Counter 0"]]
+        for name, (old, new, expected) in BARRED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(BARRED.count(old), 1)
+                app.write_text(BARRED)
+                process, _ = self.start([app], "--hot")
+                for step in before:
+                    self.send(process, *step)
+                app.write_text(text := BARRED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertIn(reply["reload"], ("patched", "restarted") if expected is None else (expected,), reply)
+                other.write_text(text)
+                if reply["reload"] == "restarted":
+                    self.finish(process)
+                    self.assertEqual(reply["items"], self.fresh_screen(other))
+                    continue
+                home = "House" if name == "name of a tab" else "Home"
+                after = [["tap", "Add"], ["tap", "Other"], ["tap", home]]
+                screens = [reply["items"], *(self.send(process, *step)["items"] for step in after)]
+                self.finish(process)
+                process, _ = self.start([other])
+                title = "Clicks" if name == "child view" else "Counter"
+                fresh = [self.send(process, step[0], step[1].replace("Counter", title).replace("Home", home))["items"] for step in [*before, *after]]
+                self.finish(process)
+                self.assertEqual(screens, fresh[len(before) - 1:])
+
+    def test_unsafe_edits_rebuild_with_a_reason(self):
+        for name, (old, new, reason) in REBUILT.items():
+            with self.subTest(name):
+                process, _ = self.start(self.write(), "--hot")
+                self.send(process, "tap", "Add")
+                self.write([("Shop.swift", old, new)])
+                reply = self.send(process, "reload")
+                if reason is None:
+                    self.assertEqual((reply["ok"], reply["reload"], reply["step"]), (False, "failed", 1))
+                    self.assertIn("Shop.swift", reply["error"])
+                    self.assertNotIn("vphone-swift-hot", reply["error"])
+                    self.assertEqual(self.send(process, "tap", "Add")["reload"], "needed")
+                    self.write()
+                    self.assertEqual(self.send(process, "reload")["reload"], "unchanged")
+                    self.assertEqual(self.send(process, "tap", "Add")["step"], 2)
+                    self.write(PATCHED["private property"])
+                    self.assertEqual(self.send(process, "reload")["reload"], "patched")
+                else:
+                    self.assertEqual((reply["ok"], reply["reload"], reply["step"]), (True, "restarted", 0), reply)
+                    self.assertIn(reason, reply["reason"])
+                    self.assertEqual(reply["items"], self.fresh([("Shop.swift", old, new)], [])[0])
+                self.finish(process)
+
+    def test_checks_of_a_patched_recording_use_a_fresh_build(self):
+        record = self.work / "checks.json"
+        process, _ = self.start(self.write(), "--hot", "--record", record, "--verify", self.work / "passed")
+        self.send(process, "tap", "Add")
+        self.write(PATCHED["private property"])
+        self.assertEqual(self.send(process, "reload")["reload"], "patched")
+        self.assertTrue(self.send(process, "expect", "Total 40")["ok"])
+        self.assertTrue(self.finish(process)[-1]["ok"])
+        self.assertEqual(json.loads(record.read_text()), {"Recording": [["tap", "Add"], ["expect", "Total 40"]]})
+
+        # The old action already added 1. A fresh build of the saved source adds 5, so its check must fail.
+        process, _ = self.start(self.write(), "--hot", "--record", self.work / "old.json", "--verify", self.work / "failed")
+        self.send(process, "tap", "Add")
+        self.write(PATCHED["button action"])
+        self.assertEqual(self.send(process, "reload")["reload"], "patched")
+        self.assertTrue(self.send(process, "expect", "Total 8")["ok"])
+        reply = self.finish(process, 1)[-1]
+        self.assertFalse(reply["ok"])
+        self.assertIn("Total 16", reply["error"])
+
+    def test_apps_without_the_option_are_built_as_before(self):
+        process, _ = self.start(self.write())
+        self.finish(process)
+        cache = Path(self.env["XDG_CACHE_HOME"]) / "vphone-swift-host"
+        plain = [app for app in cache.glob("*/app") if not (app.parent / "hot.json").exists()]
+        self.assertTrue(plain)
+        for app in plain:
+            self.assertFalse((app.parent / "app.swiftmodule").exists())
+            self.assertFalse(b'["reload",' in app.read_bytes())
+        # A normal app holds only the host files that it uses. This one draws no gradient.
+        self.assertFalse(all(b"AngularGradient" in app.read_bytes() for app in plain))
+
+    def test_nothing_is_left_behind(self):
+        process, _ = self.start(self.write(), "--hot")
+        children = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
+        self.assertGreaterEqual(len(children), 3)
+        self.finish(process)
+        for child in children:
+            self.assertFalse(Path("/proc", child).exists())
+        self.assertFalse(list(Path(self.env["XDG_CACHE_HOME"], "vphone-swift-hot/sources").iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

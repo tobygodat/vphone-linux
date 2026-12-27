@@ -121,7 +121,7 @@ struct Barred: View {
     @EnvironmentObject private var store: Store
     @Environment(\\.level) private var level
     var body: some View {
-        Text("bars").toolbar { ToolbarItem(placement: .topBarLeading) { Button("bar \\(store.number) \\(level)") { store.number += 1 } } }
+        Text("bars").toolbar { ToolbarItem(placement: .topBarLeading) { Button("bar \\(store.number) \\(level)") { store.number += 1 } }; ToolbarItem(placement: .bottomBar) { Text("below \\(store.number % 5)") } }
     }
 }
 struct Choices: View { @EnvironmentObject private var store: Store; var body: some View { Text("choice \\(store.number % 4)").tag(0); Text("other").tag(1) } }

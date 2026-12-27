@@ -101,6 +101,17 @@ class Presentation(unittest.TestCase):
               ["absent", "Add"], ["tap", "Back to 2"], ["expect", "Item 2 count 1"]])
         self.assertEqual(log, ["appear 1", "onDismiss", "disappear 1", "appear 2"])
 
+    def test_a_screen_that_had_to_wait_comes_when_the_other_is_gone(self):
+        # Nothing that Waits reads changes, so it has to hear of the free place.
+        self.exercise("""
+            struct First: View {
+                @State private var shown = true
+                var body: some View { Text("first").sheet(isPresented: $shown) { Button("Close first") { shown = false } } }
+            }
+            struct Waits: View { var body: some View { Text("waits").sheet(isPresented: .constant(true)) { Text("Second") } } }
+            struct Root: View { var body: some View { VStack { First(); Waits() } } }
+        """, [["absent", "Second"], ["tap", "Close first"], ["expect", "Second"]])
+
     def test_alert(self):
         log, trees = self.exercise("""
             struct Root: View {

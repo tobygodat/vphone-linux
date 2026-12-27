@@ -9,6 +9,7 @@ STRINGS = HERE.parent / "support/Strings.swift"
 COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
+    "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
@@ -326,6 +327,151 @@ import Foundation
     /// The order in which nodes were made.
     package let serial: Int = { lastSerial += 1; return lastSerial }()
     private static var lastSerial = 0
+"""),
+    # A covered navigation screen disappears. Apple tells the path's observers first, then the new screen, and the old one after the slide.
+    ("Sources/SwiftUIWebCore/Runtime/LifecycleNodes.swift", """\
+        if let appear = context.view.modifier.appear {
+            runtime.scheduler.enqueue { appear.run() }
+        }
+    }
+""",
+     """\
+        if let appear = context.view.modifier.appear {
+            runtime.scheduler.enqueueAppearance(of: self) { appear.run() }
+        }
+    }
+
+    package var covered = 0
+    package func screenDidChange(hidden: Bool) {
+        if let action = hidden ? view.modifier.disappear : view.modifier.appear {
+            runtime.scheduler.enqueueAppearance(of: self) { action.run() }
+        }
+    }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/LifecycleNodes.swift", """\
+        if let disappear = view.modifier.disappear {
+            runtime.scheduler.enqueue { disappear.run() }
+""",
+     """\
+        if covered == 0, let disappear = view.modifier.disappear {
+            runtime.scheduler.enqueueAppearance(of: self) { disappear.run() }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/LifecycleNodes.swift", """\
+TypedNode<ModifiedContent<Content, _AppearanceActionModifier>> {
+""",
+     """\
+TypedNode<ModifiedContent<Content, _AppearanceActionModifier>>, _VphoneAppearing {
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/LifecycleNodes.swift", """\
+TypedNode<ModifiedContent<Content, _TaskModifier>> {
+""",
+     """\
+TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/LifecycleNodes.swift", """\
+        runtime.scheduler.enqueue { [weak self] in
+            guard let self, self.task == nil else { return }
+            self.task = Task(priority: modifier.priority) { @MainActor in await modifier.action.run() }
+        }
+    }
+""",
+     """\
+        runtime.scheduler.enqueueAppearance(of: self) { [weak self] in
+            guard let self, self.task == nil, self.covered == 0, self.isMounted else { return }
+            self.task = Task(priority: modifier.priority) { @MainActor in await modifier.action.run() }
+        }
+    }
+
+    package var covered = 0
+    package func screenDidChange(hidden: Bool) {
+        task?.cancel()
+        task = nil
+        if !hidden { start() }
+    }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/Runtime.swift", """\
+    package func flush() {
+        guard hasPendingWork else { return }
+        flushCount += 1
+""",
+     """\
+    /// While a navigation stack changes screens, what their views do as they appear or disappear.
+    package var appearances: [(node: ViewNode, action: @MainActor () -> Void)]?
+
+    package func enqueueAppearance(of node: ViewNode, _ action: @escaping @MainActor () -> Void) {
+        if appearances == nil { enqueue(action) } else { appearances?.append((node, action)) }
+    }
+
+    package func flush() {
+        guard hasPendingWork else { return }
+        flushCount += 1
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+        let count = groups.count
+        let retired = body()
+        let after = groups.last ?? []
+""",
+     """\
+        let count = groups.count
+        let previous = entries, scheduler = runtime.scheduler, outer = scheduler.appearances
+        scheduler.appearances = []
+        var retired = body()
+        var covering: ViewNode?
+        let changed = previous.count != entries.count || zip(previous, entries).contains { $0 !== $1 }
+        if changed {
+            finishSlide()
+            for entry in retired where entry !== previous.last { entry.node?.unmount() }
+            retired = retired.filter { $0 === previous.last }
+            if entries.last !== previous.last {
+                if entries.last == nil || previous.contains(where: { $0 === entries.last }) { (entries.last?.node ?? root)?._vphoneCover(false) }
+                if retired.isEmpty { covering = previous.last?.node ?? root }
+            }
+        }
+        let collected = scheduler.appearances ?? []
+        scheduler.appearances = outer
+        let top = entries.last?.node
+        let first = collected.filter { item in top.map(item.node._vphoneIsInside) ?? false }
+        let rest = collected.filter { item in !(top.map(item.node._vphoneIsInside) ?? false) }
+        if !changed || popping {
+            for item in collected { scheduler.enqueueAppearance(of: item.node, item.action) }
+        } else if !collected.isEmpty {
+            scheduler.enqueue { for item in first + rest { scheduler.enqueue(item.action) } }
+        }
+        defer { if let covering { if slide == nil { covering._vphoneCover(true) } else { self.covering = covering } } }
+        let after = groups.last ?? []
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+    private func beginSlide(push: Bool,""",
+     """\
+    /// The screen that a push covers once its slide ends.
+    private var covering: ViewNode?
+    /// Whether the person or `dismiss` is going back, which Apple tells the screens before the path's observers.
+    private var popping = false
+
+    private func beginSlide(push: Bool,"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+        for entry in slide.leaving { entry.node?.unmount() }
+        runtime.requestRepaint()
+""",
+     """\
+        for entry in slide.leaving { entry.node?.unmount() }
+        covering?._vphoneCover(true)
+        covering = nil
+        runtime.requestRepaint()
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+            rootBack()
+            return true
+        }
+        switch top.kind {
+""",
+     """\
+            rootBack()
+            return true
+        }
+        popping = true
+        defer { popping = false }
+        switch top.kind {
 """),
     ("Sources/SwiftUIWebCore/API/ObservableObject.swift", "object.objectWillChange.subscribe { [weak node]",
      "_vphoneObserve(object) { [weak node]"),

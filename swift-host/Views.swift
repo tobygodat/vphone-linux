@@ -174,6 +174,8 @@ struct Node {
     var isTabs = false
     /// Whether the last child is a tool bar at the bottom.
     var isDocked = false
+    /// Whether that bar belongs to no navigation stack, which moves it up a little.
+    var isBare = false
     var isSelected = false
     /// Where a group of items goes in its bar.
     var slot: String?

@@ -8,7 +8,7 @@ typealias Comparison = (UnsafeRawPointer, UnsafeRawPointer) -> Bool
     func isSame(as other: Self) -> Bool
 }
 
-private protocol AnyOptional { static var wrapped: Any.Type { get } }
+protocol AnyOptional { static var wrapped: Any.Type { get } }
 extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } }
 
 /// Where a view stores its state, and how to tell that its parent passed it the same values as before.
@@ -74,7 +74,7 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     }
 
     /// The stored properties of a struct, or nil when the runtime can't list them all, as for an enum.
-    private static func members(of type: Any.Type, at offset: Int) -> [(offset: Int, type: Any.Type)]? {
+    static func members(of type: Any.Type, at offset: Int) -> [(offset: Int, type: Any.Type)]? {
         var members: [(Int, Any.Type)] = []
         let isComplete = _forEachField(of: type) { _, inner, type, _ in
             members.append((offset + inner, type))

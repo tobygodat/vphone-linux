@@ -587,19 +587,19 @@ class Bar(View):
 class Dock(View):
     """A bar at the bottom of the screen, over what is left for the content."""
 
-    def __init__(self, content, bar, tabs):
+    def __init__(self, content, bar, tabs, bare):
         super().__init__()
-        self.content, self.bar, self.tabs = content, bar, tabs
+        self.content, self.bar, self.tabs, self.bare = content, bar, tabs, bare
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
-        room = (49 if self.tabs else 52) if draw.bottom else 66
+        room = 48 if self.bare else (49 if self.tabs else 52) if draw.bottom else 66
         draw.bottom += room
         cw, ch = self.content.size(w, h - room)
         self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
         draw.bottom -= room
         bw, bh = self.bar.size(w - 32, None)
-        self.bar.place(x + (w - bw) / 2, y + h - room + (0 if self.tabs else 12), w - 32, None, draw)
+        self.bar.place(x + (w - bw) / 2, y + h - room + (0 if self.tabs else 2 if self.bare else 12), w - 32, None, draw)
 
 
 class Glass(View):
@@ -887,7 +887,7 @@ class Builder:
             *content, bar = nodes
             views = self.views(content, env, 1)
             content = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
-            return Dock(content, self.tab_bar(bar, env) if node.get("tabs") else self.bottom_bar(bar, env), node.get("tabs"))
+            return Dock(content, self.tab_bar(bar, env) if node.get("tabs") else self.bottom_bar(bar, env), node.get("tabs"), node.get("bare"))
         if "navigationBar" in node or node.get("toolbar"):
             bar, *content = nodes
             content = self.views(content, env, 1)
@@ -912,7 +912,7 @@ class Builder:
         middle = None
         if groups["title"]:
             shown = groups["title"][0]["children"]
-            views = self.views(shown, {**env, "font": "headline"}, 0)
+            views = self.views(shown, {**env, "fontWeight": 500}, 0)
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
             middle = Label(title[0], {**env, "font": "headline"}, self.draw, lines=1)
@@ -925,9 +925,10 @@ class Builder:
         return bars
 
     def glass(self, node, env):
-        """Bar items as recorded: 36 high, with 12 points before the first title and after the last one."""
+        """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
         env = {key: value for key, value in env.items() if key not in ("style", "row")}
         color = "white" if node.get("prominent") else "primary"
+        env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
         shown = [item for item in node["children"] if item["kind"] != "spacer"]
         items = []
         for index, item in enumerate(shown):
@@ -939,7 +940,7 @@ class Builder:
             else:
                 view = self.view(item, env, 0)
             if not is_symbol:
-                view = Padding(view, 0, 12 if index == 0 else 0, 0, 12 if index == len(shown) - 1 else 0)
+                view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
                 view = Control(view, item, {"disabled": own.get("disabled")})
@@ -1511,7 +1512,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "selected", "prominent"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "bare", "selected", "prominent"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},

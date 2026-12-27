@@ -135,6 +135,31 @@ class Bars(unittest.TestCase):
         self.assertAlmostEqual(sheet["Done"][0] + sheet["Done"][2], 382, delta=0.1)
         self.assertAlmostEqual(sheet["Body"][1], 475.83, delta=0.1)
 
+    def test_bottom_items_without_a_navigation_stack(self):
+        _, trees = self.exercise("""
+            struct Barred: View {
+                let name: String
+                var body: some View {
+                    Text("Body \\(name)").toolbar { ToolbarItem(placement: .bottomBar) { Button("Below \\(name)") {} } }
+                }
+            }
+            struct Root: View {
+                @State private var tabs = false
+                var body: some View {
+                    if tabs {
+                        TabView { Barred(name: "tab").tabItem { Text("One") }; Barred(name: "other").tabItem { Text("Two") } }
+                    } else {
+                        VStack { Button("Next") { tabs = true }; Barred(name: "plain") }
+                    }
+                }
+            }
+        """, [["expect", "Below plain"], ["tap", "Next"], ["absent", "Below other"], ["tap", "Two"], ["absent", "Below tab"]])
+        for step, name, y in ((0, "plain", 798), (2, "tab", 749), (4, "other", 749)):
+            x, top, width, height = self.places(trees[step])[f"Below {name}"]
+            self.assertAlmostEqual(top, y, delta=0.1)
+            self.assertAlmostEqual(x + width / 2, 201, delta=0.1)
+            self.assertEqual(height, 36)
+
     def test_hidden_bars_and_own_content(self):
         self.exercise("""
             struct Items: ToolbarContent {
