@@ -134,11 +134,11 @@ public struct Tab: View, Primitive {
     public init(value: some Hashable, @ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
         body = Tab.make(content, AnyHashable(value), label())
     }
-    @_disfavoredOverload public init(_ title: String, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
         self.init(content: content) { Label(title, systemImage: systemImage) }
     }
     @_disfavoredOverload public init(
-        _ title: String, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group
+        _ title: some StringProtocol, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group
     ) {
         self.init(value: value, content: content) { Label(title, systemImage: systemImage) }
     }
