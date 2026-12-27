@@ -24,6 +24,7 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     private let type: Any.Type
     private(set) var properties: [Property] = []
     private lazy var fields = makeFields()
+    private var isKnown = false
 
     private init(_ type: Any.Type) {
         self.type = type
@@ -37,15 +38,24 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         return inputs
     }
 
+    /// The first time that two values of a type have other bytes, they count as changed without a look at `==`.
+    /// Apple does the same.
+    static func isSame<T>(_ a: T, _ b: T) -> Bool { matches(a, b, isFirst: true) }
+
     /// Both values must be alive, so that equal addresses mean the same object.
-    static func isSame<T>(_ a: T, _ b: T) -> Bool {
+    static func matches<T>(_ a: T, _ b: T, isFirst: Bool = false) -> Bool {
         withUnsafeBytes(of: a) { a in
             withUnsafeBytes(of: b) { b in
                 guard a.count > 0, memcmp(a.baseAddress!, b.baseAddress!, a.count) != 0 else { return true }
+                if _isPOD(T.self) { return false }
+                if isFirst, !of(T.self).isKnown {
+                    of(T.self).isKnown = true
+                    return false
+                }
                 if T.self == String.self {
                     return a.assumingMemoryBound(to: String.self)[0] == b.assumingMemoryBound(to: String.self)[0]
                 }
-                return !_isPOD(T.self) && of(T.self).fields.allSatisfy {
+                return of(T.self).fields.allSatisfy {
                     $0.isSame(a.baseAddress! + $0.offset, b.baseAddress! + $0.offset)
                 }
             }
@@ -99,9 +109,11 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         let size = MemoryLayout<T>.size
         // Weak references look like optional classes here, but are stored differently.
         let isReference = type is AnyObject.Type || (type as? any AnyOptional.Type)?.wrapped is AnyObject.Type
-        if size == 0 || type is AnyObject.Type && type is any StateProperty.Type { return }
+        if size == 0 { return }
+        let isProperty = type is AnyObject.Type && type is any StateProperty.Type
+        if isProperty && !(type is any Comparing.Type) { return }
         let bytes: Comparison = { memcmp($0, $1, size) == 0 }
-        if isReference || _isPOD(type) {
+        if isReference && !isProperty || _isPOD(type) {
             fields.append((offset, bytes))
         } else if let type = type as? any Comparing.Type {
             fields.append((offset, compare(type, bytes)))

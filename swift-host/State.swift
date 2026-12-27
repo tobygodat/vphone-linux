@@ -12,23 +12,41 @@ extension StateProperty {
     func install() {}
 }
 
-@MainActor @propertyWrapper public final class State<Value>: StateProperty {
+@MainActor @propertyWrapper public final class State<Value>: StateProperty, Comparing {
     private final class Cell: Source {
         var value: Value
+        private var owner: Reader?
+        private var ownerReads = false
         init(_ value: Value) { self.value = value }
+
+        func belong(to record: Record) {
+            if owner?.record !== record { owner = record.watcher }
+        }
+
+        /// Reads through the view that declares the state count for that view, whoever makes them, until it goes away.
+        func readFromOwner() {
+            guard let record = Reading.record else { return }
+            if let owner { ownerReads = ownerReads || owner.record != nil }
+            if owner?.record !== record { read() }
+        }
 
         func set(_ new: Value) {
             guard !Inputs.isSame(value, new) else { return }
             value = new
+            if ownerReads, let owner, Reading.part == .result || Reading.record == nil || Reading.record !== owner.record {
+                Changes.shared.add(owner)
+            }
             changed()
         }
     }
 
     private enum Place { case none, root, view }
+    private let initial: Value
     private var cell: Cell
     private var place: Place
 
     public init(wrappedValue: Value) {
+        initial = wrappedValue
         cell = Cell(wrappedValue)
         place = Host.buildingRoot ? .root : .none
         if place == .none && !Host.buildingBody {
@@ -40,7 +58,11 @@ extension StateProperty {
         self.init(wrappedValue: initialValue)
     }
 
+    /// Another first value runs the body again, as on Apple, although the state keeps the value it has.
+    func isSame(as other: State) -> Bool { Inputs.matches(initial, other.initial) }
+
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
+        defer { cell.belong(to: Reading.record!) }
         if previous === cell { return cell }
         guard place != .view else {
             Host.unsupported = "Cannot reuse a child with @State. Construct a fresh view at each position."
@@ -67,7 +89,7 @@ extension StateProperty {
     public var wrappedValue: Value {
         get {
             let cell = storage
-            cell.read()
+            cell.readFromOwner()
             return cell.value
         }
         set { storage.set(newValue) }
@@ -162,7 +184,7 @@ extension StateProperty {
 
     func isSame(as other: Self) -> Bool {
         guard let source, source === other.source, path == other.path, let seen, let last = other.seen else { return false }
-        return Inputs.isSame(seen, last)
+        return Inputs.matches(seen, last)
     }
 
     public var wrappedValue: Value {

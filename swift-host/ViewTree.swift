@@ -134,7 +134,7 @@ struct Reports {
     }
 
     /// Lasts as long as the view, for sources that keep telling it about changes.
-    fileprivate var watcher: Reader {
+    var watcher: Reader {
         if let reader = readers.watch { return reader }
         let reader = Reader(self, .body)
         readers.watch = reader
