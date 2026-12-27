@@ -34,6 +34,16 @@ public struct EnvironmentValues {
             return true
         }
 
+        #if VPHONE_HOT
+        /// The same check as `Inputs.checkObjects`, for models that a view passes down.
+        @MainActor func checkObjects(of last: Storage) {
+            for (slot, value) in values {
+                guard let old = last.values[slot], Inputs.isAppClass(type(of: value)), Inputs.isAppClass(type(of: old)) else { continue }
+                if value as AnyObject !== old as AnyObject { Inputs.reportNewObject(type(of: value)) }
+            }
+        }
+        #endif
+
         @MainActor private static func matches<T>(_ value: T, _ other: Any) -> Bool {
             type(of: other) == T.self && Inputs.matches(value, other as! T)
         }
@@ -284,7 +294,13 @@ extension Group {
             Reading.track { change(&values) }
             // Equal values keep the storage of the last build, so that the views inside can be skipped.
             return tree.keep { (last: EnvironmentValues.Storage?) in
-                if let last, last.isSame(as: values.storage) { last } else { values.storage }
+                #if VPHONE_HOT
+                if let last, tree.isRedrawing {
+                    values.storage.checkObjects(of: last)
+                    return values.storage
+                }
+                #endif
+                return if let last, last.isSame(as: values.storage) { last } else { values.storage }
             } _: { storage in
                 tree.with(EnvironmentValues(storage)) { tree.render(self) }
             }
