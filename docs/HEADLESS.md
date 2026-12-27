@@ -16,6 +16,7 @@ From a plain Linux checkout with Bash, Python 3.10+ and local Docker access, run
 
 Open `000.svg` and `008.svg` in the printed screens directory to compare the shop with the receipt.
 If you have `swiftc` on `PATH`, omit `--docker` in any example to run natively without a download.
+If your app uses SwiftUI that this host can't compile, try `--engine web` instead of `--docker`. See [the second engine](../swift-host/README.md#run-apps-the-default-host-cant-compile).
 To move the demo and CLI without a checkout, use `tools/package-runner.sh --linux-only /tmp/runner.tar.gz`.
 That archive excludes the browser recorder and TrailKit.
 

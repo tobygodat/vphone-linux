@@ -1,0 +1,270 @@
+import Foundation
+import SwiftUI
+import SwiftUIWebCore
+import WebGraphics
+import WebGraphicsCairo
+
+private struct Leaf {
+    enum Source { case semantics, segment, paint }
+
+    var kind: String
+    var title: String
+    var value: String?
+    var identifier: String?
+    var disabled = false
+    var frame = CGRect.zero
+    var source = Source.semantics
+    var tap: (() -> Void)?
+    var enter: ((String) -> Bool)?
+
+    var isControl: Bool { kind != "text" }
+    var visible: String { kind == "field" && value?.isEmpty == false ? value! : title }
+
+    var json: [String: Any] {
+        var fields: [String: Any] = ["kind": kind, "title": title]
+        if let value { fields["value"] = value }
+        if let identifier { fields["identifier"] = identifier }
+        if isControl { fields["disabled"] = disabled }
+        fields["rect"] = [frame.minX, frame.minY, frame.width, frame.height].map {
+            $0.isFinite ? (Double($0) * 100).rounded() / 100 : -1
+        }
+        return fields
+    }
+}
+
+private struct Outcome {
+    var failure: String?
+    var lenient: String?
+}
+
+@MainActor private final class Screen {
+    let runtime: Runtime
+    let size = CGSize(width: 390, height: 844)
+    var clock = 0.0
+    var leaves: [Leaf] = []
+
+    init(_ runtime: Runtime) {
+        self.runtime = runtime
+        runtime.hostPlatformProfile = .iOS
+        settle()
+    }
+
+    func settle() {
+        for _ in 0..<200 {
+            _ = RunLoop.main.run(mode: .default, before: Date())
+            let animating = runtime.advanceFrame(elapsed: 0.05)
+            runtime.layout(in: size)
+            if !animating && !runtime.needsFrame { break }
+        }
+        leaves = read()
+    }
+
+    func press(_ frame: CGRect) {
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        clock += 1
+        runtime.pointerDown(at: point, type: .touch, time: clock)
+        runtime.pointerUp(at: point, time: clock + 0.05)
+    }
+
+    private func painted() -> [Leaf] {
+        var transform = CGAffineTransform.identity
+        var saved: [CGAffineTransform] = []
+        var result: [Leaf] = []
+        for command in runtime.render(scale: 2).commands {
+            switch command {
+            case .save: saved.append(transform)
+            case .restore: transform = saved.popLast() ?? .identity
+            case .concat(let next): transform = next.concatenating(transform)
+            case .drawText(let text, _, let origin, _):
+                let frame = CGRect(origin: origin.applying(transform), size: .zero)
+                result.append(Leaf(kind: "text", title: text, frame: frame, source: .paint))
+            default: break
+            }
+        }
+        return result
+    }
+
+    private func read() -> [Leaf] {
+        let semantics = runtime.semanticsTree()
+        let painted = painted()
+        let known = semantics.map { $0.label + "\n" + ($0.textInput?.text ?? "") + "\n" + ($0.value ?? "") }
+        let segmented = semantics.filter { $0.role == .segmented }.map(\.frame)
+        var result = painted.filter { text in
+            !known.contains { $0.contains(text.title) } && !segmented.contains { $0.contains(text.frame.origin) }
+        }
+        for node in semantics { result += read(node, among: semantics, painted: painted) }
+        return result
+    }
+
+    private func read(_ node: SemanticsNode, among nodes: [SemanticsNode], painted: [Leaf]) -> [Leaf] {
+        let id = node.identifier, runtime = runtime
+        let activate = { runtime.activate(semanticsIdentifier: id) }
+        var leaf = Leaf(
+            kind: "text", title: node.label, value: node.value, identifier: node.accessibilityIdentifier,
+            disabled: !node.isEnabled, frame: node.frame
+        )
+        switch node.role {
+        case .button, .link:
+            leaf.kind = "button"
+            leaf.tap = activate
+        case .popUpButton:
+            // The engine opens these only where the pointer lands, at the trailing edge of a form row.
+            leaf.kind = "button"
+            leaf.tap = { [self] in press(CGRect(x: node.frame.maxX - 10, y: node.frame.midY, width: 0, height: 0)) }
+        case .checkbox, .switch:
+            leaf.kind = "toggle"
+            leaf.value = node.isOn == true ? "on" : "off"
+            leaf.tap = activate
+        case .textField:
+            leaf.kind = "field"
+            leaf.value = node.textInput?.text ?? ""
+            leaf.tap = { runtime.textField(id, focused: true) }
+            leaf.enter = { text in
+                runtime.textField(id, focused: true)
+                runtime.textField(id, didChange: text)
+                return true
+            }
+        case .slider:
+            leaf.kind = "field"
+            leaf.value = node.range.map { String(format: "%g", $0.value) }
+            leaf.enter = { text in
+                guard let range = node.range, let value = Double(text),
+                      (range.minimum...range.maximum).contains(value) else { return false }
+                runtime.setValue(semanticsIdentifier: id, value: value)
+                return true
+            }
+        case .stepper:
+            let name = node.label.isEmpty ? label(beside: node, among: nodes) : node.label
+            return [("Decrement", false), ("Increment", true)].map { action, increment in
+                var button = leaf
+                button.kind = "button"
+                button.title = name.isEmpty ? action : "\(name), \(action)"
+                button.identifier = node.accessibilityIdentifier.map { "\($0)-\(action)" }
+                button.tap = { runtime.adjust(semanticsIdentifier: id, increment: increment) }
+                return button
+            }
+        case .segmented:
+            let options = painted.filter { node.frame.contains($0.frame.origin) }
+            return [leaf] + options.map { option in
+                let frame = CGRect(x: option.frame.minX + 1, y: node.frame.midY, width: 0, height: 0)
+                return Leaf(kind: "button", title: option.title, value: option.title == node.value ? "selected" : nil,
+                            disabled: leaf.disabled, frame: frame, source: .segment, tap: { [self] in press(frame) })
+            }
+        default:
+            leaf.tap = { [self] in press(node.frame) }
+        }
+        return [leaf]
+    }
+
+    private func label(beside node: SemanticsNode, among nodes: [SemanticsNode]) -> String {
+        nodes.filter { $0.role == .text && $0.frame.maxX <= node.frame.minX && abs($0.frame.midY - node.frame.midY) < 12 }
+            .max { $0.frame.maxX < $1.frame.maxX }?.label ?? ""
+    }
+
+    func apply(_ step: [String]) -> Outcome {
+        let op = step[0], target = step[1]
+        if op == "expect" || op == "absent" {
+            let matches = leaves.filter { $0.visible == target }
+            guard matches.isEmpty == (op == "absent") else {
+                return Outcome(failure: "\(op) \(target.debugDescription); visible: \(leaves.map(\.visible))")
+            }
+            let onlyPainted = !matches.isEmpty && matches.allSatisfy { $0.source == .paint }
+            return Outcome(lenient: onlyPainted ? "The text is drawn, but not in the accessibility tree" : nil)
+        }
+        let named = leaves.filter { $0.title == target || $0.identifier == target }
+        var found = named.filter { $0.isControl && (op != "enterEnabled" || !$0.disabled) }
+        var lenient: String?
+        if found.isEmpty && op == "tap" {
+            found = named.filter { $0.tap != nil }
+            lenient = "Pressed the middle of an element that is not a control"
+        }
+        guard found.count == 1, let control = found.first else {
+            let kind = op == "enterEnabled" ? "enabled control" : "control"
+            return Outcome(failure: "Expected one \(kind) named \(target.debugDescription), found \(found.count)")
+        }
+        if op == "value" {
+            let matches = control.value == step[2]
+            return Outcome(failure: matches ? nil : "Expected \(step[2].debugDescription), got \(control.value?.debugDescription ?? "no value")")
+        }
+        if control.disabled { return Outcome(failure: "\(target) is disabled") }
+        if op == "tap", let tap = control.tap {
+            tap()
+        } else if op != "tap", let enter = control.enter {
+            guard enter(step[2]) else { return Outcome(failure: "\(target) does not accept \(step[2].debugDescription)") }
+        } else {
+            return Outcome(failure: "\(target) does not support \(op)")
+        }
+        settle()
+        return Outcome(lenient: lenient)
+    }
+
+    func wait(for text: String, milliseconds: Int) -> (outcome: Outcome, elapsed: Int) {
+        let start = ProcessInfo.processInfo.systemUptime
+        func elapsed() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+        while true {
+            let outcome = apply(["expect", text])
+            if outcome.failure == nil { return (outcome, elapsed()) }
+            if elapsed() >= milliseconds {
+                let visible = leaves.map(\.visible)
+                let failure = "eventually \(text.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
+                return (Outcome(failure: failure), elapsed())
+            }
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            settle()
+        }
+    }
+
+    func draw(_ step: Int) throws {
+        let path = String(format: "%03d.svg", step)
+        guard let context = vphone_svg_begin(path, size.width, size.height) else { throw CocoaError(.fileWriteUnknown) }
+        CairoPainter().paint(runtime.render(scale: 1), into: OpaquePointer(context))
+        vphone_svg_end(context)
+    }
+}
+
+@MainActor private func drive(_ runtime: Runtime) {
+    do {
+        let steps = try JSONDecoder().decode([[String]].self, from: FileHandle.standardInput.readDataToEndOfFile())
+        let screen = Screen(runtime)
+        var frames: [[String: Any]] = [], lenient: [[String: Any]] = [], completed = 0, failure: String?
+        func capture(_ step: Int, waited: Int? = nil) throws {
+            var frame: [String: Any] = ["step": step, "tree": screen.leaves.map(\.json)]
+            if let waited { frame["waited_ms"] = waited }
+            frames.append(frame)
+            try screen.draw(step)
+        }
+        try capture(0)
+        for step in steps {
+            let outcome: Outcome
+            if step[0] == "eventually" {
+                let result = screen.wait(for: step[1], milliseconds: Int(step[2]) ?? 0)
+                outcome = result.outcome
+                try capture(completed + 1, waited: result.elapsed)
+            } else {
+                outcome = screen.apply(step)
+                if outcome.failure == nil, ["tap", "enter", "enterEnabled"].contains(step[0]) { try capture(completed + 1) }
+            }
+            failure = outcome.failure
+            if failure != nil { break }
+            completed += 1
+            if let reason = outcome.lenient { lenient.append(["step": completed, "reason": reason]) }
+        }
+        var trace: [String: Any] = ["completed": completed, "drawn": true, "frames": frames]
+        if !lenient.isEmpty { trace["lenient"] = lenient }
+        if let failure { trace["failure"] = failure }
+        let data = try JSONSerialization.data(withJSONObject: trace, options: [.sortedKeys, .withoutEscapingSlashes])
+        try data.write(to: URL(fileURLWithPath: "trace.json"))
+    } catch {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        exit(2)
+    }
+}
+
+@MainActor private func cairoText() -> any TextEngine { CairoTextEngine() }
+
+@_cdecl("vphone_install") func install() {
+    MainActor.assumeIsolated {
+        _vphoneHook = drive
+        _vphoneTextEngine = cairoText
+    }
+}

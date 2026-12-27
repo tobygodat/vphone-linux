@@ -77,12 +77,16 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--checks", type=Path, metavar="JSON", help="named scenarios exported for swift-host")
     parser.add_argument("--demo", action="store_true", help="use the Market app and its two scenarios")
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.2.3 (pulls 1.23 GB if missing)")
+    parser.add_argument("--engine", choices=("host", "web"), default="host",
+                        help="web: draw with pinned swiftui-web in Docker, for apps the default host can't compile")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
                         help="build a private x86-64 Linux worker instead of running the suite")
     run_options(parser)
     args = parser.parse_args()
     if args.pack and any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout)):
         parser.error("pass --output, --jobs, --repeat and --timeout to the extracted worker, not --pack")
+    if args.engine == "web" and (args.pack or args.docker):
+        parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
     if args.demo:
         if args.sources or args.checks or args.view:
             parser.error("--demo supplies the sources, app entry point and checks")
@@ -302,12 +306,26 @@ def host_command(args, output):
         if not path.is_file():
             raise ValueError(f"expected a file: {path}")
     command = []
-    if args.docker:
+    engine = []
+    if args.engine == "web":
+        sys.path.insert(0, str(HOST / "web"))
+        import engine as web
+
+        image, root = web.prepare()
+        apps = root.with_name(root.name + "-apps")
+        apps.mkdir(mode=0o700, exist_ok=True)
+        command = [*web.container(root), *mount(apps, target="/cache"), *mount(HOST, readonly=True)]
+        for path in dict.fromkeys([*sources, checks]):
+            if not path.is_relative_to(HOST):
+                command.extend(mount(path, readonly=True))
+        command.extend([*mount(output), image])
+        engine = ["--web", web.NAME]
+    elif args.docker:
         extra = [HOST.parent / "LICENSE", Path(__file__).resolve()] if args.pack else []
         command = docker([*sources, checks, *extra], output)
     elif not shutil.which("swiftc"):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
-    command.extend([HOST / "run", *sources, "--checks", checks,
+    command.extend([HOST / "run", *sources, *engine, "--checks", checks,
                     "--swift-version", args.swift_version, "--default-isolation", args.default_isolation])
     if args.view is not None:
         command.extend(["--view", args.view])
@@ -315,7 +333,7 @@ def host_command(args, output):
 
 
 def invoke(command, project):
-    if command[0] == "docker":
+    if IMAGE in command:
         print("Docker: pinned Swift 6.2.3 (1.23 GB download if missing)", file=sys.stderr)
     process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
     if not process.stdout or process.returncode not in (0, 1, 2):
@@ -382,7 +400,9 @@ def show(summary):
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]
     print(f"{passed}/{summary['scenarios']} passed · {summary['jobs']} jobs · "
-          f"{build} · {summary['elapsed_ms']} ms in Swift host")
+          f"{build} · {summary['elapsed_ms']} ms in {summary.get('engine', 'Swift host')}")
+    if lenient := summary.get("lenient_steps"):
+        print(f"{lenient} steps passed only by lenient matching; see 'lenient' in the report")
     if failure := summary.get("first_failure"):
         step = f" step {failure['failed_step']}" if "failed_step" in failure else ""
         print(f"FAIL {failure['name']}{step}: {failure['error']}")
