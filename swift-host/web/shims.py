@@ -11,7 +11,7 @@ UniformTypeIdentifiers os OSLog Security Network SystemConfiguration LocalAuthen
 Vision Symbols Compression Accelerate CommonCrypto simd Metal MetalKit MessageUI CoreLocationUI CoreMedia CoreVideo""".split()
 # Modules with the declarations an app needs to compile and start, but no device, account or service behind them.
 STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit CoreHaptics CoreMotion CoreTelephony
-FoundationModels GameKit HealthKit LocalAuthentication MessageUI Metal MetalKit Network Speech StoreKit SystemConfiguration
+FoundationModels GameKit HealthKit LocalAuthentication MessageUI Metal MetalKit Network Security Speech StoreKit SystemConfiguration
 Translation Vision WatchConnectivity WeatherKit""".split()
 HEICS = """import VphoneFoundation
 public let kCGImagePropertyHEICSDictionary: CFString = "{HEICS}"
