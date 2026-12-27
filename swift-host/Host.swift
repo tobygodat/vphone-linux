@@ -136,6 +136,7 @@ extension String {
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
+            if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
             if let children = node.children {
                 self += ",\"children\":"
                 try appendNodes(back == nil ? children : Array(children.dropFirst()), inNavigation: inNavigation || node.navigationBar != nil,
@@ -193,6 +194,8 @@ func loadCodecs() {
 
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
+
+    fileprivate func shows(_ text: String) -> Bool { visibleText == text || label == text }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
         let disabled = parent || self.disabled == true
@@ -278,11 +281,11 @@ extension Node {
             return
         }
         let target = step[1]
-        func visible(_ tree: [Node]) -> [String] { tree.flatMap { $0.leaves() }.compactMap { $0.visibleText } }
+        func leaves(_ tree: [Node]) -> [Node] { tree.flatMap { $0.leaves() } }
         let clock = ProcessInfo.processInfo
         let start = clock.systemUptime
-        if !wait(milliseconds, on: root, tree: &tree, until: { visible($0).contains(target) }) {
-            trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible(tree))"
+        if !wait(milliseconds, on: root, tree: &tree, until: { leaves($0).contains { $0.shows(target) } }) {
+            trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(leaves(tree).compactMap { $0.visibleText ?? $0.label })"
         }
         let elapsed = Int((clock.systemUptime - start) * 1000)
         trace.frames.append(try Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
@@ -304,15 +307,14 @@ extension Node {
             #endif
             let leaves = tree.flatMap { $0.leaves() }
             if op == "expect" || op == "absent" {
-                let visible = leaves.lazy.compactMap { $0.visibleText }
-                if visible.contains(target) != (op == "expect") {
-                    trace.failure = "\(op) \(target.debugDescription); visible: \(Array(visible))"
+                if leaves.contains(where: { $0.shows(target) }) != (op == "expect") {
+                    trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
                     break
                 }
             } else {
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
@@ -356,7 +358,7 @@ extension Node {
     #if VPHONE_EVENTUALLY
     private static func sameScreen(_ previous: [Node], _ current: [Node]) -> Bool {
         previous.flatMap { $0.leaves() }.elementsEqual(current.flatMap { $0.leaves() }) {
-            $0.kind == $1.kind && $0.title == $1.title && $0.identifier == $1.identifier &&
+            $0.kind == $1.kind && $0.title == $1.title && $0.identifier == $1.identifier && $0.label == $1.label &&
             $0.value == $1.value && $0.disabled == $1.disabled
         }
     }

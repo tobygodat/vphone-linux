@@ -27,7 +27,9 @@ DIFFERENCE = re.compile(r"step (?P<step>\d+).*?, (?P<what>item|printed line) (?P
 ABSENT = re.compile(r"no such module '([^']+)'|cannot find (?:type )?'([^']+)' in scope|has no member '([^']+)'"
                     r"|unknown attribute '([^']+)'|no exact matches in call to (?:\w+ )*'([^']+)'|extra argument '([^']+)'")
 sys.dont_write_bytecode = True
-sys.path[:0] = [str(HOST / "web"), str(ROOT / "tools")]
+sys.path[:0] = [str(HOST), str(HOST / "web"), str(ROOT / "tools")]
+
+import layout  # noqa: E402
 
 
 def git(folder, *arguments):
@@ -129,18 +131,33 @@ def play(cases, folder, args):
 def convert(trace):
     """Give each node the kind, and each element with a position the place, that the reference's recorder would give it."""
     for frame in trace["frames"]:
+        if not trace.get("drawn"):
+            give_positions(frame)
         for node in walk(frame["tree"]):
             bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
             for item in bar.get("children", ()):
                 if item["kind"] == "text":
                     item["kind"] = "title"
         if trace.get("drawn"):
+            frame["placed"] = True
             frame["tree"] = [node for node in frame["tree"] if node.get("role") != "drawn"]
             for node in frame["tree"]:
                 if node["kind"] == "text" and node.get("role") not in (None, "text", "heading"):
                     node["kind"] = "element"
+        if frame.get("placed"):
             frame["tree"].sort(key=functools.cmp_to_key(place))
     return trace
+
+
+def give_positions(frame):
+    """Name the default host's elements as Apple does and, on screens that layout.py places, give them their places."""
+    if frame["tree"] and frame["tree"][0].get("ordered"):
+        frame["tree"], frame["placed"] = layout.positions(frame["tree"]), True
+    for node in walk(frame["tree"]):
+        if "label" in node and "children" not in node:
+            node["title"] = node["label"]
+            if node["kind"] == "fill" or node.get("isSymbol"):
+                node["kind"] = "element"
 
 
 def walk(nodes):
@@ -158,11 +175,11 @@ def place(a, b):
 
 def frames(trace, recording):
     """Count Apple's elements whose size, and whose position and size, agree within the tolerance."""
-    if not trace.get("drawn"):
-        return None
     steps = {step["step"]: step["nodes"] for step in recording["steps"]}
     score = Counter()
     for frame in trace["frames"]:
+        if not frame.get("placed"):
+            continue
         ours = defaultdict(list)
         for node in frame["tree"]:
             ours[node["title"]].append(node["rect"])
@@ -172,7 +189,7 @@ def frames(trace, recording):
                 near = [abs(a - b) <= TOLERANCE + 1e-9 for a, b in zip(ours[node["label"]].pop(0), node["frame"])]
                 score["size"] += all(near[2:])
                 score["frame"] += all(near)
-    return {key: score[key] for key in ("frame", "size", "of")}
+    return {key: score[key] for key in ("frame", "size", "of")} if score else None
 
 
 def explain(text):
