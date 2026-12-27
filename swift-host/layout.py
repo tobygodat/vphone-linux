@@ -1740,7 +1740,7 @@ def positions(tree, typefaces=None):
             result.append(node)
         return result
 
-    canvas = Canvas(True, typefaces)
+    canvas = Canvas(True, typefaces=typefaces)
     scene(canvas, number(tree))
     return [{**found[place], "rect": [round(v, 2) for v in box]} for place, box in sorted(canvas.boxes.items())]
 
