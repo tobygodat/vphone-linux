@@ -101,7 +101,36 @@ struct Presents: View {
                 .alert("Sure \\(store.number)", isPresented: $asks) { Button("Yes") { store.number += 1 }; Button("No", role: .cancel) {} } }
     }
 }
-struct Opens: View { var body: some View { Presents() } }
+// Tabs, bar items and options that a view of its own adds, so that they are missing if it is skipped carelessly.
+struct Named: View {
+    let name: String
+    @State private var visits = 0
+    @EnvironmentObject private var store: Store
+    var body: some View {
+        VStack { Text("page \\(name) \\(visits) \\(store.number)"); Button("add \\(name)") { store.number += 1 } }
+            .onAppear { visits += 1 }.tabItem { Text("tab \\(name) \\(store.number % 3)") }.tag(name)
+    }
+}
+struct Tabbed: View {
+    @State private var tab = "one"
+    var body: some View {
+        TabView(selection: $tab) { Named(name: "one"); Named(name: "two"); Text("page three").tabItem { Text("tab three") }.tag("three") }
+        Button("jump") { tab = tab == "two" ? "nowhere" : "two" }
+    }
+}
+struct Barred: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\\.level) private var level
+    var body: some View {
+        Text("bars").toolbar { ToolbarItem(placement: .topBarLeading) { Button("bar \\(store.number) \\(level)") { store.number += 1 } }; ToolbarItem(placement: .bottomBar) { Text("below \\(store.number % 5)") } }
+    }
+}
+struct Choices: View { @EnvironmentObject private var store: Store; var body: some View { Text("choice \\(store.number % 4)").tag(0); Text("other").tag(1) } }
+struct Chooses: View {
+    @State private var choice = 0
+    var body: some View { Picker("choose", selection: $choice) { Choices() }.pickerStyle(.segmented) }
+}
+struct Opens: View { var body: some View { Presents(); Tabbed(); Barred(); Chooses() } }
 struct Unchanging: View {
     var body: some View { ReadsLevel(); ReadsWord(); ReadsLoose(); ReadsStore(); ReadsModel(); ReadsDefaults(); ReadsScene(); Writes() }
 }
@@ -536,8 +565,9 @@ def texts(nodes):
         yield from texts(node["children"]) if "children" in node else [node.get("title", "")]
 
 
-def play(app, folder, seed, steps):
-    """Return the number of screens compared, or raise with the actions that led to different screens."""
+def play(app, folder, seed, steps, refused):
+    """Return the number of screens compared, or raise with the actions that led to different screens.
+    A list without swipe actions or moves refuses them, which ends the app. Such lists are added to refused and then left alone."""
     rng = random.Random(seed)
     ours, full = Live(app, folder / "ours", False), Live(app, folder / "full", True)
     done = []
@@ -557,12 +587,14 @@ def play(app, folder, seed, steps):
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
                 return count, None
-            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
+            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)
+                    and ("swipe", re.sub(r"r\d+$", "", title)) not in refused]
             if rows and rng.random() < 0.3:
                 row = rng.choice(rows)
                 # Rows of one ForEach differ only in their last number. Any other move is refused.
                 list_, number = re.fullmatch(r"(.*s\d+)(r\d+)?", row).groups()
-                others = [other for other in rows if number and re.fullmatch(re.escape(list_) + r"r\d+", other)]
+                others = [other for other in rows if number and other != row and re.fullmatch(re.escape(list_) + r"r\d+", other)]
+                others = [] if ("move", list_) in refused else others
                 step = ["move", row, rng.choice(others)] if others and rng.random() < 0.4 else ["swipe", row, "left"]
                 done.append(step)
                 x, y = ours.send(step), full.send(step)
@@ -570,7 +602,7 @@ def play(app, folder, seed, steps):
                     a, b = x, y
                     continue
                 if json.loads(x).get("failure"):
-                    # A refused step ends the app, as a missing control does.
+                    refused.add((step[0], list_))
                     return count + 1, None
                 a, b = x, y
                 continue
@@ -588,7 +620,11 @@ def check(seed, steps=60, plays=5):
         path = Path(temp) / "App.swift"
         path.write_text(source(seed))
         app = build(path)
-        results = [play(app, Path(temp) / str(i), seed * 1000 + i, steps) for i in range(plays)]
+        refused, results = set(), []
+        while plays:
+            known = len(refused)
+            results.append(play(app, Path(temp) / str(len(results)), seed * 1000 + len(results), steps, refused))
+            plays -= len(refused) == known
     return sum(count for count, _ in results), [failure for _, failure in results if failure]
 
 

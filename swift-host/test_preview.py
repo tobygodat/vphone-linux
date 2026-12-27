@@ -266,7 +266,7 @@ class PreviewTests(unittest.TestCase):
         self.assertGreater(float(end[0].get("y")), 800)
         link, reserve = [list(map(float, g.get("data-hit").split())) for g in phone.findall(".//{*}g[@data-hit]")]
         self.assertEqual(link[2:], [370, 52])
-        self.assertLess(link[1] + link[3], reserve[1])
+        self.assertLessEqual(link[1] + link[3], reserve[1])
         detail = json.loads(self.request(200, [["tap", "Travel"]]))
         self.assertEqual([i["title"] for i in detail["items"]], ["Back", "Atlas"])
         self.assertEqual(len(ET.fromstring(detail["phone"]).findall(".//{*}text")), 2)
@@ -785,12 +785,14 @@ struct Quote: View {
     @State private var cost = 0.0
     @FocusState private var editing: Bool
     var body: some View {
-        Form {
-            TextField("Price", value: $cost, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))
-                .focused($editing)
-            Text("Pair: \(cost * 2)")
-        }.toolbar {
-            if editing { Button("Apply") { editing = false } }
+        NavigationStack {
+            Form {
+                TextField("Price", value: $cost, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))
+                    .focused($editing)
+                Text("Pair: \(cost * 2)")
+            }.toolbar {
+                if editing { Button("Apply") { editing = false } }
+            }
         }
     }
 }

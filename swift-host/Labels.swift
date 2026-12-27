@@ -1,8 +1,8 @@
 /// A title with an icon. The style around it decides what to show and where.
 public struct Label: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, systemImage: String) {
-        self.init { Text(title) } icon: { Image(systemName: systemImage) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String) {
+        self.init { Text(String(title)) } icon: { Image(systemName: systemImage) }
     }
     public init(@ViewBuilder title: () -> Group, @ViewBuilder icon: () -> Group) {
         self.init(LabelStyleConfiguration(title: .init(body: title()), icon: .init(body: icon())))
