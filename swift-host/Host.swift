@@ -104,6 +104,9 @@ private extension String {
             if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
             if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
             if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
+            if let mode = node.navigationBar {
+                self += mode == .inline ? ",\"navigationBar\":\"inline\"" : ",\"navigationBar\":\"large\""
+            }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }

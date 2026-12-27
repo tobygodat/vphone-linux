@@ -84,6 +84,8 @@ def wrap(label, ems, field):
 
 def phone_width(node):
     kind = node["kind"]
+    if kind == "back":
+        return 44
     size, line = PHONE_TYPE[node.get("font", "body")]
     bold = node.get("bold") or node.get("font") == "headline"
     node.update(size=size, line=line, em=size * (1.04 if bold else 1), weight=700 if bold else 400)
@@ -99,6 +101,34 @@ def phone_width(node):
     if kind == "button" and "value" in node:
         width += 16 + 14 * text_width(node["value"])
     return max(44 if kind != "text" else 0, width + 2 * inset)
+
+
+def phone_navigation(stack):
+    bar, *content = stack["children"]
+    inline = stack["navigationBar"] == "inline"
+    toolbar = {"kind": "row", "children": [], "gap": 0, "maxWidth": "infinity", "minHeight": 52}
+    header = [toolbar]
+    for item in bar["children"]:
+        if item["kind"] == "button":
+            toolbar["children"].append({**item, "kind": "back"})
+        elif item["kind"] == "text":
+            if inline:
+                toolbar["children"].append({**item, "maxWidth": "infinity"})
+            else:
+                header.append({**item, "font": "largeTitle"})
+    if len(toolbar["children"]) == 2:
+        toolbar["children"].append({"kind": "spacer", "padding": 22})
+    elif not inline or len(toolbar["children"]) == 1 and toolbar["children"][0]["kind"] == "back":
+        toolbar["children"].append({"kind": "spacer"})
+    body = {"kind": "column", "children": content, "alignment": stack["alignment"], "gap": stack["gap"]}
+    return {
+        **stack,
+        "gap": 0,
+        "children": [
+            {"kind": "column", "children": header, "alignment": "leading", "gap": 12, "padding": 16},
+            {"kind": "overlay", "children": [body], "flex": True},
+        ],
+    }
 
 
 @lru_cache(maxsize=256)
@@ -190,12 +220,14 @@ def fit(node, width):
         if kind == "row":
             for child, w in zip(children, row_widths(children, max(0, width - gap))):
                 fit(child, w)
-            h = max((c["h"] for c in children), default=0)
+            h = max(node.get("minHeight", 0), max((c["h"] for c in children), default=0))
         else:
             for child in children:
                 fit(child, width if child["fill"] else min(width, child["w"]))
             h = sum(c["h"] for c in children) + gap
-            node["springs"] = [c for c in children if c["kind"] == "spacer" or c.get("springs")]
+            node["springs"] = [c for c in children if c["kind"] == "spacer" or c.get("springs") or c.get("flex")]
+    elif kind == "back":
+        h = 44
     elif kind == "spacer":
         h = 0
     elif kind == "divider":
@@ -261,6 +293,17 @@ def symbol_label(title, symbol, x, y, width, size, color):
 
 
 def phone_label(node, x, y, width, h, margin, emit):
+    if node["kind"] == "back":
+        cx, cy = x + width / 2, y + h / 2
+        opacity = ".45" if node.get("disabled") else "1"
+        emit(
+            f'<g data-hit="{x:g} {y:g} {width:g} {h:g}" opacity="{opacity}">'
+            f'<circle cx="{cx:g}" cy="{cy:g}" r="21.5" fill="#fafafa" stroke="#e5e5ea"/>'
+            f'<path d="M{cx + 3:g} {cy - 8:g}l-8 8 8 8" fill="none" stroke="#000" '
+            'stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+            f'<text x="{cx:g}" y="{cy:g}" text-anchor="middle" fill="none">{printable(node["label"])}</text></g>'
+        )
+        return
     kind, size = node["kind"], node["size"]
     color = PHONE_COLORS[node.get("foreground", "primary")]
     center = y + h / 2
@@ -411,6 +454,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
 
 
 def render(tree, *, phone=False):
+    if phone and len(tree) == 1 and tree[0].get("navigationBar") in ("large", "inline"):
+        tree = [phone_navigation(tree[0])]
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
     measure(root, {}, phone)
     if phone:
