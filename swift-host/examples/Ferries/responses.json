@@ -1,0 +1,13 @@
+{
+  "GET https://api.ferries.example/v1/sailings?day=today&harbor=north": {
+    "headers": {"Content-Type": "application/json"},
+    "file": "north.json"
+  },
+  "GET https://api.ferries.example/v1/sailings?day=today&harbor=south": [
+    {"error": "timedOut"},
+    {"status": 503, "text": "Busy"},
+    {"json": []}
+  ],
+  "GET https://api.ferries.example/v1/notice": {"text": "Bring a coat", "wait": 400},
+  "POST https://api.ferries.example/v1/bookings": {"status": 201, "json": {"code": "SKR-11"}}
+}

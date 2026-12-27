@@ -126,7 +126,7 @@ This runs **Swift source on Linux**, not an Xcode build.
 The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
 The JSON result reports them as `project.swift_version` and `project.default_isolation`. Without them,
 the app uses Swift 6 and `nonisolated`. The CLI rejects per-SDK values and build configurations that disagree.
-It [loads images, colors, strings and data files](../swift-host/RESOURCES.md).
+It [loads images, colors, strings and data files](../swift-host/RESOURCES.md) and can [answer `URLSession` requests from a file](../swift-host/RESOURCES.md#answer-requests-from-a-file).
 It does not apply other Xcode build settings, run scripts or plugins from the project, or build the test targets.
 The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
 

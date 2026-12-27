@@ -20,7 +20,7 @@ CATALOG_LIMIT = MIB
 TOTAL_LIMIT = 512 * MIB
 COUNT_LIMIT = 20000
 IMAGE_SIDE = 16384
-OWN_FILES = {"app", "vphone-assets", "vphone-assets.json", "vphone-strings.json"}
+OWN_FILES = {"app", "vphone-assets", "vphone-assets.json", "vphone-strings.json", "vphone-responses", "vphone-responses.json"}
 CODE = {
     ".swift", ".h", ".m", ".mm", ".c", ".cpp", ".metal", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel",
     ".entitlements", ".xcconfig", ".xcprivacy", ".mlmodel", ".intentdefinition",

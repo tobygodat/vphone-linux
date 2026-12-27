@@ -75,10 +75,15 @@ public final class CombineClock: @unchecked Sendable {
 
     /// Seconds until the next scheduled work, or nil when there is none before the deadline.
     public func wait(before deadline: Int) -> TimeInterval? {
+        lock.withLock { next(before: deadline).map { max(0, Double($0 - offset) / 1e9) } }
+    }
+
+    /// The offset of the next scheduled work, or nil when there is none before the deadline.
+    public func next(before deadline: Int) -> Int? {
         lock.withLock {
             items.removeAll { $0.token.cancelled }
             guard let next = items.first, next.due <= deadline else { return nil }
-            return max(0, Double(next.due - offset) / 1e9)
+            return next.due
         }
     }
 
