@@ -58,7 +58,7 @@ struct Counter: View {
             Text("Size \\(size(Tree(children: [Tree(), Tree(children: [Tree()])])))")
             Button("Add") { count += 1 }
             TextField("Note", text: $note)
-            Text("Shown \\(shown)").onAppear { shown += arrival() }
+            if count >= 0 { Text("Shown \\(shown)").onAppear { shown += arrival() } }
             Row(value: count) { Text("inner \\(count)") }
             Details()
         }.framed()
@@ -97,7 +97,8 @@ struct Details: View {
 '''
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).disabled(false).fixedSize()"
-        ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)")
+        ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
+        ".layoutPriority(1).accessibilityElement()")
 ROW = '            Row(value: count) { Text("inner \\(count)") }'
 BEFORE = [["tap", "Add"], ["enter", "Note", "kept"], ["tap", "Toggle row"]]
 AFTER = [["tap", "Add"], ["tap", "Toggle row"], ["enter", "Note", "later"]]
@@ -137,6 +138,9 @@ REBUILT = {
     "first state": ("base() + 1", "base() + 5", "opening() may have been used to create the app's first state"),
     "first state, indirectly": ("Int { 2 }", "Int { 7 }", "base() may have been used"),
     "action that ran": ("shown += arrival()", "shown += 2", "changes an onReceive or onAppear action"),
+    "condition of a child with an action": ("if count >= 0", "if count > 0", "moves a child view that may have its own state"),
+    "child gets onDisappear": ("            Text(name)\n", "            Text(name).onDisappear { count += 1 }\n",
+                               "moves a child view that may have its own state"),
     "used by an action that ran": ("Int { 1 }", "Int { 3 }", "arrival() may have been used"),
     "app": ('"Corner shop"', '"Night shop"', "Shop.title runs only when the app starts"),
     # Without a rebuild, the row would quietly go back to "closed".

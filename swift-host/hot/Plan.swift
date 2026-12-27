@@ -66,9 +66,9 @@ let implicit: Set<String> = [
 
 /// Host modifiers that leave the state of the views below them in place. Any other modifier may move it.
 let still: Set<String> = [
-    "accessibilityIdentifier", "aspectRatio", "autocapitalization", "bold", "border", "buttonStyle", "cornerRadius", "disabled",
+    "accessibilityElement", "accessibilityIdentifier", "accessibilityLabel", "aspectRatio", "autocapitalization", "bold", "border", "buttonStyle", "cornerRadius", "disabled",
     "edgesIgnoringSafeArea", "fixedSize", "focused", "font", "fontWeight", "foregroundStyle", "frame", "ignoresSafeArea",
-    "keyboardType", "navigationBarTitle", "navigationBarTitleDisplayMode", "navigationTitle", "onTapGesture", "padding",
+    "keyboardType", "layoutPriority", "navigationBarTitle", "navigationBarTitleDisplayMode", "navigationTitle", "onTapGesture", "padding",
     "previewLayout", "scaledToFill", "scaledToFit", "textFieldStyle", "tint",
 ]
 
@@ -162,13 +162,18 @@ final class Contents: SyntaxVisitor {
     override func visitPost(_ node: CodeBlockItemSyntax) { path.removeLast() }
     override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
         walk(node.conditions)
-        path.append("if")
+        path.append("if " + compact(node.conditions))
         walk(node.body)
-        path[path.count - 1] = "else"
+        path[path.count - 1] = "else " + compact(node.conditions)
         if let other = node.elseBody { walk(other) }
         path.removeLast()
         return .skipChildren
     }
+    override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
+        path.append(compact(node.subject))
+        return .visitChildren
+    }
+    override func visitPost(_ node: SwitchExprSyntax) { path.removeLast() }
     override func visit(_ node: SwitchCaseSyntax) -> SyntaxVisitorContinueKind {
         path.append(compact(node.label))
         return .visitChildren
@@ -378,7 +383,7 @@ func launchNames(_ files: [String: File]) -> Set<String> {
 
 /// Names that draw a view with state of its own, directly or through other views.
 func statefulNames(_ files: [String: File]) -> Set<String> {
-    var found = files.values.reduce(into: Set(["onReceive", "onAppear", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
+    var found = files.values.reduce(into: Set(["onReceive", "onAppear", "onDisappear", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
     let units = files.values.flatMap(\.units)
     var grew = true
     while grew {
