@@ -163,7 +163,7 @@ def give_positions(frame):
     for node in walk(frame["tree"]):
         if "label" in node and "children" not in node:
             node["title"] = node["label"]
-            if node["kind"] == "fill" or node.get("isSymbol"):
+            if node["kind"] == "fill" or node["kind"] == "text" and node.get("isSymbol"):
                 node["kind"] = "element"
 
 
