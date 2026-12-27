@@ -457,12 +457,13 @@ private extension Node {
         guard control == "button", kind == "row", !isSpaced, let children else { return nil }
         var label = self
         var symbol: String?
+        var symbolFont: Font?
         var text: Node?
         for child in children {
             guard child.kind == "text", child.steps.isEmpty, child.tap == nil else { return nil }
             if child.isSymbol {
                 guard symbol == nil, text == nil else { return nil }
-                symbol = child.title
+                (symbol, symbolFont) = (child.title, child.font)
                 label.symbol = child.symbol
                 label.look = child.look ?? label.look
                 label.ordered = label.ordered || child.ordered
@@ -478,7 +479,8 @@ private extension Node {
             }
             label.label = label.label ?? child.label
         }
-        if label.symbol != nil, let text {
+        if symbol != nil, let text {
+            guard symbolFont == nil || symbolFont == text.font else { return nil }
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
             label.weight = text.weight ?? label.weight
