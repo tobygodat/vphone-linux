@@ -72,6 +72,7 @@ public struct EnvironmentValues {
     }
 
     public var isEnabled: Bool { get { self[.isEnabled, default: true] } set { self[.isEnabled, default: true] = newValue } }
+    public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
 
     /// Closes the screen that holds the view. Nil on the first screen, where there is nothing to close.
     var close: Close? {
