@@ -104,6 +104,9 @@ def explore_options(worker):
     if not worker:
         source_options(parser)
         parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
+    else:
+        parser.add_argument("--compact", action="store_true", help="with --live --sessions, fork before Swift "
+                            "initialization to share loaded pages (1–256 sessions)")
     parser.add_argument("--live", action="store_true", help="run each action once in one app until EOF; "
                         "replay recorded checks separately to verify them")
     parser.add_argument("--sessions", type=int, metavar="N", help="with --live, start 1–64 independent apps; "
@@ -179,8 +182,12 @@ def explore(worker):
     try:
         if not 1 <= args.timeout <= 86400:
             raise ValueError("Use a --timeout from 1 to 86400 seconds")
-        if args.sessions is not None and (not args.live or not 1 <= args.sessions <= 64):
-            raise ValueError("Use --sessions with --live and 1 to 64 sessions")
+        compact = bool(worker and args.compact)
+        if compact and not args.sessions:
+            raise ValueError("Use --compact with --live --sessions")
+        limit = 256 if compact else 64
+        if args.sessions is not None and (not args.live or not 1 <= args.sessions <= limit):
+            raise ValueError(f"Use --sessions with --live and 1 to {limit} sessions")
         if args.record and (args.record.exists() or args.record.is_symlink()):
             raise ValueError(f"Already exists: {args.record}")
         bundle = None
@@ -203,7 +210,7 @@ def explore(worker):
             from live_pool import multiplex
 
             histories = {i: [] for i in range(1, args.sessions + 1)}
-            status = multiplex(app, args.timeout, runner, histories, append, check_revision, max_bytes)
+            status = multiplex(app, args.timeout, runner, histories, append, check_revision, max_bytes, compact)
             cases = [(f"Session {i}", history) for i, history in histories.items()]
             counts = {"sessions": args.sessions}
         if status:
