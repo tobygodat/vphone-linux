@@ -409,6 +409,36 @@ options: CFDictionary?) -> CGColor? {
 options: Any?) -> CGColor? {
         if space.numberOfComponents != 1, space.name != CGColorSpace.sRGB { _vphoneReport("CGColor.converted", "colors stay in sRGB") }
 """),
+    # A navigation bar takes the space above the first section only, headers and footers wrap,
+    # and a field's text follows the alignment set on it.
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", "                        default: y += profile.topInset\n",
+     "                        default: y += profile.cards ? PlatformMetrics.listGroupedTopInset : 0\n"),
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+                element.contentFrame""", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
+                element.contentFrame"""),
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+                let followedByHeader""", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
+                let followedByHeader"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
+        return CGRect(x: insets.leading + shift, y: textTop(height: frame.height, lines: lines), width: width, height: height)
+""", """\
+        let share: CGFloat = environment.multilineTextAlignment == .leading ? 0 : environment.multilineTextAlignment == .center ? 0.5 : 1
+        var x = insets.leading + shift, shown = width
+        if share > 0, !isVertical || lines == 1 {
+            let text = displayText
+            let used = text.isEmpty ? textWidth(view.placeholder)
+                : view.isSecure ? position(of: text.utf16.count, in: text, width: width).x + PlatformMetrics.secureBulletInset
+                : textWidth(text)
+            let free = max(0, width - used)
+            x += free * share
+            shown = width - free
+        }
+        return CGRect(x: x, y: textTop(height: frame.height, lines: lines), width: shown, height: height)
+"""),
     # A fetch request updates its view for changes to its own results. Updating for every change in
     # the context never ends when a row's initial state makes another kind of object.
     ("Sources/WebCoreData/Context.swift", """\

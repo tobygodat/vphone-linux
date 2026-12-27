@@ -343,6 +343,24 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_forms_space_sections_wrap_footers_and_align_fields(self):
+        checks = self.work / "forms.json"
+        checks.write_text(json.dumps({"a": [["expect", "One"]]}))
+        folder = Path(self.report(FIXTURE / "Forms.swift", "--checks", checks)["output"], "0001")
+        rects = {item["title"]: item["rect"] for item in json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]}
+        self.assertAlmostEqual(rects["Two"][1] - rects["One"][1], 91, delta=0.5)
+        footer = next(rect for title, rect in rects.items() if title.startswith("This footer"))
+        self.assertGreater(footer[3], 30)
+        self.assertLessEqual(footer[0] + footer[2], 354)
+        self.assertGreater(rects["Four"][1], footer[1] + footer[3] + 30)
+        starts = {}
+        for x, y in re.findall(r'<use xlink:href="[^"]*" x="([^"]*)" y="([^"]*)"/>', (folder / "000.svg").read_text()):
+            starts.setdefault(round(float(y)), []).append(float(x))
+        trailing, middle, leading = (min(starts[y]) for y in sorted(starts)[-3:])
+        self.assertGreater(trailing, 280)
+        self.assertAlmostEqual(middle, 178, delta=2)
+        self.assertAlmostEqual(leading, 36, delta=1)
+
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
         checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
