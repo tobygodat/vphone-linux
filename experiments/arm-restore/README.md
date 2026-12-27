@@ -1,6 +1,6 @@
 # Warm Arm Linux guests on a small x86 host
 
-Run a fresh `qemu-system-aarch64` per check on x86-64 Linux. Each process resumes a full Linux guest, not a userspace emulator. All workers start from the same stopped state. The experiment never reads an existing VM or saved state.
+By default each check runs in a fresh `qemu-system-aarch64` on x86-64 Linux. Each process resumes a full Linux guest, not a userspace emulator. All workers start from the same stopped state. The experiment never reads an existing VM or saved state.
 
 **The private RAM path needs a cooperative guest.** The catalog reserves a 16 MiB bank for shared writes with another process. The Swift lab needs no shared bank. A renderer that maps private guest pages would read stale data. Do not apply this configuration to the normal launcher.
 
@@ -50,14 +50,46 @@ To check your own app:
 ./run-swift /path/to/Screen.swift --view Screen --checks /path/to/export.json
 ```
 
+### Run a suite once
+
+Put the named scenarios in one JSON object. For example, run the two Market scenarios from `experiments/arm-restore`:
+
+```sh
+examples=../../swift-host/examples
+./run-swift "$examples/Market.swift" --checks "$examples/market.json" --jobs 2
+```
+
+For many trusted checks, add `--reuse-guests` to avoid translating the same Linux and Swift code in a fresh emulator for every test:
+
+```sh
+./run-swift "$examples/Market.swift" --checks /path/to/orders.json --jobs 2 --reuse-guests
+```
+
+| Options for 64 scenarios | App launches per architecture | Arm guests for checks | Maximum active checks |
+| --- | ---: | ---: | ---: |
+| No options | 64 | 64 | 1 |
+| `--parallel 2` | 128 | 128 | 2 |
+| `--jobs 2` | 64 | 64 | 2 |
+| `--jobs 2 --reuse-guests` | 64 | 2 | 2 |
+
+Use `--parallel N` for N independent **copies per scenario** or `--jobs N` for one copy and up to N concurrent checks. Don't combine them.
+Start with one job per available CPU. With reuse, the controller assigns scenarios round-robin to at most N guests in input order.
+If you have no more scenarios than jobs, no guest runs a second check.
+
 ### Results and isolation
 
-`--parallel N` runs **N independent copies of each named scenario**, with at most N active at once.
-The default is one. Each copy gets a fresh native x86-64 process and a fresh full-system Arm Linux guest.
+Every check starts a new native x86-64 process and a new Arm process.
+By default, each Arm process also has its own guest.
+**Only use `--jobs N --reuse-guests` for trusted, synchronous apps that don't depend on isolation between kernels.**
+The Arm app gets a fresh temporary filesystem, including `/tmp`, and read-only `/proc`. The guest removes that filesystem after the app exits.
+The native process gets its own working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`, as usual.
+Don't use background processes, shared IPC, kernel settings, or files outside those directories to store state.
+Tests on one guest share its kernel, clock, and PID space. No worker survives the command.
+
 The controller boots Linux once per command and stops it before any app runs.
 It saves device state separately from the two RAM banks (256 MiB and 16 MiB).
 Each worker maps both read-only files privately. Linux copies pages as the guest writes to them.
-Workers cannot reuse earlier app state. The controller checks all three files again after all workers exit.
+The controller checks all three files again after all workers exit.
 
 The Swift guest exchanges steps and complete traces over a dedicated virtio serial port.
 The Linux driver moves blocks instead of sending each byte through an emulated UART.
@@ -65,7 +97,10 @@ Each QEMU has its own socket. The app's stdout and stderr stay in the guest.
 The catalog still uses the UART.
 
 The command prints one JSON report. `--output` also saves it to a **new file**.
-`results` contains the original steps, worker number, container-local QEMU PID, process exits, and decoded Arm `trace`.
+`results` lists the original steps, copy number (`worker`), container-local `qemu_pid`, process exits, and decoded Arm `trace` in input order.
+With `--jobs`, `parallel` and `worker` stay at one. `jobs` is the requested concurrency limit.
+With reuse, `sequence` counts launches within each QEMU and `arm_pid` identifies the app process inside that guest.
+App failures don't skip subsequent checks. Infrastructure errors such as a timeout abort the command.
 `native_match` compares that trace to the native result. On a mismatch, inspect `native_trace` too.
 Matching failed checks still fail. Look for `error` and `failed_step` (one-based), then inspect `trace.frames`.
 The first frame is step 0. Each action adds a frame.
@@ -86,7 +121,7 @@ Signals appear as negative numbers in the report and as `128 + signal` on the co
   Set `ARM_CPUS=0 ARM_MEMORY=1g` for one CPU. Choose 1–20 workers according to memory.
   Start with four. With a 1 GiB runtime cap, 16 copies of a 17-step TrailKit recording left about 200 MiB free.
   At 20 copies there was little headroom. Longer traces and apps that write more RAM can exhaust the limit earlier.
-  Reduce `--parallel` or raise `ARM_MEMORY` on memory errors. **These limits exclude Docker builds.**
+  Reduce `--parallel` or `--jobs`, or raise `ARM_MEMORY` on memory errors. **These limits exclude Docker builds.**
 - Allow several minutes and about 10 GB of free space for first setup.
   BuildKit downloads the compiler, static SDK, Linux kernel, and QEMU sources.
   It caches the Swift host and app separately. Changed Swift files or `--view` rebuild the app. Checks are runtime input.
@@ -104,7 +139,7 @@ Run these commands from `experiments/arm-restore` in a full checkout of this for
 ./run-market > checkout.json
 ARM_WORKERS=4 ./run-market > receipts.jsonl
 ./run-market --regression  # must exit 1: both targets expect $54 and see $57
-python3 -B -m unittest -v test_swift test_market test_bench test_density
+python3 -B -m unittest -v test_swift test_market test_bench test_density test_jobs
 ```
 
 The first build downloads the pinned Swift 6.2.3 compiler image and the [Static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html). Allow several GB of local Docker storage. The build checks the SDK archive against the [published checksum](https://github.com/swiftlang/swift-org-website/blob/main/_data/builds/swift_releases.yml). It compiles the same [Market.swift](../../swift-host/examples/Market.swift) and [Swift host](../../swift-host/) for x86-64 and Arm64. Both executables use musl. The compiler maps the host's `Glibc` import to `Musl` without editing the sources.

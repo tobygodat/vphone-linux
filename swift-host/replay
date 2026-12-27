@@ -11,13 +11,14 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from render import PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render
+from render import PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
 PAGE_LIMIT = 16 * MIB
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3}
 CAPTURES = {"tap", "enter", "enterEnabled", "eventually"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
+DRAWING_HINTS = {"fontSize", "fontWeight", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {
     "kind",
     "title",
@@ -35,6 +36,8 @@ NODE_KEYS = {
     "foreground",
     "background",
     "labelBackground",
+    "border",
+    "borderWidth",
     "style",
     "tint",
     "navigationTitle",
@@ -45,8 +48,9 @@ NODE_KEYS = {
     "textFieldStyle",
     "autocapitalization",
     "maxWidth",
+    "maxHeight",
     "edgePadding",
-}
+} | DRAWING_HINTS
 
 
 def json_text(data):
@@ -170,6 +174,32 @@ def evidence(root, result):
         return b""
 
 
+def valid_hints(node):
+    def dimension(value):
+        return valid_dimension(value) and value > 0
+
+    kind = node["kind"]
+    for key in ("frameWidth", "frameHeight"):
+        if key in node and (kind not in ("text", "button", "field", "row", "column") or not dimension(node[key])):
+            return False
+    if "fontSize" in node or "fontWeight" in node:
+        size, weight = node.get("fontSize"), node.get("fontWeight")
+        if type(size) not in (int, float) or not 1 <= size <= 1024:
+            return False
+        if type(weight) is not int or weight not in range(400, 901, 100):
+            return False
+    if "symbol" in node:
+        box = node["symbol"]
+        if not (
+            kind in ("text", "button") and isinstance(box, dict)
+            and box.keys() == {"width", "height", "mode", "leading"}
+            and box["mode"] in ("monochrome", "multicolor") and type(box["leading"]) is bool
+            and dimension(box["width"]) and dimension(box["height"])
+        ):
+            return False
+    return "gradient" not in node or (kind == "overlay" and valid_gradient(node["gradient"]))
+
+
 def nodes(tree):
     if not isinstance(tree, list):
         raise TypeError("Invalid tree")
@@ -191,6 +221,21 @@ def nodes(tree):
         yield node
 
 
+def valid_dimension(value):
+    return type(value) in (int, float) and 0 <= value <= 100000
+
+
+def invalid_border_and_height(node):
+    if "maxHeight" in node and not valid_dimension(node["maxHeight"]):
+        yield "maxHeight"
+    if "border" in node or "borderWidth" in node:
+        color = node.get("border")
+        width = node.get("borderWidth")
+        if not isinstance(color, str) or color not in PHONE_COLORS or not valid_dimension(width):
+            yield "border"
+            yield "borderWidth"
+
+
 def supports_phone(scene):
     if len(scene) > 4096:
         return False
@@ -199,6 +244,8 @@ def supports_phone(scene):
         kind = node["kind"]
         if node.keys() - NODE_KEYS or ("children" in node and kind not in ("row", "column", "overlay")):
             return False
+        if not valid_hints(node):
+            return False
         if "navigationBar" in node and not has_navigation_bar(node):
             return False
         if "navigationList" in node and (kind != "column" or node["navigationList"] is not True):
@@ -206,7 +253,9 @@ def supports_phone(scene):
         if "navigationLink" in node and (kind != "button" or node["navigationLink"] is not True):
             return False
         width = node.get("maxWidth", "infinity")
-        if width != "infinity" and (type(width) not in (float, int) or not 0 <= width <= 100000):
+        if width != "infinity" and not valid_dimension(width):
+            return False
+        if any(invalid_border_and_height(node)):
             return False
         if any(type(node.get(key, False)) is not bool for key in ("bold", "disabled")):
             return False
@@ -297,6 +346,13 @@ class Replay:
                 if waited is not None and (type(waited) is not int or waited < 0):
                     raise ValueError("Invalid wait time")
                 phone = phone and supports_phone(scene)
+                if not phone:
+                    for node in scene:
+                        if not valid_hints(node):
+                            for key in DRAWING_HINTS:
+                                node.pop(key, None)
+                        for key in invalid_border_and_height(node):
+                            node.pop(key, None)
                 frames.append({"step": frame["step"], "image": self.image(tree), "wait": waited})
             except TRACE_ERRORS:
                 phone = False

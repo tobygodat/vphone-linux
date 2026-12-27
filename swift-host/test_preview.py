@@ -321,6 +321,62 @@ class PreviewTests(unittest.TestCase):
         self.request(422, [["tap", "Open"]])
         self.request(200, [["tap", "About"], ["tap", "vphone.back"], ["expect", "North"]])
 
+    def test_phone_list_link_respects_frames_and_dark_surfaces(self):
+        source = self.base / "Night.swift"
+        template = """import SwiftUI
+            struct Night: View {
+                var body: some View {
+                    ZStack {
+                        LAYER
+                        NavigationStack {
+                            List {
+                                NavigationLink("Orbit") { Text("Path") }
+                                NavigationLink(destination: { Text("Port") }) {
+                                    Text("Dock").frame(width: 120, height: 40)
+                                }
+                            }.navigationTitle("Night")
+                        }
+                    }
+                }
+            }"""
+        gradient = "LinearGradient(gradient: Gradient(colors: [COLORS]), startPoint: .top, endPoint: .bottom)"
+        for layer, ink in (
+            ("Color.black", "#fff"),
+            (gradient.replace("COLORS", ".indigo, .black"), "#fff"),
+            (gradient.replace("COLORS", ".white, .mint"), "#000"),
+        ):
+            with self.subTest(layer=layer):
+                source.write_text(template.replace("LAYER", layer))
+                self.origin = self.serve(source, "--view", "Night")
+                frame = json.loads(self.request(200, path="/initial"))
+                orbit, dock = ET.fromstring(frame["phone"]).findall(".//{*}g[@data-hit]")
+                self.assertEqual(orbit.find("{*}text").get("fill"), ink)
+                self.assertEqual(orbit.find("{*}path").get("stroke"), ink)
+                self.assertIsNone(dock.find("{*}path"))
+                self.assertEqual(dock.get("data-hit").split()[2:], ["120", "40"])
+
+    def test_phone_framed_list_keeps_its_card_around_the_rows(self):
+        source = self.base / "Short.swift"
+        source.write_text(
+            """import SwiftUI
+            struct Short: View {
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            List { NavigationLink("Orbit") { Text("Path") } }.frame(height: 300)
+                            Text("End")
+                        }.navigationTitle("Short")
+                    }
+                }
+            }"""
+        )
+        self.origin = self.serve(source, "--view", "Short")
+        phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
+        card = phone.find(".//{*}rect[@rx='24']")
+        top, height = float(card.get("y")), float(card.get("height"))
+        _, y, _, hit = map(float, phone.find(".//{*}g[@data-hit]").get("data-hit").split())
+        self.assertAlmostEqual(top + height / 2, y + hit / 2, delta=1)
+
     def test_watch_requires_a_current_revision(self):
         source = self.base / "Watch.swift"
         source.write_text(MARKET.read_text())
