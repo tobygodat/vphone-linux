@@ -1058,7 +1058,7 @@ class Builder:
             else:
                 env = {"foreground": tint, **env}
         if "content" in node:
-            if node["kind"] == "button":
+            if node["kind"] == "button" and not (env.get("row") and node.get("navigationLink")):
                 env = {"textAlignment": "center", **env}
             views = self.views(node["content"], env, 0)
             return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
