@@ -145,7 +145,7 @@ struct Root: View {
     def test_picker_ids_and_navigation(self):
         frames = self.run_form(r"""
 struct Root: View {
-    @State private var yards = 7
+    @State private var yards = 1
     @State private var rate = 35
     var body: some View {
         NavigationStack {
@@ -157,9 +157,9 @@ struct Root: View {
                     ForEach([35, 10, 25], id: \.self) { Text($0, format: .percent) }
                 }.pickerStyle(.segmented)
                 Picker("Discount", selection: $rate) {
-                    ForEach(10..<40) { Text($0, format: .percent) }
+                    ForEach(0..<40) { Text($0, format: .percent) }
                 }.pickerStyle(.navigationLink)
-                Text("Quote: \(yards * (100 - rate))")
+                Text("Quote: \((yards + 6) * (100 - rate))")
             }.navigationTitle("Fabric")
         }
     }

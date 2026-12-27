@@ -751,6 +751,7 @@ public struct Divider: View, Primitive {
 
 public struct ForEach: View, Primitive {
     fileprivate let rows: [(AnyHashable, Group)]
+    fileprivate var tagsAreOffsets = false
 
     public var body: Group {
         return Group { tree in
@@ -760,6 +761,7 @@ public struct ForEach: View, Primitive {
 
     public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
         self.init(data, id: \.self, content: content)
+        tagsAreOffsets = true
     }
 
     public init<Data: RandomAccessCollection>(
@@ -1139,8 +1141,11 @@ public struct Picker<Selection: Hashable>: View {
     public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
         self.title = title
         self.selection = selection
-        options = content().rows.compactMap { key, group in
-            guard let id = key.base as? Selection else {
+        let choices = content()
+        options = choices.rows.enumerated().compactMap { offset, row in
+            let (key, group) = row
+            let tag = choices.tagsAreOffsets ? AnyHashable(offset) : key
+            guard let id = tag.base as? Selection else {
                 Host.unsupported = "Picker selection must match the ForEach ID type."
                 return nil
             }
