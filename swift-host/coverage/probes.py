@@ -14,7 +14,7 @@ SAMPLES = {
                   "format": ".number", "formatter": "NumberFormatter()", "onCommit": "{}", "onEditingChanged": "{ _ in }"},
     "SecureField": {"_": '"b"', "text": BINDING_TEXT, "onCommit": "{}"},
     "TextEditor": {"text": BINDING_TEXT},
-    "Image": {"_": '"b"', "systemName": '"star"', "uiImage": "hole()"},
+    "Image": {"_": '"Dot"', "systemName": '"star"', "uiImage": "hole()"},
     "Color": {"_": '"b"', "red": "0.5", "green": "0.5", "blue": "0.5", "opacity": "0.5", "white": "0.5", "hue": "0.5",
               "saturation": "0.5", "brightness": "0.5"},
     "ForEach": {"_": "0..<2", "id": "\\.self", "content": '{ _ in Text("b") }'},
@@ -119,7 +119,7 @@ SAMPLES = {
     ".searchable": {"text": BINDING_TEXT, "prompt": '"b"', "placement": ".automatic"}, ".matchedGeometryEffect": {"id": "1", "in": "Namespace().wrappedValue"},
     ".modifier": {"_": "ProbeModifier()"}, ".fixedSize": {"horizontal": "true", "vertical": "false"}, ".layoutPriority": {"_": "1"},
     ".symbolRenderingMode": {"_": ".multicolor"}, ".renderingMode": {"_": ".template"}, ".imageScale": {"_": ".large"},
-    ".presentationDetents": {"_": "[.medium]", "selection": ".constant(.medium)"}, ".height": {"_": "200"}, ".fraction": {"_": "0.5"},
+    ".presentationDetents": {"_": "[.medium]", "selection": ".constant(.medium)"}, ".height": {"_": "200"}, ".degrees": {"_": "30"}, ".fraction": {"_": "0.5"},
     ".presentationDragIndicator": {"_": ".visible"}, ".presentationCornerRadius": {"_": NUMBER}, ".presentationBackground": {"_": COLOR},
     ".interactiveDismissDisabled": {"_": "true"}, ".previewLayout": {"_": ".fixed(width: 9, height: 9)"}, ".trim": {"from": "0", "to": "1"},
     ".toolbar": {"content": '{ ToolbarItem { Text("b") } }', "_": ".hidden", "for": ".navigationBar"},
@@ -149,7 +149,8 @@ RECEIVERS = {
     ".cornerRadius": 'Text("a").background(Color.red)', ".tint": 'Button("a") {}.buttonStyle(.borderedProminent)',
     ".autocapitalization": 'TextField("a", text: Binding.constant("b"))', ".toggleStyle": 'Toggle("a", isOn: Binding.constant(true))',
 }
-INSIDE = {".navigationTitle", ".navigationBarTitle", ".navigationBarTitleDisplayMode", ".navigationBarItems", ".navigationBarHidden"}
+INSIDE = {".navigationTitle", ".navigationBarTitle", ".navigationBarTitleDisplayMode", ".navigationBarItems", ".navigationBarHidden",
+          ".toolbar", "ToolbarItem", "ToolbarItemGroup"}
 # These open a screen that covers the view they are used on.
 OPENERS = {".sheet", ".fullScreenCover", ".popover", ".alert", ".confirmationDialog", ".actionSheet"}
 # These change the sheet that they are used in.
@@ -312,6 +313,13 @@ GESTURE = {"onEnded", "onChanged", "updating", "sequenced", "simultaneously"}
 PATH = {"move", "addLine", "addArc", "addCurve", "addQuadCurve", "addRect", "addEllipse", "addPath", "addRoundedRect", "addLines", "closeSubpath"}
 ROWS = {"onDelete", "onMove", "onInsert", "deleteDisabled", "moveDisabled"}
 NAMED = {"Color": "Color.red", "Font": "Font.body", "Animation": "Animation.default", "AnyTransition": "AnyTransition.opacity"}
+# The color and image that the probes name, as an app's asset catalog has them.
+ASSETS = {
+    "Brand.colorset/Contents.json": """{"colors": [{"idiom": "universal", "color": {"color-space": "srgb",
+        "components": {"red": "0.2", "green": "0.4", "blue": "0.6", "alpha": "1"}}}], "info": {"author": "xcode", "version": 1}}""",
+    "Dot.imageset/Contents.json": """{"images": [{"idiom": "universal", "filename": "dot.svg"}], "info": {"author": "xcode", "version": 1}}""",
+    "Dot.imageset/dot.svg": """<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20"/></svg>""",
+}
 # Where to use a value so that a drawing shows it, and other values to compare it with.
 SHOWN = {
     "Color": ('Text("a").foregroundColor({})', ("Color.red", "Color.blue")),
@@ -460,6 +468,8 @@ def closure(name, label, count, first, labels):
 def special(form, label):
     """Arguments whose type depends on the rest of the call."""
     counts = [count for _, count in form.closures]
+    if form.name == "Color" and form.labels == ["_"]:
+        return '"Brand"'
     if form.name == "Text" and label == "_":
         return "Date()" if "style" in form.labels else "1" if "format" in form.labels else None
     if form.name in ("ForEach", "List") and label in ("_", "id"):
@@ -591,7 +601,7 @@ def expression(text, forms, variant=0):
         base = receiver(short)
         return base + name + call(form), base, True
     if match := re.match(r"(Color|Font|Animation|AnyTransition)\(\)(\.\w+)$", name):
-        form.name = match[1]
+        form.name = ".opacity" if name == "Color().opacity" else match[1]
         return NAMED[match[1]] + match[2] + call(form), None, False
     if name == "ZStack" and text.endswith("over a fill"):
         return "ZStack" + (call(form).partition(" {")[0] if form.arguments else "") + ' { Color.red; Text("b") }', None, True

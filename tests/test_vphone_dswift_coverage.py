@@ -211,6 +211,15 @@ class Measured(unittest.TestCase):
         self.assertEqual(after["status"][".blendMode(_:)"], ["partial", "compiles with no effect"])
         self.assertNotIn(".blendMode", [row["api"] for row in after["ranking"]])
 
+    def test_probes_use_the_app_around_them(self):
+        """Tool bars need a navigation stack, named colors and images an asset catalog."""
+        self.FORMS = ["Text(_:)", ".toolbar {}", "ToolbarItem(placement:) {}", "ToolbarItem(placement: .topBarTrailing)",
+                      ".toolbar(_:, for:)", ".toolbar(for: .navigationBar)",
+                      "Color(_:)", "Color().opacity(_:)", ".rotationEffect(.degrees(_:))", "Image(_:)"]
+        status = self.measure(ROOT / "swift-host")[0]["status"]
+        self.assertEqual({form: verdict[0] for form, verdict in status.items()},
+                         {**dict.fromkeys(self.FORMS, "works"), "Image(_:)": "partial"})
+
     def test_a_batch_the_compiler_abandons_is_finished(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
