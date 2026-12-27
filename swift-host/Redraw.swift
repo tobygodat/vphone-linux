@@ -1,3 +1,4 @@
+#if VPHONE_HOT
 /// Builds the screen after `--hot` loaded new code into the app. Only `explore --live --hot` and the hot preview use it.
 extension ViewTree {
     /// Runs every body, because any of them may have new code, and gives every view the values that its parent passes
@@ -40,3 +41,4 @@ extension Inputs {
         for member in members(of: type, at: offset) ?? [] { findObjects(in: member.type, at: member.offset, &found) }
     }
 }
+#endif
