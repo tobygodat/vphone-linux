@@ -21,7 +21,10 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
+    "Color.swift": "Packages/WebGraphics/Sources/WebGraphics/Images",
+    "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Map.swift": "Sources/MapKit",
     "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
@@ -288,11 +291,62 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
     open var description: String {
         "<NSFetchRequest:"""),
+    ("Sources/MapKit/MapKit.swift", "    let binding: Binding<MapCameraPosition>?\n",
+     """\
+    let binding: Binding<MapCameraPosition>?
+    @Environment(\\._vphoneMapPlace) private var place
+"""),
+    ("Sources/MapKit/MapKit.swift", "            _MapTiles(region: region, size: geometry.size, items: items)\n",
+     """\
+            let _ = place?.drew(region, in: geometry)
+            _MapTiles(region: region, size: geometry.size, items: items)
+"""),
+    # An app's closure need not be sendable, or start on the main actor.
+    ("Sources/SwiftUIWebCore/API/Preferences.swift", "perform action: @escaping @MainActor (K.Value) -> Void) -> some View where K.Value: Equatable {\n",
+     """\
+perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable {
+        nonisolated(unsafe) let action = action
+"""),
+    ("Sources/SwiftUIWebCore/API/Preferences.swift", "        modifier(_PreferenceActionModifier<K>(action: action))\n",
+     "        return modifier(_PreferenceActionModifier<K>(action: { action($0) }))\n"),
+    ("@/UIKitWebCore/App/UIAppearance.swift", "@MainActor @dynamicMemberLookup\n", "@preconcurrency @MainActor @dynamicMemberLookup\n"),
+    ("@/UIKitWebCore/Views/UIResponder.swift", """\
+open class UIResponderBase {
+    public init() {}
+""",
+     """\
+open class UIResponderBase {
+    public init() {}
+    open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        fatalError("vphone: \\(type(of: self)) did not handle a change of \\(keyPath ?? "a value")")
+    }
+"""),
+    ("@/UIKitWebCore/Controls/UIControl.swift", """\
+    #if canImport(ObjectiveC)
+    /// The targets""",
+     """\
+    #if true
+    /// The targets"""),
+    ("@/UIKitWebCore/Controls/UIControl.swift", "NSStringFromSelector($0.selector)", "$0.selector.name"),
+    ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", "    open var cancelsTouchesInView = true\n",
+     """\
+    open var cancelsTouchesInView = true
+    open var requiresExclusiveTouchType = true
+"""),
+    ("@/UIKitWebCore/Controls/UISearchBar.swift", "        if searchBarStyle != .minimal {\n            let band",
+     "        if searchBarStyle != .minimal, backgroundImage == nil {\n            let band"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
      """\
     static let height: CGFloat = 64
     open var enablesReturnKeyAutomatically = false {
         didSet {
+        }
+    }
+    /// Apps set an empty picture to remove the band behind the field.
+    open var backgroundImage: UIImage? {
+        didSet {
+            if let backgroundImage, backgroundImage.size != .zero { _vphoneReport("UISearchBar.backgroundImage", "only an empty picture works") }
+            setNeedsDisplay()
         }
     }
 """),
