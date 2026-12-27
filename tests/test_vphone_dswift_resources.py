@@ -238,6 +238,53 @@ class SwiftResources(Case):
         self.view(body, steps, files="Localizable.xcstrings", extra=["--language", "ru"],
                   helpers='let plain = "%lld files"')
 
+    def test_titles_of_alerts_dialogs_tabs_and_pickers(self):
+        words = {"Really?": "Wirklich?", "Delete": "Entfernen", "Choose": "Auswahl", "Keep": "Behalten", "Home": "Start",
+                 "Inbox": "Eingang", "Size": "Maß"}
+        table = {"sourceLanguage": "en", "version": "1.0", "strings": {
+            key: {"localizations": {"de": {"stringUnit": {"state": "translated", "value": value}}}} for key, value in words.items()}}
+        (self.work / "Localizable.xcstrings").write_text(json.dumps(table))
+        body = """
+        TabView {
+            VStack {
+                Asks()
+                Picker("Size", selection: .constant(1)) { Text("One").tag(1); Text("Two").tag(2) }
+            }.tabItem { Text("Home") }
+            Tab("Inbox", systemImage: "tray") { Text("Mail") }
+        }
+        """
+        helpers = """
+        struct Asks: View {
+            @State private var alert = false
+            @State private var dialog = false
+            var body: some View {
+                Button("Alert") { alert = true }
+                    .alert("Really?", isPresented: $alert) { Button("Delete", role: .destructive) {} }
+                Button("Dialog") { dialog = true }
+                    .confirmationDialog("Choose", isPresented: $dialog, titleVisibility: .visible) { Button("Keep", role: .cancel) {}; Button("Delete") {} }
+            }
+        }
+        """
+        steps = [["value", "Maß", "One"], ["expect", "Start"], ["tap", "Alert"], ["expect", "Wirklich?"], ["tap", "Entfernen"],
+                 ["tap", "Dialog"], ["expect", "Auswahl"], ["tap", "Entfernen"], ["tap", "Eingang"], ["expect", "Mail"]]
+        self.view(body, steps, files="Localizable.xcstrings", extra=["--language", "de"], helpers=helpers)
+
+    def test_titles_of_controls(self):
+        # Swift prefers a String over a LocalizedStringKey for a literal when every argument has the exact type.
+        (self.work / "de.lproj").mkdir()
+        (self.work / "de.lproj/Localizable.strings").write_text('"Go" = "Los";\n')
+        controls = ['Button("Go") {}', 'Button("Go", action: {})', 'Button("Go", role: .destructive) {}',
+                    'Button("Go", systemImage: "x") {}', 'Label("Go", systemImage: "x")', 'Toggle("Go", isOn: .constant(true))',
+                    'TextField("Go", text: .constant(""))', 'NavigationLink("Go") { Text("a") }',
+                    'Picker("Go", selection: .constant(1)) { Text("a").tag(1) }', 'Section("Go") { Text("a") }',
+                    'ProgressView("Go")', 'ProgressView("Go", value: 0.5)']
+        for control in controls:
+            with self.subTest(control=control):
+                summary = self.view("NavigationStack { " + control + " }", [["expect", "Los"]], files="de.lproj", extra=["--language", "de"])
+                self.assertNotIn('"Go"', json.dumps(self.trace(summary)))
+        self.view("Button(plain) {}; Button(plain.prefix(1)) {}", [["expect", "Go"], ["expect", "G"]], files="de.lproj",
+                  extra=["--language", "de"], helpers='let plain = "Go"')
+
     def test_stringsdict_and_foundation_lookup(self):
         folder = self.work / "res/fr.lproj"
         folder.mkdir(parents=True)

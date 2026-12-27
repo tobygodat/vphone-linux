@@ -46,7 +46,10 @@ extension ViewTree {
         _ content: Group
     ) -> Node {
         var children: [Node] = []
-        let next = separately(slot, id) { children = render(content.closing(close)) }
+        let next = separately(slot, id) {
+            let start = reports.end
+            children = docked(render(content.closing(close)), since: start)
+        }
         var options = SheetOptions()
         func read(_ nodes: [Node]) {
             for node in nodes {
