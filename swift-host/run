@@ -301,8 +301,10 @@ def exploration(app, timeout, live):
         try:
             requests.close()
             replies.close()
+            failed = False
 
             def inspect(steps):
+                nonlocal failed
                 signal.alarm(timeout)
                 try:
                     if steps:
@@ -312,11 +314,14 @@ def exploration(app, timeout, live):
                     if not line.endswith(b"\n"):
                         raise ValueError(f"App exited {process.wait()} without a complete Swift screen")
                     reply, _ = describe(json.loads(line), len(steps), [])
+                    failed = not reply["ok"]
                     return reply
                 finally:
                     signal.alarm(0)
 
             yield inspect
+            if failed:
+                return
             signal.alarm(timeout)
             send.close()
             done = receive.readline()

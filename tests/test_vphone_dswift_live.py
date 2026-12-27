@@ -163,6 +163,13 @@ class LiveTests(unittest.TestCase):
             self.assertFalse(self.record.exists())
             del self.env[key]
 
+    def test_failure_is_terminal_even_if_app_shutdown_would_fail(self):
+        self.env["FAIL_EXIT"] = "1"
+        _, failed = self.run_lines([*self.command, "--record", self.record], b'["expect","Missing"]\n', 1)
+        self.assertIn("Missing", failed["error"])
+        self.assertEqual(failed["step"], 1)
+        self.assertFalse(self.record.exists())
+
     def test_cancel_and_stale_input_on_eof(self):
         for cancel in (True, False):
             proc = self.start("--record", self.record)
