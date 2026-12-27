@@ -328,6 +328,19 @@ class RealEngine(WebEngine):
         red, blue = ("100%, 21.960784%, 23.529412%", "1"), ("0%, 53.333333%, 100%", "1")
         self.assertEqual([colors.count(red), colors.count(blue)], [5, 3])
 
+    def test_labels_of_several_views_are_one_row(self):
+        checks = self.work / "labels.json"
+        checks.write_text(json.dumps({"a": [["expect", "sec"], ["expect", "1,234.5 Hz"]]}))
+        report = self.report(FIXTURE / "Labels.swift", "--checks", checks)
+        svg = Path(report["output"], "0001/trace.json").read_text()
+        rects = {item["title"]: item["rect"] for item in json.loads(svg)["frames"][0]["tree"]}
+        self.assertEqual(report["reached"], ["MeasurementFormatter: units have English short names and are never converted"])
+        self.assertLess(rects["Left Right"][3], 21)
+        self.assertGreater(rects["Left Right"][2], 300)
+        self.assertIn("Plain left Plain right", rects)
+        self.assertIn("Out left Out right", rects)
+        self.assertEqual(rects["In left"][1], rects["In right"][1])
+
     def test_stand_ins_say_when_they_are_used(self):
         report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")
         self.assertEqual([len(result.get("reached", [])) for result in report["results"]], [0, 6])

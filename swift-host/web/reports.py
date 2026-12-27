@@ -136,6 +136,7 @@ MODULES = {
     ("SystemConfiguration", "Errors.swift"): [(r"public func SCError\(\) -> Int32 ", "SCError", "it always says that nothing failed")],
     ("Vision", "Vision.swift"): [(r"public func perform\(_ requests: \[VNRequest\]\) throws ", "VNImageRequestHandler.perform", "it always fails")],
     ("VphoneFoundation", "Foundation.swift"): [
+        (r"private func name\(_ unit: Unit\) -> String ", "MeasurementFormatter", "units have English short names and are never converted"),
         (r"public func startAccessingSecurityScopedResource\(\) -> Bool ", "URL.startAccessingSecurityScopedResource", "it is always true"),
     ],
     ("VphoneFoundation", "Trust.swift"): [

@@ -152,6 +152,7 @@ def transform(text, ios=True):
         ("NSURLAuthenticationMethodClientCertificate", "_vphoneClientCertificateMethod"),
         ("protectionSpace.serverTrust", "protectionSpace._vphoneServerTrust"),
         ("Unmanaged<CFString>", "Unmanaged<AnyObject>"),
+        ("MeasurementFormatter", "_VphoneMeasurementFormatter"),
     ):
         text = text.replace(name, stand_in)
     text = re.sub(r"Unmanaged\.passRetained\((\w+) as CFString\)", r"Unmanaged.passRetained(\1 as AnyObject)", text)
