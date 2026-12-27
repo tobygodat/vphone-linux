@@ -2,7 +2,7 @@
 
 Many SwiftUI apps use a few pieces of UIKit: a system color, a picture from bytes, the screen size, the pasteboard, a haptic. `import UIKit` works on the default host for these. As on Apple, `import SwiftUI` alone is enough too, and UIKit brings Foundation and `CGColor` with it.
 
-**This is not UIKit's view system.** There is no `UIView`, `UIViewController`, app delegate, window or `UIViewRepresentable`. Code that uses them does not compile here.
+**This is not UIKit's view system.** An app can [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. The host draws nothing that UIKit's own views would draw, and there is no `UIViewRepresentable`, so code that uses it does not compile here.
 
 Apps that name none of this are built and linked as before. Other apps link only the files of the module that they use.
 
@@ -50,6 +50,27 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
 
+## Start from an app delegate
+
+Older SwiftUI apps have a class with `@UIApplicationMain` or `@main` and often a `SceneDelegate`. Give the command their files or their Xcode project as usual. The delegates run in the order that iOS 27.2 gave:
+
+1. The app delegate's `init`, `willFinishLaunching` and `didFinishLaunching`.
+2. `configurationForConnecting`, then the scene delegate's `init`, `willConnectTo` and `sceneWillEnterForeground`.
+3. The first screen, with its `onAppear`.
+4. `sceneDidBecomeActive`, then the notifications such as `UIApplication.didBecomeActiveNotification`. Without a scene delegate, `applicationDidBecomeActive` runs instead.
+
+The host shows the root of the key window, which must be a `UIHostingController`. Another view controller, a window that is never made visible, or a storyboard stops the app with a message. The scene delegate is the class in the configuration, else the one in Info.plist, else the class named `SceneDelegate`.
+
+In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` is SwiftUI's own object and not the app's, as on Apple. Read the property instead.
+
+`sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)` and `endEditing(true)` on a window take the focus from the text field. They return `false` if none had it.
+
+**The compiler reads a changed copy of some files.** Swift on Linux has no Objective-C runtime, so `@UIApplicationMain` becomes `@main`, `@objc` is left out and `#selector(UIResponder.resignFirstResponder)` becomes a name. Your files stay as they are, and errors name their lines. Any other `#selector` does not compile.
+
+- The app stays in front, so `applicationDidEnterBackground` and the like never run.
+- A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
+- `tintColor`, `backgroundColor` and dark `overrideUserInterfaceStyle` on a window or controller are accepted and listed as ignored.
+
 ## Differences from Apple
 
 - `UIColor(someColor)` can differ by 0.002 per channel, because the host keeps a SwiftUI `Color` in 8 bits per channel.
@@ -59,7 +80,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 - `UIImage(systemName:)` never gives nil, because the host can't tell which symbols exist. Asking for its `size` stops the app.
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.
 - `UIImage(data:)` for GIF, WebP, HEIC, BMP or TIFF stops the app.
-- Notification names such as `UIApplication.didBecomeActiveNotification` exist, but the host never posts them.
+- In a SwiftUI app without a delegate, the host never posts notifications such as `UIApplication.didBecomeActiveNotification`.
 - There is no `cgImage` and nothing that draws into a picture, such as `UIGraphicsImageRenderer`. That code does not compile.
 
-The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v` to check this page.
+The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.

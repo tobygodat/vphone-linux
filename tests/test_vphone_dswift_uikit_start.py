@@ -160,6 +160,33 @@ struct Taps: View {
 """, [["tap", "Tap"], ["expect", "Taps 1"], ["tap", "Who"]])
         self.assertEqual(printed, ["delegate init", "app init", "willFinish", "didFinish", "onAppear", "same false false"])
 
+    def test_hot_edits_match_a_fresh_build(self):
+        """An edit to a view loads into the running app. One to a delegate rebuilds, because the delegate has already run."""
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        path = work / "App.swift"
+        source = DELEGATE + SCENE + VIEW.replace("#selector(UIResponder.resignFirstResponder)", 'Selector("resignFirstResponder")')
+        path.write_text(source)
+        process = subprocess.Popen([ROOT / "vphone", "swift", "explore", "--live", "--hot", path], env=self.env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: (process.kill(), process.communicate()))
+
+        def send(*step):
+            process.stdin.write(json.dumps(step) + "\n")
+            process.stdin.flush()
+            return json.loads(process.stdout.readline())
+
+        process.stdout.readline()
+        send("tap", "Add")
+        path.write_text(source.replace("Count \\(count)", "Total \\(count)"))
+        reply = send("reload")
+        self.assertEqual(reply["reload"], "patched", reply)
+        self.assertIn("Total 1", json.dumps(reply["items"]))
+        path.write_text(source.replace("rootView: Start()", "rootView: VStack { Text(\"Other\"); Start() }"))
+        reply = send("reload")
+        self.assertIn("Other", json.dumps(reply["items"]), reply)
+        self.assertNotIn("Total", json.dumps(reply["items"]))
+        process.communicate(timeout=60)
+
     def test_what_the_host_cannot_show_stops_the_app(self):
         for old, new, message in [
             ("UIHostingController(rootView: Start())", "UIViewController()", "can only show a UIHostingController"),
