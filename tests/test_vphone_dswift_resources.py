@@ -276,7 +276,8 @@ class SwiftResources(Case):
         controls = ['Button("Go") {}', 'Button("Go", action: {})', 'Button("Go", role: .destructive) {}',
                     'Button("Go", systemImage: "x") {}', 'Label("Go", systemImage: "x")', 'Toggle("Go", isOn: .constant(true))',
                     'TextField("Go", text: .constant(""))', 'NavigationLink("Go") { Text("a") }',
-                    'Picker("Go", selection: .constant(1)) { Text("a").tag(1) }', 'Section("Go") { Text("a") }']
+                    'Picker("Go", selection: .constant(1)) { Text("a").tag(1) }', 'Section("Go") { Text("a") }',
+                    'ProgressView("Go")', 'ProgressView("Go", value: 0.5)']
         for control in controls:
             with self.subTest(control=control):
                 summary = self.view("NavigationStack { " + control + " }", [["expect", "Los"]], files="de.lproj", extra=["--language", "de"])

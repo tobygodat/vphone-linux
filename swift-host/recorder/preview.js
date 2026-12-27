@@ -158,7 +158,7 @@ function drawScreen({svg, phone: light, items, failed}) {
     row.disabled = shared || (!!failed && !(correction && check[0] === "expect"));
     inspector.append(row);
 
-    if (kind === "text") {
+    if (kind === "text" || kind === "progress") {
       if (failed && !correction) return;
       label.classList.add("label");
       label.setAttribute("aria-label", correction ? `Replace step ${failed} with ${title}` : `Check ${title}`);
