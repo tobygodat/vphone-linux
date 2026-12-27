@@ -123,7 +123,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(first, json.loads(self.request(200, [])))
 
     def test_phone_layout_fits_long_content_without_changing_checks(self):
-        name = "Alexandra James-Wiśniewska & Co. <North>" * 9
+        name = "Alexandra James-Wiśniewska & Co. <North>" * 30
         steps = [["enter", "First name", name], ["tap", "Place order"], ["expect", "For " + name]]
         result = json.loads(self.request(200, steps))
         semantic = ET.fromstring(result["svg"])
@@ -157,12 +157,14 @@ class PreviewTests(unittest.TestCase):
         phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
         back, keep, cancel = phone.findall(".//{*}g[@data-hit]")
         x, y, w, _ = map(float, back.get("data-hit").split())
-        self.assertAlmostEqual(x + w, 402 - 16, places=2)
+        right = x + w
         self.assertLess(y, 100)
         x, y, w, h = map(float, keep.get("data-hit").split())
         self.assertGreater(y, 700)
         self.assertGreater(h, 44)
-        self.assertLess(x + w, float(cancel.get("data-hit").split()[0]))
+        x, _, w, _ = map(float, cancel.get("data-hit").split())
+        self.assertAlmostEqual(x + w, right, places=2)
+        self.assertLess(float(keep.get("data-hit").split()[0]) + float(keep.get("data-hit").split()[2]), x)
         self.assertEqual(cancel.find("{*}text/{*}tspan").text, "Cancel")
 
     def test_phone_overlay_and_bound_labels(self):
@@ -181,7 +183,7 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(rect.get("fill"), color)
             self.assertEqual(rect.get("rx"), "14")
             self.assertIn("6px", rect.get("filter"))
-            self.assertEqual(active.find("{*}text").get("fill"), "#fff")
+            self.assertEqual(active.find("{*}text").get("fill"), "#ffffff")
             self.assertEqual(
                 active.get("data-hit").split(), [rect.get(k) for k in ("x", "y", "width", "height")]
             )

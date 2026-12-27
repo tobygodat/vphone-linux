@@ -85,8 +85,7 @@ struct Frame {
 extension Node {
     static func json(of nodes: [Node]) throws -> String {
         var json = ""
-        if nodes.contains(where: { $0.needsOrder }) { try json.appendOrdered(nodes, isRoot: true) }
-        else { try json.appendNodes(nodes) }
+        try json.appendOrdered(nodes, isRoot: true)
         return json
     }
 
@@ -127,62 +126,6 @@ extension String {
             if font.design != .default { self += ",\"fontDesign\":\"\(font.design.rawValue)\"" }
             if font.isItalic { self += ",\"italic\":true" }
         }
-    }
-
-    fileprivate mutating func appendNodes(_ nodes: [Node]) throws {
-        self += "["
-        for (index, node) in nodes.enumerated() {
-            if index != 0 { self += "," }
-            let back = node.flatBackdrop
-            self += "{\"kind\":\"\(back == nil ? node.kind : "overlay")\""
-            if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
-            if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
-            if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
-            if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
-            if let children = node.children {
-                self += ",\"children\":"
-                try appendNodes(back == nil ? children : Array(children.dropFirst()))
-            }
-            if let gap = node.gap { try appendNumber("gap", gap) }
-            if let padding = node.padding { try appendNumber("padding", padding) }
-            if let radius = node.radius { try appendNumber("radius", radius) }
-            if node.shadowRadius > 0 { try appendNumber("shadowRadius", node.shadowRadius) }
-            if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
-            if let bold = node.bold { self += ",\"bold\":\(bold)" }
-            if let symbol = node.symbol { try appendObject("symbol", symbol) }
-            if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
-            try appendFont(node)
-            if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
-            if let background = node.background ?? back?.foreground { self += ",\"background\":\"\(background.rawValue)\"" }
-            if let gradient = node.gradient ?? back?.gradient { self += ",\"gradient\":" + gradient }
-            if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
-            if let border = node.border {
-                self += ",\"border\":\"\(border.color.rawValue)\""
-                try appendNumber("borderWidth", border.width)
-            }
-            if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
-            if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
-            if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
-            if let mode = node.navigationBar {
-                self += mode == .inline ? ",\"navigationBar\":\"inline\"" : ",\"navigationBar\":\"large\""
-            }
-            if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
-            if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
-            if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
-            if let width = node.maxWidth {
-                if width == .infinity { self += ",\"maxWidth\":\"infinity\"" }
-                else { try appendNumber("maxWidth", width) }
-            }
-            if let height = node.maxHeight { try appendNumber("maxHeight", height) }
-            if let width = node.frameWidth { try appendNumber("frameWidth", width) }
-            if let height = node.frameHeight { try appendNumber("frameHeight", height) }
-            if let padding = node.edgePadding {
-                self += ",\"edgePadding\":"
-                self += String(decoding: try JSONEncoder().encode(padding), as: UTF8.self)
-            }
-            self += "}"
-        }
-        self += "]"
     }
 }
 

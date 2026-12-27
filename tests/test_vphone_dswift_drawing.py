@@ -22,6 +22,7 @@ APPLE = json.loads((CASES / "apple.json").read_text())
 CHROMIUM = shutil.which("chromium")
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
     import layout
+    import paint
     from render import leaves, render
 
 SHOW = """
@@ -283,7 +284,7 @@ class SwiftDrawing(unittest.TestCase):
         self.assertGreater(hits[2][3], hits[2][2])
         self.exercise('VStack { Text("a"); Button("Off") {}.hidden() }', [["tap", "Off"], ["expect", "a"]], error="found 0")
 
-    def test_colors_named_by_apps_and_older_screens_keep_working(self):
+    def test_colors_named_by_apps(self):
         (tree,) = self.exercise("""
             VStack {
                 Text("a").foregroundStyle(count == 0 ? .red : .blue)
@@ -291,7 +292,6 @@ class SwiftDrawing(unittest.TestCase):
                 Text("c").foregroundStyle(Color.primary).background(.yellow, in: RoundedRectangle(cornerRadius: 4))
             }
         """, [["expect", "a"]])
-        self.assertNotIn("ordered", tree[0])
         self.assertEqual([node["foreground"] for node in tree[0]["children"]], ["red", "secondary", "primary"])
 
     def test_secondary_follows_the_color_around_it(self):
@@ -318,6 +318,20 @@ class SwiftDrawing(unittest.TestCase):
         self.assertGreaterEqual(float(pattern.get("width")), 130)
         self.assertGreaterEqual(float(pattern.get("height")), 130)
         self.assertLessEqual(float(pattern.get("x")), 201 - 65)
+
+    def test_a_clip_rounder_than_the_view_is_a_pill(self):
+        frame = ["frame", 48, 34, ["center", "center"]]
+
+        def drawn(step):
+            chip = {"kind": "text", "ordered": True, "title": "All", "steps": [frame, step]}
+            return ET.fromstring(render([chip], phone=True)).find(".//{*}clipPath/*").attrib
+
+        self.assertEqual(drawn(["clip", {"shape": "rounded", "radius": 32}]), drawn(["clip", {"shape": "rounded", "radius": 17}]))
+        self.assertEqual(drawn(["corners", 32]), drawn(["corners", 17]))
+
+    def test_gradients_mix_on_python_3_10(self):
+        with patch.object(paint.math, "cbrt", create=True, side_effect=AttributeError):
+            self.assertEqual(paint.mix("#ff0000", "#ff0000", 0.5)[:7], "#ff0000")
 
     def test_unsafe_saved_drawings_are_refused(self):
         good = {"kind": "fill", "ordered": True, "shape": "circle", "trim": [0, 0.5], "line": 2,

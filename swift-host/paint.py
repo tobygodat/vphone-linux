@@ -24,7 +24,7 @@ def channels(color):
 def lab(color):
     """A color in OKLab, where SwiftUI mixes the colors of a gradient."""
     red, green, blue = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in channels(color)[:3])]
-    l, m, s = (math.cbrt(a * red + b * green + c * blue) for a, b, c in (
+    l, m, s = ((a * red + b * green + c * blue) ** (1 / 3) for a, b, c in (
         (0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566),
         (0.0883024619, 0.2817188376, 0.6299787005)))
     return (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
@@ -55,7 +55,7 @@ def corners(shape, x, y, w, h):
     if kind == "uneven":
         radii = [(r, r) for r in shape["corners"]]
     else:
-        across, down = shape.get("cornerSize", (shape.get("radius", 0),) * 2)
+        across, down = shape.get("cornerSize", (min(shape.get("radius", 0), w / 2, h / 2),) * 2)
         if kind in ("circle", "ellipse"):
             across, down = w / 2, h / 2
         elif kind == "capsule":

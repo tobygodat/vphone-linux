@@ -101,7 +101,9 @@ class Verdicts(unittest.TestCase):
         result = self.judge(apple, [leaf("text", "c", (0, 160, 9, 5)), leaf("text", "b", (13, 80, 30, 40)),
                                     leaf("text", "a", (11, 19, 30, 41))], drawn=True)
         self.assertEqual((result["status"], result["frames"]), ("match", {"frame": 1, "size": 2, "of": 3}))
-        self.assertIsNone(self.judge(apple, [leaf("text", n) for n in "abc"])["frames"])
+        self.assertEqual(result["screens"], {"unplaced": 0, "of": 1})
+        flat = self.judge(apple, [leaf("text", n) for n in "abc"])
+        self.assertEqual((flat["status"], flat["frames"], flat["screens"]), ("match", None, {"unplaced": 1, "of": 1}))
 
     def test_positions_and_labels_of_ordered_screens(self):
         apple = recording([node("text", "low", (180, 100, 42, 20.33)), node("element", "box", (191, 463, 20, 10)),

@@ -79,7 +79,7 @@ class SwiftResources(Case):
         host = Path(summary["output"])
         first = self.trace(summary)["frames"][0]["tree"]
         nodes = {node["title"]: node for node in titles(first)}
-        self.assertEqual(first[0]["background"], "#f4efe1")
+        self.assertIn(["fill", "#f4efe1", 0, 0], first[0]["steps"])
         self.assertEqual(nodes["Bird log"]["foreground"], "#2f6b4f")
         self.assertEqual(nodes["Share \"log\""]["foreground"], "orange")
         self.assertEqual(nodes["Add one"]["foreground"], "#f57900")
