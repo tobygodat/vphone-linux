@@ -201,8 +201,8 @@ class Writer:
     def drawing(self, names, inside):
         """A drawing modifier whose arguments come from what this body knows."""
         rng = self.rng
-        flag, number = self.value(names, "Bool"), f"Double({self.value(names, 'Int')} % 9)"
-        color = f"({flag} ? Color.red : .blue)"
+        flag, number = self.value(names, "Bool"), f"small({self.value(names, 'Int')})"
+        color = f"color({flag})"
         gradient = f"LinearGradient(colors: [{color}, .green], startPoint: .top, endPoint: .bottom)"
         return "." + rng.choice([
             f"opacity({flag} ? 1 : 0.5)", f"opacity({number} / 8)", f"offset(x: {number}, y: 2)", f"position(x: {number}, y: 9)",
@@ -290,7 +290,8 @@ def source(seed):
     rng = random.Random(seed)
     views = [View(rng, i) for i in range(rng.randint(4, 8))]
     writer = Writer(rng, views)
-    parts = [MODELS, "func show(_ values: Any...) -> String { values.map { \"\\($0)\" }.joined(separator: \" | \") }\n",
+    parts = [MODELS, "func small(_ number: Int) -> Double { Double(number % 9) }\nfunc color(_ flag: Bool) -> Color { flag ? .red : .blue }\n",
+             "func show(_ values: Any...) -> String { values.map { \"\\($0)\" }.joined(separator: \" | \") }\n",
              "struct Card<Content: View>: View {\n    let tag: String\n    let number: Int\n    @ViewBuilder let content: Content\n"
              "    @State private var taps = 0\n    var body: some View {\n        VStack { Text(\"card \\(number)\"); content; "
              "Button(tag + \".card \\(taps)\") { taps += 1 } }\n    }\n}\n"]
