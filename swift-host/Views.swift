@@ -55,6 +55,7 @@ public struct Group: View, Primitive {
     }
 
     let content: Content
+    var tag: AnyHashable?
     init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
     init(_ children: [Node]) { content = .ready(children) }
     public init(@ViewBuilder content: () -> Group) { self = content() }
@@ -124,7 +125,6 @@ struct Node {
     var symbol: SymbolBox?
     var isList = false
     var isSection = false
-    var isToolbar = false
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
@@ -169,6 +169,17 @@ struct Node {
     var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
+    var tag: AnyHashable?
+    var isTabs = false
+    /// Whether the last child is a tool bar at the bottom.
+    var isDocked = false
+    /// Whether that bar belongs to no navigation stack, which moves it up a little.
+    var isFree = false
+    var isSelected = false
+    /// Where a group of items goes in its bar.
+    var slot: String?
+    var isProminent = false
+    var hiddenBars: Set<ToolbarPlacement> = []
     var sheetOptions: SheetOptions?
     var presentation: Presentation?
     var isHidden = false
@@ -337,6 +348,12 @@ extension View {
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
+    public func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
+    }
+    @_disfavoredOverload public func navigationBarTitle(_ title: String, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
+    }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
     public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
         modify { $0.textFieldStyle = style }
@@ -455,8 +472,8 @@ public struct SizedImage: View, Primitive {
 
 public struct Label: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, systemImage: String) {
-        self.init { Text(title) } icon: { Image(systemName: systemImage) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String) {
+        self.init { Text(String(title)) } icon: { Image(systemName: systemImage) }
     }
     public init(title: () -> Text, icon: () -> Image) {
         let (title, icon) = (title(), icon())
@@ -510,7 +527,7 @@ private extension Node {
     }
 }
 
-private extension Group {
+extension Group {
     func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
             guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
@@ -535,8 +552,8 @@ private extension Group {
 
 public struct Button: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, action: @escaping () -> Void) {
-        self.init(action: action) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, action: @escaping () -> Void) {
+        self.init(action: action) { Text(String(title)) }
     }
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         body = label().control("button", tap: action)
@@ -546,8 +563,8 @@ public struct Button: View, Primitive {
 
 public struct Toggle: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, isOn: Binding<Bool>) {
-        self.init(isOn: isOn) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { Text(String(title)) }
     }
     public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
         let label = label()
@@ -563,7 +580,8 @@ public struct TextField: View, Primitive {
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
-    @_disfavoredOverload public init(_ title: String, text: Binding<String>) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
+        let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
     public var body: Group { return Group { _ in [node()] } }
@@ -615,7 +633,7 @@ public struct ForEach: View, Primitive {
 
     public var body: Group {
         return Group { tree in
-            guard tree.windows, let window = tree.windowing?.rows(at: tree.path) else {
+            guard tree.windows, !tree.namesRows, tree.tabs == nil, let window = tree.windowing?.rows(at: tree.path) else {
                 return rows.enumerated().flatMap { row($0, $1, in: tree) }
             }
             let ids = rows.map(\.0)
@@ -641,8 +659,14 @@ public struct ForEach: View, Primitive {
 
     private func row(_ offset: Int, _ item: (AnyHashable, Group), in tree: ViewTree) -> [Node] {
         var nodes = tree.render(item.1, at: .item(item.0))
-        if tree.namesRows { for index in nodes.indices { nodes[index].cell = Cell(item.0, of: nil, in: nodes[index].cell) } }
-        return edits?.mark(nodes, offset, at: tree.path + [.item(item.0)]) ?? nodes
+        nodes = edits?.mark(nodes, offset, at: tree.path + [.item(item.0)]) ?? nodes
+        if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(item.0, of: nil, in: nodes[index].cell) } }
+        if tree.namesRows {
+            if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
+            let tag = tagsAreOffsets ? AnyHashable(offset) : item.0
+            for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
+        }
+        return nodes
     }
 
     public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
@@ -711,8 +735,10 @@ private extension ViewTree {
             Host.unsupported = "Nested navigation containers are unsupported."
             return []
         }
-        defer { screen = nil }
-        screen = NavigationScreen(selections: selections)
+        let outerBars = hasBars
+        defer { (screen, hasBars) = (nil, outerBars) }
+        (screen, hasBars) = (NavigationScreen(selections: selections), true)
+        var inherited = NavigationBarItem.TitleDisplayMode.automatic
         let keys = selections.wrappedValue
         var content = root
         var depth = 0
@@ -720,14 +746,16 @@ private extension ViewTree {
             let start = reports.end
             let nodes = render(content, at: .screen(depth))
             let links = reports.removeLinks(since: start)
+            let items = reports.removeBars(since: start)
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
             }
             guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty { return nodes }
-                return [navigationColumn(for: nodes, selections: selections)]
+                if legacy && depth == 0 && links.isEmpty && items.isEmpty { return nodes }
+                return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
             }
+            inherited = displayMode(of: nodes) ?? inherited
             guard let link = links.last(where: { $0.key == keys[depth] }) else {
                 Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
                 return []
@@ -740,7 +768,18 @@ private extension ViewTree {
         }
     }
 
-    func navigationColumn(for nodes: [Node], selections: Binding<[[Identity]]>) -> Node {
+    /// A screen without a mode of its own has that of the one below.
+    func displayMode(of nodes: [Node]) -> NavigationBarItem.TitleDisplayMode? {
+        for node in nodes {
+            if let mode = node.titleDisplayMode, mode != .automatic { return mode }
+            if let mode = displayMode(of: node.children ?? []) { return mode }
+        }
+        return nil
+    }
+
+    func navigationColumn(
+        for nodes: [Node], _ items: [BarItem], selections: Binding<[[Identity]]>, inherited: NavigationBarItem.TitleDisplayMode
+    ) -> Node {
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
         func readTitles(_ nodes: [Node]) {
@@ -761,14 +800,17 @@ private extension ViewTree {
             }
         }
         readTitles(nodes)
+        if mode ?? .automatic == .automatic, inherited == .inline { mode = .inline }
+        let isHidden = nodes.contains { $0.hides(.navigationBar) }
         var header: [Node] = []
         let isRoot = selections.wrappedValue.isEmpty
-        if !isRoot {
+        if !isRoot, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
             header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: {
                 selections.wrappedValue.removeLast()
             }))
         }
-        if let title, !title.isEmpty {
+        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])
+        if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline
             case .inline: .headline
@@ -777,10 +819,18 @@ private extension ViewTree {
             header.append(Node(kind: "text", title: title, font: font, bold: true))
         }
         var column = Node(kind: "column", children: nodes, gap: 18, alignment: .leading)
+        header += slots
         if !header.isEmpty {
             header.append(Node(kind: "spacer"))
             column.children = [Node(kind: "row", children: header, gap: 14)] + nodes
             column.navigationBar = mode ?? .automatic
+        }
+        if !slots.isEmpty { column.ordered = true }
+        let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])
+        if !bottom.isEmpty {
+            column = Node(kind: "column", children: [column, Node(kind: "row", children: bottom)])
+            column.isDocked = true
+            column.ordered = true
         }
         return column
     }
@@ -816,61 +866,16 @@ public struct NavigationLink: View, Primitive {
         body = Group { $0.link(label, destination: destination) }
     }
 
-    @_disfavoredOverload public init(_ title: String, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
+        self.init(destination: destination) { Text(String(title)) }
     }
 
     public init(destination: some View, @ViewBuilder label: () -> Group) {
         self.init(destination: { destination }, label: label)
     }
 
-    @_disfavoredOverload public init(_ title: String, destination: some View) {
-        self.init(destination: destination) { Text(title) }
-    }
-}
-
-public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigationBarTrailing }
-
-@preconcurrency @MainActor public struct ToolbarItemGroup {
-    fileprivate let placement: ToolbarItemPlacement
-    fileprivate let content: Group
-
-    public init(placement: ToolbarItemPlacement, @ViewBuilder content: () -> Group) {
-        self.placement = placement
-        self.content = content()
-    }
-}
-
-@preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
-    public static func buildExpression(_ group: ToolbarItemGroup) -> [ToolbarItemGroup] { [group] }
-    public static func buildExpression(_ button: Button) -> [ToolbarItemGroup] {
-        [ToolbarItemGroup(placement: .navigationBarTrailing) { button.padding(8) }]
-    }
-    public static func buildOptional(_ groups: [ToolbarItemGroup]?) -> [ToolbarItemGroup] { groups ?? [] }
-    public static func buildBlock(_ groups: [ToolbarItemGroup]...) -> [ToolbarItemGroup] { groups.flatMap { $0 } }
-
-    public static func buildFinalResult(_ groups: [ToolbarItemGroup]) -> Group {
-        Group { tree in
-            var leading: [Node] = []
-            var trailing: [Node] = []
-            for (index, group) in groups.enumerated() {
-                let nodes = tree.render(group.content, at: .position(index))
-                switch group.placement {
-                case .navigationBarLeading: leading += nodes
-                case .navigationBarTrailing: trailing += nodes
-                }
-            }
-            return leading + [Node(kind: "spacer")] + trailing
-        }
-    }
-}
-
-extension View {
-    public func toolbar(@ToolbarContentBuilder content: () -> Group) -> some View {
-        VStack(alignment: .leading) {
-            HStack(content: content)
-            self
-        }.modify { $0.isToolbar = true }
+    @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
+        self.init(destination: destination) { Text(String(title)) }
     }
 }
 
@@ -897,7 +902,8 @@ extension Text {
 }
 
 extension TextField {
-    @_disfavoredOverload public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+        let title = String(title)
         let locale = format.locale.resolved(for: "LC_MONETARY")
         let currency = format.locale(locale)
         node = { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
@@ -992,23 +998,31 @@ public struct Picker<Selection: Hashable>: View {
     @State private var expanded = false
     private let title: String
     private let selection: Binding<Selection>
-    private let options: [(Selection, Node)]
+    private let content: Group
     private var style = PickerStyle.automatic
 
-    @_disfavoredOverload public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
-        self.title = title
+    @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
+        self.title = String(title)
         self.selection = selection
-        let choices = content()
-        options = choices.rows.enumerated().compactMap { offset, row in
-            let (key, group) = row
-            let tag = choices.tagsAreOffsets ? AnyHashable(offset) : key
-            guard let id = tag.base as? Selection else {
-                Host.unsupported = "Picker selection must match the ForEach ID type."
+        self.content = content()
+    }
+    public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
+        self.init(label.title, selection: selection, content: content)
+    }
+    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
+        self.init(label().title, selection: selection, content: content)
+    }
+
+    private func options(in tree: ViewTree) -> [(Selection, Node)] {
+        tree.namesRows = true
+        defer { tree.namesRows = false }
+        return tree.render(content, id: "options").compactMap { node in
+            guard let label = node.controlLabel(for: "picker") else {
+                Host.unsupported = "Picker needs one Text per ForEach option."
                 return nil
             }
-            guard case .ready(let nodes) = group.content, nodes.count == 1,
-                  let label = nodes.first?.controlLabel(for: "picker") else {
-                Host.unsupported = "Picker needs one Text per ForEach option."
+            guard let tag = node.tag, let id = tag.base as? Selection else {
+                Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
                 return nil
             }
             return (id, label)
@@ -1021,7 +1035,7 @@ public struct Picker<Selection: Hashable>: View {
         return picker
     }
 
-    private func choices(_ selected: Selection, dismiss: @escaping () -> Void) -> Group {
+    private func choices(_ options: [(Selection, Node)], _ selected: Selection, dismiss: @escaping () -> Void) -> Group {
         Group(options.map { id, label in
             var option = label
             option.kind = "button"
@@ -1036,6 +1050,10 @@ public struct Picker<Selection: Hashable>: View {
     }
 
     public var body: Group {
+        return Group { tree in tree.render(beside: shown(options(in: tree))) }
+    }
+
+    private func shown(_ options: [(Selection, Node)]) -> Group {
         let selected = selection.wrappedValue
         let value = options.first { $0.0 == selected }?.1.title
         let label = Group([Node(kind: "text", title: title, value: value)])
@@ -1043,19 +1061,19 @@ public struct Picker<Selection: Hashable>: View {
         case .automatic:
             return VStack(alignment: .leading) {
                 Button { expanded.toggle() } label: { label }
-                if expanded { choices(selected) { expanded = false } }
+                if expanded { choices(options, selected) { expanded = false } }
             }.body
         case .segmented:
             return VStack(alignment: .leading) {
                 Text(title).font(.subheadline)
-                HStack(spacing: 4) { choices(selected) {} }
+                HStack(spacing: 4) { choices(options, selected) {} }
             }.body
         case .navigationLink:
             return Group { tree in
                 let path = tree.screen?.selections
                 return tree.link(label) {
                     VStack {
-                        choices(selected) { path?.wrappedValue.removeLast() }
+                        choices(options, selected) { path?.wrappedValue.removeLast() }
                     }.padding().navigationTitle(title).group
                 }
             }

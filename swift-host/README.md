@@ -563,7 +563,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. See [Lists and forms](#lists-and-forms) for sections, styles and editing.
 
-`.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. A plain `Button`, or either one inside `if`, also works. Plain buttons go on the trailing side. The buttons run their Swift callbacks.
+`.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). **Without one, only `.bottomBar` items show**, at the bottom of the screen or tab, and `.keyboard` items while a field has the focus, as on iOS. A sheet needs its own stack. Earlier versions drew the other items above the content, so a check that taps one now fails and says why. Put the screen in a `NavigationStack`. The buttons run their Swift callbacks.
 
 The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
@@ -619,7 +619,7 @@ Construct a fresh child at each position. The host rejects duplicate IDs, reused
 
 These follow [recordings of Apple's simulator](conformance/README.md):
 
-- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, but the drawing stays light. `editMode` is always nil.
+- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, also with `.preferredColorScheme`, but the drawing stays light. `editMode` is always nil.
 - `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
@@ -640,6 +640,14 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 - `["tap", "vphone.dismiss"]` stands for swiping a sheet down or tapping outside a dialog. It runs a dialog's Cancel action, and fails for an alert, a cover or a sheet with `interactiveDismissDisabled()`.
 
 Order, elements and places follow recordings of Apple's simulator. A sheet below its full height is drawn at 96% of its size, as there. Its grabber is drawn but is no button here. An alert with a field stands higher, above the keyboard.
+
+### Tabs and tool bars
+
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace. There are no paged tabs.
+
+`.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
+
+Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
 
 ### Combine
 
@@ -670,18 +678,20 @@ struct Bill: View {
     @FocusState private var editing: Bool
 
     var body: some View {
-        Form {
-            Section("Amount") {
-                TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
-                Picker("Tip", selection: $tip) {
-                    ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
-                }.pickerStyle(.segmented)
+        NavigationStack {
+            Form {
+                Section("Amount") {
+                    TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
+                    Picker("Tip", selection: $tip) {
+                        ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
+                    }.pickerStyle(.segmented)
+                }
+                Section("Total") {
+                    Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
+                }
+            }.toolbar {
+                if editing { Button("Done") { editing = false } }
             }
-            Section("Total") {
-                Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
-            }
-        }.toolbar {
-            if editing { Button("Done") { editing = false } }
         }
     }
 }
@@ -689,7 +699,7 @@ struct Bill: View {
 
 `["enter", "Bill", "80"]` focuses the field, updates `amount` and shows **Done**. `["tap", "Bill"]` only focuses it. The field keeps the text you entered until focus moves or `amount` changes elsewhere, then shows the formatted value. Input that isn't one complete number or currency amount, such as `80x`, stays visible as a draft and leaves `amount` alone. Without `.focused`, the field reformats after each `enter`, so paste the whole amount in the recorder. Pushing a screen or removing the field clears its focus. Clicking a field in the recorder does not run a focus action until you type. The recorder joins consecutive edits into one `enter`, so typing `80` and then `80x` replays only `80x` against the earlier amount. `--live` keeps both edits.
 
-A picker matches its selection to the `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`. The default style expands in place, `.segmented` shows every option, and `.navigationLink` pushes a screen and returns after a choice. Use the option's text with `tap`. Check a default or link picker with `["value", "Tip", "20%"]`. A segmented picker has no `value`; the selected option has `"style":"borderedProminent"` in the trace. If two visible options share a title, neither can be tapped.
+A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`. The default style expands in place, `.segmented` shows every option, and `.navigationLink` pushes a screen and returns after a choice. Use the option's text with `tap`. Check a default or link picker with `["value", "Tip", "20%"]`. A segmented picker has no `value`; the selected option has `"style":"borderedProminent"` in the trace. If two visible options share a title, neither can be tapped.
 
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 

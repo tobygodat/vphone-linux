@@ -225,9 +225,9 @@ struct Holding {
     /// Renders the rows of a list or lazy stack.
     static func rows(in tree: ViewTree, _ spot: ScrollSpot, _ content: () -> [Node]) -> [Node] {
         let windows = of(tree)
-        let outer = (tree.windows, windows.container)
-        (tree.windows, windows.container) = (true, spot)
-        defer { (tree.windows, windows.container) = outer }
+        let outer = (tree.windows, windows.container, tree.tabs, tree.namesRows)
+        (tree.windows, windows.container, tree.tabs, tree.namesRows) = (true, spot, nil, false)
+        defer { (tree.windows, windows.container, tree.tabs, tree.namesRows) = outer }
         return content()
     }
 
