@@ -394,6 +394,42 @@ BARRED_EDITS = {
     "other tab content": ('Counter().tabItem', 'Text("New").tabItem', "restarted"),
     "condition of a child": ("Bool { count >= 0 }", "Bool { count > 0 }", "restarted"),
 }
+PAGED = '''import SwiftUI
+
+@main struct Paged: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var page = 1
+    @State private var size = 1
+
+    var body: some View {
+        VStack {
+            Text("Page \\(page)")
+            Picker("Size", selection: $size) { Text("Small").tag(1); Text("Large").tag(2) }.pickerStyle(.segmented)
+            TabView(selection: $page) {
+                Counter().tag(1)
+                Text("Second").tag(2)
+            }.tabViewStyle(.page)
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+PAGED_EDITS = {
+    "text": ('"Page ', '"At ', "patched"),
+    "option": ('"Large"', '"Big"', None),
+    "menu": (".pickerStyle(.segmented)", ".pickerStyle(.menu)", None),
+    "wheel": (".pickerStyle(.segmented)", ".pickerStyle(.wheel)", None),
+    "no style": (".pickerStyle(.segmented)", "", None),
+    "no dots": (".tabViewStyle(.page)", ".tabViewStyle(.page(indexDisplayMode: .never))", None),
+    "tabs": (".tabViewStyle(.page)", "", None),
+    "page goes away": ("                Counter().tag(1)\n", "", "restarted"),
+    "new page": ("                Counter().tag(1)\n", '                Text("Zero").tag(0)\n                Counter().tag(1)\n', None),
+}
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
@@ -764,6 +800,33 @@ class HotTests(unittest.TestCase):
                 process, _ = self.start([other])
                 title = "Clicks" if name == "child view" else "Counter"
                 fresh = [self.send(process, step[0], step[1].replace("Counter", title).replace("Home", home))["items"] for step in [*before, *after]]
+                self.finish(process)
+                self.assertEqual(screens, fresh[len(before) - 1:])
+
+    def test_edits_of_picker_styles_and_pages(self):
+        app, other = self.work / "Paged.swift", self.work / "fresh" / "Paged.swift"
+        other.parent.mkdir()
+        before = [["tap", "Counter 0"], ["swipe", "Counter 1", "left"], ["swipe", "Second", "right"]]
+        for name, (old, new, expected) in PAGED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(PAGED.count(old), 1)
+                app.write_text(PAGED)
+                process, _ = self.start([app], "--hot")
+                for step in before:
+                    self.send(process, *step)
+                app.write_text(text := PAGED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertIn(reply["reload"], ("patched", "restarted") if expected is None else (expected,), reply)
+                other.write_text(text)
+                if reply["reload"] == "restarted":
+                    self.finish(process)
+                    self.assertEqual(reply["items"], self.fresh_screen(other))
+                    continue
+                after = [["tap", "Counter 1"], *([["swipe", "Counter 2", "left"]] if ".page" in text else [])]
+                screens = [reply["items"], *(self.send(process, *step)["items"] for step in after)]
+                self.finish(process)
+                process, _ = self.start([other])
+                fresh = [self.send(process, *step)["items"] for step in [*before, *after]]
                 self.finish(process)
                 self.assertEqual(screens, fresh[len(before) - 1:])
 
