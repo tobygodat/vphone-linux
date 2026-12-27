@@ -98,6 +98,9 @@ private enum Identity: Hashable {
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
     fileprivate private(set) var screen: NavigationScreen?
+    fileprivate weak var focus: FieldFocus? {
+        didSet { if oldValue !== focus { oldValue?.draft = nil } }
+    }
 
     init(_ root: any View) { self.root = root }
 
@@ -362,6 +365,7 @@ struct Node {
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
+    var number: (() -> Double)?
 }
 
 extension View {
@@ -810,7 +814,14 @@ public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigati
 }
 
 @MainActor @resultBuilder public enum ToolbarContentBuilder {
-    public static func buildBlock(_ groups: ToolbarItemGroup...) -> Group {
+    public static func buildExpression(_ group: ToolbarItemGroup) -> [ToolbarItemGroup] { [group] }
+    public static func buildExpression(_ button: Button) -> [ToolbarItemGroup] {
+        [ToolbarItemGroup(placement: .navigationBarTrailing) { button.padding(8) }]
+    }
+    public static func buildOptional(_ groups: [ToolbarItemGroup]?) -> [ToolbarItemGroup] { groups ?? [] }
+    public static func buildBlock(_ groups: [ToolbarItemGroup]...) -> [ToolbarItemGroup] { groups.flatMap { $0 } }
+
+    public static func buildFinalResult(_ groups: [ToolbarItemGroup]) -> Group {
         Group { tree in
             var leading: [Node] = []
             var trailing: [Node] = []
@@ -839,7 +850,7 @@ public struct Form: View, Primitive {
     public let body: Group
 
     public init(@ViewBuilder content: () -> Group) {
-        body = VStack(alignment: .leading, spacing: 24, content: content).body
+        body = content().map { [Node(kind: "column", children: $0, gap: 24, alignment: .leading, isList: true)] }
     }
 }
 
@@ -891,7 +902,68 @@ extension TextField {
             let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
-        })
+        }, number: { value.wrappedValue })
+    }
+}
+
+@MainActor private final class FieldFocus {
+    weak var tree: ViewTree?
+    var draft: (text: String, value: Double)?
+
+    var active: Bool {
+        get { tree?.focus === self }
+        set {
+            if newValue { tree?.focus = self }
+            else if active { tree?.focus = nil }
+        }
+    }
+}
+
+@MainActor @propertyWrapper public final class FocusState: StateProperty {
+    private let field = State(wrappedValue: FieldFocus())
+
+    public init() {}
+
+    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
+        field.attach(to: previous)
+    }
+
+    public var wrappedValue: Bool {
+        get { field.wrappedValue.active }
+        set { field.wrappedValue.active = newValue }
+    }
+
+    public struct Binding {
+        fileprivate let field: FieldFocus
+    }
+
+    public var projectedValue: Binding { Binding(field: field.wrappedValue) }
+}
+
+extension View {
+    public func focused(_ binding: FocusState.Binding) -> some View {
+        let content = group
+        return Group { tree in
+            let fields = tree.render(content)
+            guard fields.count == 1, var node = fields.first, let enter = node.enter else {
+                Host.unsupported = "Apply focused to a single TextField."
+                return []
+            }
+            let field = binding.field
+            field.tree = tree
+            let number = node.number
+            if let draft = field.draft {
+                if draft.value == number?() { node.value = draft.text }
+                else { field.draft = nil }
+            }
+            node.tap = { field.active = true }
+            node.enter = { input in
+                field.active = true
+                enter(input)
+                if field.active, let value = number?() { field.draft = (input, value) }
+            }
+            return [node]
+        }
     }
 }
 
