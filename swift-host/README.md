@@ -431,6 +431,7 @@ A screen with one of these is an [ordered screen](#layers-frames-and-shapes). Wh
 
 - The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `lineLimit(nil)` lifts a limit around it.
 - `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
+- `lineLimit` and `@Environment(\.lineLimit)` don't know about each other yet: reading the value gives nil, and setting it doesn't shorten text.
 - `lineSpacing` starts from the height of a line. Body lines are 20.33 points high and normally 22 apart, so `lineSpacing(6)` puts them 26.33 apart.
 - `HStack(alignment: .firstTextBaseline)` puts a view without text on the line with its lower edge.
 
