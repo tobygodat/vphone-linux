@@ -5,6 +5,7 @@ import os
 import platform
 import select
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -184,6 +185,23 @@ class LiveTests(unittest.TestCase):
                 self.assertIn("Stale", self.screen(proc)["error"])
                 self.assertEqual(proc.wait(5), 2)
             self.assertFalse(self.record.exists())
+
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "needs Linux pidfd support")
+    def test_forced_exit_cannot_orphan_a_stopped_app(self):
+        ledger = self.base / "forced-exit"
+        self.env.update(LEDGER=str(ledger), TMPDIR=str(self.base))
+        proc = self.start("--record", self.record)
+        self.screen(proc)
+        pid = int(ledger.read_text().split()[0])
+        fd = os.pidfd_open(pid)
+        self.addCleanup(os.close, fd)
+        os.kill(pid, signal.SIGSTOP)
+        proc.kill()
+        proc.wait(5)
+        if not select.select([fd], [], [], 5)[0]:
+            os.kill(pid, signal.SIGKILL)
+            self.fail("Swift app outlived its shell")
+        self.assertFalse(self.record.exists())
 
     def test_wait_errors_and_bounds(self):
         command = [*SWIFT, "explore", "--live", PRESS, "--record", self.record]

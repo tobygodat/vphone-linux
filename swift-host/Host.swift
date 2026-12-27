@@ -274,7 +274,7 @@ extension Node {
         let root = ViewTree(view)
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
-        if args.count == 4, args[1] == "--swift-host-live",
+        if args.count == 5, args[1] == "--swift-host-live",
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
             return try live(root, requests: requests, replies: replies)
         }

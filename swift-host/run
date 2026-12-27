@@ -293,7 +293,7 @@ def exploration(app, timeout, live):
             stack.callback(signal.signal, sig, signal.signal(sig, cancel))
         fds = requests.fileno(), replies.fileno()
         process = subprocess.Popen(
-            [app, "--swift-host-live", *map(str, fds)], pass_fds=fds, cwd=directory,
+            [app, "--swift-host-live", *map(str, fds), str(os.getpid())], pass_fds=fds, cwd=directory,
             env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
