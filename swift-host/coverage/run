@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Print how much of the SwiftUI in a fixed sample of real apps this host covers."""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOST = HERE.parent
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(HERE), str(HOST), str(HOST.parent / "tools")]
+import outside  # noqa: E402
+import probes  # noqa: E402
+from render import render  # noqa: E402
+
+WORKS, PARTIAL, MISSING = "works", "partial", "missing"
+
+
+def load(path):
+    data = json.loads(path.read_text())
+    for project in data["projects"]:
+        project["uses"] = {data["forms"][index]: count for index, count in project["uses"]}
+    return data
+
+
+def execute(command, folder, docker, inputs=()):
+    if docker:
+        from vphone_swift import docker as container
+
+        command = [*container(list(inputs), folder), *command]
+    result = subprocess.run([str(c) for c in command], capture_output=True, text=True, check=False)
+    return result
+
+
+def typecheck(sources, folder, docker):
+    (folder / "shared.swift").write_text(probes.PRELUDE)
+    (folder / "shared-modifier.swift").write_text(probes.MODIFIER)
+    (folder / "shared-key.swift").write_text(probes.CUSTOM_KEY)
+    for name, (code, top) in sources.items():
+        imports = "import SwiftUI\n" if top == "bare" else "import Foundation\nimport SwiftUI\n"
+        body = code if top is True else f"@MainActor enum {name.upper()} {{\n    {code}\n}}\n"
+        (folder / f"{name}.swift").write_text(imports + body)
+    result = execute(["python3", "-B", HERE / "compile.py", folder], folder, docker)
+    if result.returncode:
+        raise SystemExit(result.stderr[-4000:] or result.stdout[-4000:])
+    return json.loads((folder / "errors.json").read_text())
+
+
+def scenarios(passing, forms, variant):
+    """Views and controls to run for forms that compiled: name -> (Swift, steps, control name)."""
+    views = {}
+    for index, form in passing.items():
+        if form in probes.BEHAVIOR:
+            code, steps = probes.BEHAVIOR[form]
+            views[f"b{index}"] = code.replace("P: View", f"B{index}: View").replace("class M:", f"class M{index}:").replace(
+                "= M()", f"= M{index}()").replace("struct C:", f"struct C{index}:").replace(" C(v:", f" C{index}(v:"), steps
+            continue
+        if form[0] in ":@$#" or form.startswith(("type ", "WindowGroup", "Foundation", "Binding")) or re.match(r"[\w.]+$", form):
+            continue
+        if form.endswith(" as a view") or form == "Text + Text":
+            code, control = probes.source(form, forms).partition("{ ")[2].removesuffix(" }"), None
+        else:
+            code, control, view = probes.expression(form, forms, variant[index])
+            if not view:
+                continue
+        unit = probes.unit(form)
+        if unit in probes.INSIDE or unit == "NavigationLink":
+            title = '.navigationTitle("t")' if unit == ".navigationBarTitleDisplayMode" else ""
+            code, control = f"NavigationStack {{ {code}{title} }}", control and f"NavigationStack {{ {control}{title} }}"
+        if control is None and "(" in form and form.partition("(")[0] in probes.STACKS:
+            control = f"{form.partition('(')[0]} {{ Text(\"b\"); Text(\"much longer\") }}"
+        views[f"v{index}"] = f"struct V{index}: View {{ var body: some View {{ {code} }} }}", None
+        if control:
+            views[f"c{index}"] = f"struct C_{index}: View {{ var body: some View {{ {control} }} }}", None
+    return views
+
+
+def show(views, folder, docker):
+    """Run every view through the public runner. Each scenario types a name to pick its view."""
+    names = list(views)
+    chunks = [names[i:i + 12] for i in range(0, len(names), 12)]
+    code = ["import Foundation", "import Observation", "import SwiftUI", *probes.PRELUDE.split("\n")[4:]]
+    code += [views[name][0] for name in names]
+    types = {name: {"b": "B", "v": "V", "c": "C_"}[name[0]] + name[1:] for name in names}
+    code += ["@MainActor enum Pick {"]
+    for number, chunk in enumerate(chunks):
+        following = f"p{number + 1}(name)" if number + 1 < len(chunks) else 'Text("none")'
+        cases = "\n".join(f'        case "{name}": {types[name]}()' for name in chunk)
+        code.append(f"    @ViewBuilder static func p{number}(_ name: String) -> some View {{\n        switch name {{\n"
+                    f"{cases}\n        default: {following}\n        }}\n    }}")
+    code += ["}", 'struct Root: View { @State var name = ""; var body: some View { VStack { '
+             'TextField("probe name", text: $name); Pick.p0(name) } } }',
+             "@main struct Probes: App { var body: some Scene { WindowGroup { Root() } } }"]
+    (folder / "Probes.swift").write_text("\n".join(code) + "\n")
+    checks = {name: [["enter", "probe name", name], *(views[name][1] or [["expect", name]])] for name in names}
+    (folder / "checks.json").write_text(json.dumps(checks))
+    result = execute([HOST / "run", folder / "Probes.swift", "--checks", folder / "checks.json", "--output", folder / "out",
+                      "--jobs", "2"], folder, docker)
+    if result.returncode not in (0, 1):
+        raise SystemExit((result.stdout + result.stderr)[-4000:])
+    report = json.loads((folder / "out/report.json").read_text())
+    screens = {}
+    for item in report["results"]:
+        trace = folder / "out" / item["directory"] / "trace.json"
+        nodes = []
+        if trace.exists():
+            frames = json.loads(trace.read_text())["frames"]
+            nodes = frames[1]["tree"][0]["children"][1:] if len(frames) > 1 else []
+        screens[item["name"]] = item["ok"], item.get("error"), nodes
+    return screens
+
+
+def judge(forms, variant, errors, screens):
+    status = {}
+    for index, form in enumerate(forms):
+        if index not in variant:
+            failure = errors[f"p{index:04d}v0"]
+            narrow = probes.NARROW.get(form)
+            if narrow and f"p{index:04d}n" not in errors:
+                status[form] = PARTIAL, narrow[1]
+            else:
+                unknown = re.search(r"cannot find|has no member|unknown attribute|no such module", failure[0])
+                status[form] = MISSING, ("not declared" if unknown else "form rejected: ") + ("" if unknown else failure[0][:140])
+            continue
+        unit = probes.unit(form)
+        verdict = WORKS, ""
+        if f"b{index}" in screens:
+            ok, error, _ = screens[f"b{index}"]
+            if not ok:
+                verdict = PARTIAL, f"compiles, but the behavior check fails: {error}"
+        elif f"v{index}" in screens:
+            ok, error, nodes = screens[f"v{index}"]
+            if not ok:
+                verdict = MISSING, f"refused at run time: {error}"
+            elif f"c{index}" in screens:
+                before = screens[f"c{index}"][2]
+                if nodes == before:
+                    verdict = PARTIAL, "compiles with no effect"
+                elif render(nodes) == render(before):
+                    verdict = PARTIAL, "recorded in the trace, not drawn"
+            elif not nodes:
+                verdict = PARTIAL, "compiles with no effect"
+        note = probes.NOTES.get(unit)
+        if verdict[0] == WORKS and note:
+            verdict = PARTIAL, note
+        status[form] = verdict
+    return status
+
+
+def measure(data, docker, keep=None):
+    projects = Counter()
+    for project in data["projects"]:
+        projects.update(project["uses"].keys())
+    forms = data["forms"]
+    sources = {}
+    for index, form in enumerate(forms):
+        kind = True if form == "#Preview" else "bare" if form.startswith("Foundation") else False
+        for variant in range(probes.variants(form, projects)):
+            sources[f"p{index:04d}v{variant}"] = probes.source(form, projects, variant), kind
+        if form in probes.NARROW:
+            sources[f"p{index:04d}n"] = f"func f() {{ {probes.NARROW[form][0]} }}", False
+    with tempfile.TemporaryDirectory(prefix="swift-coverage-") as temp:
+        folder = Path(temp).resolve()
+        errors = typecheck(sources, folder, docker)
+        if "zlast" not in errors or "shared" in errors:
+            raise SystemExit(f"probe support code does not compile: {errors.get('shared')}")
+        variant = {}
+        for name in sources:
+            if "v" in name and name not in errors:
+                variant.setdefault(int(name[1:5]), int(name[6:]))
+        screens = show(scenarios({index: forms[index] for index in sorted(variant)}, projects, variant), folder, docker)
+        if keep:
+            shutil.copytree(folder, keep)
+    return judge(forms, variant, errors, screens)
+
+
+def covered(uses, status, accept):
+    return sum(count for form, count in uses.items() if status[form][0] in accept), sum(uses.values())
+
+
+def blockers(project, status, accept=(WORKS, PARTIAL)):
+    return {probes.unit(form) for form in project["uses"] if status[form][0] not in accept}
+
+
+def rank(projects, status, limit=50):
+    waiting = [blockers(p, status) for p in projects]
+    return outside.order(waiting, limit), Counter(unit for units in waiting for unit in units)
+
+
+def quickest(projects, status, limit):
+    """The most projects finished with a budget, buying whole projects cheapest first. It fits these projects closely."""
+    waiting = [blockers(p, status) for p in projects]
+    chosen = set()
+    while True:
+        left = [units - chosen for units in waiting if units - chosen]
+        room = [units for units in left if len(units) <= limit - len(chosen)]
+        if not room:
+            return chosen
+        chosen |= max(room, key=lambda units: (sum(other <= units for other in left) / len(units), sorted(units)))
+
+
+def finished(projects, status, added):
+    return sum(not blockers(p, status) - set(added) for p in projects)
+
+
+def after(projects, status, added):
+    added = set(added)
+    uses = [(count, status[form][0] != MISSING or probes.unit(form) in added) for p in projects for form, count in p["uses"].items()]
+    left = sorted(len(blockers(p, status) - added) for p in projects)
+    return {"projects covered": finished(projects, status, added), "median missing APIs": left[len(left) // 2],
+            "uses": round(sum(count for count, ok in uses if ok) / sum(count for count, _ in uses), 4)}
+
+
+def percent(part, whole):
+    return f"{100 * part / whole:.1f}%" if whole else "none"
+
+
+def table(data, status):
+    groups = {"ranking": [p for p in data["projects"] if not p["holdout"]], "held out": [p for p in data["projects"] if p["holdout"]]}
+    groups["all"] = data["projects"]
+    chosen, spread = rank(groups["ranking"], status)
+    fitted = {n: finished(groups["ranking"], status, quickest(groups["ranking"], status, n)) for n in (10, 25, 50)}
+    summary = {"fitted": fitted, "outside": outside.report(groups, lambda p: blockers(p, status)), "forms": dict(Counter(s for s, _ in status.values())), "groups": {}, "ranking": []}
+    for name, projects in groups.items():
+        row = {"projects": len(projects)}
+        for label, accept in (("works", (WORKS,)), ("works or partial", (WORKS, PARTIAL))):
+            pairs = [covered(p["uses"], status, accept) for p in projects]
+            row[label] = {
+                "uses": round(sum(a for a, _ in pairs) / sum(b for _, b in pairs), 4),
+                "median project": round(sorted(a / b for a, b in pairs)[len(pairs) // 2], 4),
+                "projects covered": sum(not blockers(p, status, accept) for p in projects),
+            }
+        row["median missing APIs"] = sorted(len(blockers(p, status)) for p in projects)[len(projects) // 2]
+        row["after next"] = {n: after(projects, status, chosen[:n]) for n in (10, 25, 50)}
+        summary["groups"][name] = row
+    for place, unit in enumerate(chosen, 1):
+        summary["ranking"].append({
+            "api": unit, "missing in": spread[unit], "ranking covered": finished(groups["ranking"], status, chosen[:place]),
+            "held out covered": finished(groups["held out"], status, chosen[:place]),
+            "forms": [f for f, _ in Counter({
+                f: sum(f in p["uses"] for p in groups["ranking"]) for f in status
+                if probes.unit(f) == unit and status[f][0] == MISSING}).most_common(4)],
+        })
+    return summary
+
+
+def show_table(summary):
+    names = list(summary["groups"])
+    print(f"{'':42}" + "".join(f"{n:>12}" for n in names))
+    print(f"{'Projects':42}" + "".join(f"{g['projects']:>12}" for g in summary["groups"].values()))
+    for label in ("works", "works or partial"):
+        rows = [g[label] for g in summary["groups"].values()]
+        print(f"{'API uses, ' + label:42}" + "".join(f"{percent(r['uses'], 1):>12}" for r in rows))
+        print(f"{'  in the median project':42}" + "".join(f"{percent(r['median project'], 1):>12}" for r in rows))
+        print(f"{'Projects fully covered, ' + label:42}" + "".join(f"{r['projects covered']:>12}" for r in rows))
+    print(f"{'Missing APIs in the median project':42}" + "".join(f"{g['median missing APIs']:>12}" for g in summary["groups"].values()))
+    for count in (10, 25, 50):
+        steps = [g["after next"][count] for g in summary["groups"].values()]
+        print(f"{f'After the next {count} APIs: projects covered':42}" + "".join(f"{s['projects covered']:>12}" for s in steps))
+        print(f"{'  API uses':42}" + "".join(f"{percent(s['uses'], 1):>12}" for s in steps))
+        print(f"{'  missing APIs in the median project':42}" + "".join(f"{s['median missing APIs']:>12}" for s in steps))
+    print("\nForms: " + ", ".join(f"{count} {name}" for name, count in sorted(summary["forms"].items())))
+    print("Most ranking projects any 10, 25 or 50 APIs could finish, fitted to them: "
+          + ", ".join(str(n) for n in summary["fitted"].values()))
+    print("\nNext APIs (projects missing it; projects covered so far: ranking, held out):")
+    for place, item in enumerate(summary["ranking"], 1):
+        print(f"{place:>3}. {item['api']:34}{item['missing in']:>4}{item['ranking covered']:>5}{item['held out covered']:>4}   "
+              + "  ".join(item["forms"][:3]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Compiles probes only. It downloads and runs no app.")
+    parser.add_argument("--docker", action="store_true", help="use the pinned Swift image instead of swiftc on PATH")
+    parser.add_argument("--json", action="store_true", help="print the full result, including the status of every form")
+    parser.add_argument("--outside", action="store_true", help="also list the frameworks, packages and build inputs apps need")
+    parser.add_argument("--usage", type=Path, default=HERE / "usage.json", help=argparse.SUPPRESS)
+    parser.add_argument("--keep", type=Path, help="save the generated probes and their output in a new directory")
+    parser.add_argument("--compare", type=Path, metavar="JSON", help="list forms that changed since an earlier --json result")
+    args = parser.parse_args()
+    if not args.docker and not shutil.which("swiftc"):
+        parser.error("put Swift 6 on PATH or pass --docker")
+    data = load(args.usage)
+    status = measure(data, args.docker, args.keep)
+    summary = table(data, status)
+    summary["status"] = {form: list(verdict) for form, verdict in status.items()}
+    if args.json:
+        print(json.dumps(summary, indent=1, ensure_ascii=False))
+        return
+    show_table(summary)
+    if args.outside:
+        outside.show(summary["outside"])
+    if args.compare:
+        before = json.loads(args.compare.read_text())["status"]
+        changed = [(form, before[form][0], now) for form, (now, _) in status.items() if form in before and before[form][0] != now]
+        print(f"\nChanged since {args.compare}: {len(changed)}")
+        for form, old, now in changed:
+            print(f"  {form}: {old} -> {now}")
+
+
+if __name__ == "__main__":
+    main()
