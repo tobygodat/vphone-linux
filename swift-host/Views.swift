@@ -97,7 +97,7 @@ private enum Identity: Hashable {
     private var path: [Identity] = []
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
-    private var screen: NavigationScreen?
+    fileprivate private(set) var screen: NavigationScreen?
 
     init(_ root: any View) { self.root = root }
 
@@ -587,7 +587,13 @@ public struct Divider: View, Primitive {
 }
 
 public struct ForEach: View, Primitive {
-    public let body: Group
+    fileprivate let rows: [(AnyHashable, Group)]
+
+    public var body: Group {
+        return Group { tree in
+            rows.flatMap { key, row in tree.render(row, at: .item(key)) }
+        }
+    }
 
     public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
         self.init(data, id: \.self, content: content)
@@ -603,19 +609,17 @@ public struct ForEach: View, Primitive {
         _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
     ) {
         var seen: Set<ID> = []
-        var rows: [(ID, Group)] = []
+        var rows: [(AnyHashable, Group)] = []
         for element in data {
             let key = element[keyPath: id]
             guard key == key, seen.insert(key).inserted else {
                 Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs."
-                body = Group([])
+                self.rows = []
                 return
             }
-            rows.append((key, content(element)))
+            rows.append((AnyHashable(key), content(element)))
         }
-        body = Group { tree in
-            rows.flatMap { key, row in tree.render(row, at: .item(AnyHashable(key))) }
-        }
+        self.rows = rows
     }
 }
 
@@ -888,5 +892,79 @@ extension TextField {
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
         })
+    }
+}
+
+public enum PickerStyle: Sendable { case automatic, segmented, navigationLink }
+
+public struct Picker<Selection: Hashable>: View {
+    @State private var expanded = false
+    private let title: String
+    private let selection: Binding<Selection>
+    private let options: [(Selection, Node)]
+    private var style = PickerStyle.automatic
+
+    public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
+        self.title = title
+        self.selection = selection
+        options = content().rows.compactMap { key, group in
+            guard let id = key.base as? Selection else {
+                Host.unsupported = "Picker selection must match the ForEach ID type."
+                return nil
+            }
+            guard case .ready(let nodes) = group.content, nodes.count == 1,
+                  let label = nodes.first?.controlLabel(for: "picker") else {
+                Host.unsupported = "Picker needs one Text per ForEach option."
+                return nil
+            }
+            return (id, label)
+        }
+    }
+
+    public func pickerStyle(_ style: PickerStyle) -> Self {
+        var picker = self
+        picker.style = style
+        return picker
+    }
+
+    private func choices(_ selected: Selection, dismiss: @escaping () -> Void) -> Group {
+        Group(options.map { id, label in
+            var option = label
+            option.kind = "button"
+            option.style = id == selected ? .borderedProminent : .bordered
+            option.maxWidth = .infinity
+            option.tap = {
+                selection.wrappedValue = id
+                dismiss()
+            }
+            return option
+        })
+    }
+
+    public var body: Group {
+        let selected = selection.wrappedValue
+        let value = options.first { $0.0 == selected }?.1.title
+        let label = Group([Node(kind: "text", title: title, value: value)])
+        switch style {
+        case .automatic:
+            return VStack(alignment: .leading) {
+                Button { expanded.toggle() } label: { label }
+                if expanded { choices(selected) { expanded = false } }
+            }.body
+        case .segmented:
+            return VStack(alignment: .leading) {
+                Text(title).font(.subheadline)
+                HStack(spacing: 4) { choices(selected) {} }
+            }.body
+        case .navigationLink:
+            return Group { tree in
+                let path = tree.screen?.selections
+                return tree.link(label) {
+                    VStack {
+                        choices(selected) { path?.wrappedValue.removeLast() }
+                    }.navigationTitle(title).group
+                }
+            }
+        }
     }
 }
