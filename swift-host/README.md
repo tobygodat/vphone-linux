@@ -349,7 +349,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
-| [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values and services only. No `UIView`, view controllers, delegates or representables. |
+| [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and `UIHostingController` in a window. No UIKit views or representables. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
@@ -444,7 +444,7 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 
 `ProgressView` is one element, as for UI tests on iOS. Its name joins its labels: `["value", "Boarding", "40%"]`. A spinner has the value `1`. `expect` also finds each label alone. The sizes are Apple's. The spinner always shows the same position, and its colors are not checked against Apple.
 
-`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners.
+`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners. `accentColor` sets only the tint: unlike on Apple, `Color.accentColor` stays blue, and `accentColor(nil)` keeps the color from outside.
 
 ### Animation
 
@@ -750,7 +750,7 @@ Before each check, the engine finishes animations, such as a navigation push, an
 | A button with a picture and text | Named by its text. The picture is its value | Named by both, such as `Icons/feather Add one` |
 | Trace | Nested tree | Flat list with a `rect` for each element |
 | An asset that is missing or damaged | Fails the scenario | Draws nothing |
-| Fonts | SVG text, measured approximately | DejaVu Sans outlines, with fallbacks for Chinese, Japanese, Korean and emoji. Line breaks differ from an iPhone |
+| Fonts | SVG text in Inter, at [widths close to an iPhone's](font/README.md) | Outlines of Inter at the same widths and line breaks. Serif and monospaced text, and scripts that Inter lacks, use DejaVu, Droid Sans Fallback and Noto Color Emoji outlines |
 | Optimization | `-O` | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.
