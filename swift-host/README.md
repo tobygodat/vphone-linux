@@ -437,7 +437,7 @@ A screen with one of these is an [ordered screen](#layers-frames-and-shapes). Wh
 - `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
 - `lineLimit` and `@Environment(\.lineLimit)` don't know about each other yet: reading the value gives nil, and setting it doesn't shorten text.
 - `lineSpacing` starts from the height of a line. Body lines are 20.33 points high and normally 22 apart, so `lineSpacing(6)` puts them 26.33 apart.
-- `HStack(alignment: .firstTextBaseline)` puts a view without text on the line with its lower edge.
+- `HStack(alignment: .firstTextBaseline)` puts a view without text on the line with its lower edge. A symbol stands with its middle at half the height of a capital letter.
 
 A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textCase` changes the title, so after `.textCase(.uppercase)` a check needs `["tap", "SAVE"]`.
 
@@ -531,7 +531,7 @@ The host treats a single `.onTapGesture { ... }` as one button action. Both this
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
-Symbols draw as open icons that stand in for Apple's, which this project does not have: they show what is meant, not how it looks on an iPhone. The size of the font, its weight, the color, `.resizable()`, `.imageScale`, `.symbolVariant` and `.symbolRenderingMode` apply to them. A name without an icon draws as a plate with the name on it, and `symbols_without_icon` in the report lists these names. That does not say whether Apple has the symbol. [icons/README.md](icons/README.md) has the source of the icons and how to add one.
+Symbols draw as open icons that stand in for Apple's, which this project does not have: they show what is meant, not how it looks on an iPhone. The size of the font, its weight, the color, `.resizable()`, `.imageScale`, `.symbolVariant` and `.symbolRenderingMode` apply to them. A name without an icon draws as a plate with the name on it, and `symbols_without_icon` in the report lists these names. That does not say whether Apple has the symbol. `symbols_missing_on_ios` lists names that iOS 27.2 is known to lack; they draw nothing, as there. [icons/README.md](icons/README.md) has the source of the icons and how to add one.
 
 `TextField(text: $name) { Text("Rider") }` uses the same string selector and binding as `TextField("Rider", text: $name)`. The label closure accepts one plain `Text`. A `Binding.constant` always reads back its original value, including after an edit.
 

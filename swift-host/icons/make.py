@@ -4,7 +4,7 @@
     curl -fsSLO https://github.com/phosphor-icons/core/archive/2b75f3ad12b420c9504ef05df8d2564a28f8500e.tar.gz
     python3 make.py 2b75f3ad12b420c9504ef05df8d2564a28f8500e.tar.gz
 
-Nothing here comes from Apple's symbols. frames.json holds the frame sizes that iOS gives to whole symbols in our own cases.
+Nothing here comes from Apple's artwork. frames.txt holds the frame sizes that iOS gives to whole symbols in a case of ours.
 """
 
 import hashlib
@@ -33,6 +33,12 @@ def names():
     """Each symbol name with its icon, from names.txt."""
     lines = (HERE / "names.txt").read_text().splitlines()
     return dict(line.split(" ") for line in lines if line and not line.startswith("#"))
+
+
+def frames():
+    lines = (HERE / "frames.txt").read_text().splitlines()
+    rows = (line.split(" ") for line in lines if line and not line.startswith("#"))
+    return {name: [int(width), int(height)] for name, width, height in rows}
 
 
 def short(text):
@@ -113,7 +119,7 @@ def main(archive):
         icons[name] = {"box": bounds(d.lstrip(".") for d in lines), "lines": [short(d) for d in lines],
                        "fillBox": bounds([fill]), "fill": short(fill)}
     (HERE / "LICENSE.txt").write_bytes(source["LICENSE"])
-    text = json.dumps({"names": table, "icons": icons}, separators=(",", ":"))
+    text = json.dumps({"names": table, "icons": icons, "sizes": frames()}, separators=(",", ":"))
     (HERE / "icons.json").write_text(text.replace('},"', '},\n"') + "\n")
     print(len(table), "names,", len(icons), "icons,", len(text), "bytes")
 

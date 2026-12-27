@@ -123,13 +123,13 @@ class Label(View):
         self.font, self.weight, self.line = self.type.size, self.type.weight, fonts.height(1, self.type)
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
         self.text = not node.get("isSymbol")
+        self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]
             inner = [Builder.surroundings(run, env) for run in joined]
             runs = [typeset.Run(run["title"], around, draw.type(around)) for run, around in zip(joined, inner) if run["title"]] or runs
         self.setting = typeset.Setting(runs, env, lines)
-        self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
 
     def measure(self, width, height):
         if self.icon:
@@ -137,7 +137,9 @@ class Label(View):
         return self.setting.size(width, height)
 
     def baseline(self, width, height, last):
-        return fonts.ascent(self.type) if self.node.get("isSymbol") else self.setting.baseline(width, height, last)
+        if self.icon:
+            return self.icon[1] if "file" in self.node.get("symbol", {}) else self.icon[1] / 2 + icons.DROP * self.font
+        return self.setting.baseline(width, height, last)
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
@@ -153,7 +155,7 @@ class Picture(View):
     def __init__(self, node, env, draw):
         super().__init__()
         self.node, self.env = node, env
-        self.own = node["stretch"] if "file" in node.get("symbol", {}) else symbol_size({"title": node["title"]}, env, draw.type(env))
+        self.own = node["stretch"] if "file" in node.get("symbol", {}) else icons.size(node, env, draw.type(env), True)
 
     def measure(self, width, height):
         own = self.own
@@ -1476,12 +1478,11 @@ class Canvas:
 
     @alone
     def symbol(self, node, env, box):
-        self.mark(node, box)
+        own = "stretch" in node or "file" in node.get("symbol", {})
+        self.mark(node, box if own else icons.within(node, env, self.type(env), box))
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
-        if box.w <= 0 or box.h <= 0:
-            return
-        if "file" not in look and icons.draw(self, node, env, box):
+        if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:
             return
         drawn = {"kind": "text", "title": node["title"], "symbol": look, "size": self.typeface(env)[0], "foreground": color}
         sized_symbol(drawn, *box, self.lines.append, self.phone)
