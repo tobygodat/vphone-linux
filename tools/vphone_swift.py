@@ -509,7 +509,7 @@ def show(summary):
     if lenient := summary.get("lenient_steps"):
         print(f"{lenient} steps passed only by lenient matching; see 'lenient' in the report")
     if notes := summary.get("notes"):
-        print(f"{notes} steps have notes, such as where this host differs from Maestro; see 'notes' in the report")
+        print(f"Notes: {notes}, such as where this host differs from Maestro. See 'notes' in the report")
     if failure := summary.get("first_failure"):
         step = f" step {failure['failed_step']}" if "failed_step" in failure else ""
         print(f"FAIL {failure['name']}{step}: {failure['error']}")
