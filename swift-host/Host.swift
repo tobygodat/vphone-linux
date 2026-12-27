@@ -82,6 +82,15 @@ private struct Trace {
     }
 }
 
+extension Node {
+    /// What a screen shows, for telling whether it changed.
+    static func text(of nodes: [Node]) -> String {
+        var json = ""
+        try? json.appendNodes(nodes)
+        return json
+    }
+}
+
 private func quoted(_ text: String) throws -> String {
     if text.utf8.allSatisfy({ $0 >= 32 && $0 != 34 && $0 != 92 }) {
         return "\"\(text)\""

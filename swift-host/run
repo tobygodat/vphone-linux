@@ -24,9 +24,9 @@ MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
 
 def combine_sources(text):
-    """Files of the Combine module an app needs. Apps that never name Combine get only the core."""
+    """Files of the Combine module an app needs. Apps without Combine or onReceive get only the core."""
     core = HERE / "Combine/Core.swift"
-    if not re.search(rb"\bCombine\b", text):
+    if not re.search(rb"\b(Combine|onReceive)\b", text):
         return [core]
     unused = set() if b"dataTaskPublisher" in text or b"DataTaskPublisher" in text else {"Networking.swift"}
     return sorted(p for p in core.parent.glob("*.swift") if p.name not in unused)

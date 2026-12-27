@@ -19,12 +19,15 @@ extension DispatchQueue: Scheduler {
         public static func < (a: Self, b: Self) -> Bool { a.dispatchTime < b.dispatchTime }
         public func hash(into hasher: inout Hasher) { hasher.combine(dispatchTime.uptimeNanoseconds) }
         public func distance(to other: Self) -> Stride {
-            Stride(nanoseconds: Int(Int64(bitPattern: other.dispatchTime.uptimeNanoseconds &- dispatchTime.uptimeNanoseconds)))
+            let (from, to) = (dispatchTime.uptimeNanoseconds, other.dispatchTime.uptimeNanoseconds)
+            guard let gap = Int(exactly: from < to ? to - from : from - to) else { return Stride(nanoseconds: .max) }
+            return Stride(nanoseconds: from < to ? gap : -gap)
         }
         public func advanced(by n: Stride) -> Self { Self(dispatchTime + n.timeInterval) }
 
         public struct Stride: SchedulerTimeIntervalConvertible, Comparable, SignedNumeric, ExpressibleByFloatLiteral,
                               Hashable, Codable, Sendable {
+            private enum CodingKeys: String, CodingKey { case magnitude = "_nanoseconds" }
             /// Nanoseconds.
             public var magnitude: Int
             public var timeInterval: DispatchTimeInterval { .nanoseconds(magnitude) }
@@ -48,7 +51,10 @@ extension DispatchQueue: Scheduler {
             public static func < (a: Self, b: Self) -> Bool { a.magnitude < b.magnitude }
             public static func + (a: Self, b: Self) -> Self { Self(nanoseconds: a.magnitude + b.magnitude) }
             public static func - (a: Self, b: Self) -> Self { Self(nanoseconds: a.magnitude - b.magnitude) }
-            public static func * (a: Self, b: Self) -> Self { Self(nanoseconds: a.magnitude * b.magnitude) }
+            /// In seconds, so that `.milliseconds(500) * 3` is a second and a half.
+            public static func * (a: Self, b: Self) -> Self {
+                Self(seconds: Double(a.magnitude) * Double(b.magnitude) / 1e18)
+            }
             public static func += (a: inout Self, b: Self) { a = a + b }
             public static func -= (a: inout Self, b: Self) { a = a - b }
             public static func *= (a: inout Self, b: Self) { a = a * b }
