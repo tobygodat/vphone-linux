@@ -14,7 +14,10 @@ import Glibc
     /// Runs app code and notes the @Observable properties it reads. A body needs this once, around all of it.
     static func track<T>(_ code: () -> T) -> T {
         #if VPHONE_OBSERVATION
-        guard let reader = record?.reader(for: part) else { return code() }
+        guard let record else { return code() }
+        let reader = record.reader(for: part)
+        // A view that never runs again needs no way to end this early.
+        if record.isRepeated { return Probe().track(code, for: reader) }
         // The property holds its new value by then, also when another thread sets it.
         return withObservationTracking(code, didSet: { tracking in
             tracking.cancel()
@@ -26,15 +29,60 @@ import Glibc
     }
 }
 
+#if VPHONE_OBSERVATION
+/// Ends one tracking when the view runs again. Otherwise each run would leave something behind in the model until the
+/// property changes. The library hands out the way to end it only after a change, so this reads and changes its own.
+final class Probe: Observable, @unchecked Sendable {
+    private let registrar = ObservationRegistrar()
+    private let main = pthread_self()
+    private var isAsking = false
+    private var tracking: ObservationTracking?
+    private var key: Int { 0 }
+
+    func track<T>(_ code: () -> T, for reader: Reader) -> T {
+        let result = withObservationTracking({
+            registrar.access(self, keyPath: \.key)
+            return code()
+        }, didSet: { [weak self] tracking in
+            if let self, pthread_equal(main, pthread_self()) != 0, isAsking {
+                self.tracking = tracking
+            } else {
+                tracking.cancel()
+                Changes.shared.add(reader)
+            }
+        })
+        isAsking = true
+        registrar.withMutation(of: self, keyPath: \.key) {}
+        isAsking = false
+        reader.probes.append(self)
+        return result
+    }
+
+    func stop() { tracking?.cancel() }
+}
+#endif
+
 /// One run of one part of a view. It stops counting when that part runs again or the view goes away.
 final class Reader: @unchecked Sendable {
     // Only the main thread uses the record. It clears this before it goes away.
-    unowned(unsafe) var record: Record?
+    private(set) unowned(unsafe) var record: Record?
+    #if VPHONE_OBSERVATION
+    fileprivate var probes: [Probe] = []
+    #endif
     let part: Reading.Part
 
     init(_ record: Record, _ part: Reading.Part) {
         self.record = record
         self.part = part
+    }
+
+    /// The main thread calls this when a later run has replaced this one.
+    func stop() {
+        record = nil
+        #if VPHONE_OBSERVATION
+        for probe in probes { probe.stop() }
+        probes = []
+        #endif
     }
 }
 

@@ -101,6 +101,8 @@ struct Reports {
     private var next = 0
     private var places: [[Identity]: Int]?
     private var isPlaced = false
+    /// Whether this view was on screen before the current build.
+    private(set) var isRepeated = false
 
     // A record goes away on the main thread, like everything else that uses it.
     nonisolated(unsafe) private var readers: (body: Reader?, result: Reader?, watch: Reader?)
@@ -112,9 +114,9 @@ struct Reports {
     }
 
     deinit {
-        readers.body?.record = nil
-        readers.result?.record = nil
-        readers.watch?.record = nil
+        readers.body?.stop()
+        readers.result?.stop()
+        readers.watch?.stop()
     }
 
     fileprivate func runBody() {}
@@ -158,7 +160,7 @@ struct Reports {
             readers.body = nil
             Reading.part = .body
             runBody()
-            last?.record = nil
+            last?.stop()
         }
         let last = readers.result
         readers.result = nil
@@ -167,8 +169,9 @@ struct Reports {
         for child in before { child.isPlaced = false }
         (keptBefore, kept) = (kept, [:])
         nodes = place(result)
+        isRepeated = true
         (before, places, keptBefore) = ([], nil, [:])
-        last?.record = nil
+        last?.stop()
     }
 
     /// The child that was at this place before. Usually that is the one after the child placed last.
