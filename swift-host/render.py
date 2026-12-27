@@ -545,7 +545,8 @@ def sized_symbol(node, x, y, width, h, emit, phone):
         emit(image_tag(box, sx, center - height / 2, w, height, palette[tint]))
     else:
         fill = palette["yellow"] if multi else "#edf1ef"
-        emit(rect(sx, center - height / 2, w, height, fill, min(w, height) / 5))
+        plate = rect(sx, center - height / 2, w, height, fill, min(w, height) / 5)
+        emit(plate.replace("<rect", f'<rect data-symbol="{printable(name)}"', 1))
     position = name_tag(name, sx + w / 2, center, w, height)
     symbol = f'{position} fill="{ink}" font-family="monospace" text-anchor="middle"'
     if label:

@@ -42,6 +42,7 @@ private struct Outcome {
     var lenient: String?
 }
 
+@_silgen_name("vphone_reports") private func reports() -> [String]
 @_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
 
 /// How often each other thread has slept and woken, or nil while one can run. Two equal results in a row mean that none ran in between.
@@ -97,13 +98,17 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
 
     func settle() {
         let end = ProcessInfo.processInfo.systemUptime + 2
+        var still = false
         for _ in 0..<200 {
             _ = rest(until: end)
             _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
             // Layout starts animations and the work of `.task` and `onAppear`, so look for more once it is done.
-            if !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end) { break }
+            // Only the next frame says that a UIKit view's animation runs.
+            let quiet = !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end)
+            if quiet && still { break }
+            still = quiet
         }
         leaves = read()
     }
@@ -325,6 +330,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         var trace: [String: Any] = ["completed": completed, "drawn": true, "frames": frames]
         if !lenient.isEmpty { trace["lenient"] = lenient }
         if let failure { trace["failure"] = failure }
+        if !reports().isEmpty { trace["reached"] = reports() }
         let data = try JSONSerialization.data(withJSONObject: trace, options: [.sortedKeys, .withoutEscapingSlashes])
         try data.write(to: URL(fileURLWithPath: "trace.json"))
     } catch {

@@ -160,6 +160,11 @@ def locked(path):
         yield
 
 
+def library():
+    """What the built modules are, so that code compiled against others is built again."""
+    return [(path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in sorted(LIBRARY.iterdir())]
+
+
 def app(args):
     """Return the built app and whether it was cached."""
     sources = [path.resolve(strict=True) for path in args.sources]
@@ -173,12 +178,11 @@ def app(args):
     cache.mkdir(parents=True, exist_ok=True)
 
     def key():
-        library = [(path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in sorted(LIBRARY.iterdir())]
         tools = [digest(HERE / name) for name in ("build.py", "source.py", "packages.py")]
         inputs = [digest(path) for path in (*sources, *models, *([args.resources] if args.resources else []))]
         used = [(name, str(folder), digest(folder) if name.endswith("(local)") else None) for name, (folder, _) in packages.items()]
         relative = json.dumps(inputs).replace(str(args.resources), "resources")
-        return hashlib.sha256(json.dumps([library, tools, options, args.view, relative, used]).encode()).hexdigest()
+        return hashlib.sha256(json.dumps([library(), tools, options, args.view, relative, used]).encode()).hexdigest()
 
     initial = key()
     target = cache / initial
@@ -227,7 +231,7 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
         shared = flags()
         saved.mkdir(exist_ok=True)
         with locked(saved / "lock"):
-            product, failed = Builder(packages, problems, saved, shared).modules(set().union(*map(source.imports, texts)))
+            product, failed = Builder(packages, problems, saved, shared, library()).modules(set().union(*map(source.imports, texts)))
         problems = {**problems, **failed}
         objects, package_flags = product.objects, product.flags
         for root, paths, name in product.bundles:
@@ -238,7 +242,7 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
                     shutil.copytree(root / path, place / Path(path).name, dirs_exist_ok=True)
                 elif (root / path).exists():
                     shutil.copy(root / path, place)
-    command = ["swiftc", *options, *flags(), *package_flags, *copies, *objects, str(LIBRARY / "Locale.o"),
+    command = ["swiftc", *options, *package_flags, *flags(), *copies, *objects, str(LIBRARY / "Locale.o"),
                *link("VphoneAdapter", "VphoneShims", "VphoneFrameworks"), "-Xlinker", "--export-dynamic-symbol=vphone_delegates",
                "-diagnostic-style=llvm", "-o", str(work / "app")]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)

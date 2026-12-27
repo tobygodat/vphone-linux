@@ -134,6 +134,11 @@ def transform(text, ios=True):
 
     if ios:
         text = re.sub(r"^[ \t]*#(?:if|elseif)\b.*$", condition, text, flags=re.M)
+    text = without_previews(text) if "#Preview" in text else text
+    # Foundation has both on Linux, and then these don't compile.
+    text = re.sub(r"^((?:public )?func < ?\(lhs: NSNumber, rhs: NSNumber\))", r"@_disfavoredOverload \1", text, flags=re.M)
+    if re.search(r"\bextension CGFloat\b", text):
+        text = re.sub(r"(?<![\w.])(?<!func )abs\(", "Swift.abs(", text)
     text = re.sub(r"@UIApplicationMain\b", "@main", text)
     text = re.sub(r"^([ \t]*(?:@\w+[ \t]+)*import[ \t]+)UIKit\.\w+", r"\1UIKit", text, flags=re.M)
     text = re.sub(r"^([ \t]*(?:@\w+[ \t]+)*import[ \t]+)Darwin(?:\.\w+)*[ \t]*$", r"\1Glibc", text, flags=re.M)
@@ -147,10 +152,14 @@ def transform(text, ios=True):
         ("NSURLAuthenticationMethodClientCertificate", "_vphoneClientCertificateMethod"),
         ("protectionSpace.serverTrust", "protectionSpace._vphoneServerTrust"),
         ("Unmanaged<CFString>", "Unmanaged<AnyObject>"),
+        ("MeasurementFormatter", "_VphoneMeasurementFormatter"),
     ):
         text = text.replace(name, stand_in)
     text = re.sub(r"Unmanaged\.passRetained\((\w+) as CFString\)", r"Unmanaged.passRetained(\1 as AnyObject)", text)
     text = re.sub(r"(?<![\w.])Progress\(\)", "Progress(totalUnitCount: 0)", text)
+    # There is no certificate to observe. Many apps copy these lines from the WebView package.
+    text = re.sub(r"[ \t]*subscriber\(for: \\\.serverTrust\),\n", "\n", text)
+    text = re.sub(r"(\bpthread_mutexattr_settype\([^,\n]+, *)(PTHREAD_MUTEX_\w+)\)", r"\1Int32(\2))", text)
     text = re.sub(r"\bNSSelectorFromString\(", "_vphoneSelector(", text)
     if "UTType" in text:
         text = IMPORT.sub(r"\1; import UniformTypeIdentifiers", text, count=1)
@@ -166,6 +175,29 @@ def transform(text, ios=True):
     return managed(OBJC.sub("", text))
 
 
+def without_previews(text):
+    """Leave out #Preview blocks, which only Xcode's canvas runs. Lines keep their numbers."""
+    for match in reversed(list(re.finditer(r"^(?:[ \t]*@available\([^)\n]*\)[ \t]*\n)*[ \t]*#Preview\b", mask(text), re.M))):
+        masked, depth, end = mask(text), 0, match.end()
+        while end < len(text):
+            depth += (masked[end] in "({") - (masked[end] in ")}")
+            end += 1
+            if not depth and masked[end - 1] == "}":
+                break
+        text = text[:match.start()] + re.sub(r"[^\n]", "", text[match.start():end]) + text[end:]
+    return text
+
+
+def core_data(texts):
+    """Swift that picks Core Data's own classes where Foundation on Linux has others of the same names."""
+    code = "\n".join(map(bare, texts))
+    if "CoreData" not in imports(code):
+        return ""
+    return "import WebCoreData\n" + "".join(
+        f"public typealias {name} = WebCoreData.{name}\n" for name in COLLECTIONS
+        if not re.search(rf"\b(?:class|struct|typealias) {name}\b", code))
+
+
 def launch(texts):
     """Swift that makes the app's delegates, which UIKit finds by class name on iOS."""
     code = "\n".join(map(bare, texts))
@@ -179,12 +211,8 @@ def launch(texts):
     text = "import UIKit\n"
     if "AVAudioSession" in code and ".observe(" in code:
         text += "import AVFoundation\nextension AVAudioSession: _VphoneObservable {}\n"
-    if "CoreData" in imports(code):
-        text += "import WebCoreData\n"
-        for name in COLLECTIONS:
-            if not re.search(rf"\b(?:class|struct|typealias) {name}\b", code):
-                text += f"public typealias {name} = WebCoreData.{name}\n"
-        text += RELATE
+    if chosen := core_data(texts):
+        text += chosen + RELATE
     return (text + '@_cdecl("vphone_delegates") public func vphone_delegates() { MainActor.assumeIsolated {\n    '
             + "\n    ".join(body) + "\n} }\n")
 

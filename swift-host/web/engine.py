@@ -71,7 +71,7 @@ def prepare():
     image = "vphone-swiftui-web:" + digest(dockerfile)
     base = cache()
     root = base / digest(COMMIT, dockerfile, *patches.inputs())
-    names = ("build.py", "shims.py", "Adapter.swift", "Locale.swift", "Start.c", "Start.h")
+    names = ("build.py", "shims.py", "reports.py", "Adapter.swift", "Locale.swift", "Start.c", "Start.h")
     adapter = digest(*(HERE / name for name in names), *sorted((HERE / "modules").rglob("*.swift")))
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (base / "lock").open("a") as lock:

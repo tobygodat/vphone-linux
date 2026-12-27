@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,10 @@ FIXTURE = ROOT / "tests/fixtures/web"
 sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
+import packages  # noqa: E402
 import patches  # noqa: E402
 import project  # noqa: E402
+import reports  # noqa: E402
 import source  # noqa: E402
 import text  # noqa: E402
 
@@ -101,6 +104,49 @@ class Delegate: UIResponder, UIApplicationDelegate {
         self.assertIn('var price: Decimal { get { _genValue("price")! } set { _genSetValue(newValue, "price") } }',
                       source.transform("@NSManaged public var price: Decimal\n"))
 
+    def test_stand_ins_keep_what_they_return(self):
+        text = """func a(_ done: @escaping (Bool) -> Void) { done(false) }
+func b(_ done: (Bool) -> Void) -> (any P)? { nil }
+var c: Bool {
+    let x = 1
+}
+func d() {}
+func e() -> [Int] {
+    []
+}
+"""
+        self.assertTrue(reports.insert(text, [(r"(?:func|var) [a-e][^{]*", "Call", "note")], "file").startswith(
+            """func a(_ done: @escaping (Bool) -> Void) { _vphoneReport("Call", "note"); done(false) }
+func b(_ done: (Bool) -> Void) -> (any P)? { _vphoneReport("Call", "note"); return nil }
+var c: Bool {
+_vphoneReport("Call", "note")
+    let x = 1
+}
+func d() { _vphoneReport("Call", "note") }
+func e() -> [Int] {
+_vphoneReport("Call", "note")
+    return []
+}
+"""))
+        with self.assertRaisesRegex(ValueError, "no longer has"):
+            reports.insert(text, [("func gone", "Call", "note")], "file")
+
+    def test_leaves_out_what_only_xcode_or_the_type_checker_needs(self):
+        text = '''let a = 1
+@available(iOS 17.0, *)
+#Preview("A }", traits: .sizeThatFitsLayout) {
+    Missing { "}" } // }
+}
+let b = 2
+'''
+        self.assertEqual(source.transform(text), "let a = 1\n\n\n\n\nlet b = 2\n")
+        self.assertEqual(source.transform("pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE)\n"),
+                         "pthread_mutexattr_settype(&a, Int32(PTHREAD_MUTEX_RECURSIVE))\n")
+        self.assertEqual(source.transform("func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n"),
+                         "@_disfavoredOverload func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n")
+        self.assertEqual(source.transform("extension CGFloat { var size: CGFloat { abs(self) + x.abs(1) } }\n"),
+                         "extension CGFloat { var size: CGFloat { Swift.abs(self) + x.abs(1) } }\n")
+
     def test_says_why_a_package_is_left_out(self):
         cache, url = self.work / "cache", "https://example.com/Odd"
         wanted = {"remote": [{"url": "https://example.com/firebase-ios-sdk", "requirement": {}}, {"url": url, "requirement": {}}],
@@ -115,6 +161,117 @@ class Delegate: UIResponder, UIApplicationDelegate {
                 self.assertEqual(packages, {})
                 self.assertIn("binary", problems["firebase-ios-sdk"])
                 self.assertIn(reason, problems["odd"])
+
+    def test_reads_podfiles_and_cartfiles(self):
+        (self.work / "Podfile").write_text("""target 'App' do
+  pod 'Lottie', '~> 3.1'
+  pod "Exact/Core", '1.2.3'
+  # pod 'Off', '1.0'
+  pod 'Loose'
+end
+""")
+        self.assertEqual(project.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
+                                                   {"Loose": "has no version in the Podfile, and there is no Podfile.lock"}))
+        (self.work / "Podfile.lock").write_text("""PODS:
+  - Lottie (3.4.0)
+  - Own (1.0)
+  - "Plus+One/Core (2.0)":
+    - Under (0.1)
+  - Under (0.1)
+
+DEPENDENCIES:
+  - Lottie (~> 3.1)
+  - Own (from `../Own`)
+  - "Plus+One/Core"
+
+COCOAPODS: 1.16.2
+""")
+        self.assertEqual(project.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
+                                                   {"Own": "comes from outside the CocoaPods list"}))
+        (self.work / "Cartfile").write_text("""github "One/Two" ~> 1.2 # why
+github "One/Three" "main"
+git "https://example.com/Four.git" == 4.0
+binary "https://example.com/Five.json" ~> 5.0
+github "One/Six"
+""")
+        found, problems = project.carthage(self.work)
+        self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": {"version": "1.2"}},
+                                 {"url": "https://github.com/One/Three", "requirement": {"branch": "main"}},
+                                 {"url": "https://example.com/Four", "requirement": {"version": "4.0"}}])
+        self.assertEqual(sorted(problems), ["five", "six"])
+
+    def test_pods_come_from_their_repositories(self):
+        cache, folder = self.work / "cache", self.work / "small"
+        (folder / "Sources/Deep").mkdir(parents=True)
+        (folder / "LICENSE").write_text("Permission is hereby granted, free of charge")
+        for name in ("One.swift", "Deep/Two.swift", "Notes.txt"):
+            (folder / "Sources" / name).write_text("")
+        spec = {"name": "Small-Kit", "version": "1.4.0", "source": {"git": "https://example.com/Small.git", "tag": "1.4.0"},
+                "source_files": "Sources/**/*.{swift,h}"}
+        pages = {"all_pods_versions": "Small-Kit/1.2.0/1.4.0/1.10.0/2.0.0-beta\n", "Small-Kit/1.4.0/Small-Kit.podspec.json": json.dumps(spec)}
+        wanted = {"remote": [], "local": [], "pins": {}, "problems": {}, "pods": [("Small-Kit", "1.3", False), ("FirebaseAuth", "1.0", True)]}
+
+        def read(url):
+            return next(text for part, text in pages.items() if part in url)
+
+        def resolve(**changes):
+            for item in cache.glob("pod-*"):
+                item.unlink()
+            pages["Small-Kit/1.4.0/Small-Kit.podspec.json"] = json.dumps(spec | changes)
+            return fetch.resolve(wanted, cache, lambda path: self.fail("no manifest to run"))
+
+        with mock.patch.object(fetch, "read", read), mock.patch.object(fetch, "checkout", return_value=folder), \
+                mock.patch.object(fetch, "revision", return_value="1" * 40) as revision:
+            found, problems = resolve()
+            self.assertEqual(revision.call_args.args[1], {"version": "1.4.0"})
+            target = found["small"][1]["targets"][0]
+            self.assertEqual((target["name"], target["sources"]), ("Small_Kit", ["Sources/Deep/Two.swift", "Sources/One.swift"]))
+            self.assertIn("binary", problems["FirebaseAuth"])
+            for change, name, reason in ((({"vendored_frameworks": "A.xcframework"}), "small", "is a binary"),
+                                         ({"dependencies": {"Other": []}}, "small", "needs other pods: Other"),
+                                         ({"source": {"http": "https://example.com/a.zip"}}, "Small-Kit", "no source repository")):
+                found, problems = resolve(**change)
+                self.assertEqual(found, {})
+                self.assertIn(reason, problems[name])
+
+    def test_packages_are_built_again_for_other_modules(self):
+        folder, made = self.work / "Small", []
+        (folder / "Sources/Small").mkdir(parents=True)
+        (folder / "Sources/Small/One.swift").write_text("import CoreData\n")
+        manifest = {"name": "Small", "products": [], "targets": [{"name": "Small", "type": "regular"}]}
+        for library in (["old"], ["old"], ["new"]):
+            builder = packages.Builder({"small": (folder, manifest)}, {}, self.work, [], library)
+            with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
+                builder.build(("small", "Small"))
+        self.assertEqual((made[0] == made[1], made[1] == made[2]), (True, False))
+        copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
+        self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
+
+    def test_only_https_repositories_and_full_commits_are_fetched(self):
+        repository, marker = self.work / "Local", self.work / "ran"
+        subprocess.run(["git", "init", "-q", repository], check=True)
+        commit, good = "1" * 40, "https://example.com/Kit"
+        bad = [f"ext::sh -c touch% {marker}", f"file://{repository}", str(repository), "../Local", f"--upload-pack=touch {marker}",
+               "https://-oProxyCommand=x/y", "ssh://example.com/Kit", "git://example.com/Kit", "https://example.com/Kit --upload-pack=x"]
+        with mock.patch.object(fetch, "git", side_effect=AssertionError("git ran")):
+            for url in bad:
+                for action in (lambda: fetch.revision(url, {"version": "1.0"}), lambda: fetch.checkout(self.work, url, commit)):
+                    with self.subTest(url), self.assertRaisesRegex(fetch.Unusable, "isn't https"):
+                        action()
+            for wrong in ("--upload-pack=x", "../../Local", "main", commit + "\n", "1" * 12):
+                with self.subTest(wrong), self.assertRaisesRegex(fetch.Unusable, "full commit"):
+                    fetch.checkout(self.work, good, wrong)
+            for name, version in (("Kit", "../../1"), ("-Kit", "1.0"), ("../Kit", "1.0")):
+                with self.subTest(name), self.assertRaisesRegex(fetch.Unusable, "name or version"):
+                    fetch.pod(name, version, True, self.work)
+        for url in bad[:3]:  # Git itself refuses too, as it must after a redirect.
+            self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
+        self.assertFalse(marker.exists())
+        (self.work / "Cartfile").write_text(f'git "file://{repository}" "main"\ngit "{repository}" "main"\ngit "http://example.com/Old" == 1.0\n')
+        found, _ = project.carthage(self.work)
+        self.assertEqual(found[-1]["url"], "https://example.com/Old")
+        packages, problems = fetch.resolve({"remote": found[:2], "local": [], "pins": {}, "problems": {}}, self.work / "cache", None)
+        self.assertEqual((packages, set(problems.values())), ({}, {"has an address that isn't https"}))
 
     def test_reports_drawn_frames_and_lenient_steps(self):
         app, checks = self.work / "app", self.work / "checks.json"
@@ -168,6 +325,80 @@ class RealEngine(WebEngine):
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_calls_that_outside_apps_need(self):
+        report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_layers_draw_themselves_and_animate_their_own_properties(self):
+        report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_silent_speech_and_link_cards(self):
+        report = self.report(FIXTURE / "Speech.swift", "--checks", FIXTURE / "speech.json")
+        self.assertNotIn("lenient_steps", report)
+        self.assertEqual(sorted(line.split(":")[0] for line in report["reached"]), ["AVSpeechSynthesizer", "LPLinkView"])
+
+    def test_fetch_requests_follow_only_their_own_results(self):
+        report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_forms_space_sections_wrap_footers_and_align_fields(self):
+        checks = self.work / "forms.json"
+        checks.write_text(json.dumps({"a": [["expect", "One"]]}))
+        folder = Path(self.report(FIXTURE / "Forms.swift", "--checks", checks)["output"], "0001")
+        rects = {item["title"]: item["rect"] for item in json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]}
+        self.assertAlmostEqual(rects["Two"][1] - rects["One"][1], 91, delta=0.5)
+        footer = next(rect for title, rect in rects.items() if title.startswith("This footer"))
+        self.assertGreater(footer[3], 30)
+        self.assertLessEqual(footer[0] + footer[2], 354)
+        self.assertGreater(rects["Four"][1], footer[1] + footer[3] + 30)
+        starts = {}
+        for x, y in re.findall(r'<use xlink:href="[^"]*" x="([^"]*)" y="([^"]*)"/>', (folder / "000.svg").read_text()):
+            starts.setdefault(round(float(y)), []).append(float(x))
+        trailing, middle, leading = (min(starts[y]) for y in sorted(starts)[-3:])
+        self.assertGreater(trailing, 280)
+        self.assertAlmostEqual(middle, 178, delta=2)
+        self.assertAlmostEqual(leading, 36, delta=1)
+
+    def test_buttons_take_the_font_and_color_set_on_them(self):
+        checks = self.work / "buttons.json"
+        checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
+        folder = Path(self.report(FIXTURE / "Buttons.swift", "--checks", checks)["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        heights = {item["title"]: round(item["rect"][3]) for item in tree}
+        self.assertEqual({name: heights[name] for name in ("Unset", "Own", "Parent", "Tint", "Inside", "Bordered", "Prominent", "Menu", "All")},
+                         {"Unset": 20, "Own": 48, "Parent": 48, "Tint": 20, "Inside": 48, "Bordered": 30, "Prominent": 38, "Menu": 48, "All": 20})
+        colors = re.findall(r'<g fill="rgb\(([^)]*)\)" fill-opacity="([^"]*)">', (folder / "000.svg").read_text())
+        red, blue = ("100%, 21.960784%, 23.529412%", "1"), ("0%, 53.333333%, 100%", "1")
+        self.assertEqual([colors.count(red), colors.count(blue)], [5, 3])
+
+    def test_labels_of_several_views_are_one_row(self):
+        checks = self.work / "labels.json"
+        checks.write_text(json.dumps({"a": [["expect", "sec"], ["expect", "1,234.5 Hz"]]}))
+        report = self.report(FIXTURE / "Labels.swift", "--checks", checks)
+        svg = Path(report["output"], "0001/trace.json").read_text()
+        rects = {item["title"]: item["rect"] for item in json.loads(svg)["frames"][0]["tree"]}
+        self.assertEqual(report["reached"], ["MeasurementFormatter: units have English short names and are never converted"])
+        self.assertLess(rects["Left Right"][3], 21)
+        self.assertGreater(rects["Left Right"][2], 300)
+        self.assertIn("Plain left Plain right", rects)
+        self.assertIn("Out left Out right", rects)
+        self.assertEqual(rects["In left"][1], rects["In right"][1])
+
+    def test_stand_ins_say_when_they_are_used(self):
+        report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")
+        self.assertEqual([len(result.get("reached", [])) for result in report["results"]], [0, 6])
+        for call in ("NWPathMonitor: the network always reads as offline", "SecItem functions: keychain items are kept only until the app exits",
+                     "HKHealthStore.isHealthDataAvailable: there is no health data", "LAContext.canEvaluatePolicy: it is always false",
+                     "SCError: it always says that nothing failed", "CLLocationManager: there is no location"):
+            self.assertIn(call, report["reached"])
+        checks = self.work / "mail.json"
+        checks.write_text(json.dumps({"a": [["expect", "Not asked"], ["tap", "Ask the network"], ["tap", "Write mail"]]}))
+        report = self.report(FIXTURE / "StandIns.swift", "--checks", checks, status=1)
+        log = Path(report["output"], "0001/app.log").read_text()
+        self.assertIn("vphone: NWPathMonitor", log)
+        self.assertIn("vphone: mail is not available", log)
 
     def test_examples(self):
         cases = {

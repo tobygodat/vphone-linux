@@ -1,0 +1,9 @@
+{
+  "app": [
+    ["expect", "Height 30"], ["expect", "In order"], ["expect", "Length 4"], ["expect", "Counted 0"],
+    ["expect", "Buses 1 then 0"], ["expect", "Index byName, side 6"],
+    ["tap", "Count"], ["expect", "Counted 1"],
+    ["tap", "Load"], ["eventually", "Heard progress", "2000"],
+    ["tap", "Find"], ["expect", "48.00 2.00 100 100"]
+  ]
+}

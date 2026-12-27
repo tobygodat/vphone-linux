@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import text as fonts  # noqa: E402
+from reports import ENGINE, insert  # noqa: E402
 from render import PHONE_TYPE  # noqa: E402
 
 UIKIT = "Packages/UIKitWeb/Sources"
@@ -20,9 +21,15 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
+    "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
+    "Links.swift": "Sources/LinkPresentation",
+    "Map.swift": "Sources/MapKit",
+    "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
+    "Speech.swift": "Sources/AVFAudio",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Text.swift": TEXT,
 }
@@ -286,10 +293,361 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
     open var description: String {
         "<NSFetchRequest:"""),
+    # A font, colour or tint set on a button or around it wins over the style's own.
+    ("Sources/SwiftUIWebCore/API/Button.swift", """\
+struct _IOSBorderlessButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+""", """\
+extension EnvironmentValues {
+    /// Whether the app set how text is coloured here. A list colours its headers itself.
+    var _vphoneOwnForeground: Bool {
+        foregroundGradient != nil || foregroundColor != nil && foregroundColor != _vphoneHeaderColor
+    }
+
+    var _vphoneHeaderColor: Color? {
+        get { self[_VphoneHeaderColorKey.self] }
+        set { self[_VphoneHeaderColorKey.self] = newValue }
+    }
+}
+
+private struct _VphoneHeaderColorKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+private struct _VphoneButtonLook: ViewModifier {
+    let font: Font
+    let color: Color
+    @Environment(\\.self) private var environment
+
+    func body(content: Content) -> some View {
+        if environment._vphoneOwnForeground {
+            content.font(environment.font ?? font)
+        } else {
+            content.font(environment.font ?? font).foregroundColor(color)
+        }
+    }
+}
+
+struct _IOSBorderlessButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\\._tint) private var tint
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", """\
+            .font(_ButtonSizeMetrics(controlSize, metrics: metrics, isIOS: true).font)
+            .foregroundColor(_iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics).opacity(configuration.isPressed ? 0.5 : 1))
+""", """\
+            .modifier(_VphoneButtonLook(font: _ButtonSizeMetrics(controlSize, metrics: metrics, isIOS: true).font,
+                                        color: _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics, tint: tint)))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "func _iosButtonTint(_ role: ButtonRole?, enabled: Bool, metrics: PlatformMetricsTable) -> Color {",
+     "func _iosButtonTint(_ role: ButtonRole?, enabled: Bool, metrics: PlatformMetricsTable, tint: Color?) -> Color {"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Color(red: red.red, green: red.green, blue: red.blue) : Color.accentColor\n}",
+     "Color(red: red.red, green: red.green, blue: red.blue) : tint ?? Color.accentColor\n}"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "    let prominent: Bool\n", "    let prominent: Bool\n    @Environment(\\._tint) private var ownTint\n"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "let tint = _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics)",
+     "let tint = _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics, tint: ownTint)"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "            .font(size.font)\n            .foregroundColor(label)\n",
+     "            .modifier(_VphoneButtonLook(font: size.font, color: label))\n"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "            height = metrics.buttonHeight\n",
+     "            height = isIOS ? 0 : metrics.buttonHeight  // An iPhone's is its label and padding, at every font.\n"),
+    # Layers that draw themselves, or animate a property of their own.
+    ("@/UIKitWebCore/Layers/CALayer.swift", "    open var name: String?\n", """\
+    open var name: String?
+    open var actions: [String: Any]?
+    var _vphoneValues: [String: CGFloat] = [:]
+    var _vphoneDrawing: [DisplayCommand] = []
+    var _vphoneMoved = false
+    open class func needsDisplay(forKey key: String) -> Bool { false }
+    open func action(forKey event: String) -> (any CAAction)? { actions?[event] as? any CAAction }
+    open func draw(in ctx: UIGraphicsRecordingContext) {}
+    open var isGeometryFlipped = false
+    /// Every change of bounds draws a layer again here.
+    open var needsDisplayOnBoundsChange = false
+    open func contentsAreFlipped() -> Bool { isGeometryFlipped != (superlayer?.contentsAreFlipped() ?? false) }
+    open func presentation() -> CALayer? { _vphonePresentation() }
+"""),
+    ("@/UIKitWebCore/Layers/CALayer.swift", "    open func display() { view?.display(self) }\n",
+     "    open func display() { if let view { view.display(self) } else { _vphoneRecord() } }\n"),
+    ("@/UIKitWebCore/Layers/CALayer.swift", "    open var lineDashPattern: [CGFloat]? ", "    open var lineDashPattern: [NSNumber]? "),
+    ("@/UIKitWebCore/Layers/LayerPainting.swift", "dash: lineDashPattern ?? []", "dash: lineDashPattern?.map { CGFloat($0.doubleValue) } ?? []"),
+    ("@/UIKitWebCore/Layers/LayerPainting.swift", "        displayIfNeeded()\n",
+     "        let moves = animating && _vphoneAnimates()\n        if moves || _vphoneMoved { needsDisplayCall = true }\n"
+     "        _vphoneMoved = moves\n        displayIfNeeded()\n"),
+    ("@/UIKitWebCore/Layers/LayerPainting.swift", "            emitter.paintParticles(into: &list, context: child)\n        }\n",
+     "            emitter.paintParticles(into: &list, context: child)\n        }\n        _vphonePaint(into: &list, context: child, in: rect)\n"),
+    ("@/UIKitWebCore/Layers/LayerAnimation.swift", "    case strokeStart, strokeEnd, lineWidth, fillColor, strokeColor\n",
+     "    case strokeStart, strokeEnd, lineWidth, fillColor, strokeColor\n    case custom(String)\n"),
+    ("@/UIKitWebCore/Layers/LayerAnimation.swift", "        } else if layer.view == nil, layer.isCommitted, let group",
+     "        } else if layer.view == nil, layer.isCommitted, !(layer.actions?[\"\\(property)\"] is NSNull), let group"),
+    ("@/UIKitWebCore/Layers/PropertyAnimator.swift", "        case .strokeColor: return .color((self as? CAShapeLayer)?.strokeColor.flatMap { RGBA(cgColor: $0) })\n",
+     "        case .strokeColor: return .color((self as? CAShapeLayer)?.strokeColor.flatMap { RGBA(cgColor: $0) })\n"
+     "        case .custom(let key): return .scalar(Double(_vphoneValues[key] ?? 0))\n"),
+    ("@/UIKitWebCore/Layers/PropertyAnimator.swift", "        case .strokeColor: (self as? CAShapeLayer)?.strokeColor = value.color.map { $0.cgColor }\n",
+     "        case .strokeColor: (self as? CAShapeLayer)?.strokeColor = value.color.map { $0.cgColor }\n"
+     "        case .custom(let key): _vphoneValues[key] = CGFloat(value.scalar)\n"),
+    ("@/UIKitWebCore/Layers/CAAnimation.swift", ".strokeStart, .strokeEnd, .lineWidth:", ".strokeStart, .strokeEnd, .lineWidth, .custom:"),
+    ("@/UIKitWebCore/Layers/CAAnimation.swift", "    public let keyPath: String?\n", "    open var keyPath: String?\n"),
+    ("@/UIKitWebCore/Layers/CAAnimation.swift", """\
+        guard let keyPath, let property = LayerKeyPath(keyPath) else { return [] }
+        let model = property.value(of: layer)
+        // Additive""", """\
+        guard let keyPath, let property = LayerKeyPath(keyPath) ?? LayerKeyPath(custom: keyPath, of: layer) else { return [] }
+        let model = property.value(of: layer)
+        // Additive"""),
+    ("@/UIKitWebCore/Drawing/GraphicsContext.swift", "    public var isPathEmpty: Bool { path.isEmpty }\n", """\
+    public var isPathEmpty: Bool { path.isEmpty }
+    public func replacePathWithStrokedPath() { path = path.strokedPath(strokeStyle) }
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphics/Images/CGImage.swift", "#if os(WASI)\nextension CGColor {",
+     "import func WebFoundation._vphoneReport\nextension CGColor {"),
+    ("Packages/WebGraphics/Sources/WebGraphics/Images/CGImage.swift", "\n#endif\npublic func CGColorSpaceCreateDeviceGray()",
+     "\npublic func CGColorSpaceCreateDeviceGray()"),
+    ("Packages/WebGraphics/Sources/WebGraphics/Images/CGImage.swift", """\
+options: CFDictionary?) -> CGColor? {
+""", """\
+options: Any?) -> CGColor? {
+        if space.numberOfComponents != 1, space.name != CGColorSpace.sRGB { _vphoneReport("CGColor.converted", "colors stay in sRGB") }
+"""),
+    # A navigation bar takes the space above the first section only, headers and footers wrap,
+    # and a field's text follows the alignment set on it.
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", "                        default: y += profile.topInset\n",
+     "                        default: y += profile.cards ? PlatformMetrics.listGroupedTopInset : 0\n"),
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+                element.contentFrame""", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
+                element.contentFrame"""),
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+                let followedByHeader""", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
+                let followedByHeader"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
+        return CGRect(x: insets.leading + shift, y: textTop(height: frame.height, lines: lines), width: width, height: height)
+""", """\
+        let share: CGFloat = environment.multilineTextAlignment == .leading ? 0 : environment.multilineTextAlignment == .center ? 0.5 : 1
+        var x = insets.leading + shift, shown = width
+        if share > 0, !isVertical || lines == 1 {
+            let text = displayText
+            let used = text.isEmpty ? textWidth(view.placeholder)
+                : view.isSecure ? position(of: text.utf16.count, in: text, width: width).x + PlatformMetrics.secureBulletInset
+                : textWidth(text)
+            let free = max(0, width - used)
+            x += free * share
+            shown = width - free
+        }
+        return CGRect(x: x, y: textTop(height: frame.height, lines: lines), width: shown, height: height)
+"""),
+    # A fetch request updates its view for changes to its own results. Updating for every change in
+    # the context never ends when a row's initial state makes another kind of object.
+    ("Sources/WebCoreData/Context.swift", """\
+        for observer in Array(_objectObservers.values) { observer(object) }
+        _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
+    }
+""", """\
+        for observer in Array(_objectObservers.values) { observer(object) }
+        let outer = _changing
+        _changing = object
+        defer { _changing = outer }
+        _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
+    }
+
+    var _changing: NSManagedObject?
+"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "            guard let self else { return }\n            if onMain {", """\
+            guard let self else { return }
+            if onMain, let object = self.watched?._changing, self.ignores?(object) == true { return }
+            if onMain {"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "    private var snapshot: Any?\n", """\
+    private var snapshot: Any?
+    /// Whether a changed object is neither in the results nor matched by the request.
+    private var ignores: ((NSManagedObject) -> Bool)?
+"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "        snapshot = fetch(request, in: context)\n", """\
+        let results = fetch(request, in: context)
+        snapshot = results
+        let entity = request.entity, name = request.entity?.name ?? request.entityName
+        let shown = Set(results.compactMap { ($0 as? NSManagedObject).map(ObjectIdentifier.init) })
+        ignores = { [weak self] object in
+            guard let self, !shown.contains(ObjectIdentifier(object)) else { return false }
+            var kind: NSEntityDescription? = object.entity
+            while let now = kind, now !== entity, now.name != name { kind = now.superentity }
+            if kind == nil { return true }
+            if object.isDeleted { return true }
+            guard let predicate = self.predicate(request) else { return false }
+            return !predicate.evaluate(with: object)
+        }
+"""),
+    ("Sources/WebCoreData/Model.swift", "open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {\n", """\
+/// An index only makes Core Data's fetches faster, so it is kept and not used.
+public enum NSFetchIndexElementType: UInt, Sendable { case binary, rTree }
+
+open class NSFetchIndexElementDescription: @unchecked Sendable {
+    public let property: NSPropertyDescription?
+    public var collationType: NSFetchIndexElementType
+    public var isAscending = true
+    public init(property: NSPropertyDescription, collationType: NSFetchIndexElementType) { (self.property, self.collationType) = (property, collationType) }
+}
+
+open class NSFetchIndexDescription: @unchecked Sendable {
+    public var name: String
+    public var elements: [NSFetchIndexElementDescription]
+    public var partialIndexPredicate: NSPredicate?
+    public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []) }
+}
+
+open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {
+    public var indexes: [NSFetchIndexDescription] = []
+"""),
+    ("Package.swift", '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics")],',
+     '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKit", package: "UIKitWeb")],'),
+    ("Sources/LinkPresentation/LinkPresentation.swift", "    var _summary: String?\n    public override init() { super.init() }\n",
+     "    var _summary: String?\n    public override init() { super.init() }\n    public required init?(coder: NSCoder) {\n        super.init()\n        _read(coder)\n    }\n"),
+    # Nothing plays, but a graph of audio nodes knows its connections.
+    ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
+     "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
+     "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n"),
+    ("Sources/AVFAudio/AVAudio.swift", "public class AVAudioNode {\n", """\
+public class AVAudioConnectionPoint {
+    public private(set) weak var node: AVAudioNode?
+    public let bus: AVAudioNodeBus
+    public init(node: AVAudioNode, bus: AVAudioNodeBus) { (self.node, self.bus) = (node, bus) }
+}
+
+public class AVAudioNode: Hashable {
+    public static func == (a: AVAudioNode, b: AVAudioNode) -> Bool { a === b }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public override init() { super.init() }\n}\n", """\
+    public override init() { super.init() }
+    public var nextAvailableInputBus: AVAudioNodeBus {
+        (0...).first { engine?.inputConnectionPoint(for: self, inputBus: $0) == nil }!
+    }
+}
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func detach(_ node: AVAudioNode) { node.engine = nil }\n", """\
+    public func detach(_ node: AVAudioNode) {
+        disconnectNodeInput(node)
+        disconnectNodeOutput(node)
+        node.engine = nil
+    }
+
+    private var connections: [(from: AVAudioConnectionPoint, to: AVAudioConnectionPoint)] = []
+    public func connect(_ sourceNode: AVAudioNode, to destNodes: [AVAudioConnectionPoint], fromBus sourceBus: AVAudioNodeBus, format: AVAudioFormat?) {
+        connections.removeAll { $0.from.node === sourceNode && $0.from.bus == sourceBus }
+        for place in destNodes {
+            connections.removeAll { $0.to.node === place.node && $0.to.bus == place.bus }
+            connections.append((AVAudioConnectionPoint(node: sourceNode, bus: sourceBus), place))
+        }
+    }
+    public func outputConnectionPoints(for node: AVAudioNode, outputBus bus: AVAudioNodeBus) -> [AVAudioConnectionPoint] {
+        connections.filter { $0.from.node === node && $0.from.bus == bus && $0.to.node != nil }.map(\\.to)
+    }
+    public func inputConnectionPoint(for node: AVAudioNode, inputBus bus: AVAudioNodeBus) -> AVAudioConnectionPoint? {
+        connections.first { $0.to.node === node && $0.to.bus == bus && $0.from.node != nil }?.from
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "to node2: AVAudioNode, format: AVAudioFormat?) {}\n", """\
+to node2: AVAudioNode, format: AVAudioFormat?) {
+        connect(node1, to: node2, fromBus: 0, toBus: (node2 as? AVAudioMixerNode)?.nextAvailableInputBus ?? 0, format: format)
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {}\n", """\
+toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {
+        connect(node1, to: [AVAudioConnectionPoint(node: node2, bus: bus2)], fromBus: bus1, format: format)
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func disconnectNodeInput(_ node: AVAudioNode) {}\n", "    public func disconnectNodeInput(_ node: AVAudioNode) { connections.removeAll { $0.to.node === node } }\n"),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func disconnectNodeOutput(_ node: AVAudioNode) {}\n", "    public func disconnectNodeOutput(_ node: AVAudioNode) { connections.removeAll { $0.from.node === node } }\n"),
+    # The views of a label stand side by side.
+    ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
+     """\
+@MainActor protocol _VphoneSeveralViews {}
+extension TupleView: _VphoneSeveralViews {}
+
+struct _VphoneLabel<Content: View>: View {
+    let content: Content
+    var body: some View {
+        if content is any _VphoneSeveralViews { HStack { content } } else { content }
+    }
+}
+
+extension TupleView: View {
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Label(AnyView(label.environment(", "Label(AnyView(_VphoneLabel(content: label).environment("),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Label(AnyView(label)), isPressed", "Label(AnyView(_VphoneLabel(content: label))), isPressed"),
+    ("Sources/SwiftUIWebCore/API/Navigation.swift", "            label.frame(maxWidth: .infinity, alignment: .leading)",
+     "            _VphoneLabel(content: label).frame(maxWidth: .infinity, alignment: .leading)"),
+    ("Sources/SwiftUI/Preview.swift", "public protocol PreviewProvider {\n", "@MainActor @preconcurrency public protocol PreviewProvider {\n"),
+    ("Sources/SwiftUIWebCore/Runtime/CollectionNodes.swift", "        styled._sectionStyling = nil\n",
+     "        styled._sectionStyling = nil\n        styled._vphoneHeaderColor = styled.foregroundColor\n"),
+    ("Sources/SwiftUIWebCore/Runtime/MenuNodes.swift", """\
+            environment.font = .body
+            environment.foregroundColor = enabled ? Color.accentColor : \
+""", """\
+            environment.font = environment.font ?? .body
+            guard !environment._vphoneOwnForeground else { return environment }
+            environment.foregroundColor = enabled ? environment._tint ?? Color.accentColor : \
+"""),
+    ("Sources/MapKit/MapKit.swift", "    let binding: Binding<MapCameraPosition>?\n",
+     """\
+    let binding: Binding<MapCameraPosition>?
+    @Environment(\\._vphoneMapPlace) private var place
+"""),
+    ("Sources/MapKit/MapKit.swift", "            _MapTiles(region: region, size: geometry.size, items: items)\n",
+     """\
+            let _ = place?.drew(region, in: geometry)
+            _MapTiles(region: region, size: geometry.size, items: items)
+"""),
+    # An app's closure need not be sendable, or start on the main actor.
+    ("Sources/SwiftUIWebCore/API/Preferences.swift", "perform action: @escaping @MainActor (K.Value) -> Void) -> some View where K.Value: Equatable {\n",
+     """\
+perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable {
+        nonisolated(unsafe) let action = action
+"""),
+    ("Sources/SwiftUIWebCore/API/Preferences.swift", "        modifier(_PreferenceActionModifier<K>(action: action))\n",
+     "        return modifier(_PreferenceActionModifier<K>(action: { action($0) }))\n"),
+    ("@/UIKitWebCore/App/UIAppearance.swift", "@MainActor @dynamicMemberLookup\n", "@preconcurrency @MainActor @dynamicMemberLookup\n"),
+    ("@/UIKitWebCore/Views/UIResponder.swift", """\
+open class UIResponderBase {
+    public init() {}
+""",
+     """\
+open class UIResponderBase {
+    public init() {}
+    open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        fatalError("vphone: \\(type(of: self)) did not handle a change of \\(keyPath ?? "a value")")
+    }
+"""),
+    ("@/UIKitWebCore/Controls/UIControl.swift", """\
+    #if canImport(ObjectiveC)
+    /// The targets""",
+     """\
+    #if true
+    /// The targets"""),
+    ("@/UIKitWebCore/Controls/UIControl.swift", "NSStringFromSelector($0.selector)", "$0.selector.name"),
+    ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", "    open var cancelsTouchesInView = true\n",
+     """\
+    open var cancelsTouchesInView = true
+    open var requiresExclusiveTouchType = true
+"""),
+    ("@/UIKitWebCore/Controls/UISearchBar.swift", "        if searchBarStyle != .minimal {\n            let band",
+     "        if searchBarStyle != .minimal, backgroundImage == nil {\n            let band"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
      """\
     static let height: CGFloat = 64
-    open var enablesReturnKeyAutomatically = false
+    open var enablesReturnKeyAutomatically = false {
+        didSet {
+        }
+    }
+    /// Apps set an empty picture to remove the band behind the field.
+    open var backgroundImage: UIImage? {
+        didSet {
+            if let backgroundImage, backgroundImage.size != .zero { _vphoneReport("UISearchBar.backgroundImage", "only an empty picture works") }
+            setNeedsDisplay()
+        }
+    }
 """),
     ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", """\
     #if canImport(ObjectiveC)
@@ -578,6 +936,9 @@ def install(src):
         if text.count(old) != 1:
             raise ValueError(f"{path.relative_to(src)} needs exactly one {old.strip()!r}. Update the engine pin and patches.py together")
         texts[path] = text.replace(old, new)
+    for name, places in ENGINE.items():
+        path = src / name
+        texts[path] = insert(texts.get(path) or path.read_text(), places, name)
     link = src / UIKIT / "UIKitWebCore/Layers/CADisplayLink.swift"
     texts[link] = "import WebFoundation\n" + texts[link]
     for path, text in texts.items():
@@ -650,4 +1011,4 @@ def text_tables():
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), HERE / "reports.py", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
