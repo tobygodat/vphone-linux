@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import stat
 import zlib
 from contextlib import contextmanager
@@ -19,11 +20,12 @@ MIB = 1024 * 1024
 FONT_LIMIT = 32 * MIB
 PAGE_LIMIT = 16 * MIB
 ASSETS_LIMIT = 8 * MIB
+ASSET_LINK = re.compile(r'href="\.\./assets/([0-9a-f]{24}\.\w+)"')
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "otf": "font/otf"}
 TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3, "did": 3,
-         "maestro": 3}
-CAPTURES = {"tap", "enter", "enterEnabled", "eventually", "maestro"}
+         "swipe": 3, "move": 3, "appearance": 2, "maestro": 3}
+CAPTURES = {"tap", "enter", "enterEnabled", "swipe", "move", "appearance", "eventually", "maestro"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
 DRAWING_HINTS = {"fontSize", "fontWeight", "fontDesign", "italic", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {
@@ -186,7 +188,7 @@ def valid_image(box):
     if "file" not in box:
         return not box.keys() & {"fit", "template"}
     return (
-        isinstance(box["file"], str) and IMAGE_FILE.fullmatch(box["file"]) is not None
+        isinstance(box["file"], str) and len(files := box["file"].split("|")) <= 2 and all(map(IMAGE_FILE.fullmatch, files))
         and box.get("fit", "fill") in ("fill", "stretch") and box.get("template", True) is True
     )
 
@@ -319,9 +321,11 @@ class Replay:
         if self.remaining < 0:
             raise ValueError("Replay exceeds 16 MiB. Use a smaller suite.")
 
-    def image(self, tree, *, phone=False, typefaces=None):
+    def image(self, tree, root, *, phone=False, typefaces=None):
         images = self.phone_images if phone else self.images
         svg = render(tree, phone=phone, typefaces=typefaces).encode()
+        if root is not None:
+            self.collect_assets(root, svg)
         key = hashlib.sha256(svg).digest()
         if key not in images:
             data = base64.b64encode(svg).decode()
@@ -335,11 +339,10 @@ class Replay:
             images[key] = len(images), data
         return images[key][0]
 
-    def collect_assets(self, root, scene):
+    def collect_assets(self, root, svg):
         """Keep each drawn image once. The page puts it into the drawings that name it."""
-        for node in scene:
-            name = node.get("symbol", {}).get("file")
-            if name is None or name in self.assets:
+        for name in ASSET_LINK.findall(svg.decode()):
+            if name in self.assets:
                 continue
             kind = name.rpartition(".")[2]
             try:
@@ -411,9 +414,7 @@ class Replay:
                                 node.pop(key, None)
                         for key in invalid_border_and_height(node):
                             node.pop(key, None)
-                if root is not None:
-                    self.collect_assets(root, scene)
-                frames.append({"step": frame["step"], "image": self.image(tree, typefaces=typefaces), "wait": waited})
+                frames.append({"step": frame["step"], "image": self.image(tree, root, typefaces=typefaces), "wait": waited})
             except TRACE_ERRORS:
                 phone = False
         if len(frames) != len(expected):
@@ -422,7 +423,7 @@ class Replay:
         if phone:
             try:
                 self.phone_frames[len(self.cases)] = [
-                    self.image(f["tree"], phone=True, typefaces=typefaces) for f in trace["frames"]
+                    self.image(f["tree"], root, phone=True, typefaces=typefaces) for f in trace["frames"]
                 ]
             except TRACE_ERRORS:
                 pass

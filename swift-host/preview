@@ -585,9 +585,10 @@ def serve(app):
     parser = argparse.ArgumentParser(description=__doc__)
     if app is None:
         sys.path.insert(0, str(HERE.parent / "tools"))
-        from vphone_swift import build, resolve_sources, source_options
+        from vphone_swift import build, choose_scheme, dark_option, resolve_sources, source_options
 
         source_options(parser)
+        dark_option(parser)
         parser.epilog = 'Defaults to Market. Example: ./swift-host/preview "My Store.xcodeproj" --watch'
         parser.add_argument(
             "--watch", action="store_true", help="Replay trusted, side-effect-free code on save"
@@ -614,6 +615,7 @@ def serve(app):
             args.sources = [HERE / "examples" / "Market.swift"]
         if args.checks and not args.watch:
             parser.error("--checks requires --watch")
+        choose_scheme(args)
         name = args.view or args.sources[0].name
         bundle = resolve_sources(args)
     else:

@@ -187,7 +187,7 @@ class Selection:
             out = Path(temp) / "resources"
             report = compile_resources(
                 self.entries, out, language=self.args.language or self.source, source=self.source,
-                dark=self.args.dark, info=self.info, fonts=self.fonts, sources=sources,
+                dark=self.args.dark if getattr(self.args, "engine", "host") == "web" else None, info=self.info, fonts=self.fonts, sources=sources,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:

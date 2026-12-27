@@ -78,7 +78,7 @@ $("#assertion").onsubmit = event => {
 };
 
 function position(control, label, kind, box) {
-  const hit = label.parentElement.dataset.hit;
+  const hit = label.closest("[data-hit]")?.dataset.hit;
   let x, y, width, height;
   if (hit) {
     [x, y, width, height] = hit.split(" ").map(Number);

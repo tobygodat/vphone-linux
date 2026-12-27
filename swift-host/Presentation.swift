@@ -46,9 +46,20 @@ extension ViewTree {
         _ content: Group
     ) -> Node {
         var children: [Node] = []
+        // A screen over another one has the window's scheme, or the one its own views ask for.
+        let content = content.closing(close).environment { values in
+            let scheme = slot.scheme ?? Appearance.scheme
+            if values.colorScheme != scheme { values.colorScheme = scheme }
+        }
         let next = separately(slot, id) {
             let start = reports.end
-            children = docked(render(content.closing(close)), since: start)
+            children = docked(render(content), since: start)
+            let wanted = slot.wantedScheme?(self)
+            if wanted != slot.scheme {
+                slot.scheme = wanted
+                // This place is being built, so it would not hear of its own change.
+                if let record = Reading.record { Changes.shared.add(record.reader(for: Reading.part)) }
+            }
         }
         var options = SheetOptions()
         func read(_ nodes: [Node]) {
@@ -77,7 +88,9 @@ extension ViewTree {
         node.ordered = true
         if !environment.isEnabled, style == .sheet || style == .cover { node.disabled = true }
         node.sheetOptions = options
-        node.presentation = Presentation(style: style, next: next, dismiss: canDismiss ? dismiss : nil)
+        let presentation = Presentation(style: style, next: next, dismiss: canDismiss ? dismiss : nil)
+        if let scheme = slot.scheme, scheme != Appearance.scheme { presentation.scheme = scheme }
+        node.presentation = presentation
         return node
     }
 }

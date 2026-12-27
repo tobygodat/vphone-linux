@@ -1,4 +1,4 @@
-import SwiftUI
+@_spi(Resources) import SwiftUI
 
 public enum UIUserInterfaceStyle: Int, Sendable { case unspecified, light, dark }
 public enum UIUserInterfaceIdiom: Int, Sendable { case unspecified = -1, phone, pad, tv, carPlay, mac = 5, vision }
@@ -11,7 +11,7 @@ public struct UIContentSizeCategory: RawRepresentable, Hashable, Sendable {
     public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification")
 }
 
-/// The settings of the iPhone that the host stands for: light mode, portrait, default text size.
+/// The settings of the iPhone that the host stands for: portrait, default text size, and light or dark as the screen is.
 open class UITraitCollection: NSObject, @unchecked Sendable {
     public let userInterfaceStyle: UIUserInterfaceStyle
     public let userInterfaceIdiom = UIUserInterfaceIdiom.phone
@@ -21,7 +21,7 @@ open class UITraitCollection: NSObject, @unchecked Sendable {
     public let preferredContentSizeCategory = UIContentSizeCategory.large
 
     public init(userInterfaceStyle: UIUserInterfaceStyle) { self.userInterfaceStyle = userInterfaceStyle }
-    public static var current: UITraitCollection { UITraitCollection(userInterfaceStyle: .light) }
+    public static var current: UITraitCollection { UITraitCollection(userInterfaceStyle: Appearance.isDark ? .dark : .light) }
 }
 
 extension ColorScheme {

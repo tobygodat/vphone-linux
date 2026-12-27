@@ -27,7 +27,7 @@ public struct Color: Hashable, Sendable {
     public static let brown = Color(hex: "brown")
 
     public func cornerRadius(_ radius: Double) -> RoundedColor {
-        RoundedColor(color: self, radius: radius)
+        RoundedColor(color: self, radius: min(radius, 10_000))
     }
 }
 
@@ -71,12 +71,23 @@ extension Color {
 
     /// Keeps a named color's name, so that each layout can use its own shade: "red" becomes "red@80".
     public func opacity(_ opacity: Double) -> Color {
+        if let (light, dark) = shades { return Color(light: light.opacity(opacity), dark: dark.opacity(opacity)) }
         let isHex = rawValue.hasPrefix("#")
         let base = isHex ? String(rawValue.prefix(7)) : String(rawValue.prefix { $0 != "@" })
         let suffix = rawValue.dropFirst(isHex ? 7 : base.count + 1)
         let old = suffix.isEmpty ? 1 : Double(Int(suffix, radix: 16) ?? 255) / 255
         let alpha = Self.byte(old * min(max(opacity, 0), 1))
         return Color(hex: alpha == "ff" ? base : isHex ? base + alpha : base + "@" + alpha)
+    }
+
+    /// A color with two shades is written as "light|dark".
+    @_spi(Resources) public init(light: Color, dark: Color) {
+        self.init(hex: light == dark ? light.rawValue : light.rawValue + "|" + dark.rawValue)
+    }
+
+    @_spi(Resources) public var shades: (light: Color, dark: Color)? {
+        guard let bar = rawValue.firstIndex(of: "|") else { return nil }
+        return (Color(hex: String(rawValue[..<bar])), Color(hex: String(rawValue[rawValue.index(after: bar)...])))
     }
 
     private static func linear(_ value: Double) -> Double {

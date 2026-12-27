@@ -287,8 +287,14 @@ class Catalogs:
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
                     self.problems[kind][name] = describe(error)
 
-    def choose(self, entries, key):
-        """Pick the iPhone or universal variant for the chosen appearance."""
+    def pair(self, light, dark):
+        """One value for light and dark mode, written as light|dark if they differ, unless the run is fixed to one mode."""
+        if self.dark is not None:
+            return dark if self.dark else light
+        return light if light == dark else f"{light}|{dark}"
+
+    def choose(self, entries, key, dark=False):
+        """Pick the iPhone or universal variant for light or dark mode."""
         best = None
         for entry in entries:
             idiom = entry.get("idiom", "universal")
@@ -296,7 +302,7 @@ class Catalogs:
             if key not in entry or idiom not in ("universal", "iphone") or looks.keys() - {"luminosity"}:
                 continue
             look = looks.get("luminosity")
-            if look not in (None, "dark" if self.dark else "light"):
+            if look not in (None, "dark" if dark else "light"):
                 continue
             scale = {"3x": 3, "2x": 2}.get(entry.get("scale"), 1)
             rank = look is not None, idiom == "iphone", entry.get("display-gamut", "sRGB") == "sRGB", scale
@@ -305,9 +311,11 @@ class Catalogs:
         return best and best[1:]
 
     def color(self, directory):
-        found = self.choose(self.json(directory).get("colors", []), "color")
-        if found:
-            return color_value(found[0]["color"], self.dark)
+        entries = self.json(directory).get("colors", [])
+        found = [self.choose(entries, "color", dark) for dark in (False, True)]
+        if any(found):
+            return self.pair(*[color_value((own or other)[0]["color"], dark) for own, other, dark in
+                          ((found[0], found[1], False), (found[1], found[0], True))])
         if directory.stem == "AccentColor":
             return "blue"
         raise ValueError("no color is set for iPhone")
@@ -316,9 +324,13 @@ class Catalogs:
         data = self.json(directory)
         if directory.suffix == ".symbolset":
             raise ValueError("custom symbols are not supported. Add an SVG image set")
-        found = self.choose(data.get("images", []), "filename")
-        if not found:
+        found = [self.choose(data.get("images", []), "filename", dark) for dark in (False, True)]
+        light, dark = [self.variant(directory, data, own or other) for own, other in (found, found[::-1])] if any(found) else (None, None)
+        if not light:
             raise ValueError("no image file is set for iPhone")
+        return {**(dark if self.dark else light), "file": self.pair(light["file"], dark["file"])}
+
+    def variant(self, directory, data, found):
         entry, scale = found
         name = entry["filename"]
         if not isinstance(name, str) or not name or "/" in name or name in (".", "..") or min(name) < " ":
@@ -578,7 +590,7 @@ def save_fonts(bundle, names, wanted, sources):
     return skipped
 
 
-def compile_resources(entries, out, *, language="en", source="en", dark=False, info=None, fonts=None, sources=()):
+def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=()):
     """Write out/bundle, the files beside the executable, and out/AssetSymbols.swift. Report what was left out.
     `fonts` names the font files that Info.plist lists. Without an Info.plist, every font file counts."""
     bundle = out / "bundle"

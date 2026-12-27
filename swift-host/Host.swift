@@ -168,6 +168,8 @@ extension Node {
 
     static var showsSheet: Bool { last?.level.showing != nil }
 
+    static func appearanceChanged() { if let last { Appearance.apply(to: last) } }
+
     static func endEditing() -> Bool {
         defer { last?.focus = nil }
         return last?.focus != nil
@@ -272,6 +274,18 @@ extension Node {
                     trace.failure = failure
                     break
                 }
+                trace.completed += 1
+                continue
+            }
+            if op == "appearance" {
+                SideEffects.begin(step: trace.completed + 1)
+                if let failure = Appearance.set(target, on: root) {
+                    trace.failure = failure
+                    break
+                }
+                tree = settled(root)
+                trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                if unsupported != nil { break }
                 trace.completed += 1
                 continue
             }
