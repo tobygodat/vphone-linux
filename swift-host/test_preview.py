@@ -236,6 +236,40 @@ class PreviewTests(unittest.TestCase):
         screen(push, ["tap", "Save"], back, ["expect", "Saved"])
         screen(["tap", "Back"], ["expect", "Saved"])
 
+    def test_phone_navigation_list_fills_the_body_below_a_wrapped_title(self):
+        source = self.base / "Shelves.swift"
+        title = "Reading list: science, travel, fiction & biography"
+        source.write_text(
+            """import SwiftUI
+            struct Shelves: View {
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            Text("Available")
+                            List {
+                                NavigationLink("Travel") { Text("Atlas") }
+                                Button("Reserve") {}
+                            }
+                            Text("End")
+                        }.navigationTitle("#title#")
+                    }
+                }
+            }""".replace("#title#", title)
+        )
+        self.origin = self.serve(source, "--view", "Shelves")
+        phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
+        heading, start, _, _, end = phone.findall(".//{*}text")
+        self.assertEqual("".join(heading.itertext()), title)
+        self.assertGreater(len(heading), 1)
+        self.assertLess(float(heading[-1].get("y")), float(start[0].get("y")))
+        self.assertGreater(float(end[0].get("y")), 800)
+        link, reserve = [list(map(float, g.get("data-hit").split())) for g in phone.findall(".//{*}g")]
+        self.assertEqual(link[3], 44)
+        self.assertLess(link[1] + link[3], reserve[1])
+        detail = json.loads(self.request(200, [["tap", "Travel"]]))
+        self.assertEqual([i["title"] for i in detail["items"]], ["Back", "Atlas"])
+        self.assertEqual(len(ET.fromstring(detail["phone"]).findall(".//{*}text")), 2)
+
     def test_watch_requires_a_current_revision(self):
         source = self.base / "Watch.swift"
         source.write_text(MARKET.read_text())

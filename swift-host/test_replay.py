@@ -111,11 +111,42 @@ class ReplayTests(unittest.TestCase):
         for svg, node in zip(phone["images"], [plain, rounded]):
             self.assertEqual(base64.b64decode(svg).decode(), render([node], phone=True))
 
+    def test_navigation_requires_a_marked_bar_not_a_button_name(self):
+        row = {
+            "kind": "row",
+            "gap": 14,
+            "children": [
+                {"kind": "button", "title": "Back", "identifier": "vphone.back"},
+                {"kind": "text", "title": "Library"},
+                {"kind": "spacer"},
+            ],
+        }
+        column = {"kind": "column", "alignment": "leading", "gap": 18}
+        body = dict(column, children=[{"kind": "button", "title": "Borrow"}])
+        old = dict(column, children=[row, body])
+        new = dict(column, navigationBar="large", children=[row, dict(body, navigationList=True)])
+        for stack in (new, dict(new, navigationBar="unknown"), dict(new, children=[body])):
+            path = self.record() / "trace.json"
+            trace = json.loads(path.read_text())
+            trace["frames"][0]["tree"] = [old]
+            trace["frames"][1]["tree"] = [stack]
+            path.write_text(json.dumps(trace))
+        payload = self.generate()
+        self.assertTrue(all(len(case["frames"]) == 2 for case in payload["cases"]))
+        phone = phone_data(payload)
+        self.assertEqual(phone["frames"], {"0": [0, 1]})
+        legacy, current = [base64.b64decode(image).decode() for image in phone["images"]]
+        self.assertNotIn("<path", legacy)
+        self.assertIn("<path", current)
+        self.assertEqual(current, render([new], phone=True))
+
     def test_phone_rejects_unknown_or_excessive_data_without_losing_semantic(self):
         self.record()
         for extra in (
             {"maxWidth": ["infinity"]},
             {"textFieldStyle": "unknown"},
+            {"navigationList": "true"},
+            {"navigationBar": "inline"},
             {"springs": [{"h": 1}]},
             {"children": [{"kind": "text", "title": "hidden"}]},
             {"title": "a" * 65536},

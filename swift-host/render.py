@@ -256,7 +256,9 @@ def fit(node, width):
             for child in children:
                 fit(child, width if child["fill"] else min(width, child["w"]))
             h = sum(c["h"] for c in children) + gap
-            node["springs"] = [c for c in children if c["kind"] == "spacer" or c.get("springs") or c.get("flex")]
+            node["springs"] = [
+                c for c in children if c["kind"] == "spacer" or c.get("springs") or c.get("flex")
+            ]
     elif kind == "back":
         h = 44
     elif kind == "spacer":
