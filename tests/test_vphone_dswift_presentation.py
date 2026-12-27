@@ -130,6 +130,57 @@ class Presentation(unittest.TestCase):
         self.near(self.places(trees[5]), {
             "Only": [71, 409.67, 260, 20.33], "Cancel": [57, 450, 140, 48], "Remove": [205, 450, 140, 48]})
 
+    def test_partial_sheets_and_alert_fields_stand_where_apple_puts_them(self):
+        _, trees = self.exercise("""
+            struct Page: View {
+                @Environment(\\.dismiss) private var dismiss
+                var body: some View { VStack(spacing: 0) { Text("Page"); Color.blue; Button("Close") { dismiss() } } }
+            }
+            struct Root: View {
+                @State private var medium = false
+                @State private var low = false
+                @State private var rename = false
+                @State private var name = "Ann"
+                var body: some View {
+                    VStack {
+                        Button("Medium") { medium = true }.sheet(isPresented: $medium) { Page().presentationDetents([.large, .medium]) }
+                        Button("Low") { low = true }.sheet(isPresented: $low) { Page().presentationDetents([.height(200)]) }
+                        Button("Rename") { rename = true }.alert("Two", isPresented: $rename) {
+                            TextField("Name", text: $name); TextField("Note", text: $name); Button("Done") { print(name) }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Medium"], ["expect", "Page"], ["tap", "Close"], ["tap", "Low"], ["tap", "Close"], ["tap", "Rename"],
+              ["enter", "Name", "Bo"], ["tap", "Done"]])
+        for step, top in ((1, 415.03), (4, 641.31)):
+            found = self.places(trees[step])
+            self.assertAlmostEqual(found["Page"][1], top, delta=0.1)
+            self.assertAlmostEqual(found["Close"][1], 813.83, delta=0.1)
+            self.assertAlmostEqual(found["Page"][3], 19.52, delta=0.1)
+        self.near(self.places(trees[6]), {
+            "Two": [71, 206.67, 260, 20.33], "Name": [71, 250, 260, 35], "Note": [71, 298, 260, 35], "Done": [57, 359, 288, 48]})
+
+    def test_preferences_come_before_other_actions(self):
+        log, _ = self.exercise("""
+            struct Amount: PreferenceKey {
+                static let defaultValue = 0
+                static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+            }
+            struct Root: View {
+                @State private var value = 1
+                var body: some View {
+                    VStack {
+                        Text("\\(value)").preference(key: Amount.self, value: value).onChange(of: value) { print("change text") }
+                            .onPreferenceChange(Amount.self) { print("text \\($0)") }.onAppear { print("appear text") }
+                        Button("Add") { value += 1 }
+                    }
+                    .onPreferenceChange(Amount.self) { print("parent \\($0)") }.onChange(of: value) { print("change parent") }
+                }
+            }
+        """, [["tap", "Add"], ["expect", "2"]])
+        self.assertEqual(log, ["parent 1", "text 1", "appear text", "parent 2", "text 2", "change text", "change parent"])
+
     def test_dialog_points_at_its_view(self):
         log, trees = self.exercise("""
             struct Root: View {

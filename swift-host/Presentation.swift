@@ -220,12 +220,12 @@ public enum PopoverAttachmentAnchor: Sendable {
 }
 
 public struct PresentationDetent: Hashable, Sendable {
-    /// As drawn. No recording gives the height of a half-open sheet yet.
+    /// With the 34 points below the safe area, on an iPhone 17 Pro.
     let height: Double
     private static let full = 812.0
 
     public static let large = PresentationDetent(height: full)
-    public static let medium = PresentationDetent(height: 437)
+    public static let medium = PresentationDetent(height: 469.67)
     public static func height(_ height: Double) -> PresentationDetent { PresentationDetent(height: min(max(height, 0) + 34, full)) }
-    public static func fraction(_ fraction: Double) -> PresentationDetent { PresentationDetent(height: full * min(max(fraction, 0), 1)) }
+    public static func fraction(_ fraction: Double) -> PresentationDetent { PresentationDetent(height: 34 + (full - 34) * min(max(fraction, 0), 1)) }
 }
