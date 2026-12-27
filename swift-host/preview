@@ -29,6 +29,7 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/preview.js": ("preview.js", "text/javascript"),
     "/preview.css": ("preview.css", "text/css"),
+    "/Inter.woff2": ("../font/Inter.woff2", "font/woff2"),
 }
 IMAGE_PATH = re.compile(r"/assets/([0-9a-f]{24}\.(png|jpg|svg))")
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}
@@ -457,7 +458,7 @@ class Preview(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         )
         self.end_headers()
