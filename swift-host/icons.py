@@ -375,8 +375,11 @@ def subset(texts):
     found = {word for word in words if len(word) < 80 and build(word)}
     if not found:
         return None
-    # A variant from the environment needs no other icon, except for its frame.
     every, bases = data(), {base(word) for word in found}
+    if any("symbolVariant" in text for text in texts):
+        for name in every["names"]:
+            if base(name) in bases:
+                build(name)
     result = {"names": {name: value for name, value in every["names"].items() if name in used},
               "icons": {name: value for name, value in every["icons"].items() if name in used},
               "sizes": {name: value for name, value in every.get("sizes", {}).items() if base(name) in bases}}

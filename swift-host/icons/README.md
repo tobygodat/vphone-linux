@@ -1,0 +1,26 @@
+# Icons that stand in for system symbols
+
+Apple's symbols may not be used outside of Apple's platforms, so nothing here comes from them: no artwork, no font and no measurement of a drawing. [icons.py](../icons.py) draws an icon from [Phosphor](https://github.com/phosphor-icons/core) for each symbol name that apps use. These are stand-ins. They show a star for `star`, not Apple's star.
+
+| File | What it is |
+| --- | --- |
+| `names.txt` | The symbol names and the icon for each, with its grammar at the top |
+| `icons.json` | The paths of those icons, made by `make.py` |
+| `make.py` | Makes `icons.json` from `names.txt` and Phosphor at commit `2b75f3a`, after checking its hash |
+| `LICENSE.txt` | Phosphor's MIT licence |
+
+## How an icon is drawn
+
+- Each icon is drawn from its lines, so its line width follows the weight of the font. A name that ends in `.fill` uses Phosphor's solid drawing.
+- `.circle`, `.square`, `.slash`, `.badge.*` and digits need no line in `names.txt`: `icons.py` puts them together from parts.
+- `.hierarchical` fades the parts further back, `.palette` gives them the colors of `.foregroundStyle`, and `.multicolor` has colors for common symbols. We chose the layers and the colors ourselves, so they can differ from Apple's.
+- The name stays in the drawing as text that is not painted, so a check of a drawing can still look for it.
+- A name without an icon draws as a plate with its name. `symbols_without_icon` in the report lists them.
+
+## What an app carries
+
+A pack takes only the icons whose names can come from the app's sources and data files, and no icon file if the app names no symbol. A name put together from other pieces, or fetched from a server, can miss its icon there and draws as a plate.
+
+## Adding a name
+
+Add a line to `names.txt`, then run `make.py` as its first lines say. It needs `fonttools`. `tests/test_vphone_dswift_icons.py` checks that every name draws.

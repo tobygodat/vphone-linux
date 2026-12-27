@@ -9,6 +9,7 @@ import re
 from collections import namedtuple
 from contextlib import contextmanager
 
+import icons
 import paint
 import text as fonts
 from render import (
@@ -31,11 +32,9 @@ def number(value):
 
 
 def symbol_size(node, env, font):
-    """The frame of a symbol or picture. Only screens with a symbol load the icons."""
+    """The frame of a symbol or picture."""
     if "symbol" in node:
         return node["symbol"]["width"], node["symbol"]["height"]
-    import icons
-
     return icons.size(node, env, font)
 
 
@@ -1159,11 +1158,8 @@ class Canvas:
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
         if box.w <= 0 or box.h <= 0:
             return
-        if "file" not in look:
-            import icons
-
-            if icons.draw(self, node, env, box):
-                return
+        if "file" not in look and icons.draw(self, node, env, box):
+            return
         drawn = {"kind": "text", "title": node["title"], "symbol": look, "size": self.typeface(env)[0], "foreground": color}
         sized_symbol(drawn, *box, self.lines.append, self.phone)
 
