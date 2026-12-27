@@ -1,27 +1,8 @@
-@_silgen_name("swift_host_rest") private func restHost() -> Int32
-
 /// The work of one `.task`, for as long as its view stays with the same ID.
 @MainActor private final class ViewTask<ID: Equatable> {
     let id: ID
     var task: Task<Void, Never>?
     init(_ id: ID) { self.id = id }
-}
-
-/// The `.task` actions that have not ended.
-@MainActor final class RunningTasks {
-    fileprivate var count = 0
-    fileprivate var cancelled: [Task<Void, Never>] = []
-
-    /// Runs what they can do now, without waiting for clocks. Returns whether anything ran.
-    func rest() -> Bool {
-        guard count > 0 else { return false }
-        var ran = false
-        while !cancelled.isEmpty {
-            cancelled.removeFirst().cancel()
-            if restHost() != 0 { ran = true }
-        }
-        return restHost() != 0 || ran
-    }
 }
 
 extension View {
