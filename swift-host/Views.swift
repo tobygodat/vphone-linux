@@ -252,13 +252,15 @@ extension View {
             $0.font = $0.font ?? font
         }
     }
-    public func fontWeight(_ weight: Font.Weight) -> some View {
+    /// The choice closest to the text wins, whether it is a weight, `nil` or `bold`.
+    public func fontWeight(_ weight: Font.Weight?) -> some View {
         modify {
-            $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
-            $0.weight = weight
+            guard $0.bold == nil else { return }
+            ($0.bold, $0.weight) = (weight.isBold, weight)
+            if weight.needsOrder { $0.ordered = true }
         }
     }
-    public func bold() -> some View { modify { ($0.bold, $0.weight) = (true, nil) } }
+    public func bold() -> some View { modify { $0.bold = $0.bold ?? true } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -440,20 +442,6 @@ public struct SizedImage: View, Primitive {
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
                            frameWidth: box.width, frameHeight: box.height)])
-    }
-}
-
-public struct Label: View, Primitive {
-    public let body: Group
-    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String) {
-        self.init { Text(String(title)) } icon: { Image(systemName: systemImage) }
-    }
-    public init(title: () -> Text, icon: () -> Image) {
-        let (title, icon) = (title(), icon())
-        body = HStack {
-            icon
-            title
-        }.body
     }
 }
 
