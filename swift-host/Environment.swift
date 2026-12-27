@@ -17,7 +17,7 @@ public struct EnvironmentValues {
     fileprivate enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -132,6 +132,11 @@ public struct EnvironmentValues {
     var close: Close? {
         get { self[.presentation, default: nil] }
         set { self[.presentation, default: nil] = newValue }
+    }
+    /// The menu whose items are being built.
+    var menu: OpenMenu? {
+        get { self[.menu, default: nil] }
+        set { self[.menu, default: nil] = newValue }
     }
     var buttonMaker: ButtonMaker? {
         get { self[.buttonMaker, default: nil] }

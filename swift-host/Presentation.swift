@@ -27,7 +27,7 @@ extension ViewTree {
         }
         slot.id = id
         level.showing = slot
-        if style == .dialog, !nodes.isEmpty { nodes[0].isAnchor = true }
+        if style == .dialog || style == .menu, !nodes.isEmpty { nodes[0].isAnchor = true }
         _ = report(first: true, { () -> [Node] in
             let screen = screen(style, id, slot, close, content)
             reports.presented.append(screen)
@@ -72,7 +72,7 @@ extension ViewTree {
             cancel?()
             close()
         }
-        let canDismiss = style == .dialog || style == .sheet && !options.staysOpen
+        let canDismiss = style == .dialog || style == .menu || style == .sheet && !options.staysOpen
         var node = Node(kind: "presentation", children: children)
         node.ordered = true
         if !environment.isEnabled, style == .sheet || style == .cover { node.disabled = true }

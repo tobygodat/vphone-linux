@@ -154,6 +154,8 @@ def give_positions(frame):
     if frame["tree"] and frame["tree"][0].get("ordered"):
         frame["tree"], frame["placed"] = layout.positions(frame["tree"]), True
     for node in walk(frame["tree"]):
+        if node.get("link") or node.get("fieldForm") == "editor":
+            node["kind"] = "element"
         if "label" in node and "children" not in node:
             node["title"] = node["label"]
             if node["kind"] == "fill" or node.get("isSymbol"):

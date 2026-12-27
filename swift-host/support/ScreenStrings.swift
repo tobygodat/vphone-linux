@@ -69,3 +69,13 @@ extension Tab {
         self.init(key.resolved(), systemImage: systemImage, value: value, content: content)
     }
 }
+
+extension Menu {
+    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(key.resolved(), content: content) }
+    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group, primaryAction: @escaping () -> Void) {
+        self.init(key.resolved(), content: content, primaryAction: primaryAction)
+    }
+    public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Group) {
+        self.init(key.resolved(), systemImage: systemImage, content: content)
+    }
+}
