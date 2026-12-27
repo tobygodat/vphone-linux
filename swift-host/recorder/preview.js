@@ -136,7 +136,7 @@ function drawScreen({svg, phone: light, items, failed}) {
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
-  const labels = picture.querySelectorAll("text");
+  const labels = picture.querySelectorAll("text:not([data-aside])");
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
   const counts = controlCounts(items);
@@ -158,7 +158,7 @@ function drawScreen({svg, phone: light, items, failed}) {
     row.disabled = shared || (!!failed && !(correction && check[0] === "expect"));
     inspector.append(row);
 
-    if (kind === "text") {
+    if (kind === "text" || kind === "progress") {
       if (failed && !correction) return;
       label.classList.add("label");
       label.setAttribute("aria-label", correction ? `Replace step ${failed} with ${title}` : `Check ${title}`);

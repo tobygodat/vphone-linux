@@ -218,8 +218,23 @@ class SwiftDrawing(unittest.TestCase):
         self.exercise(body, [["value", "Files, 0 of 4", "0%"], ["tap", "Next"], ["value", "Files, 1 of 4", "25%"], ["expect", "1 of 4"]])
         self.exercise(body, [["tap", "Files, 0 of 4"], ["expect", "0 of 4"]], error="found 0")
 
-    def test_forms_that_the_coverage_probes_cannot_call(self):
-        """The probes pass a string or a value that stops the app. Apps pass these."""
+    def test_the_preview_page_finds_one_text_for_each_element(self):
+        """The page stops when the picture and the list of elements differ in length."""
+        parts = """
+            ProgressView(value: 0.5) { Text("Files") } currentValueLabel: { Text("2 of 4") }
+            ProgressView()
+            ProgressView("Loading")
+            Text("One ").bold() + Text("two").underline()
+        """
+        for box in ("VStack", "List"):
+            with self.subTest(box=box):
+                tree = self.exercise(f"{box} {{ {parts} }}", [["value", "Files, 2 of 4", "50%"], ["expect", "One two"]])[0]
+                shown = [t for t in ET.fromstring(render(tree, phone=True)).findall(".//{*}text") if "data-aside" not in t.attrib]
+                self.assertEqual(["".join(t.itertext()) for t in shown], ["Files", "Loading", "One two"])
+                self.assertEqual(len(shown), len(list(leaves(tree))))
+
+    def draw_with_assets(self, view):
+        """One view in an app with a color named Brand and a 30 by 20 image named Dot."""
         catalog = self.base / "Assets.xcassets"
         for folder, contents in {
             "Brand.colorset": {"colors": [{"idiom": "universal", "color": {
@@ -229,25 +244,29 @@ class SwiftDrawing(unittest.TestCase):
             (catalog / folder).mkdir(parents=True, exist_ok=True)
             (catalog / folder / "Contents.json").write_text(json.dumps({**contents, "info": {"author": "xcode", "version": 1}}))
         (catalog / "Dot.imageset/dot.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20"/></svg>')
-        trees = self.run_app("""
+        source = f"""
             import SwiftUI
-            struct Root: View {
+            struct Root: View {{
                 let angle = 30.0
-                var body: some View {
-                    VStack {
-                        Text("a").foregroundStyle(Color("Brand"))
-                        Color("Brand").opacity(0.5).frame(width: 20, height: 20)
-                        Image("Dot")
-                        Text("b").rotationEffect(.degrees(angle))
-                    }
-                }
-            }
-        """, "Root", {"check": [["expect", "a"], ["expect", "b"]]}, resources=catalog)["check"]
-        svg = render(trees[0], phone=True)
-        self.assertIn('fill="#336699"', svg)
-        self.assertIn('fill="#33669980"', svg)
-        self.assertEqual([trees[0][0]["children"][2]["symbol"][side] for side in ("width", "height")], [30, 20])
-        self.assertIn("matrix(0.866", svg)
+                var body: some View {{ VStack {{ Text("a"); {view} }} }}
+            }}
+        """
+        tree = self.run_app(source, "Root", {"check": [["expect", "a"]]}, resources=catalog)["check"][0]
+        return tree[0]["children"][1], render(tree, phone=True)
+
+    # The coverage probes pass these four a string or a value that stops the app. Apps pass what is here.
+    def test_color_from_the_asset_catalog(self):
+        self.assertIn('fill="#336699"', self.draw_with_assets('Color("Brand").frame(width: 20, height: 20)')[1])
+
+    def test_color_opacity(self):
+        self.assertIn('fill="#33669980"', self.draw_with_assets('Color("Brand").opacity(0.5).frame(width: 20, height: 20)')[1])
+
+    def test_image_from_the_asset_catalog(self):
+        symbol = self.draw_with_assets('Image("Dot")')[0]["symbol"]
+        self.assertEqual((symbol["width"], symbol["height"]), (30, 20))
+
+    def test_rotation_by_a_value(self):
+        self.assertIn("matrix(0.866", self.draw_with_assets('Text("b").rotationEffect(.degrees(angle))')[1])
 
     def test_controls_in_overlays_work_and_hidden_ones_do_not(self):
         trees = self.exercise("""

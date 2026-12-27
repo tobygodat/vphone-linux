@@ -61,7 +61,8 @@ class SwiftLists(unittest.TestCase):
             expected = [(names[i], "speaker.slash" if i in muted else "speaker.wave.2") for i in order]
             self.assertEqual(list(strips(frame["tree"])), [(n, v, step == 12) for n, v in expected])
             labels = ET.parse(path / f"{step:03}.svg").findall(".//{*}text")
-            self.assertEqual([tuple(t.itertext()) for t in labels[-6:]], expected)
+            texts = ["".join(t.itertext()) for t in labels[-12:]]
+            self.assertEqual(list(zip(texts[1::2], texts[::2])), expected)
 
     def test_wrong_neighbor_double_tap_and_fresh_state(self):
         neighbor, double, locked, fresh = self.check({
@@ -171,7 +172,7 @@ struct Desk: View {
 """, status=1)
         self.assertTrue(good["ok"])
         root = ET.parse(self.host / good["directory"] / "001.svg")
-        self.assertEqual([t.text for t in root.findall(".//{*}tspan")], ["A&B", 'out & <aux> "A"'])
+        self.assertCountEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
         self.assertIn("single root", columns["error"])
         for result in (images, nested):
             self.assertEqual(result["failed_step"], 2)
