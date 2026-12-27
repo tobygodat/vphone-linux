@@ -60,14 +60,16 @@ public struct Font: Hashable, Sendable {
     }
 
     public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font {
+        // Never the style of exactly this size, whose lines are further apart than those of a font given by size.
         let near: TextStyle = switch size {
+        case 12: .caption2
         case ..<13: .caption
         case ..<15: .subheadline
         case ..<17: .body
-        case ..<20: .headline
-        case ..<25: .title2
-        case ..<30: .title
-        default: .largeTitle
+        case ..<20: .title3
+        case ..<25: size == 22 ? .title3 : .title2
+        case ..<30: size == 28 ? .title2 : .title
+        default: size == 34 ? .title : .largeTitle
         }
         return Font(near, size: size, weight: weight, design: design ?? .default)
     }
