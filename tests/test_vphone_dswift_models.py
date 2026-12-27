@@ -5,10 +5,12 @@ import os
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGERS = r"""
@@ -251,7 +253,8 @@ struct Root: View {
             self.assertEqual([t.text for t in svg.findall(".//{*}tspan")], [title, symbol])
             self.assertIsNotNone(svg.find(f'.//{{*}}rect[@fill="{fill}"][@rx="9"]'))
             self.assertIsNotNone(svg.find('.//{*}rect[@stroke="#075fc1"][@stroke-width="2"]'))
-        render = runpy.run_path(str(ROOT / "swift-host/render.py"))["render"]
+        with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+            render = runpy.run_path(str(ROOT / "swift-host/render.py"))["render"]
         phone = ET.fromstring(render(frames[0]["tree"], phone=True))
         border = phone.find('.//{*}rect[@stroke-width="2"]')
         self.assertEqual(float(border.get("height")) + 2, 96)
