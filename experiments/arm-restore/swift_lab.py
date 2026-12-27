@@ -14,6 +14,7 @@ from swift_guest import MAX_REQUEST
 
 HERE = Path(__file__).resolve().parent
 HOST = HERE.parents[1] / "swift-host"
+MAX_PARALLEL = 20
 
 
 def recording(text):
@@ -74,9 +75,15 @@ def docker(*args, data=None):
     return result.stdout
 
 
+def check_parallel(parallel):
+    if not 1 <= parallel <= MAX_PARALLEL:
+        raise ValueError(f"Use 1–{MAX_PARALLEL} parallel workers")
+
+
 def launch(sources, cases, parallel, *, view=None, start=None):
-    if not cases or not 1 <= parallel <= 16:
-        raise ValueError("Use 1–16 parallel workers and at least one scenario")
+    check_parallel(parallel)
+    if not cases:
+        raise ValueError("Use at least one scenario")
     began = time.monotonic()
     with tempfile.TemporaryDirectory() as work:
         context = Path(work) / "build"

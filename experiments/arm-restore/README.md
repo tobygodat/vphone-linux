@@ -2,7 +2,7 @@
 
 Run a fresh `qemu-system-aarch64` per check on x86-64 Linux. Each process resumes a full Linux guest, not a userspace emulator. All workers start from the same stopped state. The experiment never reads an existing VM or saved state.
 
-**The private RAM path needs a cooperative guest.** Only a separate 16 MiB bank supports shared writes with another process. A renderer that maps arbitrary guest pages would read stale data. Do not apply this configuration to the normal launcher.
+**The private RAM path needs a cooperative guest.** The catalog reserves a 16 MiB bank for shared writes with another process. The Swift lab needs no shared bank. A renderer that maps private guest pages would read stale data. Do not apply this configuration to the normal launcher.
 
 ## Run the experiment
 
@@ -55,8 +55,9 @@ To check your own app:
 `--parallel N` runs **N independent copies of each named scenario**, with at most N active at once.
 The default is one. Each copy gets a fresh native x86-64 process and a fresh full-system Arm Linux guest.
 The controller boots Linux once per command and stops it before any app runs.
-It saves device state and the small shared bank, then opens the main bank privately for each worker.
-Workers cannot reuse earlier app state. The controller checks both backing files again after all workers exit.
+It saves device state separately from the two RAM banks (256 MiB and 16 MiB).
+Each worker maps both read-only files privately. Linux copies pages as the guest writes to them.
+Workers cannot reuse earlier app state. The controller checks all three files again after all workers exit.
 
 The Swift guest exchanges steps and complete traces over a dedicated virtio serial port.
 The Linux driver moves blocks instead of sending each byte through an emulated UART.
@@ -82,9 +83,9 @@ Signals appear as negative numbers in the report and as `128 + signal` on the co
   Use `./vphone swift` from the repository root for delayed checks.
 - Each scenario fits in 32 KiB of JSON-encoded steps and a 1 MiB trace. The native timeout and guest console inactivity limit are 30 seconds.
 - The runtime container defaults to the first two available CPUs and 1 GiB without additional swap.
-  Set `ARM_CPUS=0 ARM_MEMORY=1g` for one CPU. Choose 1–16 workers according to memory.
-  Start with four. On a 1 GiB runtime, 15 copies of a 17-step TrailKit recording fit with little headroom.
-  A 16th copy exhausted memory on both one and two CPUs.
+  Set `ARM_CPUS=0 ARM_MEMORY=1g` for one CPU. Choose 1–20 workers according to memory.
+  Start with four. With a 1 GiB runtime cap, 16 copies of a 17-step TrailKit recording left about 200 MiB free.
+  At 20 copies there was little headroom. Longer traces and apps that write more RAM can exhaust the limit earlier.
   Reduce `--parallel` or raise `ARM_MEMORY` on memory errors. **These limits exclude Docker builds.**
 - Allow several minutes and about 10 GB of free space for first setup.
   BuildKit downloads the compiler, static SDK, Linux kernel, and QEMU sources.
@@ -103,7 +104,7 @@ Run these commands from `experiments/arm-restore` in a full checkout of this for
 ./run-market > checkout.json
 ARM_WORKERS=4 ./run-market > receipts.jsonl
 ./run-market --regression  # must exit 1: both targets expect $54 and see $57
-python3 -B -m unittest -v test_swift test_market test_bench
+python3 -B -m unittest -v test_swift test_market test_bench test_density
 ```
 
 The first build downloads the pinned Swift 6.2.3 compiler image and the [Static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html). Allow several GB of local Docker storage. The build checks the SDK archive against the [published checksum](https://github.com/swiftlang/swift-org-website/blob/main/_data/builds/swift_releases.yml). It compiles the same [Market.swift](../../swift-host/examples/Market.swift) and [Swift host](../../swift-host/) for x86-64 and Arm64. Both executables use musl. The compiler maps the host's `Glibc` import to `Musl` without editing the sources.
