@@ -463,7 +463,7 @@ class Reader:
         if ("file" in options) == ("commands" in options):
             return self.reject(item, f"{name} needs either a file or commands")
         path = self.text(options["file"], name) if "file" in options else None
-        saved = dict(self.env)
+        saved = self.env.copy()
         if "env" in options:
             self.variables(options["env"])
         steps = self.included(item, name, path) if path else self.commands(options.get("commands", item))
