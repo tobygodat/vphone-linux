@@ -14,7 +14,8 @@ if [[ $linux_only == 1 ]]; then
     extra+=(swift-host/{pack.py,LivePool.c,notices/Foundation.txt,notices/ICU.txt})
     extra+=(swift-host/{preview,PREVIEW.md,RESOURCES.md,recorder/index.html,recorder/preview.css,recorder/preview.js,replay,replay.html})
     extra+=(swift-host/{MAESTRO.md,maestro/flow.py,maestro/Flow.swift,examples/market.yaml})
-    extra+=(swift-host/web/{engine.py,build.py,Dockerfile,Adapter.swift,Locale.swift,Start.c,Start.h})
+    extra+=(swift-host/web/{engine,build,fetch,packages,patches,project,shims,source}.py swift-host/web/{additions,modules}
+           swift-host/web/{Dockerfile,Adapter.swift,Locale.swift,Start.c,Start.h} swift-host/coverage/sample.py)
 else
     qemu=${QEMU:-$root/qemu/build/qemu-system-aarch64}
     [[ -f "$qemu" && -x "$qemu" ]] || { echo "Missing QEMU executable: $qemu" >&2; exit 1; }
