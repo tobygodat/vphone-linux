@@ -334,6 +334,15 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_silent_speech_and_link_cards(self):
+        report = self.report(FIXTURE / "Speech.swift", "--checks", FIXTURE / "speech.json")
+        self.assertNotIn("lenient_steps", report)
+        self.assertEqual(sorted(line.split(":")[0] for line in report["reached"]), ["AVSpeechSynthesizer", "LPLinkView"])
+
+    def test_fetch_requests_follow_only_their_own_results(self):
+        report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
         checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
