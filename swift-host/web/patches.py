@@ -11,6 +11,7 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 FILES = {
     "Bridge.swift": COMBINE,
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
 }
@@ -19,18 +20,18 @@ EDITS = [
     ("Sources/SwiftUI/SwiftUI.swift", "extension App {\n",
      """\
 nonisolated(unsafe) public var _vphoneHook: (@MainActor (Runtime) -> Void)?
-nonisolated(unsafe) public var _vphoneTextEngine: (@MainActor () -> any TextEngine)?
+nonisolated(unsafe) public var _vphonePrepare: (@MainActor (Runtime) -> Void)?
 
 extension App {
 """),
     ("Sources/SwiftUI/SwiftUI.swift", "            let runtime = Runtime()\n",
      """\
             let runtime = Runtime()
-            if let engine = _vphoneTextEngine { runtime.textEngine = engine() }
+            _vphonePrepare?(runtime)
 """),
     ("Sources/SwiftUI/SwiftUI.swift", "            runtime.mount(Self._rootView())\n",
      """\
-            runtime.mount(Self._rootView())
+            runtime.mount(_vphoneScreen(Self._rootView()))
             if let hook = _vphoneHook { hook(runtime); return }
 """),
     # A text hosted in UIKit was measured before its engine arrived, and never drew.
@@ -154,7 +155,7 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 """),
     ("Sources/SwiftUIWebCore/API/Navigation.swift", "        _NavigationStackHost(root: AnyView(root), path: path, values: values)\n",
      """\
-        _NavigationStackHost(root: AnyView(root), path: path, values: values).environment(\\.editMode, editMode ?? $ownEditMode)
+        _NavigationStackHost(root: _vphoneScreen(AnyView(root)), path: path, values: values).environment(\\.editMode, editMode ?? $ownEditMode)
 """),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoTextEngine.swift", """\
         cairo_select_font_face(context, family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight.value >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
@@ -295,6 +296,36 @@ import Foundation
      """\
     private var lastHostFrame: AnyHashable?
     private var advancingTimers = false
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "        guard let view = entry.view else {\n",
+     "        guard let view = entry.view.map(_vphoneScreen) else {\n"),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "presented.update(view: modifier.content.make())",
+     "presented.update(view: content())"),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "kind: modifier.kind, view: modifier.content.make(), environment",
+     "kind: modifier.kind, view: content(), environment"),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "    private func sync() {\n        if modifier.presented {\n",
+     """\
+    private func content() -> AnyView {
+        switch modifier.kind {
+        case .sheet, .popover: return _vphoneScreen(modifier.content.make())
+        default: return modifier.content.make()
+        }
+    }
+
+    private func sync() {
+        if modifier.presented {
+"""),
+    # Views at the same depth updated in a dictionary's order, which changes between runs.
+    ("Sources/SwiftUIWebCore/Runtime/Runtime.swift", "            let batch = dirty.values.sorted { $0.depth < $1.depth }\n",
+     """\
+            let batch = dirty.values.sorted { ($0.depth, $0.serial) < ($1.depth, $1.serial) }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ViewNode.swift", "    package let depth: Int\n",
+     """\
+    package let depth: Int
+    /// The order in which nodes were made.
+    package let serial: Int = { lastSerial += 1; return lastSerial }()
+    private static var lastSerial = 0
 """),
     ("Sources/SwiftUIWebCore/API/ObservableObject.swift", "object.objectWillChange.subscribe { [weak node]",
      "_vphoneObserve(object) { [weak node]"),

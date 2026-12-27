@@ -111,7 +111,7 @@ def play(cases, folder, args):
         from vphone_swift import mount
 
         image, root = engine.prepare()
-        prefix = [*engine.container(root), "--tmpfs", "/cache:exec,mode=1777", *mount(HOST, readonly=True), *mount(folder),
+        prefix = [*engine.container((root, "/engine")), "--tmpfs", "/cache:exec,mode=1777", *mount(HOST, readonly=True), *mount(folder),
                   "-e", "VPHONE_WINDOW=402x874,62,34", image, "python3", "-B"]
         command.append("web")
     elif args.docker:

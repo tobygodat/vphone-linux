@@ -42,6 +42,40 @@ private struct Outcome {
     var lenient: String?
 }
 
+@_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
+
+/// How often each other thread has slept and woken, or nil while one can run. Two equal results in a row mean that none ran in between.
+private func threads() -> [String: String]? {
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: "/proc/self/task") else { return [:] }
+    var found: [String: String] = [:]
+    for name in names where name != String(getpid()) {
+        guard let text = try? String(contentsOfFile: "/proc/self/task/\(name)/status", encoding: .utf8) else { continue }
+        let lines = text.split(separator: "\n")
+        guard lines.contains(where: { $0.hasPrefix("State:") && $0.contains("S (sleeping)") }) else { return nil }
+        found[name] = lines.filter { $0.contains("ctxt_switches") }.joined()
+    }
+    return found
+}
+
+/// Runs the main queue until it is empty and every other thread sleeps. Returns whether the main queue had work.
+@MainActor private func rest(until end: TimeInterval) -> Bool {
+    var worked = false
+    repeat {
+        let first = threads()
+        var main = pollfd(fd: mainQueue(), events: Int16(POLLIN), revents: 0)
+        let queued = poll(&main, 1, 0) > 0
+        _ = RunLoop.main.run(mode: .default, before: .distantPast)
+        if queued || poll(&main, 1, 0) > 0 {
+            worked = true
+        } else if let first, first == threads() {
+            return worked
+        } else {
+            usleep(50)
+        }
+    } while ProcessInfo.processInfo.systemUptime < end
+    return false
+}
+
 /// Width x height, then the safe area's top and bottom, to compare with a recorded device.
 private let device: (size: CGSize, top: Double, bottom: Double) = {
     let parts = (ProcessInfo.processInfo.environment["VPHONE_WINDOW"] ?? "390x844,0,0")
@@ -62,12 +96,14 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
     }
 
     func settle() {
+        let end = ProcessInfo.processInfo.systemUptime + 2
         for _ in 0..<200 {
-            _ = RunLoop.main.run(mode: .default, before: Date())
+            _ = rest(until: end)
             _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
-            if !animating && !runtime.needsFrame { break }
+            // Layout starts the work of `.task` and `onAppear`, so look for more once it is done.
+            if !animating && !runtime.needsFrame && !rest(until: end) { break }
         }
         leaves = read()
     }
@@ -336,13 +372,12 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
 @_cdecl("vphone_install") func install() {
     MainActor.assumeIsolated {
         prepare(UIKitScene.shared)
-        _vphoneHook = { runtime in
+        _vphonePrepare = { runtime in
+            prepare(runtime)
             runtime.safeAreaInsets = EdgeInsets(top: device.top, leading: 0, bottom: device.bottom, trailing: 0)
             runtime.hostPlatformProfile = .iOS
-            runtime.assetCatalog = assets()
-            drive(runtime)
         }
-        _vphoneTextEngine = cairoText
+        _vphoneHook = drive
         _vphoneSceneHost = { launched in if launched { drive(UIKitScene.shared) } }
         _vphoneRegister = {
             if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: 0), "vphone_delegates") {
