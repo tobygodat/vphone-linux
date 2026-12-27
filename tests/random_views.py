@@ -232,7 +232,7 @@ class Writer:
                     "[Entry]": rng.choice([
                         f"{target}.reverse()", f"if !{target}.isEmpty {{ {target}[0].count += 1 }}",
                         f"if {target}.count > 1 {{ {target}.removeFirst() }}",
-                        f"{target}.append(Entry(id: ({target}.map(\\.id).max() ?? 0) + 1))"]),
+                        f"if {target}.count < 9 {{ {target}.append(Entry(id: ({target}.map(\\.id).max() ?? 0) + 1)) }}"]),
                 }[kind])
         return "; ".join(lines) or "_ = 0"
 
@@ -477,6 +477,13 @@ class Live:
         os.write(self.requests, (json.dumps(step) + "\n").encode())
         return self.read()
 
+    def ending(self):
+        """How the process ended, if it did instead of answering."""
+        try:
+            return f"exit status {self.process.wait(1)}"
+        except subprocess.TimeoutExpired:
+            return "still running"
+
     def close(self):
         os.close(self.requests)
         self.process.kill()
@@ -507,7 +514,8 @@ def play(app, folder, seed, steps):
         a, b = ours.read(), full.read()
         for count in range(steps + 1):
             if a != b or not a:
-                raise AssertionError(f"Different screens after {done}\nskipping: {a[:3000]}\nrebuilding: {b[:3000]}")
+                raise AssertionError(f"Different screens after {done}"
+                                     f"\nskipping: {a[:3000] or ours.ending()}\nrebuilding: {b[:3000] or full.ending()}")
             trace = json.loads(a)
             if trace.get("failure") or not trace["frames"]:
                 return count, trace.get("failure")
