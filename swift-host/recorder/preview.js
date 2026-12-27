@@ -15,6 +15,7 @@ let lastFrame;
 let scenario;
 let watch;
 let revision;
+let live;
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -40,6 +41,16 @@ for (const tab of tabs) {
 }
 
 function record(step) {
+  if (live) {
+    if (!revision || lastFrame?.failed) return;
+    if (pending.length >= 128) {
+      endLive("Recording full", "You can record up to 128 steps.");
+      return;
+    }
+    pending = [...pending, step];
+    if (!running) advance();
+    return;
+  }
   if (lastFrame?.failed) {
     const corrected = steps.slice();
     corrected[lastFrame.failed - 1] = step;
@@ -101,8 +112,8 @@ function controlCounts(items) {
 function draw(frame) {
   const {failed} = frame;
   const missed = failed ? steps[failed - 1] : null;
-  const correction = missed?.[0] === "expect";
-  const editText = correction || missed?.[0] === "eventually";
+  const correction = !live && missed?.[0] === "expect";
+  const editText = correction || (!live && missed?.[0] === "eventually");
   $("#assertion").hidden = !!failed && !editText;
   $("#replace").hidden = !editText;
   if (editText) $("#replace").textContent = `Replace the check at step ${failed}`;
@@ -121,7 +132,7 @@ function draw(frame) {
 phone.onchange = () => drawScreen(lastFrame);
 
 function drawScreen({svg, phone: light, items, failed}) {
-  const correction = failed && steps[failed - 1][0] === "expect";
+  const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
   const labels = picture.querySelectorAll("text");
@@ -173,7 +184,11 @@ function drawScreen({svg, phone: light, items, failed}) {
     position(control, label, kind, picture.viewBox.baseVal);
     if (field) {
       const op = shared && matches.enabled === 1 ? "enterEnabled" : "enter";
-      const edit = () => record([op, target, control.value]);
+      const edit = () => {
+        const last = pending.at(-1);
+        if (live && last?.[0] === op && last[1] === target && last[2] === control.value) return;
+        record([op, target, control.value]);
+      };
       if (control.value !== value) control.value = value;
       control.placeholder = title;
       control.enterKeyHint = "done";
@@ -236,6 +251,11 @@ function disableTools() {
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
   $("#export").disabled = running || !checks();
+  if (live) {
+    $("#stop").disabled = !revision;
+    $("#reset").disabled = running || !!revision;
+    $("#undo").disabled = $("#replay").disabled = true;
+  }
 }
 
 function setStatus(label, text, state = "") {
@@ -265,7 +285,9 @@ function show(frame, elapsed, replay) {
   if (frame.failed) {
     const step = steps[frame.failed - 1];
     let hint = frame.error;
-    if (step?.[0] === "expect" && frame.error.includes(": expect ")) {
+    if (live) {
+      hint = `${frame.error} Session ended. Export or start over.`;
+    } else if (step?.[0] === "expect" && frame.error.includes(": expect ")) {
       hint = `Expected ${JSON.stringify(step[1])}. Select replacement text or edit in Inspect.`;
     } else if (step?.[0] === "eventually" && frame.error.includes("timed out after")) {
       hint = `Timed out after ${step[2]} ms waiting for ${JSON.stringify(step[1])}. Edit in Inspect.`;
@@ -276,10 +298,117 @@ function show(frame, elapsed, replay) {
   const count = checks();
   const result = count ? `${count} ${count === 1 ? "check" : "checks"} passed.` :
     "Select text or use Inspect to add a check.";
-  const label = watch ? "Watching" : "Live";
-  setStatus(elapsed ? `${label} · ${elapsed} ms` : label, (replay ? "Replayed. " : "") + result, "live");
+  const label = watch ? "Watching" : live ? "Live" : "Replay";
+  const detail = live && count ? `${count} live ${count === 1 ? "check" : "checks"}. Export to verify from scratch.` :
+    (replay ? "Replayed. " : "") + result;
+  setStatus(elapsed ? `${label} · ${elapsed} ms` : label, detail, "live");
   if (elapsed) timing.title = "Time from request to updated screen, before browser paint";
 }
+
+function postLive(action, token, body, options) {
+  return fetch(`/live/${action}`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "X-Revision": token},
+    body: JSON.stringify(body),
+    ...options,
+  });
+}
+
+function release() {
+  clearTimeout(live.timer);
+  live.controller.abort();
+  const token = live.owner;
+  live.owner = null;
+  revision = null;
+  if (token) return postLive("stop", token, [], {keepalive: true}).catch(() => {});
+}
+
+async function endLive(label, detail, stopped = false) {
+  running = true;
+  pending = steps;
+  const closed = release();
+  const hint = checks() ? "Export your checks before starting over." : "Choose New recording to start again.";
+  unavailable(label, detail, hint);
+  if (stopped) setStatus("Stopped", hint);
+  disableTools();
+  await closed;
+  running = false;
+  disableTools();
+}
+
+function idle() {
+  live.timer = setTimeout(() => endLive("Session ended", "No actions for two minutes."), live.idle * 1000);
+}
+
+async function advance() {
+  running = true;
+  disableTools();
+  clearTimeout(live.timer);
+  const {signal} = live.controller;
+  try {
+    while (steps.length < pending.length) {
+      const step = pending[steps.length];
+      if (step[0] === "eventually") {
+        $("#inspect").inert = $("#screen").inert = true;
+        setStatus("Waiting…", `Waiting for ${JSON.stringify(step[1])} (up to ${step[2]} ms).`);
+      }
+      const start = performance.now();
+      const response = await postLive("step", revision, [step], {signal});
+      const frame = await response.json();
+      if (signal.aborted) return;
+      if (!response.ok && !frame.failed) throw new Error(frame.error);
+      revision = frame.revision;
+      steps = pending.slice(0, steps.length + 1);
+      frame.waited = {...lastFrame.waited, ...frame.waited};
+      lastFrame = frame;
+      if (frame.failed) {
+        live.owner = null;
+        pending = steps;
+      }
+      if (steps.length === pending.length) show(frame, Math.round(performance.now() - start));
+    }
+    running = false;
+    disableTools();
+    if (revision) idle();
+  } catch (error) {
+    if (!signal.aborted) endLive("Session ended", error.message);
+  }
+}
+
+async function startLive(initial) {
+  live = {idle: initial.idle, controller: new AbortController()};
+  $("#undo").hidden = $("#replay").hidden = true;
+  $("#stop").hidden = false;
+  $("#reset").textContent = "New recording";
+  $("#reset").onclick = start;
+  $("#stop").onclick = () => endLive("Session ended", "Your recording is still here.", true);
+  $("#start h2").textContent = "Record live";
+  $("#start p").textContent = "Each edit runs once. The app stops after two idle minutes.";
+  running = true;
+  disableTools();
+  try {
+    const response = await postLive("start", initial.live, [], {signal: live.controller.signal});
+    const frame = await response.json();
+    if (!response.ok) throw new Error(frame.error);
+    live.owner = frame.owner;
+    revision = frame.revision;
+    steps = pending = [];
+    lastFrame = frame;
+    show(frame);
+    running = false;
+    disableTools();
+    idle();
+  } catch (error) {
+    await endLive("Could not start", error.message);
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (live) release();
+});
+window.addEventListener("pageshow", event => {
+  if (live && event.persisted) endLive("Session ended", "Leaving the page stopped the app.", true);
+});
 
 async function run(next, replay = false) {
   pending = next;
@@ -369,6 +498,7 @@ function building() {
 }
 
 async function start() {
+  $("#reset").disabled = true;
   try {
     const response = await fetch("/initial");
     const initial = await response.json();
@@ -376,6 +506,8 @@ async function start() {
     scenario = initial.scenario ?? initial.name;
     $("#name").textContent = initial.name;
     document.title = `${initial.name} · Swift preview`;
+    if (initial.live) return startLive(initial);
+    if (live) throw new Error("Preview restarted. Reload to open the new session.");
     if (!initial.watch) {
       lastFrame = initial;
       show(initial);
