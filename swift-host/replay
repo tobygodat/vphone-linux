@@ -11,7 +11,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from render import PHONE_COLORS, PHONE_TYPE, render
+from render import PHONE_COLORS, PHONE_TYPE, render, valid_gradient
 
 MIB = 1024 * 1024
 PAGE_LIMIT = 16 * MIB
@@ -34,6 +34,7 @@ NODE_KEYS = {
     "font",
     "foreground",
     "background",
+    "gradient",
     "labelBackground",
     "style",
     "tint",
@@ -141,6 +142,8 @@ def supports_phone(scene):
     for node in scene:
         kind = node["kind"]
         if node.keys() - NODE_KEYS or ("children" in node and kind not in ("row", "column", "overlay")):
+            return False
+        if "gradient" in node and (kind != "overlay" or not valid_gradient(node["gradient"])):
             return False
         width = node.get("maxWidth", "infinity")
         if width != "infinity" and (type(width) not in (float, int) or not 0 <= width <= 100000):

@@ -109,6 +109,9 @@ private extension String {
             if let font = node.font { self += ",\"font\":\"\(font.rawValue)\"" }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
+            if let gradient = node.gradient {
+                self += ",\"gradient\":" + String(decoding: try JSONEncoder().encode(gradient), as: UTF8.self)
+            }
             if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
             if let border = node.border {
                 self += ",\"border\":\"\(border.color.rawValue)\""

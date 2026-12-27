@@ -48,6 +48,34 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
+POINTS = {
+    "topLeading": (0, 0), "top": (0.5, 0), "topTrailing": (1, 0),
+    "leading": (0, 0.5), "center": (0.5, 0.5), "trailing": (1, 0.5),
+    "bottomLeading": (0, 1), "bottom": (0.5, 1), "bottomTrailing": (1, 1),
+}
+
+
+def valid_gradient(g):
+    return (
+        isinstance(g, dict) and g.keys() == {"startPoint", "endPoint", "colors"}
+        and all(isinstance(g[k], str) and g[k] in POINTS for k in ("startPoint", "endPoint"))
+        and g["startPoint"] != g["endPoint"]
+        and isinstance(g["colors"], list) and 2 <= len(g["colors"]) <= 16
+        and all(isinstance(c, str) and c in COLORS for c in g["colors"])
+    )
+
+
+def linear_gradient(g, index, palette):
+    x1, y1 = POINTS[g["startPoint"]]
+    x2, y2 = POINTS[g["endPoint"]]
+    colors = g["colors"]
+    stops = "".join(
+        f'<stop offset="{i / (len(colors) - 1):g}" stop-color="{palette[c]}"/>' for i, c in enumerate(colors)
+    )
+    return (
+        f'<linearGradient id="g{index}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">'
+        f'{stops}</linearGradient>'
+    )
 
 
 def advance(c):
@@ -106,7 +134,7 @@ def text_width(label):
     return sum(0.34 if c in " i.,l!I" else 0.69 for c in label)
 
 
-def measure(node, parent, phone=False):
+def measure(node, parent, phone, gradients):
     kind = node["kind"]
     pad = node.get("padding", 0)
     for key in ("font", "bold", "foreground", "tint", "style"):
@@ -115,13 +143,18 @@ def measure(node, parent, phone=False):
     if parent.get("disabled"):
         node["disabled"] = True
     if kind == "overlay":
+        if "gradient" in node:
+            if not valid_gradient(node["gradient"]):
+                raise ValueError("Invalid linear gradient")
+            node["gradientIndex"] = len(gradients)
+            gradients.append(linear_gradient(node["gradient"], len(gradients), PHONE_COLORS if phone else COLORS))
         (child,) = node["children"]
-        measure(child, node, phone)
+        measure(child, node, phone, gradients)
         w, h = child["w"], child["h"]
     elif kind in ("row", "column"):
         children = node["children"]
         for child in children:
-            measure(child, node, phone)
+            measure(child, node, phone, gradients)
         gap = node.get("gap", 0) * max(0, len(children) - 1)
         width = [c["w"] for c in children]
         height = [c["h"] for c in children]
@@ -364,6 +397,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
         margin += pad
     x, y, width, h = x + pad, y + pad, width - pad * 2, h - pad * 2
     if kind == "overlay":
+        if "gradient" in node:
+            emit(rect(x, y, width, h, f'url(#g{node["gradientIndex"]})'))
         (child,) = node["children"]
         w = min(width, child["w"])
         draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit, phone, margin)
@@ -438,7 +473,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
 
 def render(tree, *, phone=False):
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
-    measure(root, {}, phone)
+    gradients = []
+    measure(root, {}, phone, gradients)
     if phone:
         width, font, paper = 402, "Liberation Sans, sans-serif", "#fff"
         fit(root, width if root["fill"] else min(width, root["w"]))
@@ -461,6 +497,8 @@ def render(tree, *, phone=False):
         ),
         rect(0, 0, width, height, paper),
     ]
+    if gradients:
+        lines.append("<defs>" + "".join(gradients) + "</defs>")
     draw(root, x, y, root["w"], lines.append, phone)
     lines.append("</svg>")
     return "\n".join(lines)

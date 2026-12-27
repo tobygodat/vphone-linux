@@ -309,6 +309,32 @@ public struct RoundedRectangle: Sendable {
     public init(cornerRadius: Double) { radius = cornerRadius }
 }
 
+public enum UnitPoint: String, Sendable, Encodable {
+    case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing
+}
+
+public struct Gradient: Sendable {
+    fileprivate let colors: [Color]
+    public init(colors: [Color]) { self.colors = colors }
+}
+
+public struct LinearGradient: Sendable, Encodable {
+    fileprivate let colors: [Color]
+    fileprivate let startPoint: UnitPoint
+    fileprivate let endPoint: UnitPoint
+
+    public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {
+        colors = gradient.colors
+        self.startPoint = startPoint
+        self.endPoint = endPoint
+    }
+
+    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Self {
+        if edges != .all { Host.unsupported = "LinearGradient supports only edgesIgnoringSafeArea(.all)." }
+        return self
+    }
+}
+
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
@@ -344,6 +370,7 @@ struct Node {
     var isSymbol = false
     var foreground: Color?
     var background: Color?
+    var gradient: LinearGradient?
     var padding: Double?
     var labelBackground: Color?
     var radius: Double?
@@ -564,12 +591,26 @@ public struct HStack: View, Primitive {
 public struct ZStack: View, Primitive {
     @MainActor @resultBuilder public enum Layers {
         public static func buildBlock(_ background: Color, _ foreground: some View) -> Group {
+            overlay(Node(kind: "overlay", background: background), foreground)
+        }
+
+        public static func buildBlock(_ gradient: LinearGradient, _ foreground: some View) -> Group {
+            guard (2...16).contains(gradient.colors.count), gradient.startPoint != gradient.endPoint else {
+                Host.unsupported = "Use 2 to 16 colors and distinct endpoints for a linear gradient."
+                return Group([])
+            }
+            return overlay(Node(kind: "overlay", gradient: gradient), foreground)
+        }
+
+        private static func overlay(_ layer: Node, _ foreground: some View) -> Group {
             foreground.group.map { nodes in
                 guard nodes.count == 1 else {
-                    Host.unsupported = "ZStack needs a Color behind a single foreground view."
+                    Host.unsupported = "ZStack needs a Color or LinearGradient behind a single foreground view."
                     return []
                 }
-                return [Node(kind: "overlay", children: nodes, background: background)]
+                var result = layer
+                result.children = nodes
+                return [result]
             }
         }
     }
