@@ -1,7 +1,10 @@
 #define _GNU_SOURCE
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdio_ext.h>
@@ -22,6 +25,60 @@ extern void swift_host_load_codecs(void);
 __attribute__((weak)) void swift_host_start(void) {}
 __attribute__((weak)) int swift_host_settle(int elapsed) { (void)elapsed; return 0; }
 __attribute__((weak)) const char *swift_host_note(int kind) { (void)kind; return NULL; }
+
+/* Part of every app through Swift's concurrency runtime. */
+extern __attribute__((weak)) int _dispatch_get_main_queue_handle_4CF(void);
+extern __attribute__((weak)) void _dispatch_main_queue_callback_4CF(void *);
+
+/* A sum over how often each other thread has slept and woken, or -1 while one of them can run. Two equal
+   results in a row mean that no thread ran in between. */
+static long long others(void) {
+    DIR *tasks = opendir("/proc/self/task");
+    if (!tasks) return 0;
+    long long sum = 0;
+    struct dirent *entry;
+    while (sum >= 0 && (entry = readdir(tasks))) {
+        if (!isdigit((unsigned char)entry->d_name[0]) || atoi(entry->d_name) == getpid()) continue;
+        char path[64], text[4096];
+        snprintf(path, sizeof path, "/proc/self/task/%.20s/status", entry->d_name);
+        int file = open(path, O_RDONLY | O_CLOEXEC);
+        ssize_t size = file < 0 ? 0 : read(file, text, sizeof text - 1);
+        if (file >= 0) close(file);
+        if (size <= 0) { sum = -1; break; }
+        text[size] = 0;
+        char *line = strstr(text, "voluntary_ctxt_switches:");
+        sum = strstr(text, "State:\tS") && line ? sum + atoi(entry->d_name) + atoll(line + 24) : -1;
+    }
+    closedir(tasks);
+    return sum;
+}
+
+/* Runs the main queue until it is empty and every other thread sleeps, for up to two seconds.
+   Returns whether anything ran. */
+int swift_host_rest(void) {
+    static long long before;
+    if (!_dispatch_get_main_queue_handle_4CF || !_dispatch_main_queue_callback_4CF) return 0;
+    int changed = 0;
+    for (int spare = 40000; spare > 0; spare--) {
+        long long first = others();
+        struct pollfd queue = {_dispatch_get_main_queue_handle_4CF(), POLLIN, 0};
+        if (poll(&queue, 1, 0) > 0) {
+            unsigned long long count;
+            if (read(queue.fd, &count, sizeof count) < 0) {}
+            _dispatch_main_queue_callback_4CF(NULL);
+            changed = 1;
+            continue;
+        }
+        if (first >= 0 && first == others()) {
+            changed |= first != before;
+            before = first;
+            return changed;
+        }
+        changed = 1;
+        usleep(50);
+    }
+    return changed;
+}
 
 static void fail(const char *what) {
     perror(what);

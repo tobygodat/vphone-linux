@@ -36,8 +36,8 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "paint.py", "typeset.py", "text.py", "font/metrics.json", "font/fitted.json",
-    "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
+    "run", "live_pool.py", "render.py", "layout.py", "paint.py", "typeset.py", "text.py", "font/metrics.json", "font/serif.json",
+    "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
@@ -144,6 +144,7 @@ def write_bundle(app, args, inputs):
             "notices/Foundation.txt": HERE / "notices/Foundation.txt",
             "notices/ICU.txt": HERE / "notices/ICU.txt",
             "notices/Inter.txt": HERE / "font/OFL.txt",
+            "notices/SourceSerif.txt": HERE / "font/OFL-SourceSerif.txt",
         }
         folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/swift-host/font",
                    "vphone-check/notices"]

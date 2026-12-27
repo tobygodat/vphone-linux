@@ -92,6 +92,35 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 
 `--verify` needs `--live`, `--record`, and a directory that does not exist. After EOF, the command stops the live app, saves the recording, then runs the saved steps **once** in a new process of the same build. The directory has the same files as an ordinary check, so `./swift-host/replay boxes` works. Without `--verify`, nothing runs again. To check later or more than once, pass the recording to `./vphone swift swift-host/examples/Market.swift --checks boxes.json`.
 
+### Edit the app while it runs
+
+Add `--hot` to `explore --live`. Edit the sources, then send `["reload"]`. When only the bodies of functions or computed properties changed, the running app loads the new code and keeps its state:
+
+```sh
+./vphone swift explore --live --hot MyApp/*.swift --record checks.json --verify results
+```
+
+```json
+["reload"]
+{"ok":true,"step":3,"items":[…],"reload":"patched","ms":130}
+```
+
+`reload` in the reply says what happened:
+
+- `patched`: the app runs the new code. The step number and `@State` stay.
+- `restarted`: the edit needed a normal rebuild. `reason` says why. The new app starts at step 0 and the recording starts again.
+- `unchanged`: only comments or spacing changed. The reply has no `items`.
+- `failed`: the code does not compile, and `error` has the message. The old app keeps running, but takes no steps until you fix the code and reload.
+- `needed`: you sent a step after saving a file, without a `reload`. The step did not run.
+
+**A patched app keeps values that the old code computed.** Change `count += 1` to `count += 5` after one tap, and the count stays at 1 until the next tap. A value that your code caches while drawing also stays. `--record` and `--verify` use a fresh build of the saved files, so verify before you rely on a result.
+
+These edits rebuild: a stored property or its initial value, a type, a signature, an import, a new function or file, project settings, and resources. So do functions that may call themselves, have overloads, use a macro, contain a local type, return `some View` with an explicit `return`, or may have run to create the first state, and changes to the actions of `.onAppear`, `.onReceive`, `.task` and `.onPreferenceChange`. **An edit that moves a child view with its own state also rebuilds**, for example a new `Text` above it or a view in its `.background`, because the app finds that state by position. So does an edit inside your own `extension View`. So does an edit to a value that decides whether such a child exists: a helper, local constant or argument behind an `if`, `switch` or `ForEach`. Lines below the child are fine. If a view makes a model object for its child or its environment, each reload restarts the app, because a redraw would replace the model. So does an edit after which an action would run again, for example a new value in `.onChange(of:)`. The check goes by name, so it sometimes rebuilds an edit that was safe.
+
+After a patch, every body runs once, also those whose inputs did not change. So a patch can refresh text that [stays old in a normal run](#what-redraws), for example from a model that the view does not observe.
+
+Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
+
 ### JSON lines protocol
 
 `explore` emits one JSON object at startup (`step: 0`) and one per input line. Each input is a single [check step](#check-your-own-code), not a scenario or command wrapper. For example:
@@ -485,6 +514,9 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 | reads `@FocusState` or a `@Binding` | the value changes |
 | reads a property of an `@Observable` model | that property changes |
 | belongs to a view with `@StateObject` or `@ObservedObject` | the object sends `objectWillChange`, whichever property changed |
+| belongs to a view with `@Environment` | that value changes, also if the body doesn't use it |
+| belongs to a view with `@EnvironmentObject` | the object sends `objectWillChange`, or a view further out passes another object |
+| belongs to a view with `@AppStorage` or `@SceneStorage` | its parent ran again, or the stored value changes, also through `UserDefaults` itself |
 | belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one. Another first value for its `@State` also counts, although the state keeps its value |
 
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
@@ -498,6 +530,28 @@ Unlike Apple, the host builds every row of a list, not only the visible ones.
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+
+### State shared between views
+
+```swift
+@main struct Shop: App {
+    @StateObject private var cart = Cart()
+    var body: some Scene { WindowGroup { ContentView().environmentObject(cart) } }
+}
+```
+
+These follow [recordings of Apple's simulator](conformance/README.md):
+
+- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, but the drawing stays light. `editMode` is always nil.
+- `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
+- `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
+- `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
+- `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
+- `@AppStorage`. Each scenario starts with empty `UserDefaults`. `@SceneStorage` lasts as long as the process.
+
+`.onChange` runs after the new screen is built: first the last sibling, then the view that holds it, and at the end what an `if` or `ForEach` holds. The older one-argument form still sees the values from before the change, as on iOS.
+
+**`.task` runs in plain checks, but clocks don't.** After each step the host lets tasks run until they all wait for something. `Task.sleep` and other timers then need [`eventually`](#check-your-own-code). A `Task { ... }` started by a button also waits for `eventually`, unless a `.task` is still running. A task is cancelled when its view goes away or its `id` changes.
 
 ### Combine
 

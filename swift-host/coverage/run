@@ -90,7 +90,8 @@ def show(views, folder, docker):
     """Run every view through the public runner. Each scenario types a name to pick its view."""
     names = list(views)
     chunks = [names[i:i + 12] for i in range(0, len(names), 12)]
-    code = ["import Foundation", "import Observation", "import SwiftUI", *probes.PRELUDE.split("\n")[4:]]
+    code = ["import Foundation", "import Observation", "import SwiftUI", *probes.PRELUDE.split("\n")[4:],
+            *(line for text in (probes.MODIFIER, probes.CUSTOM_KEY, probes.KEYS) for line in text.split("\n") if not line.startswith("import "))]
     code += [views[name][0] for name in names]
     types = {name: {"b": "B", "v": "V", "c": "C_"}[name[0]] + name[1:] for name in names}
     code += ["@MainActor enum Pick {"]

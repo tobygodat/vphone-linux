@@ -40,7 +40,72 @@ final class Store: ObservableObject {
     @Published var entries = [Entry(id: 4), Entry(id: 5)]
     var quiet = 0 { willSet { objectWillChange.send() } }
 }
+
+private struct LevelKey: EnvironmentKey { static let defaultValue = 0 }
+private struct WordKey: EnvironmentKey { static let defaultValue = "w" }
+private struct LooseKey: EnvironmentKey { static let defaultValue = Loose() }
+extension EnvironmentValues {
+    var level: Int { get { self[LevelKey.self] } set { self[LevelKey.self] = newValue } }
+    var word: String { get { self[WordKey.self] } set { self[WordKey.self] = newValue } }
+    var loose: Loose { get { self[LooseKey.self] } set { self[LooseKey.self] = newValue } }
+}
+struct Sum: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+}
+struct Names: PreferenceKey {
+    static let defaultValue: [String] = []
+    static func reduce(value: inout [String], nextValue: () -> [String]) { value += nextValue() }
+}
+struct Marked: ViewModifier {
+    let tag: String
+    let number: Int
+    @State private var taps = 0
+    @Environment(\\.level) private var level
+    @EnvironmentObject private var store: Store
+    func body(content: Content) -> some View {
+        VStack {
+            content
+            Button("\\(tag) \\(number) \\(taps) \\(level) \\(store.number)") { taps += 1 }
+        }
+        .preference(key: Sum.self, value: taps)
+    }
+}
+
+// These get nothing from the view around them, so only a change to what they read can run them again. Each reads one
+// thing, because a view that runs again for one reason would hide that another is missed.
+struct ReadsLevel: View {
+    @Environment(\\.level) private var level
+    var body: some View { Text("level \\(level)").preference(key: Sum.self, value: level) }
+}
+struct ReadsWord: View {
+    @Environment(\\.word) private var word
+    var body: some View { Text("word \\(word)").preference(key: Names.self, value: [word]) }
+}
+struct ReadsLoose: View { @Environment(\\.loose) private var loose; var body: some View { Text("loose \\(loose.number) \\(loose.words)") } }
+struct ReadsStore: View { @EnvironmentObject private var store: Store; var body: some View { Text("store \\(store.number) \\(store.text)") } }
+struct ReadsModel: View { @Environment(Model.self) private var model; var body: some View { Text("model \\(model.number) \\(model.text)") } }
+struct ReadsDefaults: View { @AppStorage("number") private var number = 0; var body: some View { Text("defaults \\(number)") } }
+struct ReadsScene: View { @SceneStorage("number") private var number = 3; var body: some View { Text("scene \\(number)") } }
+struct Writes: View { var body: some View { Text("writes").preference(key: Sum.self, value: 100).preference(key: Names.self, value: ["fixed"]) } }
+struct Unchanging: View {
+    var body: some View { ReadsLevel(); ReadsWord(); ReadsLoose(); ReadsStore(); ReadsModel(); ReadsDefaults(); ReadsScene(); Writes() }
+}
 """
+
+# Properties that get their value from further out or from storage: declaration, how the body can use it, and its type.
+OUTSIDE = [
+    ("@Environment(\\.level) private var {}", "read", "Int"),
+    ("@Environment(\\.word) private var {}", "read", "String"),
+    ("@Environment(\\.loose) private var {}", "read", "Loose"),
+    ("@Environment(\\.isEnabled) private var {}", "read", "Bool"),
+    ("@Environment(Model.self) private var {}", "model", "Model"),
+    ("@EnvironmentObject private var {}: Store", "store", "Store"),
+    ('@AppStorage("number") private var {} = 0', "state", "Int"),
+    ('@AppStorage("text") private var {} = "s"', "state", "String"),
+    ('@SceneStorage("flag") private var {} = false', "state", "Bool"),
+    ('@SceneStorage("number") private var {} = 3', "state", "Int"),
+]
 
 # How each kind of property is declared, and what it gives a body: expression -> type.
 MEMBERS = {
@@ -82,6 +147,9 @@ class View:
             start = "Store()" if kind == "Store" else START[kind]
             self.own.append((f"s{i}", "state", kind))
             self.fields.append(f"{wrapper} private var s{i}: {kind} = {start}")
+        for i, (declared, how, kind) in enumerate(rng.sample(OUTSIDE, rng.randint(0, 3))):
+            self.own.append((f"e{i}", how, kind))
+            self.fields.append(declared.format(f"e{i}"))
         self.focus = rng.random() < 0.15
         if self.focus:
             self.fields.append("@FocusState private var focused: Bool")
@@ -221,8 +289,10 @@ class Writer:
     def content(self, names, below, depth, links=False):
         rng, n = self.rng, self.label()
         tag = f'tag + ".{n}"'
-        kinds = ["text"] * 3 + ["child"] * 5 + ["button"] * 4 + ["toggle", "field", "binding text", "appear", "receive"]
+        kinds = ["text"] * 3 + ["child"] * 5 + ["button"] * 4 + ["toggle", "field", "binding text", "appear", "receive",
+                                                              "write", "write", "change", "task"]
         if depth < 3:
+            kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier"]
             kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"]
         if links:
             kinds += ["link"] * 4
@@ -252,6 +322,42 @@ class Writer:
             own = [name for name, (how, of) in names.items() if how == "state" and of == "Int"]
             action = f"{rng.choice(own)} += 1" if own else "_ = 0"
             return f"{self.text(names)}.onReceive({store}.${field}) {{ _ in {action} }}"
+        own = [name for name, (how, of) in names.items() if how == "state" and of == "Int"]
+        if kind == "environment":
+            key, of = rng.choice([("level", "Int"), ("word", "String"), ("loose", "Loose")])
+            if rng.random() < 0.2:
+                return f"Group {{ {inside()} }}.transformEnvironment(\\.level) {{ $0 += {self.value(names, 'Int')} }}"
+            return f"Group {{ {inside()} }}.environment(\\.{key}, {self.value(names, of)})"
+        if kind == "unchanging":
+            return (f"Unchanging().environment(\\.level, {self.value(names, 'Int')}).environment(\\.word, {self.value(names, 'String')})"
+                    f".environment(\\.loose, {self.value(names, 'Loose')})")
+        if kind == "object":
+            name, of = rng.choice([("environment", "Model"), ("environmentObject", "Store")])
+            objects = self.readable(names, of)
+            return f"Group {{ {inside()} }}.{name}({rng.choice(objects)})" if objects else self.text(names)
+        if kind == "write":
+            if rng.random() < 0.3:
+                return f"{self.text(names)}.preference(key: Names.self, value: [{self.value(names, 'String')}])"
+            return f"{self.text(names)}.preference(key: Sum.self, value: {self.value(names, 'Int')})"
+        if kind == "listen":
+            if not own:
+                return self.text(names)
+            return f"Group {{ {inside()} }}.onPreferenceChange(Sum.self) {{ {rng.choice(own)} = $0 % 5 }}"
+        if kind == "layer":
+            where = rng.choice(["overlay", "background"])
+            key = rng.choice(["Sum", "Names"])
+            return f"VStack {{ {inside()} }}.{where}PreferenceValue({key}.self) {{ found in Text(show(found, {self.value(names, 'Int')})) }}"
+        if kind == "transform":
+            return f"Group {{ {inside()} }}.transformPreference(Sum.self) {{ $0 += {self.value(names, 'Int')} }}"
+        if kind == "id":
+            return f"Group {{ {inside()} }}.id({self.value(names, 'Int')} / 2)"
+        if kind == "modifier":
+            return f"Group {{ {inside()} }}.modifier(Marked(tag: {tag}, number: {self.value(names, 'Int')}))"
+        if kind == "change":
+            action = f"{{ {self.action(names)} }}"
+            return f"{self.text(names)}.onChange(of: {self.value(names, rng.choice(['Int', 'String', 'Bool']))}) {action}"
+        if kind == "task":
+            return f"{self.text(names)}.task(id: {self.value(names, 'Int')}) {{ {self.action(names)} }}"
         if kind == "if":
             return f"if {self.value(names, 'Bool')} {{ {inside()} }}"
         if kind == "else":
@@ -304,13 +410,22 @@ def source(seed):
             ("p", "state", "Pair"), ("m", "state", "Model"), ("o", "state", "Store")]
     names = {name: (how, kind) for name, how, kind in root}
     fields = [f"@State private var {name} = {START[kind]}" for name, _, kind in root[:-1]] + ["@StateObject private var o = Store()"]
+    fields += ["@State private var total = 0", "@State private var joined: [String] = []", '@SceneStorage("number") private var scene = 3']
+    shared = ["Unchanging().environment(\\.level, n).environment(\\.word, t)", "Text(\"n\").preference(key: Sum.self, value: n)",
+              'Text(show("sums", total, joined))']
     children = [writer.child(names, -1, f'tag + ".{i}"') for i in range(2)]
     more = [writer.content(names, -1, 0, links=writer.stacked) for _ in range(3)]
     buttons = [f'Button("root{i}") {{ {writer.action(names)} }}' for i in range(4)]
-    body = "\n            ".join([*children, *more, *buttons])
+    buttons += ['Button("scene") { scene += 1 }', 'Button("level") { n += 1 }', 'Button("store") { o.number += 1 }']
+    # Code that knows nothing of the views changes what @AppStorage shows.
+    buttons += ['Button("defaults") { UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "number") + 1, forKey: "number") }',
+                'Button("forget") { UserDefaults.standard.removeObject(forKey: "text") }']
+    body = "\n            ".join([*shared, *children, *more, *buttons])
     body = f"VStack {{\n            {body}\n        }}"
     if writer.stacked:
         body = f"NavigationStack {{ {body} }}"
+    body += "\n        .environment(m)\n        .environmentObject(o)"
+    body += "\n        .onPreferenceChange(Sum.self) { total = $0 }\n        .onPreferenceChange(Names.self) { joined = $0 }"
     parts.append("struct Root: View {\n    private let tag = \"r\"\n    " + "\n    ".join(fields)
                  + f"\n    var body: some View {{\n        {body}\n    }}\n}}\n")
     return "\n".join(parts)

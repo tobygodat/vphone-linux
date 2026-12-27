@@ -1,6 +1,7 @@
 @_exported import Foundation
 import FoundationInternationalization
 import func Glibc.getenv
+@_exported import Observation
 
 @MainActor public protocol View {
     associatedtype Body: View
@@ -194,7 +195,9 @@ extension View {
     public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
     /// Every view is in the trace either way, so this changes nothing there.
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
-    public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
+    public func disabled(_ flag: Bool) -> some View {
+        group.environment { $0.isEnabled = $0.isEnabled && !flag }.modify { $0.disabled = flag || $0.disabled == true }
+    }
     public func font(_ font: Font) -> some View {
         modify {
             if let size = font.exact?.size, !(1...1024).contains(size) {
@@ -648,7 +651,8 @@ private extension ViewTree {
             // Only the top screen is on show, so going Back makes the one below appear again.
             reports.removeAppearing(since: start)
             depth += 1
-            content = Destination(content: link.destination).group
+            let below = Array(keys.prefix(depth - 1))
+            content = Destination(content: link.destination).group.closing { selections.wrappedValue = below }
         }
     }
 

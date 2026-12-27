@@ -14,6 +14,7 @@ advice; each project's own license files are authoritative.
 | reims-vgpu fork | `reims-vgpu/` submodule ([YahiaAngelo/reims-vgpu](https://github.com/YahiaAngelo/reims-vgpu)) | **GPL-2.0-or-later OR LGPL-3.0-or-later** (`reims-vgpu/LICENSE`, `LICENSES/`) |
 | metal2vulkan fork | `metal2vulkan/` submodule ([YahiaAngelo/metal2vulkan](https://github.com/YahiaAngelo/metal2vulkan)) | **GPL-2.0-or-later OR LGPL-3.0-or-later** (`metal2vulkan/LICENSE`) |
 | Inter font | `swift-host/font/`: `Inter.woff2` is a subset of Inter 4.1, and `metrics.json` has its measurements | **SIL Open Font License 1.1** (`swift-host/font/OFL.txt`) |
+| Source Serif 4 measurements | `swift-host/font/serif.json` has advances and kerning of the font, which is not included | **SIL Open Font License 1.1** (`swift-host/font/OFL-SourceSerif.txt`) |
 | vphone-cli | not included: used on the Mac, or linked from a checkout by `linux-create/sync-sources.sh` | MIT |
 | `linux-create/` | this repository (Linux build files, shims, overlays and edits for vphone-cli) | **MIT**; its overlays are modified vphone-cli files, also MIT |
 | OpenAVB, OpenSEP | not included: unzipped from vphone-cli's release by the user | See each one's `LICENSE` (OpenAVB includes APSL-2.0 parts) |
