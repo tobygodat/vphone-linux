@@ -343,6 +343,7 @@ private struct Assets: Decodable {
 
 @MainActor private let painter: CairoPainter = {
     let painter = CairoPainter()
+    vphone_add_font("/engine/lib/Inter.woff2")
     painter.assetBase = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets")
     return painter
 }()
