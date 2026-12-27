@@ -554,6 +554,31 @@ class Rows(View):
                 view.place(left + self.INSET, y + top + (tall - high) / 2, room, None, draw)
 
 
+class Scroll(View):
+    """Gives its content its ideal length along the scrolling axes and shows the start of it."""
+
+    def __init__(self, axes, children, draw):
+        super().__init__()
+        self.axes = axes
+        self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
+        draw.lists.append(self)
+
+    def inner(self, width, height):
+        return tuple(None if scrolls else size for scrolls, size in zip(self.axes, (width, height)))
+
+    def content(self, width):
+        return self.child.size(*self.inner(width, self.shown.h))[1] if self.axes[1] else 0
+
+    def measure(self, width, height):
+        own = self.child.size(*self.inner(width, height))
+        return tuple(size if scrolls and size is not None else ideal for scrolls, size, ideal in zip(self.axes, (width, height), own))
+
+    def place(self, x, y, width, height, draw):
+        self.shown = box = Rect(x, y, *self.size(width, height))
+        with draw.clip(draw.bleed(box), 0):
+            self.child.place(x, y, *self.inner(width, height), draw)
+
+
 class Builder:
     def __init__(self, draw):
         self.draw = draw
@@ -601,6 +626,8 @@ class Builder:
         alignment = node.get("alignment", ["center", "center"])
         if kind == "layers":
             return Layers(self.views(nodes, env), alignment)
+        if kind == "scroll":
+            return Scroll(node["axes"], self.views(nodes, env, 1), self.draw)
         if node.get("list"):
             return Rows(self.sections(nodes, {**env, "row": True}), self.draw)
         if "navigationBar" in node or node.get("toolbar"):
@@ -864,7 +891,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol"}
 SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse"}
 CHOICES = {
-    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "fill", "spacer", "divider"},
+    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {"bordered", "borderedProminent"},
     "shape": SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
 }
@@ -946,12 +973,16 @@ def valid_node(node):
             good = valid_gradient(value)
         elif key == "symbol":
             good = valid_symbol(value)
+        elif key == "axes":
+            good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
         elif key == "children":
-            good = node["kind"] in ("row", "column", "layers") and isinstance(value, list)
+            good = node["kind"] in ("row", "column", "layers", "scroll") and isinstance(value, list)
         else:
             good = key == "steps" and isinstance(value, list) and all(isinstance(s, list) and s and valid_step(s) for s in value)
         if not good:
             return False
+    if node["kind"] == "scroll":
+        return "axes" in node and "children" in node
     if node["kind"] in ("row", "column", "layers"):
         return "children" in node and (("navigationBar" not in node and "toolbar" not in node) or bool(node["children"]))
     if node["kind"] == "toggle" and node.get("value") not in ("on", "off"):

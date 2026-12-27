@@ -37,6 +37,9 @@ extension String {
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
             if let (width, height) = node.stretch { try appendObject("stretch", [width, height]) }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }
+            if let axes = node.scrollAxes {
+                self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
+            }
             if let shape = node.shape {
                 self += ",\"shape\":\"\(shape.kind.rawValue)\""
                 if shape.radius > 0 { try appendNumber("radius", shape.radius) }
