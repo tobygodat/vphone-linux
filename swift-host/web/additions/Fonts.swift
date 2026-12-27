@@ -42,7 +42,6 @@ private func isDrawnByInter(_ code: UInt32) -> Bool {
     cairo_font_options_set_variations(options, "wght=\(font.weight)")
     cairo_set_font_options(context, options)
     cairo_font_options_destroy(options)
-    cairo_set_font_size(context, Double(font.size))
     var x = Double(origin.x)
     let spacing = Double(font.letterSpacing)
     let whole = spacing == 0 && !font.tabularDigits
@@ -50,11 +49,20 @@ private func isDrawnByInter(_ code: UInt32) -> Bool {
         let bold = font.weight >= 600 && run.family != "Inter Variable"
         cairo_select_font_face(context, run.family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL,
                                bold ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
+        // Inter.woff2 has no italic letters, so lean the upright ones.
+        var shape = cairo_matrix_t()
+        cairo_matrix_init(&shape, Double(font.size), 0, font.italic && run.family == "Inter Variable" ? -0.17 * Double(font.size) : 0, Double(font.size), 0, 0)
+        cairo_set_font_matrix(context, &shape)
         for part in whole ? [run.text] : run.text.map({ String($0) }) {
             var extents = cairo_text_extents_t()
             cairo_text_extents(context, part, &extents)
             let room = width(part)
             defer { x += room + spacing }
+            if !whole {
+                cairo_move_to(context, x + (room - extents.x_advance) / 2, Double(origin.y))
+                cairo_show_text(context, part)
+                continue
+            }
             let stretch = extents.x_advance > 0 && room > 0 ? room / extents.x_advance : 1
             var glyphs: UnsafeMutablePointer<cairo_glyph_t>?
             var count: Int32 = 0
