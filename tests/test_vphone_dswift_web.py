@@ -17,6 +17,7 @@ import engine  # noqa: E402
 import fetch  # noqa: E402
 import patches  # noqa: E402
 import project  # noqa: E402
+import reports  # noqa: E402
 import source  # noqa: E402
 import text  # noqa: E402
 
@@ -101,6 +102,33 @@ class Delegate: UIResponder, UIApplicationDelegate {
         self.assertIn('var price: Decimal { get { _genValue("price")! } set { _genSetValue(newValue, "price") } }',
                       source.transform("@NSManaged public var price: Decimal\n"))
 
+    def test_stand_ins_keep_what_they_return(self):
+        text = """func a(_ done: @escaping (Bool) -> Void) { done(false) }
+func b(_ done: (Bool) -> Void) -> (any P)? { nil }
+var c: Bool {
+    let x = 1
+}
+func d() {}
+func e() -> [Int] {
+    []
+}
+"""
+        self.assertTrue(reports.insert(text, [(r"(?:func|var) [a-e][^{]*", "Call", "note")], "file").startswith(
+            """func a(_ done: @escaping (Bool) -> Void) { _vphoneReport("Call", "note"); done(false) }
+func b(_ done: (Bool) -> Void) -> (any P)? { _vphoneReport("Call", "note"); return nil }
+var c: Bool {
+_vphoneReport("Call", "note")
+    let x = 1
+}
+func d() { _vphoneReport("Call", "note") }
+func e() -> [Int] {
+_vphoneReport("Call", "note")
+    return []
+}
+"""))
+        with self.assertRaisesRegex(ValueError, "no longer has"):
+            reports.insert(text, [("func gone", "Call", "note")], "file")
+
     def test_says_why_a_package_is_left_out(self):
         cache, url = self.work / "cache", "https://example.com/Odd"
         wanted = {"remote": [{"url": "https://example.com/firebase-ios-sdk", "requirement": {}}, {"url": url, "requirement": {}}],
@@ -168,6 +196,20 @@ class RealEngine(WebEngine):
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_stand_ins_say_when_they_are_used(self):
+        report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")
+        self.assertEqual([len(result.get("reached", [])) for result in report["results"]], [0, 6])
+        for call in ("NWPathMonitor: the network always reads as offline", "SecItem functions: keychain items are kept only until the app exits",
+                     "HKHealthStore.isHealthDataAvailable: there is no health data", "LAContext.canEvaluatePolicy: it is always false",
+                     "SCError: it always says that nothing failed", "CLLocationManager: there is no location"):
+            self.assertIn(call, report["reached"])
+        checks = self.work / "mail.json"
+        checks.write_text(json.dumps({"a": [["expect", "Not asked"], ["tap", "Ask the network"], ["tap", "Write mail"]]}))
+        report = self.report(FIXTURE / "StandIns.swift", "--checks", checks, status=1)
+        log = Path(report["output"], "0001/app.log").read_text()
+        self.assertIn("vphone: NWPathMonitor", log)
+        self.assertIn("vphone: mail is not available", log)
 
     def test_examples(self):
         cases = {

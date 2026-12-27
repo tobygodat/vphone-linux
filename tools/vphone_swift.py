@@ -548,6 +548,8 @@ def show(summary):
         print("Not in the responses file:", request)
     for call in summary.get("ignored", ()):
         print("Ignored:", call)
+    for call in summary.get("reached", ()):
+        print("Not real:", call)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]
