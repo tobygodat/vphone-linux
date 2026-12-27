@@ -26,6 +26,7 @@ CATALOG = Path(APP) / "Assets.xcassets"
 with patch.object(sys, "path", [str(ROOT / "swift-host"), str(ROOT / "tools"), *sys.path]):
     import resources
     import support
+    from render import render
 HAS_SWIFT = shutil.which("swiftc")
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -80,13 +81,13 @@ class SwiftResources(Case):
         first = self.trace(summary)["frames"][0]["tree"]
         nodes = {node["title"]: node for node in titles(first)}
         self.assertEqual(first[0]["background"], "#f4efe1")
-        self.assertEqual(nodes["Bird log"]["foreground"], "#2f6b4f")
+        self.assertEqual(nodes["Bird log"]["foreground"], "#2f6b4f|#9ae0b8")
         self.assertEqual(nodes["Share \"log\""]["foreground"], "orange")
         self.assertEqual(nodes["Add one"]["foreground"], "#f57900")
         heron = nodes["HeronImage"]["symbol"]
         self.assertEqual((heron["width"], heron["height"]), (24, 24))
-        self.assertEqual((host / "assets" / heron["file"]).read_bytes(),
-                         (self.root / CATALOG / "HeronImage.imageset/heron@3x.png").read_bytes())
+        for file, name in zip(heron["file"].split("|"), ("heron@3x.png", "heron-dark.png"), strict=True):
+            self.assertEqual((host / "assets" / file).read_bytes(), (self.root / CATALOG / "HeronImage.imageset" / name).read_bytes())
         self.assertEqual(nodes["marsh-photo"]["symbol"]["fit"], "fill")
         self.assertIs(nodes["Add one"]["symbol"]["template"], True)
         picture = ET.parse(host / "0002/000.svg")
@@ -94,7 +95,7 @@ class SwiftResources(Case):
         self.assertEqual(len(links), 3)
         for link in links:
             self.assertTrue((host / "0002" / link).is_file(), link)
-        self.assertEqual(len(list((host / "assets").iterdir())), 3)
+        self.assertEqual(len(list((host / "assets").iterdir())), 4)
 
         page = self.work / "replay.html"
         subprocess.run([ROOT / "swift-host/replay", host, "--output", page], check=True, capture_output=True)
@@ -107,11 +108,16 @@ class SwiftResources(Case):
             ["expect", "Diario de aves"], ["expect", "4 aves"], ["expect", "Ana vio Grey heron"], ["expect", "Compartir"],
             ["expect", "4 birds in 2 places"], ["tap", "Sumar uno"], ["expect", "5 aves"],
         ]}))
-        summary = self.swift(PROJECT, "--language", "es-MX", "--dark")
-        nodes = {node["title"]: node for node in titles(self.trace(summary)["frames"][0]["tree"])}
-        self.assertEqual(nodes["Diario de aves"]["foreground"], "#9ae0b8")
-        file = Path(summary["output"]) / "assets" / nodes["HeronImage"]["symbol"]["file"]
-        self.assertEqual(file.read_bytes(), (self.root / CATALOG / "HeronImage.imageset/heron-dark.png").read_bytes())
+        light, dark = (self.swift(PROJECT, "--language", "es-MX", *extra) for extra in ((), ("--dark",)))
+        nodes = {node["title"]: node for node in titles(self.trace(dark)["frames"][0]["tree"])}
+        file = nodes["HeronImage"]["symbol"]["file"].split("|")[1]
+        self.assertEqual((Path(dark["output"]) / "assets" / file).read_bytes(),
+                         (self.root / CATALOG / "HeronImage.imageset/heron-dark.png").read_bytes())
+        for summary, shown in ((light, 0), (dark, 1)):
+            page = render(self.trace(summary)["frames"][0]["tree"], phone=True)
+            for pair in (["#2f6b4f", "#9ae0b8"], nodes["HeronImage"]["symbol"]["file"].split("|")):
+                self.assertIn(pair[shown], page)
+                self.assertNotIn(pair[1 - shown], page)
 
     def test_project_language_settings_apply_with_resources(self):
         project = self.root / PROJECT / "project.pbxproj"
@@ -169,12 +175,12 @@ class SwiftResources(Case):
         done = subprocess.run([bundle / "run", "--repeat", "4", "--output", "out", "--json"], cwd=self.work, env=env,
                               capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual(len(list((self.work / "out/swift-host/assets").iterdir())), 3)
+        self.assertEqual(len(list((self.work / "out/swift-host/assets").iterdir())), 4)
         steps = '["tap","Add one"]\n["expect","5 birds"]\n'
         live = subprocess.run([bundle / "run", "explore", "--live", "--record", "r.json", "--verify", "v"],
                               cwd=self.work, env=env, input=steps, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(live.returncode, 0, live.stdout + live.stderr)
-        self.assertEqual(len(list((self.work / "v/swift-host/assets").iterdir())), 3)
+        self.assertEqual(len(list((self.work / "v/swift-host/assets").iterdir())), 4)
         with subprocess.Popen([bundle / "run", "explore", "--live", "--sessions", "2", "--compact"], cwd=self.work,
                               env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as many:
             for _ in range(2):

@@ -141,7 +141,6 @@ public struct EnvironmentValues {
     }
 }
 
-public enum ColorScheme: Hashable, Sendable, CaseIterable { case light, dark }
 public enum ColorSchemeContrast: Hashable, Sendable, CaseIterable { case standard, increased }
 public enum LayoutDirection: Hashable, Sendable, CaseIterable { case leftToRight, rightToLeft }
 public enum UserInterfaceSizeClass: Hashable, Sendable { case compact, regular }

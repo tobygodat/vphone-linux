@@ -22,6 +22,17 @@ def run_options(parser):
     parser.add_argument("--timeout", type=int, help="seconds per scenario (default 10)")
     parser.add_argument("--output", type=Path, help="new results directory (default runs/swift-<timestamp>)")
     parser.add_argument("--json", action="store_true", help="print the JSON summary instead of readable results")
+    dark_option(parser)
+
+
+def dark_option(parser):
+    parser.add_argument("--dark", action="store_true", help="start in dark mode")
+
+
+def choose_scheme(args):
+    """Every app process gets this with the rest of the environment."""
+    if args.dark:
+        os.environ["VPHONE_DARK"] = "1"
 
 
 def source_options(parser):
@@ -33,7 +44,6 @@ def source_options(parser):
     parser.add_argument("--responses", type=Path, metavar="FILE.json",
                         help="answer the app's URLSession requests from this file. No network is used")
     parser.add_argument("--language", metavar="CODE", help="language for strings (default: the project's, or en)")
-    parser.add_argument("--dark", action="store_true", help="use the dark variants in asset catalogs")
 
 
 def resolve_sources(args):
@@ -156,6 +166,8 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     args = parser.parse_args()
     if args.pack and any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout)):
         parser.error("pass --output, --jobs, --repeat and --timeout to the extracted worker, not --pack")
+    if args.pack and args.dark:
+        parser.error("pass --dark to the extracted worker, not --pack")
     if args.engine == "web" and (args.pack or args.docker):
         parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
     if args.target and args.engine != "web":
@@ -205,6 +217,7 @@ def explore_options(worker):
                         "requires an expect, value or eventually assertion")
     parser.add_argument("--verify", type=Path, metavar="DIR", help="with --live --record, then check the saved "
                         "steps once in a fresh app process and write results to a new directory")
+    dark_option(parser)
     return parser.parse_args(sys.argv[2:])
 
 
@@ -213,6 +226,7 @@ def explore(worker):
     import tempfile
 
     args = explore_options(worker)
+    choose_scheme(args)
     host = worker / "swift-host" if worker else HOST
     sys.path.insert(0, str(host))
     runner = runpy.run_path(str(host / "run"))
@@ -392,7 +406,7 @@ def docker(inputs, output):
     command = [
         "docker", "run", "--rm", "--init", "--network=none", "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}",
-        "-e", "HOME=/cache", "-e", "XDG_CACHE_HOME=/cache",
+        "-e", "HOME=/cache", "-e", "XDG_CACHE_HOME=/cache", *(("-e", "VPHONE_DARK=1") if "VPHONE_DARK" in os.environ else ()),
     ]
     command.extend(mount(HOST, readonly=True))
     for path in dict.fromkeys(inputs):
@@ -416,6 +430,8 @@ def host_command(args, output, resources, project=None):
 
         if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
             raise ValueError("--engine web has no \"did\" step yet")
+        if any(step[:1] == ["appearance"] for steps in json.loads(checks.read_text()).values() for step in steps):
+            raise ValueError("--engine web has no \"appearance\" step yet")
         image, root = web.prepare()
         apps = root.with_name(root.name + "-apps")
         apps.mkdir(mode=0o700, exist_ok=True)
@@ -570,6 +586,7 @@ def main(worker=None):
     if sys.argv[1:2] == ["explore"]:
         return explore(worker)
     args = options(worker)
+    choose_scheme(args)
     args.project = None
     try:
         if worker:
