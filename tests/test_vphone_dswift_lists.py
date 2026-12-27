@@ -132,7 +132,7 @@ struct Desk: View {
     var body: some View {
         Button("Show") { expanded = true }
         if expanded {
-            HStack { Button("Inner") {} }.onTapGesture {}
+            Button {} label: { HStack { Button("Inner") {} } }
         }
     }
 }
@@ -144,7 +144,7 @@ struct Desk: View {
         good, columns, images, nested = self.check({
             "escape": [["tap", "first"], ["value", "first", 'out & <aux> "A"'], ["expect", "A&B"]],
             "columns": [["expect", "Split"], ["tap", "Split"]],
-            "multiple labels": [["expect", "Join"], ["tap", "Join"]],
+            "multiple labels": [["expect", "Join"], ["tap", "Join"], ["tap", "two"], ["expect", "Split"]],
             "multiple gestures": [["expect", "Again"], ["tap", "Again"]],
         }, r"""
 struct Desk: View {
@@ -156,7 +156,7 @@ struct Desk: View {
         if mode == "split" {
             NavigationView { Text("Left"); Text("Right") }
         } else if mode == "join" {
-            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture {}
+            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture { mode = "" }
         } else if mode == "again" {
             Text("Ambiguous").onTapGesture {}.onTapGesture {}
         } else {
@@ -172,11 +172,11 @@ struct Desk: View {
 """, status=1)
         self.assertTrue(good["ok"])
         root = ET.parse(self.host / good["directory"] / "001.svg")
-        self.assertCountEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
+        self.assertEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
         self.assertIn("single root", columns["error"])
-        for result in (images, nested):
-            self.assertEqual(result["failed_step"], 2)
-            self.assertIn("label", result["error"])
+        self.assertTrue(images["ok"])
+        self.assertEqual(nested["failed_step"], 2)
+        self.assertIn("label", nested["error"])
 
 
 if __name__ == "__main__":

@@ -24,6 +24,13 @@ extension Node {
         return control
     }
 
+    /// A row with one text and one symbol, which a tap gesture has always made one button here.
+    fileprivate var isIconRow: Bool {
+        guard kind == "row", let children, children.allSatisfy({ ["text", "spacer"].contains($0.kind) && $0.tap == nil }) else { return false }
+        let shown = children.filter { $0.kind == "text" }
+        return shown.count == 2 && shown.contains(where: \.isSymbol) && !shown.allSatisfy(\.isSymbol)
+    }
+
     var isControl: Bool { ["button", "toggle", "field"].contains(kind) }
 
     private var inside: [Node] {
@@ -43,10 +50,16 @@ extension Group {
     /// A tap on anything inside runs the action, unless a control there takes it. The views stay elements of their own.
     func tapped(_ action: @escaping () -> Void) -> Group {
         map { nodes in
-            if nodes.count == 1, let button = nodes[0].shortControl("button", tap: action) { return [button] }
+            if nodes.count == 1 {
+                if let button = nodes[0].shortControl("button", tap: action) { return [button] }
+                if nodes[0].isIconRow, var button = Node.control("button", holding: nodes) {
+                    (button.tap, button.labelSteps) = (action, 0)
+                    return [button]
+                }
+            }
             return nodes.map { node in
                 guard !node.isControl else {
-                    Host.unsupported = "onTapGesture on a \(node.kind) is unsupported. Use the control's own action."
+                    Host.unsupported = "Two actions on one \(node.kind) are unsupported. Keep one, or put onTapGesture on a view in its label."
                     return node
                 }
                 var node = node

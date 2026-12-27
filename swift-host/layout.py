@@ -698,7 +698,7 @@ class Screen(View):
             put_bars(lambda: [bar.place(x, top, w, None, draw) for bar, top in bars])
 
 
-class Bar(View):
+class TopBar(View):
     """The top row of a navigation screen. Its middle keeps clear of both sides. A sheet's starts lower."""
 
     def __init__(self, leading, middle, trailing, drop):
@@ -1050,7 +1050,7 @@ class Builder:
             middle = Label(title[0], {**env, "font": "headline"}, self.draw, lines=1)
         leading = [Frame(view, 44, 44, ("center", "center")) for view in back] + [self.glass(n, env) for n in groups["leading"]]
         trailing = groups["trailing"]
-        bars = [Bar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
+        bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
@@ -1495,10 +1495,18 @@ class Canvas:
 
     @contextmanager
     def untitled(self):
-        """Draws a label of many views as one element."""
-        with self.aside():
-            yield
-        self.lines.append("<text />")
+        """Draws a label of many views as one element. Its first text stands for it, unless an effect holds that text."""
+        start, depth, title = len(self.lines), 0, None
+        yield
+        for index in range(start, len(self.lines)):
+            line = self.lines[index]
+            if title is None and depth == 0 and line.startswith("<text ") and 'xml:space="preserve"' in line:
+                title = index
+            else:
+                self.lines[index] = line.replace("<text ", '<text data-aside="" ')
+            depth += len(re.findall(r"<g[ >]", line)) - line.count("</g>")
+        if title is None:
+            self.lines.append("<text />")
 
     @contextmanager
     def tapped(self, box):
