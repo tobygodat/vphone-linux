@@ -38,7 +38,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 | Type | Here |
 | --- | --- |
-| `UIColor` | System and fixed colors with a light and a dark value, all initializers for numbers, `UIColor { traits in }`, `UIColor(named:)`, `resolvedColor(with:)`, `getRed`, `getHue`, `getWhite`, `cgColor`, and conversions from and to `Color`. **The host draws the light value.** |
+| `UIColor` | System and fixed colors with a light and a dark value, all initializers for numbers, `UIColor { traits in }`, `UIColor(named:)`, `resolvedColor(with:)`, `getRed`, `getHue`, `getWhite`, `cgColor`, and conversions from and to `Color`. They follow [dark mode](README.md#dark-mode). |
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
 | `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `Image(uiImage:)`. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |
@@ -70,7 +70,7 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - The app stays in front, so `applicationDidEnterBackground` and the like never run.
 - A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
 - `present` and `dismiss` on a view controller stop the app with a message. So does `presentedViewController` while SwiftUI shows a sheet or dialog.
-- `tintColor`, `backgroundColor` and dark `overrideUserInterfaceStyle` on a window or controller are accepted and listed as ignored.
+- `tintColor` and `backgroundColor` on a window or controller are accepted and listed as ignored.
 
 ## Differences from Apple
 

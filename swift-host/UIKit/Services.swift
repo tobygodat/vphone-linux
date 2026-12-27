@@ -47,7 +47,7 @@ public enum UIDeviceOrientation: Int, Sendable {
     public let nativeScale: CGFloat = 3
     public let maximumFramesPerSecond = 120
     public let isCaptured = false
-    public let traitCollection = UITraitCollection.current
+    public var traitCollection: UITraitCollection { .current }
     public var brightness: CGFloat = 0.5 { didSet { brightness = min(max(brightness, 0), 1) } }
 }
 

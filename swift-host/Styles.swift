@@ -3,12 +3,15 @@ import FoundationEssentials
 /// Drawn as a flat translucent color, without blur.
 public struct Material: Sendable {
     let color: Color
-    public static let ultraThinMaterial = Material(color: Color(white: 0.97, opacity: 0.6))
-    public static let thinMaterial = Material(color: Color(white: 0.97, opacity: 0.7))
-    public static let regularMaterial = Material(color: Color(white: 0.97, opacity: 0.8))
-    public static let thickMaterial = Material(color: Color(white: 0.97, opacity: 0.9))
-    public static let ultraThickMaterial = Material(color: Color(white: 0.97, opacity: 0.95))
-    public static let bar = Material(color: Color(white: 0.97, opacity: 0.9))
+    private init(opacity: Double) {
+        color = Color(light: Color(white: 0.97, opacity: opacity), dark: Color(white: 0.15, opacity: opacity))
+    }
+    public static let ultraThinMaterial = Material(opacity: 0.6)
+    public static let thinMaterial = Material(opacity: 0.7)
+    public static let regularMaterial = Material(opacity: 0.8)
+    public static let thickMaterial = Material(opacity: 0.9)
+    public static let ultraThickMaterial = Material(opacity: 0.95)
+    public static let bar = Material(opacity: 0.9)
 }
 
 extension Material: ShapeStyle { public var _paint: _Paint { .color(color) } }
@@ -28,7 +31,7 @@ public struct TintShapeStyle: ShapeStyle {
 }
 public struct BackgroundStyle: ShapeStyle {
     public init() {}
-    public var _paint: _Paint { .color(.white) }
+    public var _paint: _Paint { .color(Color(light: .white, dark: .black)) }
 }
 public struct ForegroundStyle: ShapeStyle {
     public init() {}
@@ -36,7 +39,7 @@ public struct ForegroundStyle: ShapeStyle {
 }
 public struct SeparatorShapeStyle: ShapeStyle {
     public init() {}
-    public var _paint: _Paint { .color(Color(hex: "#3c3c434a")) }
+    public var _paint: _Paint { .color(Color(hex: "#3c3c434a|#54545899")) }
 }
 
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
