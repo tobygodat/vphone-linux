@@ -489,7 +489,7 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 - `onDelete` adds **Delete**, unless the row has trailing `swipeActions` or `deleteDisabled`.
 - `move` needs two rows of one `ForEach` with `onMove`. The first row takes the place of the second. A row with `moveDisabled` can't be moved.
 
-Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
+Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
 
 A list makes its whole screen an [ordered one](#layers-frames-and-shapes), so modifiers count in the order you wrote them.
 
