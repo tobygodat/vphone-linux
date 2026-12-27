@@ -11,6 +11,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
+from layout import checked
 from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
@@ -376,12 +377,13 @@ class Replay:
         for frame in trace["frames"]:
             try:
                 tree = frame["tree"]
-                scene = list(nodes(tree))
+                ordered = isinstance(tree, list) and tree and isinstance(tree[0], dict) and "ordered" in tree[0]
+                scene = list(checked(tree) if ordered else nodes(tree))
                 waited = frame.get("waited_ms")
                 if waited is not None and (type(waited) is not int or waited < 0):
                     raise ValueError("Invalid wait time")
-                phone = phone and supports_phone(scene)
-                if not phone:
+                phone = phone and (len(scene) <= 4096 if ordered else supports_phone(scene))
+                if not phone and not ordered:
                     for node in scene:
                         if not valid_hints(node):
                             for key in DRAWING_HINTS:

@@ -168,9 +168,8 @@ class Measured(unittest.TestCase):
         before, saved = self.measure(ROOT / "swift-host")
         status = {form: verdict[0] for form, verdict in before["status"].items()}
         self.assertEqual({form for form, verdict in status.items() if verdict == "works"},
-                         {".bold()", ".fontWeight(_:)", "Button(_:) {}", "Text(_:)", "Foundation names through SwiftUI"})
+                         {".bold()", ".fontWeight(_:)", "Button(_:) {}", "Text(_:)", "Foundation names through SwiftUI", "ZStack {}"})
         self.assertEqual(status[".frame(maxWidth: .infinity)"], "partial")
-        self.assertEqual(before["status"]["ZStack {}"][0], "missing")
         self.assertEqual(before["status"][".rotationEffect(_:)"], ["missing", "not declared"])
         self.assertEqual(before["groups"]["held out"]["works"]["projects covered"], 1)
         self.assertIn(".rotationEffect", [row["api"] for row in before["ranking"]])

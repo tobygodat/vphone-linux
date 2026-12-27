@@ -291,7 +291,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
-| [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color or linear gradient behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, rounded rectangle, circle, capsule and ellipse. No `Path`, `overlay`, `clipShape` or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. No automatic redraws. |
@@ -300,7 +300,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
-| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Modifiers set attributes, not ordered layers. |
+| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline. No PDF images or custom fonts. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -317,6 +317,33 @@ Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then
 For a gradient, use `LinearGradient(gradient: Gradient(colors: [.indigo, .black]), startPoint: .top, endPoint: .bottom)`. Choose two distinct named points at the corners, edge midpoints or center. The host distributes 2–16 colors evenly. It does not support custom stops.
 
 `trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG accepts `.background(color, in: RoundedRectangle(cornerRadius: 14))` and `.border(color, width: 1)`. It approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
+
+### Layers, frames and shapes
+
+```swift
+ZStack(alignment: .bottomTrailing) {
+    Color.mint.ignoresSafeArea()
+    Text("Card").padding().background(RoundedRectangle(cornerRadius: 12).fill(.white))
+    Button("Add") { count += 1 }.padding().background { Circle().fill(.yellow) }
+}
+```
+
+A screen that uses any of these is an *ordered* screen, with `"ordered": true` on its root nodes in `trace.json`:
+
+- a `ZStack`, other than one centered view over a color or gradient
+- a shape, color or gradient used as a view
+- `.background` with a shape or view
+- `.frame` with an alignment, a minimum, an ideal size or a maximum other than a full width
+- `.aspectRatio` or `.fixedSize` on anything but an asset image
+- `.resizable()` without a width and height
+- `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
+- a `List` with a height
+
+[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point, except for text widths, which are estimates. `tests/fixtures/layout` has the recorded apps. Navigation bars, controls and list styles were not compared.
+
+Other screens keep the simpler drawing described in the rest of this file.
+
+A background's controls and texts come before those of the view in front of it, in `trace.json` and in checks. A check can tap a control that another view covers. Materials are flat translucent colors without blur. `firstTextBaseline` aligns bottoms.
 
 ### Navigate between screens
 
@@ -358,7 +385,7 @@ The host treats a single `.onTapGesture { ... }` as one button action. Both this
 
 An image alone displays its symbol name as text. With both text and an image, the text selects the button and the symbol name is its `value`. The SVG shows both. The recorder exposes the name as the button description and as a check in **Inspect**. The host does not load or validate symbols.
 
-`Image(systemName:).resizable().frame(width:height:)` fits the name into a sized tag. Both dimensions are required. The optional `.symbolRenderingMode(.multicolor)` uses contrasting ink and paper instead of a monochrome tag. Neither style loads artwork.
+`Image(systemName:).resizable().frame(width:height:)` fits the name into a sized tag. The optional `.symbolRenderingMode(.multicolor)` uses contrasting ink and paper instead of a monochrome tag. Neither style loads artwork.
 
 `TextField(text: $name) { Text("Rider") }` uses the same string selector and binding as `TextField("Rider", text: $name)`. The label closure accepts one plain `Text`. A `Binding.constant` always reads back its original value, including after an edit.
 
@@ -440,13 +467,13 @@ Button(action: { editing = false }) { Text("Finish") }
 
 The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws two weights, regular and bold.
 
-Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each positive and at most 100,000. The frame includes plain padding. Widths can shrink to fit the screen. A fixed height reserves space but does not clip overflowing content.
+Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. Other views, zero sizes and alignments use the [ordered layout](#layers-frames-and-shapes). The frame includes plain padding. Widths can shrink to fit the screen. A fixed height reserves space but does not clip overflowing content.
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
 `.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 
-`.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height.
+`.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height. A `List` instead shows its rows from the top and clips the rest.
 
 ### Colors and fonts
 
@@ -509,6 +536,8 @@ App and engine code run without a network, as your user, on a read-only root. No
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
 
 Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` for framed controls, gradients, bindings and replay.
+
+Run `python3 tests/test_vphone_dswift_layout.py -v` to compare ordered screens with frames recorded on iOS.
 
 Run `python3 tests/test_vphone_dswift_values.py -v` for colors, fonts, model bindings and Foundation names.
 

@@ -1,0 +1,218 @@
+"""Check stacks of layers, frames, aspect ratios, shapes and backgrounds against frames recorded on Apple's iOS.
+
+tests/fixtures/layout holds each app and the frame SwiftUI gave every labeled view on an iPhone 17 Pro with iOS 27.2.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ROOT / "tests/fixtures/layout"
+with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+    import layout
+    from render import leaves, render
+
+# The host has no accessibility labels, so the recorded apps get them as identifiers.
+LABELS = """
+extension View {
+    func accessibilityElement() -> Self { self }
+    func accessibilityLabel(_ name: String) -> some View { accessibilityIdentifier(name) }
+}
+"""
+
+
+class Recorder(layout.Canvas):
+    def start(self):
+        super().start()
+        self.boxes = []
+
+    def note(self, node, box):
+        self.boxes.append((node.get("identifier", node.get("title")), box))
+
+    def fill(self, node, env, box):
+        self.note(node, box)
+        super().fill(node, env, box)
+
+    def symbol(self, node, env, box):
+        self.note(node, box)
+        super().symbol(node, env, box)
+
+    def label(self, view, lines, box):
+        self.note(view.node, box)
+        super().label(view, lines, box)
+
+
+def placed(tree):
+    made = []
+    with patch.object(layout, "Canvas", lambda phone: made.append(Recorder(phone)) or made[-1]):
+        layout.draw(tree, phone=True)
+    return made[-1].boxes
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class SwiftLayout(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def run_app(self, source, view, steps, error=None):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Root.swift").write_text(source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Root.swift", "--view", view, "--checks", "check.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, int(error is not None), result.stdout + result.stderr)
+        host = work / "out/swift-host"
+        if error:
+            self.assertIn(error, json.loads((host / "report.json").read_text())["results"][0]["error"])
+        self.work = work
+        return [frame["tree"] for frame in json.loads((host / "0001/trace.json").read_text())["frames"]]
+
+    def exercise(self, body, steps, error=None):
+        source = "import SwiftUI\nstruct Root: View {\n@State private var count = 0\nvar body: some View {\n" + body + "\n} }"
+        return self.run_app(source, "Root", steps, error)
+
+    def compare(self, case, rough=0.7):
+        source = (CASES / f"{case}.swift").read_text()
+        recorded = json.loads((CASES / "apple.json").read_text())[case]
+        text = next(label for label, _ in recorded if f'Text("{label}")' in source)
+        (tree,) = self.run_app(source + LABELS, case, [["expect", text]])
+        list(layout.checked(tree))
+        ours = placed(tree)
+        for label, apple in recorded:
+            near = [box for name, box in ours if name == label]
+            self.assertTrue(near, label)
+            box = min(near, key=lambda box: sum(abs(a - b) for a, b in zip(box, apple)))
+            # Text widths are estimates, which also move centered text and size what is behind a text.
+            wide = 6 if f'Text("{label}")' in source else rough
+            for value, other, allowed in zip(box, apple, (wide, 0.7, wide, 0.7)):
+                self.assertAlmostEqual(value, other, delta=allowed, msg=f"{label}: {box} on Apple {apple}")
+
+    def test_frame_alignment_and_limits_match_apple(self):
+        self.compare("FrameAlignment")
+        self.compare("FrameFill")
+
+    def test_aspect_ratios_match_apple(self):
+        self.compare("AspectRatios")
+
+    def test_layers_match_apple(self):
+        self.compare("ZStackLayout")
+
+    def test_backgrounds_match_apple(self):
+        self.compare("BackgroundLayers", rough=5)
+
+    def test_layers_and_backgrounds_draw_from_the_back_and_their_controls_work(self):
+        trees = self.exercise("""
+            ZStack(alignment: .bottomTrailing) {
+                Color.yellow.ignoresSafeArea()
+                VStack {
+                    Text("Behind \\(count)").background { Button("Under") { count += 10 } }
+                    Text("Card").padding().background(RoundedRectangle(cornerRadius: 12).fill(.mint)).padding(4)
+                        .background(.red).cornerRadius(6)
+                }
+                Button("Add") { count += 1 }.padding().background(Circle().fill(.blue))
+                Circle().strokeBorder(.green, lineWidth: 3).frame(width: 40, height: 60)
+            }
+        """, [["tap", "Add"], ["expect", "Behind 1"], ["tap", "Under"], ["expect", "Behind 11"]])
+        self.assertEqual([node["title"] for node, _ in leaves(trees[-1])], ["Under", "Behind 11", "Card", "Add"])
+        for phone, colors in ((True, ["#ffcc00", "#f43b32", "#00c7b4", "#0785f5"]), (False, None)):
+            svg = ET.fromstring(render(trees[-1], phone=phone))
+            texts = ["".join(text.itertext()) for text in svg.findall(".//{*}text")]
+            self.assertEqual(texts, ["Under", "Behind 11", "Card", "Add"])
+            self.assertEqual(len(svg.findall(".//{*}g[@data-hit]")), 2)
+            if colors:
+                fills = [r.get("fill") for r in svg.findall(".//{*}rect") if r.get("fill") in colors]
+                self.assertEqual(fills, colors)
+                back = next(r for r in svg.findall(".//{*}rect") if r.get("fill") == colors[0])
+                self.assertEqual([back.get(k) for k in ("x", "y", "width", "height")], ["0", "0", "402", "874"])
+                ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#32c65b")
+                self.assertEqual([ring.get(k) for k in ("width", "height", "stroke-width")], ["37", "37", "3"])
+
+    def test_padding_keeps_its_place_among_backgrounds(self):
+        (tree,) = self.exercise("""
+            VStack(spacing: 0) {
+                Color.blue.frame(width: 10, height: 10).padding(5).background(Color.red)
+                Color.green.frame(width: 10, height: 10).background(Color.red).padding(5)
+                Text("end")
+            }
+        """, [["expect", "end"]])
+        svg = ET.fromstring(render(tree, phone=True))
+        red = [r.get("width") for r in svg.findall(".//{*}rect") if r.get("fill") == "#f43b32"]
+        self.assertEqual(red, ["20", "10"])
+
+    def test_resizable_symbol_needs_no_frame(self):
+        (tree,) = self.exercise("""
+            VStack { Image(systemName: "star").resizable().scaledToFit().frame(maxWidth: 60); Text("end") }
+        """, [["expect", "end"]])
+        ((name, box), _) = placed(tree)
+        self.assertEqual((name, round(box.w)), ("star", 60))
+
+    def test_rows_start_at_the_top_of_a_fixed_height_list(self):
+        (tree,) = self.exercise("""
+            VStack(spacing: 0) {
+                Color.gray.frame(height: 10).accessibilityIdentifier("above")
+                List { ForEach(1..<3) { Text("Row \\($0)") } }.frame(height: 300)
+                Color.gray.frame(height: 10).accessibilityIdentifier("below")
+            }
+        """, [["expect", "Row 2"]])
+        boxes = dict(placed(tree))
+        top = boxes["above"].y + 10
+        # Apple draws an inset grouped list's rows 52 points tall, from 35 points below its top.
+        self.assertEqual(boxes["below"].y - top, 300)
+        for index, name in enumerate(("Row 1", "Row 2")):
+            middle = boxes[name].y + boxes[name].h / 2
+            self.assertAlmostEqual(middle - top, 35 + 52 * index + 26, delta=0.5)
+        svg = ET.fromstring(render(tree))
+        ys = {"".join(t.itertext()): float(t[0].get("y")) for t in svg.findall(".//{*}text")}
+        self.assertAlmostEqual(ys["Row 2"] - ys["Row 1"], 52, delta=0.5)
+
+    def test_older_screens_keep_their_drawing(self):
+        (tree,) = self.exercise("""
+            ZStack {
+                Color.indigo
+                VStack { Text("One").frame(width: 90, height: 40); Text("Two").padding().background(.red) }
+            }
+        """, [["expect", "Two"]])
+        self.assertEqual((tree[0]["kind"], tree[0]["background"]), ("overlay", "indigo"))
+        self.assertNotIn("ordered", tree[0])
+
+    def test_replay_draws_ordered_screens_and_refuses_unsafe_ones(self):
+        (tree,) = self.exercise("ZStack { Color.red; Text(\"A\"); Text(\"B\") }", [["expect", "B"]])
+        host = self.work / "out/swift-host"
+        page = subprocess.run([ROOT / "swift-host/replay", host], capture_output=True, text=True)
+        self.assertEqual(page.returncode, 0, page.stderr)
+        self.assertNotIn("Incomplete trace", (host / "replay.html").read_text())
+        text = {"kind": "text", "title": "A"}
+        for bad in (
+            {**text, "foreground": '"><script>'}, {**text, "fontSize": 1e9}, {**text, "steps": [["padding", 1]]},
+            {**text, "steps": [["fill", "mauve", 0, 0]]}, {**text, "steps": [["behind", ["center", "center"], [{"kind": "x"}]]]},
+            {**text, "extra": 1}, {"kind": "layers"}, {"kind": "text"}, {**text, "children": []},
+            {"kind": "layers", "children": [{**text, "font": "x"}]},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                list(layout.checked([bad]))
+
+    def test_refuses_impossible_sizes(self):
+        for view, error in (
+            ('Text("Stop").frame(minWidth: 50, maxWidth: 20)', "minimum <= ideal <= maximum"),
+            ('Text("Stop").aspectRatio(0, contentMode: .fit)', "aspect ratio"),
+        ):
+            with self.subTest(view=view):
+                self.exercise(view, [["expect", "Stop"]], error)
+
+
+if __name__ == "__main__":
+    unittest.main()
