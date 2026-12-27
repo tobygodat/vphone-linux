@@ -29,10 +29,15 @@ struct Place {
 }
 #endif
 
+struct Appearance {
+    let place: [Identity]
+    let appear, disappear: (() -> Void)?
+}
+
 /// What views tell the tree while they are placed, besides their nodes. A view that is skipped tells it again.
 struct Reports {
-    /// Views with `.onAppear`, in the reverse of the order in which their actions run.
-    var appearing: [(place: [Identity], action: () -> Void)] = []
+    /// Views with `.onAppear` or `.onDisappear`, in the reverse of the order in which they appear.
+    var appearing: [Appearance] = []
     var links: [(key: [Identity], destination: () -> Group)] = []
     #if VPHONE_COMBINE
     var receivers: [Receivers.Built] = []
@@ -241,7 +246,7 @@ private final class ViewRecord<V: View>: Record {
     private(set) var path: [Identity] = []
     var reports = Reports()
     private var choices = 0
-    private var shown: Set<[Identity]> = []
+    private var shown: [Appearance] = []
     var screen: NavigationScreen?
     weak var focus: FieldFocus? {
         didSet {
@@ -291,7 +296,7 @@ private final class ViewRecord<V: View>: Record {
             #endif
             if runAppearing(), !again {
                 again = true
-                cause = "onAppear shows a new view each time it runs"
+                cause = "onAppear or onDisappear changes the views each time it runs"
             }
             mark()
             guard root.isMarked || rebuildsAll && again else { return root.nodes }
@@ -300,21 +305,26 @@ private final class ViewRecord<V: View>: Record {
         return root.nodes
     }
 
-    /// Runs the actions of views that were not on the previous screen.
+    /// Runs the actions of views that were not on the previous screen, then of those that left it.
     private func runAppearing() -> Bool {
-        let new = reports.appearing.filter { !shown.contains($0.place) }
-        shown = Set(reports.appearing.map(\.place))
-        for view in new.reversed() { view.action() }
-        return !new.isEmpty
+        let appearing = reports.appearing
+        guard !appearing.isEmpty || !shown.isEmpty else { return false }
+        let (before, now) = (Set(shown.map(\.place)), Set(appearing.map(\.place)))
+        let actions = appearing.reversed().filter { !before.contains($0.place) }.compactMap(\.appear)
+            + shown.filter { !now.contains($0.place) }.compactMap(\.disappear)
+        shown = appearing
+        for action in actions { action() }
+        return !actions.isEmpty
     }
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
-    func render(_ group: Group, onAppear action: @escaping () -> Void) -> [Node] {
+    func render(_ group: Group, onAppear appear: (() -> Void)? = nil, onDisappear disappear: (() -> Void)? = nil) -> [Node] {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (reports.appearing.count, choices)
         let nodes = render(group)
-        reports.appearing.insert((path, action), at: choices == before ? start : reports.appearing.count)
+        reports.appearing.insert(Appearance(place: path, appear: appear, disappear: disappear),
+                                 at: choices == before ? start : reports.appearing.count)
         return nodes
     }
 
