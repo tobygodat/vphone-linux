@@ -78,7 +78,7 @@ let implicit: Set<String> = [
 /// Host modifiers that leave the state of the views below them in place. Any other modifier may move it.
 let still: Set<String> = [
     "accessibilityElement", "accessibilityIdentifier", "accessibilityLabel", "aspectRatio", "autocapitalization", "blur", "bold",
-    "buttonStyle", "clipShape", "clipped", "cornerRadius", "disabled", "edgesIgnoringSafeArea", "fixedSize", "focused", "font",
+    "buttonStyle", "clipShape", "clipped", "cornerRadius", "edgesIgnoringSafeArea", "fixedSize", "focused", "font",
     "fontWeight", "foregroundStyle", "frame", "hidden", "keyboardType", "layoutPriority", "navigationBarTitle",
     "navigationBarTitleDisplayMode", "navigationTitle", "offset", "onTapGesture", "opacity", "padding", "position", "previewLayout",
     "rotationEffect", "scaleEffect", "scaledToFill", "scaledToFit", "shadow", "textFieldStyle", "tint", "zIndex",
@@ -168,7 +168,12 @@ final class Contents: SyntaxVisitor {
         return "." + name + (name == "foregroundColor" && isColor ? "" : values)
     }
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        if let name = node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text, ["onReceive", "onAppear"].contains(name) {
+        let modifier = node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text ?? ""
+        // With the dot, an app's own value named `task` is not the modifier.
+        names.insert("." + modifier)
+        places.append(Place(name: "." + modifier, path: path, deciders: deciders.reduce(into: []) { $0.formUnion($1) }))
+        if ["onReceive", "onAppear", "onPreferenceChange", "task"].contains(modifier)
+            || modifier == "onChange" && node.arguments.contains(where: { $0.label?.text == "initial" }) {
             for part in [Syntax(node.arguments), node.trailingClosure.map(Syntax.init), Syntax(node.additionalTrailingClosures)] {
                 guard let part else { continue }
                 launches.append(compact(part))
@@ -320,7 +325,7 @@ final class Scanner: SyntaxVisitor {
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
         if let type = types.last?.name {
-            let wrapped = Self.unknown(node.attributes, allowed: ["Binding", "ObservedObject", "MainActor", "ViewBuilder", "available"]) != nil
+            let wrapped = Self.unknown(node.attributes, allowed: ["Binding", "Bindable", "ObservedObject", "Environment", "EnvironmentObject", "AppStorage", "SceneStorage", "MainActor", "ViewBuilder", "available"]) != nil
             if wrapped {
                 file.stateful.insert(type.split(separator: ".").last.map(String.init) ?? type)
             }
@@ -366,6 +371,10 @@ final class Scanner: SyntaxVisitor {
     private func add(_ node: some DeclSyntaxProtocol, attributes: AttributeListSyntax, modifiers: DeclModifierListSyntax,
                      name: TokenSyntax, target: String, keyword: String, after: String, result: TypeSyntax?, block: Syntax, getter: Bool) {
         let contents = Contents(block)
+        // The content of a view modifier is a view of the caller, which may have state.
+        if name.text == "body", let parameter = node.as(FunctionDeclSyntax.self)?.signature.parameterClause.parameters.first {
+            file.stateful.insert((parameter.secondName ?? parameter.firstName).text)
+        }
         var problem = types.last?.problem ?? contents.problem
         if let odd = Self.unknown(attributes, allowed: ["MainActor", "ViewBuilder", "discardableResult", "available"]) {
             problem = problem ?? "has \(odd)"
@@ -426,7 +435,7 @@ func launchNames(_ files: [String: File]) -> Set<String> {
 
 /// Names that draw a view with state of its own, directly or through other views.
 func statefulNames(_ files: [String: File]) -> Set<String> {
-    var found = files.values.reduce(into: Set(["onReceive", "onAppear", "onDisappear", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
+    var found = files.values.reduce(into: Set([".onReceive", ".onAppear", ".onDisappear", ".onChange", ".onPreferenceChange", ".task", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
     let units = files.values.flatMap(\.units)
     var grew = true
     while grew {
@@ -500,7 +509,7 @@ func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws 
             if let problem = unit.problem ?? was.problem { throw reject(problem) }
             if unit.opaque && (unit.returns || was.returns) { throw reject("returns some View with an explicit return") }
             if let type = unit.type, launchTypes.contains(type) { throw reject("runs only when the app starts") }
-            if unit.launches != was.launches { throw reject("changes an onReceive or onAppear action, which may have run already") }
+            if unit.launches != was.launches { throw reject("changes an action such as onAppear, which may have run already") }
             if launched.contains(unit.name), !(unit.opaque && unit.name == "body") {
                 throw reject("may have been used to create the app's first state")
             }

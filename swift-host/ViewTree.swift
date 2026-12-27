@@ -183,6 +183,11 @@ struct Reports {
         }
     }
 
+    #if VPHONE_HOT
+    /// Whether this view or one inside it has state that goes away with it.
+    fileprivate var hasState: Bool { children.contains { $0.hasState } }
+    #endif
+
     fileprivate var isMarked: Bool { bodyChanged || resultChanged || insideChanged }
 
     /// Runs the body if it is out of date, and then `place` for its result. Earlier reads count until the new ones
@@ -207,6 +212,11 @@ struct Reports {
         for child in before { child.isPlaced = false }
         (keptBefore, kept) = (kept, [:])
         nodes = place(result)
+        #if VPHONE_HOT
+        if tree.isRedrawing, before.contains(where: { !$0.isPlaced && $0.hasState }) {
+            Host.unsupported = "A child view would lose its state."
+        }
+        #endif
         isRepeated = true
         (before, places, keptBefore) = ([], nil, [:])
         last?.stop()
@@ -279,6 +289,12 @@ private final class ViewRecord<V: View>: Record {
         for case let reader as EnvironmentReader in cells where reader.take(environment, in: tree) { bodyChanged = true }
     }
 
+    #if VPHONE_HOT
+    override var hasState: Bool {
+        cells.contains { !($0 is EnvironmentReader || $0 is Watch || $0 is Outside) } || super.hasState
+    }
+    #endif
+
     override func runBody(in tree: ViewTree) {
         // The same view may stand in two places, and its body has to read the values of this one.
         if readsEnvironment, isRepeated { attach(in: tree) }
@@ -343,7 +359,13 @@ private final class ViewRecord<V: View>: Record {
             guard root.isMarked else { return root.nodes }
         }
         var cause = ""
+        #if VPHONE_HOT
+        var turn = -1
+        #endif
         for _ in 0..<100 {
+            #if VPHONE_HOT
+            turn += 1
+            #endif
             build()
             cause = "A view changes a value each time it is built"
             var again = false
@@ -357,6 +379,12 @@ private final class ViewRecord<V: View>: Record {
                 again = true
                 cause = "onAppear, onDisappear, onChange or onPreferenceChange changes the views each time it runs"
             }
+            #if VPHONE_HOT
+            if isRedrawing, turn == 0, again {
+                Host.unsupported = "The new code would run an action again, such as that of onAppear, onChange or onReceive."
+                return root.nodes
+            }
+            #endif
             if tasks.rest(), !again {
                 again = true
                 cause = "A task changes the views each time they are built"
@@ -441,7 +469,12 @@ private final class ViewRecord<V: View>: Record {
     private func place(_ record: Record) {
         if record === root { reports = Reports() }
         record.take(environment, in: self)
+        #if VPHONE_HOT
+        // A patch never changes the app's own body. Running it again could make a new model for the first view.
+        if isRedrawing, record === root { record.resultChanged = true } else if rebuildsAll { record.bodyChanged = true }
+        #else
         if rebuildsAll { record.bodyChanged = true }
+        #endif
         guard record.isMarked else {
             reports.append(record.reports)
             choices += record.choices

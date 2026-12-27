@@ -186,6 +186,105 @@ struct Holder: View {
     var body: some View { Button("Model \\(model.taps)") { model.taps += 1 } }
 }
 '''
+SHARED = '''import SwiftUI
+
+@main struct Shared: App {
+    @StateObject private var cart = Cart()
+    var body: some Scene { WindowGroup { Screen().environmentObject(cart) } }
+}
+
+final class Cart: ObservableObject { @Published var items = 1 }
+@Observable final class Settings { var volume = 5 }
+
+private struct LevelKey: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues {
+    var level: Int { get { self[LevelKey.self] } set { self[LevelKey.self] = newValue } }
+}
+struct Total: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+}
+
+struct Screen: View {
+    @State private var settings = Settings()
+    @State private var count = 0
+    @State private var tasks = 0
+    @State private var changes = 0
+    @State private var total = 0
+    private var shownLevel: Int { count + 3 }
+
+    var body: some View {
+        Text("Runs \\(tasks) \\(changes) \\(total)")
+        Button("Add") { count += 1 }
+        Text("Watched").task { tasks += 1 }
+        Text("Keyed").task(id: count) { tasks += 10 }
+        Text("Changing").onChange(of: count) { changes += 1 }
+        VStack {
+            ReadsCart()
+            ReadsSettings()
+            ReadsLevel()
+            ReadsStorage()
+        }
+        .environment(\\.level, shownLevel)
+        .environment(settings)
+        .onPreferenceChange(Total.self) { total = $0 }
+        Counter().modifier(Framed())
+    }
+}
+
+struct ReadsCart: View {
+    @EnvironmentObject private var cart: Cart
+    var body: some View { Button("Cart \\(cart.items)") { cart.items += 1 } }
+}
+struct ReadsSettings: View {
+    @Environment(Settings.self) private var settings
+    var body: some View { Button("Volume \\(settings.volume)") { settings.volume += 1 } }
+}
+struct ReadsLevel: View {
+    @Environment(\\.level) private var level
+    var body: some View { Text("Level \\(level)").preference(key: Total.self, value: 7) }
+}
+struct ReadsStorage: View {
+    @AppStorage("saved") private var saved = 2
+    var body: some View { Button("Saved \\(saved)") { saved += 1 } }
+}
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+struct Framed: ViewModifier {
+    @State private var marks = 0
+    func body(content: Content) -> some View {
+        Text("Frame")
+        content
+        Button("Mark \\(marks)") { marks += 1 }
+    }
+}
+'''
+SHARED_STEPS = [["tap", name] for name in ["Add", "Cart 1", "Volume 5", "Saved 2", "Counter 0", "Mark 0"]]
+# Each edit must show in the running app, with all values kept and no action run again.
+SHARED_PATCHED = {
+    "environment object": ('"Cart \\(', '"Basket \\('),
+    "observable from the environment": ('"Volume \\(', '"Loudness \\('),
+    "environment value": ('"Level \\(', '"Depth \\('),
+    "app storage": ('"Saved \\(', '"Stored \\('),
+    "value passed down": ("count + 3", "count + 30"),
+    "text beside actions": ('"Runs \\(', '"Ran \\('),
+    "action for the next change": ("changes += 1", "changes += 100"),
+    "view modifier": ('Text("Frame")', 'Text("Edge").bold()'),
+}
+SHARED_REBUILT = {
+    "task": ("tasks += 1 }", "tasks += 2 }", "changes an action such as onAppear"),
+    "task ID": ("task(id: count)", "task(id: count + 1)", "changes an action such as onAppear"),
+    "watched value": ("onChange(of: count)", "onChange(of: count + 1)", "would run an action again"),
+    "preference": ("value: 7", "value: 8", "would run an action again"),
+    "preference action": ("total = $0", "total = $0 + 1", "changes an action such as onAppear"),
+    "content of a view modifier": ("        content\n", "        if marks < 9 { content }\n", "moves a child view that may have its own state"),
+    "view modifier removed": (".modifier(Framed())", "", "moves a child view that may have its own state"),
+    "new identity": ("Counter().modifier", "Counter().id(count).modifier", "moves a child view that may have its own state"),
+    "new environment around state": ("Counter().modifier", "Counter().environment(\\.level, 1).modifier", "moves a child view that may have its own state"),
+    "new model passed down": (".environment(settings)", ".environment(Settings())", "got a new model object"),
+}
 # Each edit changes which child views exist without touching the condition. A patch would reset what the user tapped.
 DECIDERS = {
     "condition": ("Bool { count < limit }", "Bool { count > limit }", "Screen.isShort"),
@@ -198,7 +297,7 @@ DECIDERS = {
     "value given to a function": ("Int { count + 3 }", "Int { count + 30 }", "Screen.amount"),
 }
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
-        ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).disabled(false).fixedSize()"
+        ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
         ".layoutPriority(1).accessibilityElement().border(Color.red, width: 2).opacity(0.9).shadow(radius: 2).offset(x: 1)"
         ".scaleEffect(0.9).rotationEffect(.degrees(3)).clipShape(Circle()).clipped().zIndex(1).blur(radius: 1).position(x: 9)")
@@ -240,7 +339,7 @@ REBUILT = {
     "overload": ('"Total \\(value)"', '"Sum \\(value)"', "has overloads"),
     "first state": ("base() + 1", "base() + 5", "opening() may have been used to create the app's first state"),
     "first state, indirectly": ("Int { 2 }", "Int { 7 }", "base() may have been used"),
-    "action that ran": ("shown += arrival()", "shown += 2", "changes an onReceive or onAppear action"),
+    "action that ran": ("shown += arrival()", "shown += 2", "changes an action such as onAppear"),
     "condition of a child with an action": ("if count >= 0", "if count > 0", "moves a child view that may have its own state"),
     "child gets onDisappear": ("            Text(name)\n", "            Text(name).onDisappear { count += 1 }\n",
                                "moves a child view that may have its own state"),
@@ -254,6 +353,7 @@ REBUILT = {
     "child with state gets a background view": (ROW, ROW + ".background(Circle())", "moves a child view that may have its own state"),
     "child with state gets a style behind it": (ROW, ROW + ".background(.tint)", "moves a child view that may have its own state"),
     "child with state gets a styled border": (ROW, ROW + ".border(.tint)", "moves a child view that may have its own state"),
+    "child with state is disabled": (ROW, ROW + ".disabled(false)", "moves a child view that may have its own state"),
     "child with state gets an overlay": (ROW, ROW + ".overlay { Circle() }", "moves a child view that may have its own state"),
     "child with state ignores a safe area": (ROW, ROW + ".ignoresSafeArea(.container)", "moves a child view that may have its own state"),
     "child with state gets a toolbar": (ROW, ROW + ".toolbar { Button(\"More\") {} }", "moves a child view that may have its own state"),
@@ -420,6 +520,43 @@ class HotTests(unittest.TestCase):
         self.assertEqual(reply["reload"], "restarted", reply)
         self.assertIn("Holder got a new model object", reply["reason"])
         self.finish(process)
+
+    def test_patches_reach_shared_values_and_run_no_action_again(self):
+        app = self.work / "Shared.swift"
+        app.write_text(text := SHARED)
+        process, first = self.start([app], "--hot")
+        self.assertIn("Runs 11 0 7", [item["title"] for item in first["items"]])
+        for step in SHARED_STEPS:
+            before = self.send(process, *step)
+        self.assertIn("Runs 21 1 7", [item["title"] for item in before["items"]])
+        for name, (old, new) in SHARED_PATCHED.items():
+            with self.subTest(name):
+                self.assertEqual(text.count(old), 1)
+                app.write_text(text := text.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "patched", reply)
+        titles = [item["title"] for item in reply["items"]]
+        self.assertEqual([title for title in titles if title.startswith(("Ran", "Basket", "Loud", "Depth", "Stored", "Counter", "Mark", "Edge"))],
+                         ["Ran 21 1 7", "Basket 2", "Loudness 6", "Depth 31", "Stored 3", "Edge", "Counter 1", "Mark 1"])
+        reply = self.send(process, "tap", "Add")
+        self.assertIn("Ran 31 101 7", [item["title"] for item in reply["items"]])
+        self.finish(process)
+
+    def test_edits_of_shared_values_that_a_patch_would_get_wrong_rebuild(self):
+        app = self.work / "Shared.swift"
+        for name, (old, new, reason) in SHARED_REBUILT.items():
+            with self.subTest(name):
+                self.assertEqual(SHARED.count(old), 1)
+                app.write_text(SHARED)
+                process, _ = self.start([app], "--hot")
+                for step in SHARED_STEPS:
+                    self.send(process, *step)
+                app.write_text(SHARED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
+                self.assertIn(reason, reply["reason"])
+                self.assertEqual(reply["items"], self.fresh_screen(app))
+                self.finish(process)
 
     def test_unsafe_edits_rebuild_with_a_reason(self):
         for name, (old, new, reason) in REBUILT.items():
