@@ -28,11 +28,11 @@ CODE = {
 SYSTEM_COLORS = {
     **{f"system{name}Color": name.lower() for name in ("Blue", "Red", "Orange", "Green", "Purple", "Yellow", "Indigo", "Mint")},
     "labelColor": "primary", "secondaryLabelColor": "secondary", "darkTextColor": "black", "lightTextColor": "#ffffff99",
-    "systemBackgroundColor": "white", "opaqueSeparatorColor": "#c6c6c8", "systemGrayColor": "#8e8e93",
+    "systemBackgroundColor": "white", "opaqueSeparatorColor": "#e7e7e8", "systemGrayColor": "#8e8e93",
     "systemPinkColor": "#ff2d55", "systemTealColor": "#30b0c7", "systemCyanColor": "#32ade6", "systemBrownColor": "#a2845e",
 }
 DARK_SYSTEM_COLORS = {
-    "labelColor": "white", "systemBackgroundColor": "black", "opaqueSeparatorColor": "#38383a",
+    "labelColor": "white", "systemBackgroundColor": "black", "opaqueSeparatorColor": "#2a2a2c",
 }
 SWIFTUI_COLORS = {
     "red", "orange", "yellow", "green", "mint", "teal", "cyan", "blue", "indigo", "purple", "pink", "brown", "white",

@@ -36,7 +36,7 @@ public struct ForegroundStyle: ShapeStyle {
 }
 public struct SeparatorShapeStyle: ShapeStyle {
     public init() {}
-    public var _paint: _Paint { .color(Color(.separator)) }
+    public var _paint: _Paint { .color(Color(hex: "#3c3c434a")) }
 }
 
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
