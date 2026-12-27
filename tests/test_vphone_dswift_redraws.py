@@ -50,6 +50,44 @@ struct Bodies: View {
 }
 """
 
+# From StateReads in swiftui-reference.
+OWNERS = """import SwiftUI
+
+@MainActor var taps = 0
+struct Named: Equatable {
+    var id = 1
+    var name = "first"
+    static func == (a: Named, b: Named) -> Bool { a.id == b.id }
+}
+struct Custom: View {
+    let value: Binding<Int>
+    var body: some View { let _ = print("Custom"); Text("Custom \\(value.wrappedValue)") }
+}
+struct Once: View {
+    @State private var reads = true
+    @State private var value = 0
+    @State private var named = Named()
+    var body: some View {
+        let _ = print("Once")
+        Text(reads ? "Value \\(value)" : "None")
+        Text(named.name)
+        Button("Value") { value += 1 }
+        Button("Stop") { reads = false }
+        Button("Rename") { named.name = "second" }
+    }
+}
+struct Owner: View {
+    @State private var number = 0
+    var body: some View {
+        let _ = print("Owner")
+        Custom(value: Binding(get: { number }, set: { number = $0 }))
+        Once()
+        Text("Taps \\(taps)")
+        Button("Number") { taps += 1; number += 1 }
+    }
+}
+"""
+
 THREADS = """import Combine
 import Foundation
 import Observation
@@ -102,12 +140,26 @@ class Redraws(unittest.TestCase):
             "unread": ([["tap", "Change b"], ["expect", "a 0"]], []),
             "read": ([["tap", "Change a"], ["expect", "a 1"]], ["Reads"]),
             "binding": ([["tap", "Switch"], ["value", "Switch", "on"]], []),
-            # The leaf got equal text, so it keeps showing the old total.
-            "parent": ([["tap", "Redraw"], ["expect", "Total 1, 1"],
-                        ["expect", "a name that is longer than fifteen bytes 0 0"]], ["Bodies"]),
-            "input": ([["tap", "Redraw"], ["tap", "Redraw"], ["expect", "Total 2, 2"]], ["Bodies", "Bodies", "Tagged"]),
+            # Apple compares the first pair of values of each type by their bytes only, so both run once more.
+            "parent": ([["tap", "Redraw"], ["expect", "Total 1, 1"]], ["Bodies", "Leaf", "Tagged"]),
+            # From then on the leaf gets equal text, so it keeps showing the old total.
+            "input": ([["tap", "Redraw"], ["tap", "Redraw"], ["expect", "Total 2, 2"],
+                       ["expect", "a name that is longer than fifteen bytes 0 1"]],
+                      ["Bodies", "Leaf", "Tagged", "Bodies", "Tagged"]),
         }
         logs = self.run_app(BODIES, "Bodies", {name: check for name, (check, _) in steps.items()})
+        for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
+            self.assertEqual(log, first + bodies, name)
+
+    def test_state_runs_the_view_that_declares_it_as_apple_recorded(self):
+        first = ["Owner", "Custom", "Once"]
+        steps = {
+            "read through a closure": ([["tap", "Number"], ["expect", "Custom 1"], ["expect", "Taps 1"]],
+                                       ["Owner", "Custom", "Once"]),
+            "no longer read": ([["tap", "Stop"], ["tap", "Value"], ["tap", "Value"], ["expect", "None"]], ["Once"] * 3),
+            "first equal value": ([["tap", "Rename"], ["expect", "second"]], ["Once"]),
+        }
+        logs = self.run_app(OWNERS, "Owner", {name: check for name, (check, _) in steps.items()})
         for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
             self.assertEqual(log, first + bodies, name)
 

@@ -429,10 +429,13 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 
 | The body | Runs again when |
 | --- | --- |
-| reads `@State`, `@FocusState` or a `@Binding` | the value changes. Passing on `$value` is not a read, and setting an equal value changes nothing |
+| declares `@State` that it has read at least once, also through a closure it passed on | the value changes. Passing on `$value` is not a read, and setting an equal value changes nothing |
+| reads `@FocusState` or a `@Binding` | the value changes |
 | reads a property of an `@Observable` model | that property changes |
 | belongs to a view with `@StateObject` or `@ObservedObject` | the object sends `objectWillChange`, whichever property changed |
-| belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one |
+| belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one. Another first value for its `@State` also counts, although the state keeps its value |
+
+The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
 
 **Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
 
