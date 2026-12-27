@@ -15,7 +15,7 @@ import time
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
-from render import render
+from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3}
@@ -378,14 +378,6 @@ def scenario(app, output, index, name, steps, timeout):
 def screen(tree):
     import unicodedata
     from collections import Counter
-
-    def leaves(nodes, disabled=False):
-        for node in nodes:
-            blocked = disabled or node.get("disabled", False)
-            if "children" in node:
-                yield from leaves(node["children"], blocked)
-            elif "title" in node:
-                yield node, blocked
 
     items = []
     controls = []

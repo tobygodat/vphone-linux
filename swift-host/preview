@@ -21,7 +21,7 @@ from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from render import render
+from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -51,19 +51,14 @@ def validate(steps):
             arg.encode("utf-8")
 
 
-def leaves(tree, disabled=False):
-    for node in tree:
-        blocked = disabled or node.get("disabled", False)
-        if "children" in node:
-            yield from leaves(node["children"], blocked)
-        elif "title" in node:
-            yield {
-                "kind": node["kind"],
-                "title": node["title"],
-                "target": node.get("identifier", node["title"]),
-                "value": node.get("value"),
-                "disabled": blocked,
-            }
+def item(node, disabled):
+    return {
+        "kind": node["kind"],
+        "title": node["title"],
+        "target": node.get("identifier", node["title"]),
+        "value": node.get("value"),
+        "disabled": disabled,
+    }
 
 
 def frame(app, steps, timeout):
@@ -98,7 +93,7 @@ def frame(app, steps, timeout):
 
 def screen(trace):
     tree = trace["frames"][-1]["tree"]
-    result = {"items": list(leaves(tree)), "svg": render(tree), "phone": render(tree, phone=True)}
+    result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree), "phone": render(tree, phone=True)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1

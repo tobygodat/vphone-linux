@@ -35,6 +35,12 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
         return Group(nodes)
     }
 
+    /// Combines two groups, each at its own place in the tree.
+    static func pair(_ first: Group, _ second: Group, _ combine: @escaping ([Node], [Node]) -> [Node]) -> Group {
+        if case .ready(let a) = first.content, case .ready(let b) = second.content { return Group(combine(a, b)) }
+        return Group { tree in combine(tree.render(first, at: .position(0)), tree.render(second, at: .position(1))) }
+    }
+
     public static func buildOptional(_ view: Group?) -> Group { view ?? Group([]) }
     public static func buildEither(first: Group) -> Group { first.branch(true) }
     public static func buildEither(second: Group) -> Group { second.branch(false) }
@@ -43,14 +49,14 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
 protocol Primitive: View where Body == Group {}
 
 public struct Group: View, Primitive {
-    fileprivate enum Content {
+    enum Content {
         case ready([Node])
         case deferred((ViewTree) -> [Node])
     }
 
-    fileprivate let content: Content
+    let content: Content
     init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
-    fileprivate init(_ children: [Node]) { content = .ready(children) }
+    init(_ children: [Node]) { content = .ready(children) }
     public init(@ViewBuilder content: () -> Group) { self = content() }
 
     fileprivate func branch(_ first: Bool) -> Group {
@@ -58,7 +64,7 @@ public struct Group: View, Primitive {
         return Group { $0.render(self, at: .branch(first)) }
     }
 
-    fileprivate func map(_ transform: @escaping ([Node]) -> [Node]) -> Group {
+    func map(_ transform: @escaping ([Node]) -> [Node]) -> Group {
         switch content {
         case .ready(let children): Group(transform(children))
         case .deferred(let render): Group { transform(render($0)) }
@@ -318,24 +324,19 @@ public struct RoundedColor: Sendable {
     }
 }
 
-public struct RoundedRectangle: Sendable {
-    fileprivate let radius: Double
-    public init(cornerRadius: Double) { radius = cornerRadius }
-}
-
 public enum UnitPoint: String, Sendable, Encodable {
     case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing
 }
 
 public struct Gradient: Sendable {
-    fileprivate let colors: [Color]
+    let colors: [Color]
     public init(colors: [Color]) { self.colors = colors }
 }
 
 public struct LinearGradient: Sendable, Encodable {
-    fileprivate let colors: [Color]
-    fileprivate let startPoint: UnitPoint
-    fileprivate let endPoint: UnitPoint
+    let colors: [Color]
+    let startPoint: UnitPoint
+    let endPoint: UnitPoint
 
     public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {
         colors = gradient.colors
@@ -343,10 +344,10 @@ public struct LinearGradient: Sendable, Encodable {
         self.endPoint = endPoint
     }
 
-    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Self {
-        if edges != .all { Host.unsupported = "LinearGradient supports only edgesIgnoringSafeArea(.all)." }
-        return self
+    public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) {
+        self.init(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint)
     }
+
 }
 
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
@@ -384,6 +385,8 @@ struct Node {
     var isSymbol = false
     var symbol: SymbolBox?
     var isList = false
+    var isSection = false
+    var isToolbar = false
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
@@ -410,6 +413,17 @@ struct Node {
     var enter: ((String) -> Void)?
     var number: (() -> Double)?
     var focus: FieldFocus?
+    var shape: Outline?
+    var layerAlignment: Alignment?
+    var rowAlignment: VerticalAlignment?
+    /// The app gave this stack a spacing. Otherwise `gap` is the host's default and Apple's depends on the children.
+    var isSpaced = false
+    /// The natural size of a resizable image that has no frame of its own.
+    var stretch: (width: Double, height: Double)?
+    /// Steps up to this index style a control's label. Later ones apply to the control.
+    var labelSteps: Int?
+    var steps: [LayoutStep] = []
+    var ordered = false
 }
 
 extension View {
@@ -419,7 +433,7 @@ extension View {
         return Group { $0.child(self) }
     }
 
-    private func modify(_ change: @escaping (inout Node) -> Void) -> Group {
+    func modify(_ change: @escaping (inout Node) -> Void) -> Group {
         group.map { nodes in
             var result = nodes
             for i in result.indices { change(&result[i]) }
@@ -446,29 +460,49 @@ extension View {
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color { foregroundStyle(color) } else { self }
     }
-    public func background(_ color: Color) -> some View { modify { $0.background = color } }
+    public func background(_ color: Color) -> some View {
+        modify {
+            $0.steps.append(.fill(color, radius: 0, shadow: 0))
+            $0.background = color
+        }
+    }
     public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
         background(color.cornerRadius(shape.radius))
     }
     public func border(_ color: Color, width: Double = 1) -> some View {
-        modify { $0.border = (color, width) }
+        modify {
+            $0.steps.append(.border(color, width))
+            $0.border = (color, width)
+        }
     }
     public func background(_ fill: RoundedColor) -> some View {
         modify {
+            $0.steps.append(.fill(fill.color, radius: fill.radius, shadow: fill.shadowRadius))
             $0.background = fill.color
             $0.radius = fill.radius
             $0.shadowRadius = fill.shadowRadius
         }
     }
-    public func padding(_ length: Double = 16) -> some View { modify { $0.padding = length } }
+    public func padding(_ length: Double = 16) -> some View {
+        modify {
+            $0.steps.append(.padding([length, length, length, length]))
+            $0.padding = length
+        }
+    }
     public func padding(_ edges: Edge.Set, _ length: Double = 16) -> some View {
         modify { node in
+            node.steps.append(.padding([Edge.top, .leading, .bottom, .trailing].map { edges.contains($0) ? length : 0 }))
             var padding = node.edgePadding ?? [:]
             for edge in edges { padding[edge.rawValue] = length }
             node.edgePadding = padding
         }
     }
-    public func cornerRadius(_ radius: Double) -> some View { modify { $0.radius = radius } }
+    public func cornerRadius(_ radius: Double) -> some View {
+        modify {
+            $0.steps.append(.corners(radius))
+            $0.radius = radius
+        }
+    }
     public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
@@ -481,30 +515,6 @@ extension View {
     }
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
-    }
-    public func frame(width: Double? = nil, height: Double? = nil) -> some View {
-        modify {
-            guard width != nil || height != nil,
-                  [width, height].compactMap({ $0 }).allSatisfy({ $0 > 0 && $0 <= 100_000 }),
-                  ["row", "column", "text", "button", "field"].contains($0.kind) else {
-                Host.unsupported = "Use a positive frame up to 100000 on a stack, text, button or field."
-                return
-            }
-            $0.frameWidth = width ?? $0.frameWidth
-            $0.frameHeight = height ?? $0.frameHeight
-        }
-    }
-    public func frame(maxWidth: Double, maxHeight: Double? = nil) -> some View {
-        modify {
-            $0.maxWidth = maxWidth
-            if let maxHeight {
-                guard maxHeight.isFinite && maxHeight >= 0 else {
-                    Host.unsupported = "Use a finite, nonnegative maxHeight."
-                    return
-                }
-                $0.maxHeight = maxHeight
-            }
-        }
     }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
@@ -585,11 +595,18 @@ public struct ResizableImage: View, Primitive {
     }
 
     public var body: Group {
+        let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
         guard let box = image.picture else {
-            Host.unsupported = "Give a resizable symbol a width and height with frame."
-            return Group([])
+            return Group([Node(kind: "text", title: image.name, isSymbol: true, stretch: (20.67, 20), steps: steps, ordered: true)])
         }
-        return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body
+        return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
+            nodes.map { node in
+                var node = node
+                node.stretch = (box.width, box.height)
+                node.steps = steps
+                return node
+            }
+        }
     }
 }
 
@@ -611,14 +628,6 @@ public struct SizedImage: View, Primitive {
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
                            frameWidth: box.width, frameHeight: box.height)])
     }
-}
-
-extension View {
-    public func aspectRatio(contentMode: ContentMode) -> some View {
-        modify { if $0.symbol?.file != nil { $0.symbol?.fit = contentMode == .fill ? .fill : nil } }
-    }
-    public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
-    public func scaledToFill() -> some View { aspectRatio(contentMode: .fill) }
 }
 
 public struct Label: View, Primitive {
@@ -690,6 +699,7 @@ private extension Group {
                 label.background = nil
             }
             if let value { label.value = value }
+            label.labelSteps = label.steps.count
             label.tap = tap
             return [label]
         }
@@ -731,47 +741,21 @@ public struct TextField: View, Primitive {
 
 public struct VStack: View, Primitive {
     public let body: Group
-    public init(alignment: HorizontalAlignment = .center, spacing: Double = 8, @ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "column", children: $0, gap: spacing, alignment: alignment)] }
+    public init(alignment: HorizontalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
+        body = content().map {
+            [Node(kind: "column", children: $0, gap: spacing ?? 8, alignment: alignment, isSpaced: spacing != nil)]
+        }
     }
 }
 
 public struct HStack: View, Primitive {
     public let body: Group
-    public init(spacing: Double = 8, @ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "row", children: $0, gap: spacing)] }
-    }
-}
-
-public struct ZStack: View, Primitive {
-    @MainActor @resultBuilder public enum Layers {
-        public static func buildBlock(_ background: Color, _ foreground: some View) -> Group {
-            overlay(Node(kind: "overlay", background: background), foreground)
-        }
-
-        public static func buildBlock(_ gradient: LinearGradient, _ foreground: some View) -> Group {
-            guard (2...16).contains(gradient.colors.count), gradient.startPoint != gradient.endPoint else {
-                Host.unsupported = "Use 2 to 16 colors and distinct endpoints for a linear gradient."
-                return Group([])
-            }
-            return overlay(Node(kind: "overlay", gradient: gradient), foreground)
-        }
-
-        private static func overlay(_ layer: Node, _ foreground: some View) -> Group {
-            foreground.group.map { nodes in
-                guard nodes.count == 1 else {
-                    Host.unsupported = "ZStack needs a Color or LinearGradient behind a single foreground view."
-                    return []
-                }
-                var result = layer
-                result.children = nodes
-                return [result]
-            }
+    public init(alignment: VerticalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
+        body = content().map {
+            [Node(kind: "row", children: $0, gap: spacing ?? 8, rowAlignment: alignment, isSpaced: spacing != nil,
+                  ordered: alignment != .center)]
         }
     }
-
-    public let body: Group
-    public init(@Layers content: () -> Group) { body = content() }
 }
 
 public struct Spacer: View, Primitive {
@@ -1038,7 +1022,7 @@ extension View {
         VStack(alignment: .leading) {
             HStack(content: content)
             self
-        }
+        }.modify { $0.isToolbar = true }
     }
 }
 
@@ -1063,7 +1047,7 @@ public struct Section: View, Primitive {
                 if index > 0 { children.append(Node(kind: "divider")) }
                 children.append(row)
             }
-            return [Node(kind: "column", children: children, gap: 10, alignment: .leading)]
+            return [Node(kind: "column", children: children, gap: 10, alignment: .leading, isSection: true)]
         }
     }
 }

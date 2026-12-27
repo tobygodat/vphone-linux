@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -164,13 +165,22 @@ class Measured(unittest.TestCase):
             again.write_text(result.stdout)
             return json.loads(result.stdout), again.read_text()
 
+    def test_only_a_changed_drawing_counts_as_an_effect(self):
+        text, fill = {"kind": "text", "title": "a"}, {"kind": "fill", "foreground": "red"}
+        with patch.object(sys, "path", [str(COVERAGE), *sys.path]):
+            same = runpy.run_path(str(COVERAGE / "run"), run_name="coverage")["same_drawing"]
+            for ordered in (False, True):
+                self.assertTrue(same([text], [{**text, "identifier": "b"}], ordered))
+                self.assertFalse(same([text], [{**text, "title": "b"}], ordered))
+            self.assertFalse(same([text, fill], [text], True))
+
     def test_status_ranking_and_a_new_api(self):
         before, saved = self.measure(ROOT / "swift-host")
         status = {form: verdict[0] for form, verdict in before["status"].items()}
         self.assertEqual({form for form, verdict in status.items() if verdict == "works"},
-                         {".bold()", ".fontWeight(_:)", "Button(_:) {}", "Text(_:)", "Foundation names through SwiftUI"})
+                         {".bold()", ".fontWeight(_:)", "Button(_:) {}", "Text(_:)", "Foundation names through SwiftUI", "ZStack {}",
+                          ".resizable()"})
         self.assertEqual(status[".frame(maxWidth: .infinity)"], "partial")
-        self.assertEqual(before["status"]["ZStack {}"][0], "missing")
         self.assertEqual(before["status"][".rotationEffect(_:)"], ["missing", "not declared"])
         self.assertEqual(before["groups"]["held out"]["works"]["projects covered"], 1)
         self.assertIn(".rotationEffect", [row["api"] for row in before["ranking"]])
