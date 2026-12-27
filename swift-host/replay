@@ -36,6 +36,8 @@ NODE_KEYS = {
     "foreground",
     "background",
     "labelBackground",
+    "border",
+    "borderWidth",
     "style",
     "tint",
     "navigationTitle",
@@ -45,6 +47,7 @@ NODE_KEYS = {
     "textFieldStyle",
     "autocapitalization",
     "maxWidth",
+    "maxHeight",
     "edgePadding",
 } | DRAWING_HINTS
 
@@ -172,7 +175,7 @@ def evidence(root, result):
 
 def valid_hints(node):
     def dimension(value):
-        return type(value) in (int, float) and 0 < value <= 100000
+        return valid_dimension(value) and value > 0
 
     kind = node["kind"]
     for key in ("frameWidth", "frameHeight"):
@@ -217,6 +220,21 @@ def nodes(tree):
         yield node
 
 
+def valid_dimension(value):
+    return type(value) in (int, float) and 0 <= value <= 100000
+
+
+def invalid_border_and_height(node):
+    if "maxHeight" in node and not valid_dimension(node["maxHeight"]):
+        yield "maxHeight"
+    if "border" in node or "borderWidth" in node:
+        color = node.get("border")
+        width = node.get("borderWidth")
+        if not isinstance(color, str) or color not in PHONE_COLORS or not valid_dimension(width):
+            yield "border"
+            yield "borderWidth"
+
+
 def supports_phone(scene):
     if len(scene) > 4096:
         return False
@@ -232,7 +250,9 @@ def supports_phone(scene):
         if "navigationList" in node and (kind != "column" or node["navigationList"] is not True):
             return False
         width = node.get("maxWidth", "infinity")
-        if width != "infinity" and (type(width) not in (float, int) or not 0 <= width <= 100000):
+        if width != "infinity" and not valid_dimension(width):
+            return False
+        if any(invalid_border_and_height(node)):
             return False
         if any(type(node.get(key, False)) is not bool for key in ("bold", "disabled")):
             return False
@@ -328,6 +348,8 @@ class Replay:
                         if not valid_hints(node):
                             for key in DRAWING_HINTS:
                                 node.pop(key, None)
+                        for key in invalid_border_and_height(node):
+                            node.pop(key, None)
                 frames.append({"step": frame["step"], "image": self.image(tree), "wait": waited})
             except TRACE_ERRORS:
                 phone = False

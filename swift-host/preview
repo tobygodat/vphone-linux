@@ -9,11 +9,14 @@ import runpy
 import secrets
 import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
-from contextlib import ExitStack
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -28,6 +31,7 @@ ASSETS = {
 }
 MAX_BYTES = 32 * 1024
 MAX_STEPS = 128
+LIVE_IDLE = 120
 
 
 def validate(steps):
@@ -86,6 +90,10 @@ def frame(app, steps, timeout):
         raise ValueError("Incomplete Swift trace.")
     if "failure" in trace and trace["completed"] >= len(steps):
         raise ValueError(trace["failure"])
+    return screen(trace)
+
+
+def screen(trace):
     tree = trace["frames"][-1]["tree"]
     result = {"items": list(leaves(tree)), "svg": render(tree), "phone": render(tree, phone=True)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
@@ -93,6 +101,146 @@ def frame(app, steps, timeout):
         failed = trace["completed"] + 1
         result.update(failed=failed, error=f"Step {failed}: {trace['failure']}")
     return result
+
+
+class Owner:
+    def __init__(self):
+        self.token = secrets.token_hex(16)
+        self.cancelled = threading.Event()
+
+
+class Live:
+    def __init__(self, server):
+        self.server = server
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.ticket = secrets.token_hex(16)
+        self.revision = None
+        self.owner = None
+        self.stopped = False
+        self.cleanup = ExitStack()
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, self.stop)
+
+    def stop(self, signum, frame):
+        self.stopped = True
+        with suppress(OSError):
+            self.server.socket.shutdown(socket.SHUT_RDWR)
+
+    def serve(self):
+        self.server.timeout = 0.5
+        try:
+            while not self.stopped:
+                self.server.handle_request()
+                self.expire()
+        finally:
+            self.stopped = True
+            with self.server.lock:
+                self.close()
+                self.worker.shutdown()
+
+    def start(self):
+        self.ticket = secrets.token_hex(16)
+        self.count = 0
+        self.size = 2
+        self.owner = Owner()
+        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app))
+        os.set_blocking(self.send.fileno(), False)
+
+    def close(self):
+        self.revision = None
+        self.owner = None
+        self.cleanup.close()
+
+    def expire(self):
+        if self.server.lock.acquire(False):
+            try:
+                if self.revision and (time.monotonic() >= self.expires or self.app.poll() is not None):
+                    self.close()
+            finally:
+                self.server.lock.release()
+
+    def exchange(self, client, step):
+        limit = time.monotonic() + self.server.deadline
+        if self.stopped or select.select([client], [], [], 0)[0]:
+            raise ValueError("Live request cancelled.")
+        if step:
+            self.count += 1
+            self.size += len(step) + int(self.count > 1)
+            pending = step + b"\n"
+        else:
+            self.start()
+            pending = b""
+        line = bytearray()
+        while not line.endswith(b"\n"):
+            remaining = limit - time.monotonic()
+            if remaining <= 0:
+                raise ValueError(f"Swift timed out after {self.server.deadline} seconds.")
+            read, write = ([client], [self.send]) if pending else ([client, self.receive], [])
+            ready, writable, _ = select.select(read, write, [], min(0.1, remaining))
+            if self.stopped or self.owner.cancelled.is_set() or client in ready:
+                raise ValueError("Live request cancelled.")
+            if writable:
+                pending = pending[os.write(self.send.fileno(), pending) :]
+            elif self.receive in ready:
+                chunk = os.read(self.receive.fileno(), 65536)
+                if not chunk:
+                    raise ValueError("Swift exited before returning a screen.")
+                line.extend(chunk)
+        trace = json.loads(line)
+        reply, _ = RUN["describe"](trace, self.count, [])
+        if reply["step"] != self.count:
+            raise ValueError("Unexpected live step.")
+        return screen(trace)
+
+    def request(self, handler, steps):
+        action = handler.path
+        if len(steps) != int(action == "/live/step"):
+            return handler.reply(400, {"error": "Expected exactly one step, or none to start or stop."})
+        revisions = handler.headers.get_all("X-Revision", [])
+        if action == "/live/stop":
+            owner = self.owner
+            if not owner or revisions != [owner.token]:
+                return handler.reply(409, {"error": "Not the active session."})
+            owner.cancelled.set()
+            with self.server.lock:
+                if owner is self.owner:
+                    self.close()
+            return handler.reply(200, {})
+        if not self.server.lock.acquire(timeout=0.05):
+            return handler.reply(409, {"error": "Another live request is running."})
+        try:
+            if self.stopped:
+                return handler.reply(409, {"error": "Preview stopped."})
+            if action == "/live/start":
+                if self.revision or revisions != [self.ticket]:
+                    return handler.reply(
+                        409, {"error": "Live preview in use or expired. Close the other tab."}
+                    )
+            elif not self.revision or revisions != [self.revision] or self.owner.cancelled.is_set():
+                return handler.reply(409, {"error": "Live session expired or screen out of date."})
+            elif time.monotonic() >= self.expires:
+                self.close()
+                return handler.reply(409, {"error": "Live session expired."})
+            step = None
+            if steps:
+                step = json.dumps(steps[0], separators=(",", ":"), ensure_ascii=False).encode()
+                if self.count >= MAX_STEPS or self.size + len(step) + int(self.count > 0) > MAX_BYTES:
+                    return handler.reply(413, {"error": "Recording limit: 128 steps or 32 KiB."})
+            try:
+                result = self.worker.submit(self.exchange, handler.connection, step).result()
+                if "failed" in result:
+                    self.close()
+                    return handler.reply(422, result)
+                self.revision = secrets.token_hex(16)
+                self.expires = time.monotonic() + LIVE_IDLE
+                if not step:
+                    result["owner"] = self.owner.token
+                handler.reply(200, dict(result, revision=self.revision))
+            except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError) as error:
+                self.close()
+                handler.reply(422, {"error": str(error)})
+        finally:
+            self.server.lock.release()
 
 
 def stamp(path):
@@ -277,6 +425,10 @@ class Preview(BaseHTTPRequestHandler):
                 return self.reply(403, {"error": "Only same-origin requests are allowed."})
             if self.server.watch:
                 return self.reply(200, dict(self.server.initial, revision=self.server.watch.revision()))
+            if self.server.live:
+                return self.reply(
+                    200, dict(self.server.initial, live=self.server.live.ticket, idle=LIVE_IDLE)
+                )
             return self.reply(200, self.server.initial)
         if self.path == "/changes" and self.server.watch:
             return self.changes(self.server.watch)
@@ -291,7 +443,8 @@ class Preview(BaseHTTPRequestHandler):
             or self.headers.get_all("Content-Type") != ["application/json"]
         ):
             return self.reply(403, {"error": "Only same-origin JSON requests are allowed."})
-        if self.path != "/frame":
+        live = self.server.live
+        if self.path not in (("/live/start", "/live/step", "/live/stop") if live else ("/frame",)):
             return self.reply(404, {"error": "Not found."})
         lengths = self.headers.get_all("Content-Length", [])
         if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
@@ -307,6 +460,8 @@ class Preview(BaseHTTPRequestHandler):
             validate(steps)
         except (ValueError, RecursionError) as error:
             return self.reply(400, {"error": str(error)})
+        if live:
+            return live.request(self, steps)
         watch = self.server.watch
         revision = self.headers.get("X-Revision")
         if not watch and revision is not None:
@@ -333,15 +488,22 @@ def serve(app):
 
         source_options(parser)
         parser.epilog = 'Defaults to Market. Example: ./swift-host/preview "My Store.xcodeproj" --watch'
-        parser.add_argument("--watch", action="store_true", help="Replay trusted, side-effect-free code on save")
+        parser.add_argument(
+            "--watch", action="store_true", help="Replay trusted, side-effect-free code on save"
+        )
         parser.add_argument("--checks", type=Path, help="Start --watch with one exported recording")
     else:
         parser.set_defaults(watch=False)
     parser.add_argument("--port", type=int, default=0, help="Loopback port (default: choose a free port)")
-    parser.add_argument("--timeout", type=int, default=5, help="Seconds per Swift replay")
+    parser.add_argument("--timeout", type=int, default=5, help="Seconds per Swift replay or live response")
+    parser.add_argument("--live", action="store_true", help="Run each action once in one tab until idle")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535 or args.timeout <= 0:
         parser.error("Use a port from 0 to 65535 and a positive timeout.")
+    if args.live and args.watch:
+        parser.error("--live cannot be combined with --watch")
+    if args.live and args.timeout > 86400:
+        parser.error("Use a timeout of 1 to 86400 seconds.")
     if app is None:
         if not args.sources:
             args.sources = [HERE / "examples" / "Market.swift"]
@@ -363,6 +525,7 @@ def serve(app):
         server.host = f"127.0.0.1:{server.server_port}"
         server.deadline = args.timeout
         server.lock = threading.Lock()
+        server.live = None
         server.watch = Watch(args, bundle) if args.watch else None
         if server.watch:
             name, steps = recording(args.checks) if args.checks else (server.name, [])
@@ -375,10 +538,21 @@ def serve(app):
             print("Watch mode reruns your Swift code on every save and refresh.", file=sys.stderr)
         else:
             server.app = app if app is not None else RUN["build"](args, eventual=True)[0]
-            server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
+            if args.live:
+                server.initial = {"name": server.name}
+                server.live = Live(server)
+            else:
+                server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
         server.daemon_threads = False
         print(f"http://{server.host}/", flush=True)
-        print("Each interaction replays all steps in Swift. Press Ctrl+C to stop.", file=sys.stderr)
+        mode = (
+            "Live mode runs one action at a time in one tab."
+            if server.live
+            else "Each interaction replays all steps in Swift."
+        )
+        print(f"{mode} Press Ctrl+C to stop.", file=sys.stderr)
+        if server.live:
+            return server.live.serve()
         try:
             server.serve_forever()
         finally:
