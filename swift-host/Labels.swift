@@ -25,7 +25,7 @@ public struct LabelStyleConfiguration {
     @MainActor fileprivate var row: Group { HStack { icon; title }.body }
 }
 
-@MainActor public protocol LabelStyle {
+@preconcurrency @MainActor public protocol LabelStyle {
     associatedtype Body: View
     typealias Configuration = LabelStyleConfiguration
     @ViewBuilder func makeBody(configuration: Configuration) -> Body
