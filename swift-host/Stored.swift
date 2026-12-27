@@ -1,30 +1,3 @@
-/// A value kept outside the views, such as one in UserDefaults, which other code can change without a word.
-/// So each build first looks at the ones that views have read.
-@MainActor class Outside: Source {
-    private struct Entry { weak var value: Outside? }
-    private static var watched: [Entry] = []
-    private var isWatched = false
-
-    final func watch() {
-        read()
-        guard !isWatched else { return }
-        isWatched = true
-        _ = look()
-        Self.watched.append(Entry(value: self))
-    }
-
-    /// Notes the current value. Returns whether it is another one than last time.
-    func look() -> Bool { false }
-
-    static func lookAll() {
-        guard !watched.isEmpty else { return }
-        watched.removeAll { $0.value == nil }
-        for entry in watched {
-            if let value = entry.value, value.look() { value.changed() }
-        }
-    }
-}
-
 /// The part that @SceneStorage and @AppStorage share.
 @_spi(Storage) @MainActor public final class Stored<Value>: StateProperty, Comparing {
     private final class Cell: Outside {
