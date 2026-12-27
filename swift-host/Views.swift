@@ -166,6 +166,11 @@ struct Node {
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
+    var role: ButtonRole?
+    /// A dialog points at this view.
+    var isAnchor = false
+    var sheetOptions: SheetOptions?
+    var presentation: Presentation?
     var isHidden = false
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
@@ -285,7 +290,7 @@ extension View {
 }
 
 public struct Text: View, Primitive {
-    fileprivate let title: String
+    let title: String
     @_disfavoredOverload public init(_ title: String) { self.title = title }
     public init(verbatim title: String) { self.title = title }
     public var body: Group { return Group([Node(kind: "text", title: title)]) }
@@ -479,6 +484,7 @@ public struct Button: View, Primitive {
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         body = label().control("button", tap: action)
     }
+    init(body: Group) { self.body = body }
 }
 
 public struct Toggle: View, Primitive {
@@ -602,8 +608,9 @@ struct NavigationScreen {
     let selections: Binding<[[Identity]]>
 }
 
-/// A pushed screen. It runs the link's closure in its own body, so that only what the closure reads runs it again.
-private struct Destination: View {
+/// A pushed or presented screen. It runs the app's closure in its own body, so that only what the closure reads runs it
+/// again.
+struct Destination: View {
     let content: () -> Group
     var body: Group { content() }
 }

@@ -567,6 +567,17 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 
 **`.task` runs in plain checks, but clocks don't.** After each step the host lets tasks run until they all wait for something. `Task.sleep` and other timers then need [`eventually`](#check-your-own-code). A `Task { ... }` started by a button also waits for `eventually`, unless a `.task` is still running. A task is cancelled when its view goes away or its `id` changes.
 
+### Sheets, alerts and dialogs
+
+`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
+
+- `dismiss`, `presentationMode` and the binding all close a sheet. `onDismiss` runs before the content's `onDisappear`. A sheet for a new item closes the old one first.
+- An alert's button runs its action and then clears the binding. The older `Alert` clears it first. An alert without buttons gets **OK**, and one with only destructive buttons gets **Cancel**.
+- A confirmation dialog shows neither its Cancel button nor, unless `titleVisibility` is `.visible`, its title. iOS 27 does the same.
+- `["tap", "vphone.dismiss"]` stands for swiping a sheet down or tapping outside a dialog. It runs a dialog's Cancel action, and fails for an alert, a cover or a sheet with `interactiveDismissDisabled()`.
+
+Order, elements and places follow recordings of Apple's simulator. A sheet below its full height is drawn at 96% of its size, as there. Its grabber is drawn but is no button here. An alert with a field stands higher, above the keyboard.
+
 ### Combine
 
 Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.

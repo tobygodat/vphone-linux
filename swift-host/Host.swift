@@ -332,6 +332,19 @@ extension Node {
                 trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                 if unsupported != nil { break }
             } else {
+                if op == "tap", target == "vphone.dismiss" {
+                    guard let dismiss = tree.first?.presentation?.dismiss else {
+                        trace.failure = "No sheet or dialog can be dismissed"
+                        break
+                    }
+                    dismiss()
+                    root.rowActions?.close()
+                    tree = settled(root)
+                    trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                    if unsupported != nil { break }
+                    trace.completed += 1
+                    continue
+                }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.label == target || $0.title == target)

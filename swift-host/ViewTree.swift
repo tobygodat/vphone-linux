@@ -10,6 +10,7 @@ enum Identity: Hashable {
     case appear
     case id(AnyHashable)
     case beside
+    case presented(AnyHashable)
 }
 
 #if VPHONE_COMBINE
@@ -68,6 +69,8 @@ struct Reports {
     var appearing: [Reporter] = []
     /// Joined rather than listed, so a view that runs again starts with none and adds its own to these.
     var preferences = PreferenceValues()
+    /// Screens that the views show over their own.
+    var presented: [Node] = []
     var links: [(key: [Identity], destination: () -> Group)] = []
     #if VPHONE_COMBINE
     var receivers: [Receivers.Built] = []
@@ -77,6 +80,7 @@ struct Reports {
         if !other.appearing.isEmpty { appearing += other.appearing }
         if !other.links.isEmpty { links += other.links }
         preferences.add(other.preferences)
+        if !other.presented.isEmpty { presented += other.presented }
         #if VPHONE_COMBINE
         if !other.receivers.isEmpty { receivers += other.receivers }
         #endif
@@ -84,12 +88,12 @@ struct Reports {
 
     /// How far each list goes. Views only add behind the point where they started.
     struct Mark {
-        fileprivate var appearing = 0, links = 0, receivers = 0
+        fileprivate var appearing = 0, links = 0, receivers = 0, presented = 0
     }
 
     var end: Mark {
         var mark = Mark()
-        (mark.appearing, mark.links) = (appearing.count, links.count)
+        (mark.appearing, mark.links, mark.presented) = (appearing.count, links.count, presented.count)
         #if VPHONE_COMBINE
         mark.receivers = receivers.count
         #endif
@@ -100,6 +104,7 @@ struct Reports {
         var new = Reports()
         if appearing.count > start.appearing { new.appearing = Array(appearing[start.appearing...]) }
         if links.count > start.links { new.links = Array(links[start.links...]) }
+        if presented.count > start.presented { new.presented = Array(presented[start.presented...]) }
         #if VPHONE_COMBINE
         if receivers.count > start.receivers { new.receivers = Array(receivers[start.receivers...]) }
         #endif
@@ -110,6 +115,10 @@ struct Reports {
     mutating func removeLinks(since start: Mark) -> ArraySlice<(key: [Identity], destination: () -> Group)> {
         defer { links.removeSubrange(start.links...) }
         return links[start.links...]
+    }
+    mutating func removePresented(since start: Mark) -> [Node] {
+        defer { presented.removeSubrange(start.presented...) }
+        return Array(presented[start.presented...])
     }
     mutating func removeAppearing(since start: Mark) { appearing.removeSubrange(start.appearing...) }
 }
@@ -313,6 +322,7 @@ private final class ViewRecord<V: View>: Record {
     private var shown: [Reporter] = []
     private(set) var environment = EnvironmentValues()
     let tasks = RunningTasks()
+    private(set) var level = PresentationSlot()
     var screen: NavigationScreen?
     var rowActions: RowActing?
     weak var focus: FieldFocus? {
@@ -409,11 +419,18 @@ private final class ViewRecord<V: View>: Record {
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
+            } else if view.report.outerFirst {
+                if let action = view.report.appear { changes.append((view, action)) }
             } else if let action = view.report.appear {
                 actions.append(action)
             }
         }
-        if changes.count > 1 { changes.sort { $0.view.updates(before: $1.view) } }
+        if changes.count > 1 {
+            // Preferences come before anything else.
+            changes = [true, false].flatMap { first in
+                changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
+            }
+        }
         actions = changes.map(\.action) + actions + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
         shown = appearing
         for action in actions { action() }
@@ -425,20 +442,34 @@ private final class ViewRecord<V: View>: Record {
         report { render(group) } as: { Report(appear: appear, disappear: disappear) }
     }
 
-    func report(_ content: () -> [Node], as report: () -> Report) -> [Node] {
+    /// `first` puts the report before those of the content, so that it hears first that both are gone.
+    func report(first: Bool = false, _ content: () -> [Node], as report: () -> Report) -> [Node] {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (reports.appearing.count, choices)
         let nodes = content()
         let report = report()
-        var index = choices == before ? start : reports.appearing.count
-        if choices != before, !report.outerFirst {
+        var index = first || choices == before ? start : reports.appearing.count
+        if index > start, !report.outerFirst {
             // The same view's inner modifiers go first.
             while index > start, reports.appearing[index - 1].place.starts(with: path),
                   reports.appearing[index - 1].place.dropFirst(path.count).allSatisfy({ $0 == .appear }) { index -= 1 }
         }
         reports.appearing.insert(Reporter(place: path, report: report), at: index)
         return nodes
+    }
+
+    /// Builds a screen of its own. Returns the screens that it shows over itself.
+    func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ content: () -> Void) -> [Node] {
+        let (outer, start) = ((level, screen, reports.preferences), reports.end)
+        (level, screen, reports.preferences) = (slot, nil, PreferenceValues())
+        path.append(.presented(id))
+        defer {
+            path.removeLast()
+            (level, screen, reports.preferences) = outer
+        }
+        content()
+        return reports.removePresented(since: start)
     }
 
     func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
@@ -483,7 +514,10 @@ private final class ViewRecord<V: View>: Record {
         }
         let (start, before, others) = (reports.end, choices, reports.preferences)
         reports.preferences = PreferenceValues()
-        record.update(in: self) { render($0) }
+        record.update(in: self) { result in
+            let nodes = render(result)
+            return record === root ? Presentation.stack(nodes, reports.presented) : nodes
+        }
         record.reports = reports.added(since: start)
         (record.reports.preferences, reports.preferences) = (reports.preferences, others)
         reports.preferences.add(record.reports.preferences)
