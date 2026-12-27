@@ -193,7 +193,7 @@ def skips(nodes):
 
 
 class Skip(View):
-    """Room for rows out of view."""
+    """Room for rows out of view. In a lazy stack it includes the space around them."""
 
     def __init__(self, axis, length):
         super().__init__()
@@ -233,9 +233,11 @@ class Lazy(View):
         return self.split(view.size(*self.split((None, across))))
 
     def spacing(self, before, view):
+        if isinstance(before, Skip) or isinstance(view, Skip):
+            return 0
         if self.tracks is not None or self.gap is not None:
             return 8 if self.gap is None else self.gap
-        texts = [v.text if not isinstance(v, Skip) else None for v in (before, view)]
+        texts = before.text, view.text
         if self.axis == 0 or True not in texts:
             return 8
         return 2 if False not in texts else 10.66 if texts[0] else 6.43
