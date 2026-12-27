@@ -173,7 +173,7 @@ def toolchain(compiler, clang):
     return identity
 
 
-def build(args, *, eventual=False, portable=False):
+def build(args, *, eventual=False, portable=False, flow=False):
     import hashlib
 
     compiler = shutil.which("swiftc")
@@ -188,6 +188,8 @@ def build(args, *, eventual=False, portable=False):
         raise ValueError("--view requires a type name, e.g. ContentView")
     sources = [p.resolve(strict=True) for p in args.sources]
     module = sorted(HERE.glob("*.swift"))
+    if flow:
+        module.append(HERE / "maestro/Flow.swift")
     texts = [p.read_bytes() for p in sources]
     combine = combine_sources(b"\n".join(texts))
     names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
@@ -221,6 +223,8 @@ def build(args, *, eventual=False, portable=False):
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
+    if flow:
+        host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
     if portable:
@@ -359,6 +363,12 @@ def scenario(app, output, index, name, steps, timeout):
     directory = output / f"{index:04d}"
     directory.mkdir()
     result = {"name": name, "directory": directory.name, "steps": steps, "ok": False}
+    if not isinstance(steps, Script):
+        sys.path.insert(0, str(HERE / "maestro"))
+        from flow import play
+
+        result.update(play(steps, app, directory, timeout))
+        return capture(app, directory, dict(result, steps=Script(result["steps"])))
     result["pid"], error = launch(app, directory, steps, timeout)
     if error:
         return dict(result, error=error)
@@ -619,6 +629,8 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["unanswered"] = unanswered
     if lenient := sum(len(result.get("lenient", [])) for result in results):
         report["lenient_steps"] = lenient
+    if notes := sum(len(result.get("notes", [])) for result in results):
+        report["notes"] = notes
     with (output / "report.json").open("w") as file:
         json.dump(dict(report, results=results), file, default=Script.decode)
         file.write("\n")
@@ -654,6 +666,7 @@ def main():
     parser.add_argument("--default-isolation", choices=("nonisolated", "MainActor"), default="nonisolated",
                         help="Isolation of app declarations without an annotation (default nonisolated)")
     parser.add_argument("--checks", type=Path, required=True)
+    parser.add_argument("--flow", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
@@ -673,7 +686,10 @@ def main():
         from pack import fingerprint, write_bundle
 
         inputs = fingerprint(args)
-    suite = scenarios(scenario_pairs(args.checks.read_text()), compact=True)
+    if args.flow:
+        suite = json.loads(args.checks.read_text())
+    else:
+        suite = scenarios(scenario_pairs(args.checks.read_text()), compact=True)
     if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) <= 10000 or args.timeout <= 0:
         raise ValueError("Use 1–64 jobs, 1–10000 total scenarios and a positive timeout")
     if args.binary:
@@ -685,8 +701,8 @@ def main():
 
         app, build_state = build_app(args)
     else:
-        eventual = args.prepare is not None or any(steps.eventual for steps in suite.values())
-        app, build_state = build(args, eventual=eventual, portable=args.portable)
+        eventual = args.flow or args.prepare is not None or any(steps.eventual for steps in suite.values())
+        app, build_state = build(args, eventual=eventual, portable=args.portable, flow=args.flow)
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
     if args.web:
         report["engine"] = args.web
@@ -703,7 +719,7 @@ def main():
         print(json.dumps(dict(report, ok=True)))
         return 0
     check(app, args.output.resolve(), list(suite.items()) * args.repeat, report, start,
-          jobs=args.jobs, timeout=args.timeout, batched=args.portable or not (args.binary or args.web))
+          jobs=args.jobs, timeout=args.timeout, batched=args.portable or not (args.binary or args.web or args.flow))
     print(json.dumps(report, default=Script.decode))
     return int(not report["ok"])
 

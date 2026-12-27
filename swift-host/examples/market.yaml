@@ -1,0 +1,18 @@
+appId: com.example.fieldwork
+name: Order two boxes
+env:
+  BUYER: ${BUYER || 'Mara'}
+---
+- launchApp:
+    clearState: true
+- assertVisible: The garden box
+- tapOn:
+    id: more
+- assertVisible: "$48"
+- tapOn: Local delivery.*
+- tapOn: First name
+- inputText: ${BUYER}
+- tapOn: Place order
+- assertVisible: For ${BUYER}
+- assertVisible: 2 garden boxes
+- assertNotVisible: Place order

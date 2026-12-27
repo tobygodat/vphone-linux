@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
@@ -51,6 +51,37 @@ def resolve_sources(args):
 def compiled(args):
     """Yield the app's compiled resources, or None, and what they hold."""
     return args.selection.compiled(args.sources) if args.selection else nullcontext((None, None))
+
+
+def is_flow(path):
+    return path.suffix.lower() in (".yaml", ".yml") or path.is_dir()
+
+
+@contextmanager
+def flow_file(args):
+    """Yield the checks for ./run. A Maestro flow is read and checked here, before the app is built."""
+    if not args.checks or not is_flow(args.checks):
+        yield args.checks
+        return
+    import tempfile
+
+    if args.pack or args.engine == "web":
+        raise ValueError("Maestro flows need the default engine and can't be packed yet. Use JSON checks instead")
+    sys.path.insert(0, str(HOST / "maestro"))
+    from flow import load
+
+    suite = load(args.checks, args.env)
+    with tempfile.TemporaryDirectory(prefix="swift-flow-") as temp:
+        path = Path(temp) / "flow.json"
+        path.write_text(json.dumps(suite))
+        yield path
+
+
+def variable(text):
+    name, separator, value = text.partition("=")
+    if not name or not separator:
+        raise argparse.ArgumentTypeError("use NAME=VALUE")
+    return name, value
 
 
 def select_sources(args):
@@ -102,13 +133,17 @@ def options(worker):
   ./vphone swift Store.xcodeproj --checks checkout.json
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
   ./vphone swift Notes.swift --view Notes --checks notes.json --output runs/notes
+  ./vphone swift Notes.swift --view Notes --checks login.yaml -e USER=ana  # Maestro flow
 
 By default, use swiftc on PATH and download nothing. Each scenario runs in
 a fresh process. See swift-host/README.md for the synchronous SwiftUI subset
 and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host error.""",
     )
     source_options(parser)
-    parser.add_argument("--checks", type=Path, metavar="JSON", help="named scenarios exported for swift-host")
+    parser.add_argument("--checks", type=Path, metavar="FILE",
+                        help="JSON scenarios exported for swift-host, a Maestro flow (.yaml) or a folder of flows")
+    parser.add_argument("-e", "--env", action="append", type=variable, default=[], metavar="NAME=VALUE",
+                        help="set a variable for Maestro flows (repeatable)")
     parser.add_argument("--demo", action="store_true", help="use the Market app and its two scenarios")
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.4.4 (pulls 1.35 GB if missing)")
     parser.add_argument("--engine", choices=("host", "web"), default="host",
@@ -133,7 +168,10 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         args.sources = [HOST / "examples/Market.swift"]
         args.checks = HOST / "examples/market.json"
     elif not args.sources or not args.checks:
-        parser.error("pass Swift files or an .xcodeproj with --checks JSON, or --demo")
+        parser.error("pass Swift files or an .xcodeproj with --checks FILE, or --demo")
+    args.env = dict(args.env)
+    if args.env and not is_flow(args.checks):
+        parser.error("-e sets variables for Maestro flows. JSON checks have none")
     return args
 
 
@@ -345,7 +383,8 @@ def docker(inputs, output):
 
 def host_command(args, output, resources, project=None):
     sources = [p.resolve(strict=True) for p in args.sources]
-    checks = args.checks.resolve(strict=True)
+    flow = args.flow_file != args.checks
+    checks = args.flow_file.resolve(strict=True)
     for path in [*sources, checks]:
         if not path.is_file():
             raise ValueError(f"expected a file: {path}")
@@ -377,6 +416,8 @@ def host_command(args, output, resources, project=None):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
     command.extend([HOST / "run", *sources, *engine, "--checks", checks,
                     "--swift-version", args.swift_version, "--default-isolation", args.default_isolation])
+    if flow:
+        command.append("--flow")
     if args.view is not None:
         command.extend(["--view", args.view])
     if resources:
@@ -490,6 +531,8 @@ def show(summary):
           f"{build} · {summary['elapsed_ms']} ms in {summary.get('engine', 'Swift host')}")
     if lenient := summary.get("lenient_steps"):
         print(f"{lenient} steps passed only by lenient matching; see 'lenient' in the report")
+    if notes := summary.get("notes"):
+        print(f"Notes: {notes}, such as where this host differs from Maestro. See 'notes' in the report")
     if failure := summary.get("first_failure"):
         step = f" step {failure['failed_step']}" if "failed_step" in failure else ""
         print(f"FAIL {failure['name']}{step}: {failure['error']}")
@@ -505,9 +548,14 @@ def main(worker=None):
     args = options(worker)
     args.project = None
     try:
-        if not worker:
-            resolve_sources(args)
-        status, summary = pack(args) if args.pack else run(args, worker)
+        if worker:
+            if is_flow(args.checks):
+                raise ValueError("A packed worker runs JSON checks only. Run Maestro flows from a checkout")
+            status, summary = run(args, worker)
+        else:
+            with flow_file(args) as args.flow_file:
+                resolve_sources(args)
+                status, summary = pack(args) if args.pack else run(args, worker)
     except (OSError, ValueError) as error:
         status, summary = 2, {"ok": False, "error": str(error)}
     if args.json:
