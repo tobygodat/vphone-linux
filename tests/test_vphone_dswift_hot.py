@@ -624,6 +624,7 @@ class HotTests(unittest.TestCase):
         app.write_text(base.replace('Text("Fixed text")', """ScrollView {
             Toggle("New toggle", isOn: .constant(true)).rotationEffect(.degrees(5))
             Capsule().fill(AngularGradient(colors: [.red, .blue], center: .center))
+            Path { $0.addArc(center: .zero, radius: 9, startAngle: .zero, endAngle: .degrees(90), clockwise: false) }.stroke(.red)
         }"""))
         reply = self.send(process, "reload")
         self.assertEqual(reply["reload"], "patched", reply)
