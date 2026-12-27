@@ -49,7 +49,7 @@ public struct Group: View, Primitive {
     }
 
     fileprivate let content: Content
-    fileprivate init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
+    init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
     fileprivate init(_ children: [Node]) { content = .ready(children) }
     public init(@ViewBuilder content: () -> Group) { self = content() }
 
@@ -75,6 +75,7 @@ private enum Identity: Hashable {
     case view(ObjectIdentifier)
     case property(Int)
     case screen(Int)
+    case receiver
 }
 
 @MainActor private protocol StateProperty {
@@ -104,7 +105,20 @@ private enum Identity: Hashable {
 
     init(_ root: any View) { self.root = root }
 
+    /// What onReceive still has to subscribe once the views are built. Returns whether an action ran.
+    var receivers: [() -> Bool] = []
+
     var nodes: [Node] {
+        var nodes = build()
+        for _ in 0..<100 {
+            guard subscribeReceivers() else { return nodes }
+            nodes = build()
+        }
+        Host.unsupported = "onReceive gets a new value each time the view is built, so the view never settles."
+        return nodes
+    }
+
+    private func build() -> [Node] {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
         var nodes = rebuild()
@@ -135,6 +149,14 @@ private enum Identity: Hashable {
             defer { path.removeLast() }
             return build(self)
         }
+    }
+
+    /// Renders the group at its own place and keeps the object that belongs there while the view stays.
+    func keep<T: AnyObject>(beside group: Group, _ update: (T?) -> T) -> [Node] {
+        path.append(.receiver)
+        defer { path.removeLast() }
+        current[path] = update(previous[path] as? T)
+        return render(group)
     }
 
     fileprivate func child<V: View>(_ view: V) -> [Node] {
@@ -205,14 +227,6 @@ private enum Identity: Hashable {
     public var projectedValue: Binding<Value> {
         Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 })
     }
-}
-
-public protocol ObservableObject: AnyObject {}
-
-@propertyWrapper public final class Published<Value> {
-    public var wrappedValue: Value
-
-    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
 }
 
 @MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: ModelProperty {
@@ -446,7 +460,7 @@ struct Node {
 }
 
 extension View {
-    fileprivate var group: Group {
+    var group: Group {
         if let group = self as? Group { return group }
         if let primitive = self as? any Primitive { return primitive.body }
         return Group { $0.child(self) }
