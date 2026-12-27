@@ -54,7 +54,7 @@ class View:
 class Spacer(View):
     """Takes what the other views leave, and only along its stack."""
 
-    priority = -1
+    priority = -math.inf
 
     def __init__(self, axis=None):
         super().__init__()
@@ -702,6 +702,9 @@ class Builder:
                 view = Behind(view, Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0]), values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "priority":
+                view = Wrapper(view)
+                view.priority = values[0]
             else:
                 view = Paint(view, step)
         return view
@@ -1002,6 +1005,8 @@ def valid_step(step):
         return len(values) == 2 and all(type(v) is bool for v in values)
     if kind == "behind":
         return len(values) == 2 and valid_places(values[0]) and isinstance(values[1], list)
+    if kind == "priority":
+        return len(values) == 1 and real(values[0], -100_000)
     return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
 
 
