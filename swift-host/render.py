@@ -793,7 +793,24 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             emit("</g>")
 
 
+def leaves(tree, disabled=False):
+    """Every text and control with whether it is disabled, in drawing order."""
+    for node in tree:
+        blocked = disabled or node.get("disabled", False)
+        for step in reversed(node.get("steps", ())):
+            if step[0] == "behind":
+                yield from leaves(step[2], blocked)
+        if "children" in node:
+            yield from leaves(node["children"], blocked)
+        elif "title" in node:
+            yield node, blocked
+
+
 def render(tree, *, phone=False):
+    if tree and tree[0].get("ordered"):
+        import layout
+
+        return layout.draw(tree, phone=phone)
     if phone and len(tree) == 1 and has_navigation_bar(tree[0]):
         tree = [phone_navigation(tree[0])]
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}

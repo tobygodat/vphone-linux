@@ -1,0 +1,85 @@
+import FoundationEssentials
+
+/// Writes a screen whose modifiers must keep their order. `layout.py` places and draws it by Apple's layout rules.
+extension String {
+    mutating func appendOrdered(_ nodes: [Node], isRoot: Bool = false) throws {
+        self += "["
+        for (index, node) in nodes.enumerated() {
+            if index != 0 { self += "," }
+            self += "{\"kind\":\"\(node.kind)\""
+            if isRoot { self += ",\"ordered\":true" }
+            if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
+            if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
+            if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
+            if let children = node.children {
+                self += ",\"children\":"
+                try appendOrdered(children)
+            }
+            if node.isSpaced, let gap = node.gap { try appendNumber("gap", gap) }
+            if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
+            if let bold = node.bold { self += ",\"bold\":\(bold)" }
+            if let alignment = node.layerAlignment { try appendObject("alignment", alignment.names) }
+            else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
+            else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
+            try appendFont(node)
+            if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
+            if let gradient = node.gradient { try appendObject("gradient", gradient) }
+            if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
+            if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
+            if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
+            if let mode = node.navigationBar { self += ",\"navigationBar\":\"\(mode == .inline ? "inline" : "large")\"" }
+            for (key, flag) in [
+                ("list", node.isList), ("section", node.isSection), ("toolbar", node.isToolbar),
+                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol),
+            ] where flag { self += ",\"\(key)\":true" }
+            if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
+            if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
+            if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
+            if let (width, height) = node.stretch { try appendObject("stretch", [width, height]) }
+            if let symbol = node.symbol { try appendObject("symbol", symbol) }
+            if let shape = node.shape {
+                self += ",\"shape\":\"\(shape.kind.rawValue)\""
+                if shape.radius > 0 { try appendNumber("radius", shape.radius) }
+                if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
+            }
+            if !node.steps.isEmpty {
+                self += ",\"steps\":["
+                for (index, step) in node.steps.enumerated() {
+                    if index != 0 { self += "," }
+                    try appendStep(step)
+                }
+                self += "]"
+                if let count = node.labelSteps { self += ",\"labelSteps\":\(count)" }
+            }
+            self += "}"
+        }
+        self += "]"
+    }
+
+    private mutating func appendStep(_ step: LayoutStep) throws {
+        func list(_ values: [Double?]) -> String {
+            values.map { $0.map { $0 == .infinity ? "\"infinity\"" : "\($0)" } ?? "null" }.joined(separator: ",")
+        }
+        func names(_ alignment: Alignment) -> String { "[\"\(alignment.names[0])\",\"\(alignment.names[1])\"]" }
+        switch step {
+        case .padding(let edges): self += "[\"padding\",\(list(edges))]"
+        case .frame(let width, let height, let alignment): self += "[\"frame\",\(list([width, height])),\(names(alignment))]"
+        case .limits(let sizes, let alignment): self += "[\"limits\",\(list(sizes)),\(names(alignment))]"
+        case .fill(let color, let radius, let shadow): self += "[\"fill\",\"\(color.rawValue)\",\(list([radius, shadow]))]"
+        case .border(let color, let width): self += "[\"border\",\"\(color.rawValue)\",\(width)]"
+        case .corners(let radius): self += "[\"corners\",\(radius)]"
+        case .aspect(let ratio, let mode): self += "[\"aspect\",\(list([ratio])),\"\(mode == .fit ? "fit" : "fill")\"]"
+        case .fixed(let width, let height): self += "[\"fixed\",\(width),\(height)]"
+        case .behind(let nodes, let alignment):
+            self += "[\"behind\",\(names(alignment)),"
+            try appendOrdered(nodes)
+            self += "]"
+        case .safeArea(let edges):
+            self += "[\"safeArea\"" + edges.map(\.rawValue).sorted().map { ",\"\($0)\"" }.joined() + "]"
+        }
+    }
+}
+
+private extension Alignment {
+    var names: [String] { [horizontal.rawValue, vertical.rawValue] }
+}
