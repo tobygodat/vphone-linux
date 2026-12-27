@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 NEEDS = {
     "VPhoneAssets": re.compile(r"\b(?:Color|Image)\(\s*(?:decorative\s*:|(?!\w+\s*:)[^\s)])|\b(?:Color|Image)Resource\b"),
     "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:"),
+    "VPhoneStorage": re.compile(r"\bAppStorage\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -40,7 +41,7 @@ class Support:
         return bool(self.modules or self.compiled)
 
     def inputs(self):
-        names = {"VPhoneAssets": "Assets.swift", "VPhoneStrings": "Strings.swift", "FoundationNetworking": "Offline.c",
+        names = {"VPhoneAssets": "Assets.swift", "VPhoneStrings": "Strings.swift", "VPhoneStorage": "Storage.swift", "FoundationNetworking": "Offline.c",
                  "VPhoneResponses": "Responses.swift"}
         return [HERE / "support" / file for name, file in names.items() if name in self.modules]
 
