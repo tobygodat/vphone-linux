@@ -32,7 +32,11 @@ public struct EnvironmentValues {
     public init() {}
 
     private subscript<Value>(slot: Slot, default fallback: @autoclosure () -> Value) -> Value {
-        get { storage.values[slot] as? Value ?? fallback() }
+        get {
+            // Casting a missing value to an optional type would give nil instead of the default.
+            guard let value = storage.values[slot] else { return fallback() }
+            return value as? Value ?? fallback()
+        }
         set {
             var values = storage.values
             values[slot] = .some(newValue as Any)
