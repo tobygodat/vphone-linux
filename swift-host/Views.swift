@@ -1,3 +1,6 @@
+@_exported import struct FoundationEssentials.Locale
+import FoundationInternationalization
+import func Glibc.getenv
 import Observation
 
 @MainActor public protocol View {
@@ -94,17 +97,33 @@ private enum Identity: Hashable {
     private var path: [Identity] = []
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
-    private var screen: NavigationScreen?
+    fileprivate private(set) var screen: NavigationScreen?
+    weak var focus: FieldFocus? {
+        didSet { if oldValue !== focus { oldValue?.draft = nil } }
+    }
 
     init(_ root: any View) { self.root = root }
 
     var nodes: [Node] {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
+        var nodes = rebuild()
+        if let focus, !Self.contains(focus, in: nodes) {
+            self.focus = nil
+            nodes = rebuild()
+        }
+        return nodes
+    }
+
+    private func rebuild() -> [Node] {
         let nodes = render(root.body.group)
         previous = current
         current = [:]
         return nodes
+    }
+
+    private static func contains(_ field: FieldFocus, in nodes: [Node]) -> Bool {
+        nodes.contains { $0.focus === field || contains(field, in: $0.children ?? []) }
     }
 
     fileprivate func render(_ group: Group, at identity: Identity? = nil) -> [Node] {
@@ -251,6 +270,10 @@ public protocol ObservableObject: AnyObject {}
         setValue = set
     }
 
+    public static func constant(_ value: Value) -> Self {
+        Self(get: { value }, set: { _ in })
+    }
+
     public var wrappedValue: Value {
         get { getValue() }
         nonmutating set { setValue(newValue) }
@@ -258,9 +281,36 @@ public protocol ObservableObject: AnyObject {}
     public var projectedValue: Self { self }
 }
 
-public enum Font: String, Sendable, Encodable {
-    case largeTitle, title, title2, headline, body, subheadline, caption
-    public enum Weight: Sendable { case regular, medium, semibold, bold, heavy, black }
+public struct Font: RawRepresentable, Sendable, Hashable, Encodable {
+    public enum Weight: Int, Sendable { case regular = 400, medium = 500, semibold = 600, bold = 700, heavy = 800, black = 900 }
+    public enum Design: Sendable { case `default` }
+    public static let largeTitle = Font("largeTitle")
+    public static let title = Font("title")
+    public static let title2 = Font("title2")
+    public static let headline = Font("headline")
+    public static let body = Font("body")
+    public static let subheadline = Font("subheadline")
+    public static let caption = Font("caption")
+
+    public let rawValue: String
+    let size: Double?
+    let weight: Weight?
+
+    private init(_ name: String, size: Double? = nil, weight: Weight? = nil) {
+        rawValue = name
+        self.size = size
+        self.weight = weight
+    }
+
+    public init?(rawValue: String) {
+        let styles: [Self] = [.largeTitle, .title, .title2, .headline, .body, .subheadline, .caption]
+        guard let style = styles.first(where: { $0.rawValue == rawValue }) else { return nil }
+        self = style
+    }
+
+    public static func system(size: Double, weight: Weight, design: Design = .default) -> Font {
+        Font(system(size: size).rawValue, size: size, weight: weight)
+    }
 
     public static func system(size: Double) -> Font {
         switch size {
@@ -305,6 +355,32 @@ public struct RoundedRectangle: Sendable {
     public init(cornerRadius: Double) { radius = cornerRadius }
 }
 
+public enum UnitPoint: String, Sendable, Encodable {
+    case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing
+}
+
+public struct Gradient: Sendable {
+    fileprivate let colors: [Color]
+    public init(colors: [Color]) { self.colors = colors }
+}
+
+public struct LinearGradient: Sendable, Encodable {
+    fileprivate let colors: [Color]
+    fileprivate let startPoint: UnitPoint
+    fileprivate let endPoint: UnitPoint
+
+    public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {
+        colors = gradient.colors
+        self.startPoint = startPoint
+        self.endPoint = endPoint
+    }
+
+    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Self {
+        if edges != .all { Host.unsupported = "LinearGradient supports only edgesIgnoringSafeArea(.all)." }
+        return self
+    }
+}
+
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
@@ -338,9 +414,12 @@ struct Node {
     var font: Font?
     var bold: Bool?
     var isSymbol = false
+    var symbol: SymbolBox?
     var isList = false
+    var isNavigationLink = false
     var foreground: Color?
     var background: Color?
+    var gradient: LinearGradient?
     var padding: Double?
     var labelBackground: Color?
     var radius: Double?
@@ -356,9 +435,13 @@ struct Node {
     var autocapitalization: UITextAutocapitalizationType?
     var maxWidth: Double?
     var maxHeight: Double?
+    var frameWidth: Double?
+    var frameHeight: Double?
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
+    var number: (() -> Double)?
+    var focus: FieldFocus?
 }
 
 extension View {
@@ -378,7 +461,15 @@ extension View {
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
-    public func font(_ font: Font) -> some View { modify { $0.font = font } }
+    public func font(_ font: Font) -> some View {
+        modify {
+            if let size = font.size, !(1...1024).contains(size) {
+                Host.unsupported = "Use a system font size from 1 to 1024."
+                return
+            }
+            $0.font = font
+        }
+    }
     public func fontWeight(_ weight: Font.Weight) -> some View {
         modify { $0.bold = weight != .regular && weight != .medium }
     }
@@ -421,6 +512,18 @@ extension View {
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
     }
+    public func frame(width: Double? = nil, height: Double? = nil) -> some View {
+        modify {
+            guard width != nil || height != nil,
+                  [width, height].compactMap({ $0 }).allSatisfy({ $0 > 0 && $0 <= 100_000 }),
+                  ["row", "column", "text", "button", "field"].contains($0.kind) else {
+                Host.unsupported = "Use a positive frame up to 100000 on a stack, text, button or field."
+                return
+            }
+            $0.frameWidth = width ?? $0.frameWidth
+            $0.frameHeight = height ?? $0.frameHeight
+        }
+    }
     public func frame(maxWidth: Double, maxHeight: Double? = nil) -> some View {
         modify {
             $0.maxWidth = maxWidth
@@ -448,7 +551,45 @@ public struct Text: View, Primitive {
 public struct Image: View, Primitive {
     private let name: String
     public init(systemName: String) { name = systemName }
+    public func resizable() -> ResizableImage { ResizableImage(name: name) }
     public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true)]) }
+}
+
+public enum SymbolRenderingMode: String, Sendable, Encodable { case monochrome, multicolor }
+
+struct SymbolBox: Encodable {
+    let width: Double
+    let height: Double
+    var mode: SymbolRenderingMode = .monochrome
+    var leading = true
+}
+
+public struct ResizableImage {
+    fileprivate let name: String
+
+    @MainActor public func frame(width: Double, height: Double) -> SizedImage {
+        SizedImage(name: name, box: SymbolBox(width: width, height: height))
+    }
+}
+
+public struct SizedImage: View, Primitive {
+    fileprivate let name: String
+    fileprivate var box: SymbolBox
+
+    public func symbolRenderingMode(_ mode: SymbolRenderingMode) -> Self {
+        var image = self
+        image.box.mode = mode
+        return image
+    }
+
+    public var body: Group {
+        guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
+            Host.unsupported = "Use a positive symbol frame up to 100000."
+            return Group([])
+        }
+        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
+                           frameWidth: box.width, frameHeight: box.height)])
+    }
 }
 
 public struct Label: View, Primitive {
@@ -467,20 +608,29 @@ private extension Node {
         guard control == "button", kind == "row", let children else { return nil }
         var label = self
         var symbol: String?
+        var text: Node?
         for child in children where child.kind != "spacer" {
             guard child.kind == "text" else { return nil }
             if child.isSymbol {
                 guard symbol == nil else { return nil }
                 symbol = child.title
+                label.symbol = child.symbol
+                label.symbol?.leading = label.title == nil
             } else {
                 guard label.title == nil else { return nil }
                 label.title = child.title
+                text = child
             }
             if child.disabled == true { label.disabled = true }
             if identifier == nil, let id = child.identifier {
                 guard label.identifier == nil else { return nil }
                 label.identifier = id
             }
+        }
+        if label.symbol != nil, let text {
+            label.font = text.font ?? label.font
+            label.bold = text.bold ?? label.bold
+            label.foreground = text.foreground ?? label.foreground
         }
         if label.title == nil { label.title = symbol }
         else { label.value = symbol }
@@ -492,7 +642,7 @@ private extension Node {
 }
 
 private extension Group {
-    func control(_ kind: String, value: String? = nil, tap: @escaping () -> Void) -> Group {
+    func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
             guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
                 Host.unsupported = kind == "button"
@@ -501,6 +651,7 @@ private extension Group {
                 return []
             }
             label.kind = kind
+            label.isNavigationLink = navigationLink
             if kind == "button" {
                 label.labelBackground = label.background
                 label.background = nil
@@ -536,6 +687,9 @@ public struct Toggle: View, Primitive {
 
 public struct TextField: View, Primitive {
     private let node: Node
+    public init(text: Binding<String>, label: () -> Text) {
+        self.init(label().title, text: text)
+    }
     public init(_ title: String, text: Binding<String>) {
         node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 })
     }
@@ -559,12 +713,26 @@ public struct HStack: View, Primitive {
 public struct ZStack: View, Primitive {
     @MainActor @resultBuilder public enum Layers {
         public static func buildBlock(_ background: Color, _ foreground: some View) -> Group {
+            overlay(Node(kind: "overlay", background: background), foreground)
+        }
+
+        public static func buildBlock(_ gradient: LinearGradient, _ foreground: some View) -> Group {
+            guard (2...16).contains(gradient.colors.count), gradient.startPoint != gradient.endPoint else {
+                Host.unsupported = "Use 2 to 16 colors and distinct endpoints for a linear gradient."
+                return Group([])
+            }
+            return overlay(Node(kind: "overlay", gradient: gradient), foreground)
+        }
+
+        private static func overlay(_ layer: Node, _ foreground: some View) -> Group {
             foreground.group.map { nodes in
                 guard nodes.count == 1 else {
-                    Host.unsupported = "ZStack needs a Color behind a single foreground view."
+                    Host.unsupported = "ZStack needs a Color or LinearGradient behind a single foreground view."
                     return []
                 }
-                return [Node(kind: "overlay", children: nodes, background: background)]
+                var result = layer
+                result.children = nodes
+                return [result]
             }
         }
     }
@@ -584,10 +752,18 @@ public struct Divider: View, Primitive {
 }
 
 public struct ForEach: View, Primitive {
-    public let body: Group
+    fileprivate let rows: [(AnyHashable, Group)]
+    fileprivate var tagsAreOffsets = false
+
+    public var body: Group {
+        return Group { tree in
+            rows.flatMap { key, row in tree.render(row, at: .item(key)) }
+        }
+    }
 
     public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
         self.init(data, id: \.self, content: content)
+        tagsAreOffsets = true
     }
 
     public init<Data: RandomAccessCollection>(
@@ -600,19 +776,17 @@ public struct ForEach: View, Primitive {
         _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
     ) {
         var seen: Set<ID> = []
-        var rows: [(ID, Group)] = []
+        var rows: [(AnyHashable, Group)] = []
         for element in data {
             let key = element[keyPath: id]
             guard key == key, seen.insert(key).inserted else {
                 Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs."
-                body = Group([])
+                self.rows = []
                 return
             }
-            rows.append((key, content(element)))
+            rows.append((AnyHashable(key), content(element)))
         }
-        body = Group { tree in
-            rows.flatMap { key, row in tree.render(row, at: .item(AnyHashable(key))) }
-        }
+        self.rows = rows
     }
 }
 
@@ -668,7 +842,7 @@ private extension ViewTree {
         if screen?.selection == key {
             screen?.destination = destination
         }
-        return render(label.control("button") { selections.wrappedValue.append(key) })
+        return render(label.control("button", navigationLink: true) { selections.wrappedValue.append(key) })
     }
 
     func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
@@ -803,7 +977,14 @@ public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigati
 }
 
 @MainActor @resultBuilder public enum ToolbarContentBuilder {
-    public static func buildBlock(_ groups: ToolbarItemGroup...) -> Group {
+    public static func buildExpression(_ group: ToolbarItemGroup) -> [ToolbarItemGroup] { [group] }
+    public static func buildExpression(_ button: Button) -> [ToolbarItemGroup] {
+        [ToolbarItemGroup(placement: .navigationBarTrailing) { button.padding(8) }]
+    }
+    public static func buildOptional(_ groups: [ToolbarItemGroup]?) -> [ToolbarItemGroup] { groups ?? [] }
+    public static func buildBlock(_ groups: [ToolbarItemGroup]...) -> [ToolbarItemGroup] { groups.flatMap { $0 } }
+
+    public static func buildFinalResult(_ groups: [ToolbarItemGroup]) -> Group {
         Group { tree in
             var leading: [Node] = []
             var trailing: [Node] = []
@@ -824,6 +1005,205 @@ extension View {
         VStack(alignment: .leading) {
             HStack(content: content)
             self
+        }
+    }
+}
+
+public struct Form: View, Primitive {
+    public let body: Group
+
+    public init(@ViewBuilder content: () -> Group) {
+        body = content().map { [Node(kind: "column", children: $0, gap: 24, alignment: .leading, isList: true)] }
+    }
+}
+
+public struct Section: View, Primitive {
+    public let body: Group
+
+    public init(_ title: String? = nil, @ViewBuilder content: () -> Group) {
+        body = content().map { rows in
+            var children: [Node] = []
+            if let title {
+                children.append(Node(kind: "text", title: title, font: .subheadline, bold: true, foreground: .secondary))
+            }
+            for (index, row) in rows.enumerated() {
+                if index > 0 { children.append(Node(kind: "divider")) }
+                children.append(row)
+            }
+            return [Node(kind: "column", children: children, gap: 10, alignment: .leading)]
+        }
+    }
+}
+
+private extension Locale {
+    func resolved(for category: String) -> Locale {
+        guard self == .autoupdatingCurrent else { return self }
+        for key in ["LC_ALL", category, "LANG"] {
+            if let bytes = getenv(key), let name = String(validatingCString: bytes), !name.isEmpty {
+                return Locale(identifier: name)
+            }
+        }
+        return .current
+    }
+}
+
+extension Text {
+    public init(_ value: Double, format: FloatingPointFormatStyle<Double>.Currency) {
+        self.init(format.locale(format.locale.resolved(for: "LC_MONETARY")).format(value))
+    }
+
+    public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
+        self.init(format.locale(format.locale.resolved(for: "LC_NUMERIC")).format(value))
+    }
+}
+
+extension TextField {
+    public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+        let locale = format.locale.resolved(for: "LC_MONETARY")
+        let currency = format.locale(locale)
+        node = Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
+            let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
+                ?? input.wholeMatch(of: currency)?.output
+            if let number, number.isFinite { value.wrappedValue = number }
+        }, number: { value.wrappedValue })
+    }
+}
+
+@MainActor final class FieldFocus {
+    weak var tree: ViewTree?
+    var draft: (text: String, value: Double)?
+
+    var active: Bool {
+        get { tree?.focus === self }
+        set {
+            if newValue { tree?.focus = self }
+            else if active { tree?.focus = nil }
+        }
+    }
+}
+
+@MainActor @propertyWrapper public final class FocusState: StateProperty {
+    private let field = State(wrappedValue: FieldFocus())
+
+    public init() {}
+
+    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
+        field.attach(to: previous)
+    }
+
+    public var wrappedValue: Bool {
+        get { field.wrappedValue.active }
+        set { field.wrappedValue.active = newValue }
+    }
+
+    public struct Binding {
+        fileprivate let field: FieldFocus
+    }
+
+    public var projectedValue: Binding { Binding(field: field.wrappedValue) }
+}
+
+extension View {
+    public func focused(_ binding: FocusState.Binding) -> some View {
+        let content = group
+        return Group { tree in
+            let fields = tree.render(content)
+            guard fields.count == 1, var node = fields.first, let enter = node.enter else {
+                Host.unsupported = "Apply focused to a single TextField."
+                return []
+            }
+            let field = binding.field
+            field.tree = tree
+            let number = node.number
+            if let draft = field.draft {
+                if draft.value == number?() { node.value = draft.text }
+                else { field.draft = nil }
+            }
+            node.focus = field
+            node.tap = { field.active = true }
+            node.enter = { input in
+                field.active = true
+                enter(input)
+                if field.active, let value = number?() { field.draft = (input, value) }
+            }
+            return [node]
+        }
+    }
+}
+
+public enum PickerStyle: Sendable { case automatic, segmented, navigationLink }
+
+public struct Picker<Selection: Hashable>: View {
+    @State private var expanded = false
+    private let title: String
+    private let selection: Binding<Selection>
+    private let options: [(Selection, Node)]
+    private var style = PickerStyle.automatic
+
+    public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
+        self.title = title
+        self.selection = selection
+        let choices = content()
+        options = choices.rows.enumerated().compactMap { offset, row in
+            let (key, group) = row
+            let tag = choices.tagsAreOffsets ? AnyHashable(offset) : key
+            guard let id = tag.base as? Selection else {
+                Host.unsupported = "Picker selection must match the ForEach ID type."
+                return nil
+            }
+            guard case .ready(let nodes) = group.content, nodes.count == 1,
+                  let label = nodes.first?.controlLabel(for: "picker") else {
+                Host.unsupported = "Picker needs one Text per ForEach option."
+                return nil
+            }
+            return (id, label)
+        }
+    }
+
+    public func pickerStyle(_ style: PickerStyle) -> Self {
+        var picker = self
+        picker.style = style
+        return picker
+    }
+
+    private func choices(_ selected: Selection, dismiss: @escaping () -> Void) -> Group {
+        Group(options.map { id, label in
+            var option = label
+            option.kind = "button"
+            option.style = id == selected ? .borderedProminent : .bordered
+            option.maxWidth = .infinity
+            option.tap = {
+                selection.wrappedValue = id
+                dismiss()
+            }
+            return option
+        })
+    }
+
+    public var body: Group {
+        let selected = selection.wrappedValue
+        let value = options.first { $0.0 == selected }?.1.title
+        let label = Group([Node(kind: "text", title: title, value: value)])
+        switch style {
+        case .automatic:
+            return VStack(alignment: .leading) {
+                Button { expanded.toggle() } label: { label }
+                if expanded { choices(selected) { expanded = false } }
+            }.body
+        case .segmented:
+            return VStack(alignment: .leading) {
+                Text(title).font(.subheadline)
+                HStack(spacing: 4) { choices(selected) {} }
+            }.body
+        case .navigationLink:
+            return Group { tree in
+                let path = tree.screen?.selections
+                return tree.link(label) {
+                    VStack {
+                        choices(selected) { path?.wrappedValue.removeLast() }
+                    }.padding().navigationTitle(title).group
+                }
+            }
         }
     }
 }

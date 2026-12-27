@@ -24,7 +24,7 @@ class ReplayError(ValueError):
         self.trace = trace
 
 
-def build():
+def build(reuse_guests):
     Path("dev").mkdir()
     Path("proc").mkdir()
     Path("tmp").mkdir()
@@ -36,6 +36,7 @@ def build():
             "-Wextra",
             "-Werror",
             "-O2",
+            f"-DREUSE_GUESTS={int(reuse_guests)}",
             "-static",
             "-s",
             HERE / "swift.c",
@@ -101,8 +102,8 @@ def replay(guest, sequence, steps, reference):
     return trace
 
 
-def snapshot(start):
-    build()
+def snapshot(start, reuse_guests):
+    build(reuse_guests)
     with vm.machine(
         boot=True,
         ram=f"{restore.BASE},share=on",
@@ -121,18 +122,15 @@ def snapshot(start):
     return bench.digests(restore.seal(private_window=True))
 
 
-def worker(case, sequence):
-    steps = case["steps"]
-    status, reference = native(steps)
+def compare(guest, case, sequence, status, reference):
     result = dict(case, ok=False, native_match=False, native_exit=status, sequence=sequence)
-    with restore.worker("cow", virtio_serial=True, private_window=True) as (guest, *_):
-        result["qemu_pid"] = guest.proc.pid
-        try:
-            trace = replay(guest, sequence, steps, reference)
-            result.update(ok=True, arm_exit=0)
-        except ReplayError as exc:
-            trace = exc.trace
-            result.update(error=str(exc), arm_exit=exc.status)
+    result["qemu_pid"] = guest.proc.pid
+    try:
+        trace = replay(guest, sequence, case["steps"], reference)
+        result.update(ok=True, arm_exit=0)
+    except ReplayError as exc:
+        trace = exc.trace
+        result.update(error=str(exc), arm_exit=exc.status)
     if trace is not None:
         result["trace"] = trace
         result["native_match"] = status == 0 and trace == reference
@@ -145,13 +143,39 @@ def worker(case, sequence):
     return result
 
 
-def run(cases, parallel, start):
+def worker(case, sequence):
+    status, reference = native(case["steps"])
+    with restore.worker("cow", virtio_serial=True, private_window=True) as (guest, *_):
+        return compare(guest, case, sequence, status, reference)
+
+
+def batch(cases):
+    results = []
+    with restore.worker("cow", virtio_serial=True, private_window=True) as (guest, *_):
+        for sequence, case in enumerate(cases, 1):
+            result = compare(guest, case, sequence, *native(case["steps"]))
+            completed, pid = guest.receive("DONE")
+            bench.expect(completed, sequence)
+            result["arm_pid"] = pid
+            results.append(result)
+    return results
+
+
+def run(cases, parallel, start, reuse_guests=False):
+    if reuse_guests and start:
+        raise ValueError("Cannot reuse guests after a warm-up check")
     began = time.monotonic()
-    before = snapshot(start)
+    before = snapshot(start, reuse_guests)
     setup_ms = bench.ms(began)
     began = time.monotonic()
     with ThreadPoolExecutor(max_workers=parallel) as pool:
-        results = list(pool.map(lambda case: worker(case, 2 if start else 1), cases))
+        if reuse_guests:
+            groups = [cases[i::parallel] for i in range(min(parallel, len(cases)))]
+            results = [None] * len(cases)
+            for i, group in enumerate(pool.map(batch, groups)):
+                results[i::parallel] = group
+        else:
+            results = list(pool.map(lambda case: worker(case, 2 if start else 1), cases))
     replay_ms = bench.ms(began)
     bench.expect(bench.digests(before), before)
     bench.output(
@@ -173,5 +197,5 @@ if __name__ == "__main__":
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
         events = dict(line.split() for line in (bench.cgroup("memory.events") or "").splitlines())
         if int(events.get("oom_kill", 0)):
-            raise SystemExit("Out of memory. Reduce --parallel or raise ARM_MEMORY.") from exc
+            raise SystemExit("Out of memory. Reduce --parallel or --jobs, or raise ARM_MEMORY.") from exc
         raise SystemExit(str(exc))
