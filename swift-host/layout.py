@@ -223,7 +223,7 @@ class Control(Wrapper):
         super().__init__(child)
         self.node, self.env = node, env
         self.chrome = (12, 7) if node["kind"] == "button" and "style" in env else (0, 0)
-        self.full = node.get("navigationLink") and env.get("row")
+        self.full = node.get("navigationLink") and env.get("row") and not self.chrome[0]
 
     def inner(self, width, height):
         pad = [2 * p for p in self.chrome]

@@ -236,7 +236,7 @@ class PreviewTests(unittest.TestCase):
         screen(push, ["tap", "Save"], back, ["expect", "Saved"])
         screen(["tap", "Back"], ["expect", "Saved"])
 
-    def test_phone_navigation_list_fills_the_body_below_a_wrapped_title(self):
+    def test_phone_navigation_list_fills_the_body_below_a_long_title(self):
         source = self.base / "Shelves.swift"
         title = "Reading list: science, travel, fiction & biography"
         source.write_text(
@@ -259,12 +259,13 @@ class PreviewTests(unittest.TestCase):
         self.origin = self.serve(source, "--view", "Shelves")
         phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
         heading, start, _, _, end = phone.findall(".//{*}text")
-        self.assertEqual("".join(heading.itertext()), title)
-        self.assertGreater(len(heading), 1)
+        # As in NavTitles on iOS 27.2, a large title keeps to one line.
+        shown = "".join(heading.itertext())
+        self.assertTrue(shown.endswith("…") and title.startswith(shown[:-1]), shown)
         self.assertLess(float(heading[-1].get("y")), float(start[0].get("y")))
         self.assertGreater(float(end[0].get("y")), 800)
-        link, reserve = [list(map(float, g.get("data-hit").split())) for g in phone.findall(".//{*}g")]
-        self.assertEqual(link[3], 44)
+        link, reserve = [list(map(float, g.get("data-hit").split())) for g in phone.findall(".//{*}g[@data-hit]")]
+        self.assertEqual(link[2:], [370, 52])
         self.assertLess(link[1] + link[3], reserve[1])
         detail = json.loads(self.request(200, [["tap", "Travel"]]))
         self.assertEqual([i["title"] for i in detail["items"]], ["Back", "Atlas"])
@@ -306,11 +307,11 @@ class PreviewTests(unittest.TestCase):
         hits = [list(map(float, g.get("data-hit").split())) for g in groups]
         inset = 36 + 12
         self.assertEqual(hits[0][0], inset)
-        self.assertEqual(hits[0][0] + hits[0][2], 402 - inset - 2)
+        self.assertEqual(hits[0][0] + hits[0][2], 402 - inset)
         self.assertEqual(first.find("{*}path").get("stroke-width"), "2")
         self.assertLess(hits[1][0] + hits[1][2], hits[2][0])
         self.assertLess(hits[2][2], 100)
-        self.assertEqual(first.find("{*}text").get("text-anchor"), "start")
+        self.assertEqual(float(first.find("{*}text")[0].get("x")), inset)
         self.assertEqual(long.find("{*}text").get("fill"), "#6155f5")
         self.assertGreater(len(long.find("{*}text")), 1)
         self.assertIsNotNone(buy.find("{*}rect"))
@@ -340,20 +341,22 @@ class PreviewTests(unittest.TestCase):
                 }
             }"""
         gradient = "LinearGradient(gradient: Gradient(colors: [COLORS]), startPoint: .top, endPoint: .bottom)"
-        for layer, ink in (
-            ("Color.black", "#fff"),
-            (gradient.replace("COLORS", ".indigo, .black"), "#fff"),
-            (gradient.replace("COLORS", ".white, .mint"), "#000"),
+        # The list draws its own light background and cards over any layer.
+        for layer in (
+            "Color.black",
+            gradient.replace("COLORS", ".indigo, .black"),
+            gradient.replace("COLORS", ".white, .mint"),
         ):
             with self.subTest(layer=layer):
                 source.write_text(template.replace("LAYER", layer))
                 self.origin = self.serve(source, "--view", "Night")
                 frame = json.loads(self.request(200, path="/initial"))
                 orbit, dock = ET.fromstring(frame["phone"]).findall(".//{*}g[@data-hit]")
-                self.assertEqual(orbit.find("{*}text").get("fill"), ink)
-                self.assertEqual(orbit.find("{*}path").get("stroke"), ink)
-                self.assertIsNone(dock.find("{*}path"))
-                self.assertEqual(dock.get("data-hit").split()[2:], ["120", "40"])
+                self.assertEqual(orbit.find("{*}text").get("fill"), "#000000")
+                self.assertEqual(orbit.find("{*}path").get("stroke"), "#000")
+                # As in FormControls on iOS 27.2, a link with any label takes its whole row.
+                self.assertIsNotNone(dock.find("{*}path"))
+                self.assertEqual(dock.get("data-hit").split()[2:], ["370", "70"])
 
     def test_phone_framed_list_keeps_its_card_around_the_rows(self):
         source = self.base / "Short.swift"
@@ -372,10 +375,13 @@ class PreviewTests(unittest.TestCase):
         )
         self.origin = self.serve(source, "--view", "Short")
         phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
-        card = phone.find(".//{*}rect[@rx='24']")
-        top, height = float(card.get("y")), float(card.get("height"))
+        back = next(r for r in phone.findall(".//{*}rect") if r.get("fill") == "#f2f2f7" and r.get("height") == "300")
+        card = phone.find(".//{*}path[@fill='#fff']").get("d")
         _, y, _, hit = map(float, phone.find(".//{*}g[@data-hit]").get("data-hit").split())
-        self.assertAlmostEqual(top + height / 2, y + hit / 2, delta=1)
+        self.assertAlmostEqual(y, float(back.get("y")) + 35, delta=1)
+        self.assertEqual(hit, 52)
+        self.assertIn(f" {y:g}", card)
+        self.assertIn(f" {y + hit:g}", card)
 
     def test_phone_fixed_height_list_leaves_spare_space_to_other_lists(self):
         source = self.base / "Shelf.swift"

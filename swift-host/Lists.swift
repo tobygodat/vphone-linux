@@ -388,43 +388,11 @@ private extension VerticalEdge.Set {
 }
 
 extension ForEach {
-    /// Takes the offsets as an array, so that only apps that name an IndexSet load full Foundation.
-    public func _deleting(_ action: (([Int]) -> Void)?) -> ForEach { editing { $0.delete = action } }
-    public func _moving(_ action: (([Int], Int) -> Void)?) -> ForEach { editing { $0.move = action } }
-
-    private func editing(_ change: (RowEdits) -> Void) -> ForEach {
+    func editing(_ change: (RowEdits) -> Void) -> ForEach {
         var copy = self
         copy.edits = RowEdits(edits)
         change(copy.edits!)
         return copy
-    }
-
-    @_alwaysEmitIntoClient public func onDelete(perform action: ((IndexSet) -> Void)?) -> ForEach {
-        _deleting(action.map { action in { action(IndexSet($0)) } })
-    }
-    @_alwaysEmitIntoClient public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> ForEach {
-        _moving(action.map { action in { action(IndexSet($0), $1) } })
-    }
-}
-
-extension RangeReplaceableCollection where Self: MutableCollection {
-    @_alwaysEmitIntoClient public mutating func remove(atOffsets offsets: IndexSet) {
-        var offset = -1
-        removeAll { _ in
-            offset += 1
-            return offsets.contains(offset)
-        }
-    }
-}
-
-extension MutableCollection {
-    /// Puts the chosen elements, in their order, before the one that was at `destination`.
-    @_alwaysEmitIntoClient public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let all = Array(self)
-        let chosen = source.map { all[$0] }
-        let before = all.indices.filter { $0 < destination && !source.contains($0) }.map { all[$0] }
-        let after = all.indices.filter { $0 >= destination && !source.contains($0) }.map { all[$0] }
-        for (index, element) in zip(Array(indices), before + chosen + after) { self[index] = element }
     }
 }
 
