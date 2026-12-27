@@ -304,7 +304,10 @@ class PreviewTests(unittest.TestCase):
         first, long, _, buy, _ = groups
         self.assertEqual([g.find("{*}path") is not None for g in groups], [True, True, False, False, False])
         hits = [list(map(float, g.get("data-hit").split())) for g in groups]
-        self.assertEqual(hits[0][2], 402 - 2 * (36 + 12))
+        inset = 36 + 12
+        self.assertEqual(hits[0][0], inset)
+        self.assertEqual(hits[0][0] + hits[0][2], 402 - inset - 2)
+        self.assertEqual(first.find("{*}path").get("stroke-width"), "2")
         self.assertLess(hits[1][0] + hits[1][2], hits[2][0])
         self.assertLess(hits[2][2], 100)
         self.assertEqual(first.find("{*}text").get("text-anchor"), "start")
