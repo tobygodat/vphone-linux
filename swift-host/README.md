@@ -516,6 +516,8 @@ App and engine code run without a network, as your user, on a read-only root. No
 
 ## Verify the host
 
+Run `./swift-host/conformance/run` to [compare the host with recordings of Apple's simulator](conformance/README.md).
+
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
 
 Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` for framed controls, gradients, bindings and replay.
