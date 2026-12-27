@@ -29,7 +29,6 @@ public struct PrimitiveButtonStyleConfiguration {
 
 /// The styles that the host draws itself.
 protocol BuiltInButtonStyle { var look: ButtonLook? { get } }
-enum ButtonLook: String { case bordered, borderedProminent, plain, borderless }
 
 public struct DefaultButtonStyle: PrimitiveButtonStyle, BuiltInButtonStyle {
     public nonisolated init() {}
@@ -63,12 +62,6 @@ extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle { publ
 extension PrimitiveButtonStyle where Self == PlainButtonStyle { public static var plain: Self { Self() } }
 extension PrimitiveButtonStyle where Self == BorderlessButtonStyle { public static var borderless: Self { Self() } }
 
-/// Turns a button's parts into its views. An object, so that views inside are skipped while it stays the same.
-@MainActor final class ButtonMaker {
-    let make: (_ role: ButtonRole?, _ label: Group, _ isLink: Bool, _ action: @escaping () -> Void) -> Group
-    init(_ make: @escaping (_ role: ButtonRole?, _ label: Group, _ isLink: Bool, _ action: @escaping () -> Void) -> Group) { self.make = make }
-}
-
 /// A style is a view of its own, so its @State and @Environment belong to each button.
 private struct Styled<Style: ButtonStyle>: View {
     let style: Style
@@ -83,33 +76,7 @@ private struct PrimitiveStyled<Style: PrimitiveButtonStyle>: View {
 
 extension Button {
     public init(_ configuration: PrimitiveButtonStyleConfiguration) {
-        self.init(role: configuration.role, action: configuration.action) { configuration.label }
-    }
-
-    /// The button in the style around it.
-    static func styled(role: ButtonRole?, label: Group, isLink: Bool = false, action: @escaping () -> Void) -> Group {
-        Group { tree in
-            if let maker = tree.environment.buttonMaker { return tree.render(maker.make(role, label, isLink, action)) }
-            return tree.render(label.control("button", navigationLink: isLink, tap: action)).map { node in
-                var node = node
-                node.role = role
-                if role == .destructive { node.tint = node.tint ?? .red }
-                return node
-            }
-        }
-    }
-}
-
-extension Group {
-    /// Keeps the place of the views inside, so that `--hot` can load an edit that adds a built-in style.
-    var withoutButtonMaker: Group {
-        guard case .deferred = content else { return self }
-        return Group { tree in
-            var values = tree.environment
-            guard values.buttonMaker != nil else { return tree.render(self) }
-            values.buttonMaker = nil
-            return tree.with(values) { tree.render(self) }
-        }
+        self.init(body: Self.styled(role: configuration.role, label: configuration.label.body, action: configuration.action))
     }
 }
 
