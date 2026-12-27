@@ -64,6 +64,14 @@ let implicit: Set<String> = [
     "startIndex", "endIndex", "index", "rawValue", "count", "id",
 ]
 
+/// Host modifiers that leave the state of the views below them in place. Any other modifier may move it.
+let still: Set<String> = [
+    "accessibilityIdentifier", "aspectRatio", "autocapitalization", "bold", "border", "buttonStyle", "cornerRadius", "disabled",
+    "edgesIgnoringSafeArea", "fixedSize", "focused", "font", "fontWeight", "foregroundStyle", "frame", "ignoresSafeArea",
+    "keyboardType", "navigationBarTitle", "navigationBarTitleDisplayMode", "navigationTitle", "onTapGesture", "padding",
+    "previewLayout", "scaledToFill", "scaledToFit", "textFieldStyle", "tint",
+]
+
 func compact(_ node: some SyntaxProtocol, skipping cuts: [Range<AbsolutePosition>] = []) -> String {
     var text = ""
     var gap = false, line = false
@@ -113,7 +121,19 @@ final class Contents: SyntaxVisitor {
     }
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
         if node.base?.is(SuperExprSyntax.self) == true { inherited.insert(node.declName.id) }
+        if let step = move(node) { path.append(step) }
         return .visitChildren
+    }
+    override func visitPost(_ node: MemberAccessExprSyntax) { if move(node) != nil { path.removeLast() } }
+    /// What a call like `.background(Card())` adds to the place of the view before the dot.
+    private func move(_ node: MemberAccessExprSyntax) -> String? {
+        let name = node.declName.baseName.text
+        guard node.base != nil, !still.contains(name), let call = node.parent?.as(FunctionCallExprSyntax.self),
+              call.calledExpression.id == node.id else { return nil }
+        let values = compact(call.arguments)
+        let isColor = values.wholeMatch(of: #/(Color)?\.\w+(\.opacity\([\d.]+\))?|Color\([^()]*\)/#) != nil
+        if name == "background", isColor { return nil }
+        return "." + name + (name == "foregroundColor" && isColor ? "" : values)
     }
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
         if node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text == "onReceive" {
@@ -165,7 +185,7 @@ final class Contents: SyntaxVisitor {
         let owner = call?.as(FunctionCallExprSyntax.self)
         let name = owner?.calledExpression.trimmedDescription ?? ""
         // Stacks do not take part in a view's identity. Repeated rows are found by their data.
-        path.append(["VStack", "HStack", "Group"].contains(name) ? "" : name.first?.isUppercase == true
+        path.append(["VStack", "HStack", "ZStack", "Group"].contains(name) ? "" : name.first?.isUppercase == true
             ? name + (owner.map { compact($0.arguments) } ?? "") : "closure")
         return .visitChildren
     }
@@ -401,6 +421,7 @@ func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws 
             if launched.contains(unit.name), !(unit.opaque && unit.name == "body") {
                 throw reject("may have been used to create the app's first state")
             }
+            if unit.opaque && unit.type == "View" { throw reject("may move the state of a view it is used on") }
             func children(_ unit: Unit) -> [Place] { unit.places.filter { stateful.contains($0.name) } }
             if children(was) != children(unit) { throw reject("moves a child view that may have its own state") }
             if targets["\(unit.type ?? "").\(unit.target)"]!.count > 1 { throw reject("has overloads") }

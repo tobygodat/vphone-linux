@@ -25,6 +25,8 @@ func size(_ tree: Tree) -> Int {
     return total
 }
 
+extension View { func framed() -> some View { self.padding(2) } }
+
 struct Tree { var children: [Tree] = [] }
 
 struct Counter: View {
@@ -56,7 +58,7 @@ struct Counter: View {
             TextField("Note", text: $note)
             Row(value: count) { Text("inner \\(count)") }
             Details()
-        }
+        }.framed()
     }
 }
 '''
@@ -90,6 +92,10 @@ struct Details: View {
     }
 }
 '''
+KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
+        ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).disabled(false).fixedSize()"
+        ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)")
+ROW = '            Row(value: count) { Text("inner \\(count)") }'
 BEFORE = [["tap", "Add"], ["enter", "Note", "kept"], ["tap", "Toggle row"]]
 AFTER = [["tap", "Add"], ["tap", "Toggle row"], ["enter", "Note", "later"]]
 
@@ -107,6 +113,7 @@ PATCHED = {
     "class method and super": [("Model.swift", '"noise"', '"sound"'), ("Model.swift", '"woof after "', '"bark after "')],
     "protocol extension": [("Model.swift", '"Hello \\(name)"', '"Hi \\(name)"')],
     "two files": [("Shop.swift", "count * 2", "count * 3"), ("Model.swift", '"Hello \\(name)"', '"Hey \\(name)"')],
+    "modifiers and a ZStack around a child with state": [("Shop.swift", ROW, "ZStack { " + ROW.strip() + KEPT + " }")],
     "button action": [("Shop.swift", "count += 1", "count += 5")],
 }
 
@@ -132,6 +139,11 @@ REBUILT = {
     "child with state in a condition": ("            Row(value: count) { Text(\"inner \\(count)\") }",
                                         "            if count > 0 { Row(value: count) { Text(\"inner \\(count)\") } }",
                                         "moves a child view that may have its own state"),
+    "child with state gets a background view": (ROW, ROW + ".background(Circle())", "moves a child view that may have its own state"),
+    "child with state gets a toolbar": (ROW, ROW + ".toolbar { Button(\"More\") {} }", "moves a child view that may have its own state"),
+    "child with state gets an optional color": (ROW, ROW + ".foregroundColor(.red)", "moves a child view that may have its own state"),
+    "modifier of the app": ("{ self.padding(2) }", "{ HStack { self.padding(2); Text(\"side\") } }",
+                            "framed() may move the state of a view it is used on"),
     "local type": ('{ item.name + "s" }', '{ struct S { let t = "Milk" }; return S().t }', "declares a type inside"),
     "needs a missing name": ("count * 2", "count * 2 + missing", None),
 }
@@ -207,7 +219,7 @@ class HotTests(unittest.TestCase):
         process, _ = self.start(self.write(), "--hot")
         for step in BEFORE:
             self.send(process, *step)
-        edits = PATCHED["two files"] + PATCHED["opaque type changes"] + PATCHED["private member of a generic view"]
+        edits = PATCHED["modifiers and a ZStack around a child with state"] + PATCHED["two files"] + PATCHED["opaque type changes"] + PATCHED["private member of a generic view"]
         for i in range(1, len(edits) + 1):
             self.write(edits[:i])
             reply = self.send(process, "reload")
