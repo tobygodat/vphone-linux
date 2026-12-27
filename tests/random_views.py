@@ -89,6 +89,19 @@ struct ReadsModel: View { @Environment(Model.self) private var model; var body: 
 struct ReadsDefaults: View { @AppStorage("number") private var number = 0; var body: some View { Text("defaults \\(number)") } }
 struct ReadsScene: View { @SceneStorage("number") private var number = 3; var body: some View { Text("scene \\(number)") } }
 struct Writes: View { var body: some View { Text("writes").preference(key: Sum.self, value: 100).preference(key: Names.self, value: ["fixed"]) } }
+// The buttons inside change the views around this one, which is skipped and has to stay on screen.
+struct Presents: View {
+    @State private var on = false
+    @State private var asks = false
+    @EnvironmentObject private var store: Store
+    @Environment(\\.level) private var level
+    var body: some View {
+        Button("sheet \\(level)") { on = true }
+            .sheet(isPresented: $on) { VStack { ReadsLevel(); ReadsStore(); Button("store in sheet") { store.number += 1 }; Button("ask") { asks = true } }
+                .alert("Sure \\(store.number)", isPresented: $asks) { Button("Yes") { store.number += 1 }; Button("No", role: .cancel) {} } }
+    }
+}
+struct Opens: View { var body: some View { Presents() } }
 struct Unchanging: View {
     var body: some View { ReadsLevel(); ReadsWord(); ReadsLoose(); ReadsStore(); ReadsModel(); ReadsDefaults(); ReadsScene(); Writes() }
 }
@@ -220,7 +233,7 @@ class Writer:
                     "[Entry]": rng.choice([
                         f"{target}.reverse()", f"if !{target}.isEmpty {{ {target}[0].count += 1 }}",
                         f"if {target}.count > 1 {{ {target}.removeFirst() }}",
-                        f"{target}.append(Entry(id: ({target}.map(\\.id).max() ?? 0) + 1))"]),
+                        f"if {target}.count < 9 {{ {target}.append(Entry(id: ({target}.map(\\.id).max() ?? 0) + 1)) }}"]),
                 }[kind])
         return "; ".join(lines) or "_ = 0"
 
@@ -310,7 +323,7 @@ class Writer:
         kinds = ["text"] * 3 + ["child"] * 5 + ["button"] * 4 + ["toggle", "field", "binding text", "appear", "receive",
                                                               "write", "write", "change", "task"]
         if depth < 3:
-            kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier"]
+            kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier", "sheet", "alert", "item"]
             kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2
         if links:
             kinds += ["link"] * 4
@@ -349,6 +362,17 @@ class Writer:
         if kind == "unchanging":
             return (f"Unchanging().environment(\\.level, {self.value(names, 'Int')}).environment(\\.word, {self.value(names, 'String')})"
                     f".environment(\\.loose, {self.value(names, 'Loose')})")
+        if kind in ("sheet", "alert"):
+            how = rng.choice(["sheet", "fullScreenCover"]) if kind == "sheet" else rng.choice(["alert", "confirmationDialog"])
+            shown, close = self.binding(names, "Bool"), f"Button({tag} + \".close\") {{ {self.action(names)} }}"
+            given = "" if kind == "sheet" else f'{self.value(names, "String")}, '
+            return f"{self.text(names)}.{how}({given}isPresented: {shown}) {{ {close if kind == 'alert' else inside() + '; ' + close} }}"
+        if kind == "item":
+            targets = [name for name, (how, of) in names.items() if of == "[Entry]" and how in ("state", "binding")]
+            if not targets:
+                return self.text(names)
+            item = f"Binding(get: {{ {targets[0]}.count % 2 == 1 ? {targets[0]}.first : nil }}, set: {{ if $0 == nil {{ {targets[0]} = [] }} }})"
+            return f"{self.text(names)}.sheet(item: {item}) {{ found in Text(show(found, {self.value(names, 'Int')})); {inside()} }}"
         if kind == "object":
             name, of = rng.choice([("environment", "Model"), ("environmentObject", "Store")])
             objects = self.readable(names, of)
@@ -431,7 +455,7 @@ def source(seed):
     names = {name: (how, kind) for name, how, kind in root}
     fields = [f"@State private var {name} = {START[kind]}" for name, _, kind in root[:-1]] + ["@StateObject private var o = Store()"]
     fields += ["@State private var total = 0", "@State private var joined: [String] = []", '@SceneStorage("number") private var scene = 3']
-    shared = ["Unchanging().environment(\\.level, n).environment(\\.word, t)", "Text(\"n\").preference(key: Sum.self, value: n)",
+    shared = ["Unchanging().environment(\\.level, n).environment(\\.word, t)", "Opens().environment(\\.level, n)", "Text(\"n\").preference(key: Sum.self, value: n)",
               'Text(show("sums", total, joined))']
     children = [writer.child(names, -1, f'tag + ".{i}"') for i in range(2)]
     more = [writer.content(names, -1, 0, links=writer.stacked) for _ in range(3)]
@@ -477,6 +501,13 @@ class Live:
         os.write(self.requests, (json.dumps(step) + "\n").encode())
         return self.read()
 
+    def ending(self):
+        """How the process ended, if it did instead of answering."""
+        try:
+            return f"exit status {self.process.wait(1)}"
+        except subprocess.TimeoutExpired:
+            return "still running"
+
     def close(self):
         os.close(self.requests)
         self.process.kill()
@@ -512,11 +543,14 @@ def play(app, folder, seed, steps):
         a, b = ours.read(), full.read()
         for count in range(steps + 1):
             if a != b or not a:
-                raise AssertionError(f"Different screens after {done}\nskipping: {a[:3000]}\nrebuilding: {b[:3000]}")
+                raise AssertionError(f"Different screens after {done}"
+                                     f"\nskipping: {a[:3000] or ours.ending()}\nrebuilding: {b[:3000] or full.ending()}")
             trace = json.loads(a)
             if trace.get("failure") or not trace["frames"]:
                 return count, trace.get("failure")
             found = list(controls(trace["frames"][-1]["tree"]))
+            if trace["frames"][-1]["tree"][0].get("presentation") in ("sheet", "dialog"):
+                found.append(("button", "vphone.dismiss"))
             titles = [title for _, title in found]
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
@@ -524,7 +558,10 @@ def play(app, folder, seed, steps):
             rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
             if rows and rng.random() < 0.3:
                 row = rng.choice(rows)
-                step = ["move", row, rng.choice(rows)] if "r" in row.rsplit(".", 1)[1] and rng.random() < 0.4 else ["swipe", row, "left"]
+                # Rows of one ForEach differ only in their last number. Any other move is refused.
+                list_, number = re.fullmatch(r"(.*s\d+)(r\d+)?", row).groups()
+                others = [other for other in rows if number and re.fullmatch(re.escape(list_) + r"r\d+", other)]
+                step = ["move", row, rng.choice(others)] if others and rng.random() < 0.4 else ["swipe", row, "left"]
                 done.append(step)
                 x, y = ours.send(step), full.send(step)
                 if x != y:

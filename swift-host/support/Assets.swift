@@ -1,7 +1,7 @@
 @_exported import Foundation
 @_spi(Resources) import SwiftUI
 
-private func reportResource(_ problem: String) {
+@_spi(Resources) public func reportResource(_ problem: String) {
     if Thread.isMainThread { MainActor.assumeIsolated { rejectResource(problem) } }
     else { Task { @MainActor in rejectResource(problem) } }
 }
@@ -39,6 +39,13 @@ private struct Catalog: Decodable, Sendable {
         }
     }()
 
+    /// A name that may be missing, as in `UIImage(named:)`. Other bundles have no assets here.
+    static func look<Value>(_ name: String, kind: String, in values: KeyPath<Catalog, [String: Value]>, bundle: Bundle?) -> Value? {
+        if let value = main[keyPath: values][name], bundle == nil || bundle == .main { return value }
+        guard bundle != nil && bundle != .main || main.problems[kind]?[name] != nil else { return nil }
+        return find(name, kind: kind, in: values, bundle: bundle)
+    }
+
     static func find<Value>(_ name: String, kind: String, in values: KeyPath<Catalog, [String: Value]>, bundle: Bundle?) -> Value? {
         if let bundle, bundle != .main {
             reportResource("\(kind) \(name.debugDescription): only assets in Bundle.main are available.")
@@ -67,6 +74,11 @@ extension Color {
     }
 
     public init(_ resource: ColorResource) { self.init(resource.name) }
+
+    /// Nil if the app has no color with this name.
+    @_spi(Resources) public static func inCatalog(_ name: String, bundle: Bundle?) -> Color? {
+        Catalog.look(name, kind: "color", in: \.colors, bundle: bundle).map { Color(hex: $0) }
+    }
 }
 
 extension Image {
@@ -83,6 +95,24 @@ extension Image {
     public init(decorative name: String, bundle: Bundle? = nil) { self.init(name, bundle: bundle) }
     public init(_ resource: ImageResource) { self.init(resource.name) }
     public init(decorative resource: ImageResource) { self.init(resource.name) }
+}
+
+/// An image of the catalog as data, for UIImage.
+@_spi(Resources) public struct CatalogImage: Sendable {
+    public let name: String
+    public let file: String
+    public let size: CGSize
+    public let isTemplate: Bool
+
+    /// Nil if the app has no image with this name.
+    public init?(_ name: String, bundle: Bundle?) {
+        guard let picture = Catalog.look(name, kind: "image", in: \.images, bundle: bundle) else { return nil }
+        self.name = name
+        file = picture.file
+        size = CGSize(width: picture.width, height: picture.height)
+        isTemplate = picture.template
+    }
+    public init?(_ resource: ImageResource) { self.init(resource.name, bundle: nil) }
 }
 
 extension Label {

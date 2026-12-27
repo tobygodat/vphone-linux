@@ -56,7 +56,7 @@ struct Frame {
     }
 }
 
-struct Trace {
+@MainActor struct Trace {
     var frames: [Frame] = []
     var completed = 0
     var failure: String?
@@ -75,6 +75,7 @@ struct Trace {
             let note = responsesNote(1).map { ". Requests " + String(cString: $0) } ?? ""
             json += ",\"failure\":" + (try quoted(failure + note))
         }
+        if let effects = try SideEffects.json() { json += ",\"effects\":" + effects }
         if let requests = responsesNote(0) { json += ",\"unanswered\":" + (try quoted(String(cString: requests))) }
         json += "}"
         return json
@@ -309,6 +310,14 @@ extension Node {
                 continue
             }
             #endif
+            if op == "did" {
+                if let failure = SideEffects.missing(target, step[2]) {
+                    trace.failure = failure
+                    break
+                }
+                trace.completed += 1
+                continue
+            }
             let leaves = tree.flatMap { $0.leaves() }
             if op == "expect" || op == "absent" {
                 if leaves.contains(where: { $0.shows(target) }) != (op == "expect") {
@@ -316,6 +325,7 @@ extension Node {
                     break
                 }
             } else if op == "swipe" || op == "move" {
+                SideEffects.begin(step: trace.completed + 1)
                 if let failure = root.rowActions.map({ $0.perform(step, in: tree) }) ?? "Nothing to \(op): this screen has no list with actions" {
                     trace.failure = failure
                     break
@@ -324,6 +334,19 @@ extension Node {
                 trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                 if unsupported != nil { break }
             } else {
+                if op == "tap", target == "vphone.dismiss" {
+                    guard let dismiss = tree.first?.presentation?.dismiss else {
+                        trace.failure = "No sheet or dialog can be dismissed"
+                        break
+                    }
+                    dismiss()
+                    root.rowActions?.close()
+                    tree = settled(root)
+                    trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                    if unsupported != nil { break }
+                    trace.completed += 1
+                    continue
+                }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
@@ -344,6 +367,7 @@ extension Node {
                         trace.failure = "\(target) is disabled"
                         break
                     }
+                    SideEffects.begin(step: trace.completed + 1)
                     if op == "tap", let tap = control.tap {
                         tap()
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
