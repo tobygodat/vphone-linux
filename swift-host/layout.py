@@ -405,7 +405,11 @@ class Fixed(Wrapper):
 # The numbers each effect takes, and their lowest and highest values.
 EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
-    "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
+    "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0), "draw": (0, 0, 0),
+}
+BLENDS = {
+    "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light",
+    "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter",
 }
 
 
@@ -1279,9 +1283,9 @@ class Canvas:
         return Rect(left, top, right - left, bottom - top)
 
     @contextmanager
-    def turned(self, box, a, b, c, d, anchor):
+    def turned(self, box, a, b, c, d, anchor, move=(0, 0)):
         x, y = box.x + anchor[0] * box.w, box.y + anchor[1] * box.h
-        e, f = x - a * x - c * y, y - b * x - d * y
+        e, f = x - a * x - c * y + move[0], y - b * x - d * y + move[1]
         p, q, r, s, t, u = before = self.matrix
         self.matrix = p * a + r * b, q * a + s * b, p * c + r * d, q * c + s * d, p * e + r * f + t, q * e + s * f + u
         self.lines.append(f'<g transform="matrix({a:.6g} {b:.6g} {c:.6g} {d:.6g} {e:.6g} {f:.6g})">')
@@ -1309,6 +1313,10 @@ class Canvas:
             with self.turned(box, cos, sin, -sin, cos, values[1:]):
                 yield
             return
+        if kind == "draw":
+            with self.leaf(), self.drawing(box, *values):
+                yield
+            return
         if kind in ("opacity", "shadow"):
             look = f'opacity="{values[0]:g}"' if kind == "opacity" else f'filter="url(#{self.filter(kind, values, box)})"'
             self.around = [*self.around, f"<g {look}>"]
@@ -1317,6 +1325,27 @@ class Canvas:
             return
         with self.leaf(), self.group(kind, values, box):
             yield
+
+    @contextmanager
+    def drawing(self, box, matrix, opacity, blend, filters, clips):
+        """One drawing of a Canvas with the state that its context had."""
+        lines = self.lines
+        for shape, inverse in clips:
+            name, d = self.name(), paint.path(shape, box)
+            rule = "evenodd" if shape.get("even") else "nonzero"
+            if inverse:
+                lines.append(f'<mask id="{name}" maskUnits="userSpaceOnUse" x="{-self.width}" y="{-self.height}" width="{3 * self.width}" '
+                             f'height="{3 * self.height}"><rect x="{-self.width}" y="{-self.height}" width="{3 * self.width}" '
+                             f'height="{3 * self.height}" fill="#fff"/><path d="{d}" fill="#000" fill-rule="{rule}"/></mask><g mask="url(#{name})">')
+            else:
+                lines.append(f'<clipPath id="{name}"><path d="{d}" clip-rule="{rule}"/></clipPath><g clip-path="url(#{name})">')
+        lines.append(f'<g opacity="{opacity:g}"' + (f' style="mix-blend-mode:{blend}">' if blend != "normal" else ">"))
+        for kind, *values in reversed(filters):
+            lines.append(f'<g filter="url(#{self.filter(kind, values, box)})">')
+        a, b, c, d, e, f = matrix
+        with self.turned(box, a, b, c, d, (0, 0), (e, f)):
+            yield
+        lines.append("</g>" * (len(clips) + 1 + len(filters)))
 
     @contextmanager
     def group(self, kind, values, box):
@@ -1778,6 +1807,11 @@ def valid_step(step):
         return len(values) == 2 and all(type(v) is bool for v in values)
     if kind == "clip":
         return len(values) == 1 and paint.valid_shape(values[0])
+    if kind == "draw":
+        return (len(values) == 5 and paint.reals(values[0], 6) and real(values[1], 0, 1) and isinstance(values[2], str)
+                and (values[2] in BLENDS) and all(isinstance(part, list) for part in values[3:])
+                and all(isinstance(f, list) and f and f[0] in ("blur", "shadow") and valid_step(f) for f in values[3])
+                and all(isinstance(c, list) and len(c) == 2 and paint.valid_shape(c[0]) and type(c[1]) is bool for c in values[4]))
     if kind in EFFECTS:
         count, low, high = EFFECTS[kind]
         numbers = values[:-1] if kind == "shadow" else values
