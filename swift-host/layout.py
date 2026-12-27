@@ -920,7 +920,7 @@ class Builder:
         bars = [Limits(Padding(Stack(0, [*row, Spacer(0)] if len(row) < 2 and not (title and inline) else row, 0, 0.5), 0, 16, 0, 16),
                        [None, None, math.inf, 52, None, None], ("center", "center"))]
         if title and not inline:
-            name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
+            name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 5, 16, 8, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         return bars
 
