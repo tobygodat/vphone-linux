@@ -22,9 +22,6 @@ def dressed(env):
         env = {**env, "italic": env["slanted"]}
     if "design" in env and "fontDesign" not in env:
         env = {**env, "fontDesign": env["design"]}
-    if "weight" in env:
-        env = {key: value for key, value in env.items() if key != "bold"}
-        env["fontWeight"] = env["weight"]
     return env
 
 

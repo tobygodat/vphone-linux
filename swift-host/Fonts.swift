@@ -97,3 +97,9 @@ public struct Font: Hashable, Sendable {
         return font
     }
 }
+
+extension Font.Weight? {
+    var isBold: Bool { map { $0.rawValue >= Font.Weight.semibold.rawValue } ?? false }
+    /// The drawing of older screens knows only bold and the weight of the font.
+    var needsOrder: Bool { self != .bold }
+}
