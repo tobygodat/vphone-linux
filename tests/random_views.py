@@ -554,7 +554,10 @@ def play(app, folder, seed, steps):
             rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
             if rows and rng.random() < 0.3:
                 row = rng.choice(rows)
-                step = ["move", row, rng.choice(rows)] if "r" in row.rsplit(".", 1)[1] and rng.random() < 0.4 else ["swipe", row, "left"]
+                # Rows of one ForEach differ only in their last number. Any other move is refused.
+                list_, number = re.fullmatch(r"(.*s\d+)(r\d+)?", row).groups()
+                others = [other for other in rows if number and re.fullmatch(re.escape(list_) + r"r\d+", other)]
+                step = ["move", row, rng.choice(others)] if others and rng.random() < 0.4 else ["swipe", row, "left"]
                 done.append(step)
                 x, y = ours.send(step), full.send(step)
                 if x != y:
