@@ -136,7 +136,7 @@ final class Contents: SyntaxVisitor {
         return "." + name + (name == "foregroundColor" && isColor ? "" : values)
     }
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        if node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text == "onReceive" {
+        if let name = node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text, ["onReceive", "onAppear"].contains(name) {
             for part in [Syntax(node.arguments), node.trailingClosure.map(Syntax.init), Syntax(node.additionalTrailingClosures)] {
                 guard let part else { continue }
                 launches.append(compact(part))
@@ -185,7 +185,7 @@ final class Contents: SyntaxVisitor {
         let owner = call?.as(FunctionCallExprSyntax.self)
         let name = owner?.calledExpression.trimmedDescription ?? ""
         // Stacks do not take part in a view's identity. Repeated rows are found by their data.
-        path.append(["VStack", "HStack", "ZStack", "Group"].contains(name) ? "" : name.first?.isUppercase == true
+        path.append(["VStack", "HStack", "ZStack", "ScrollView", "Group"].contains(name) ? "" : name.first?.isUppercase == true
             ? name + (owner.map { compact($0.arguments) } ?? "") : "closure")
         return .visitChildren
     }
@@ -378,7 +378,7 @@ func launchNames(_ files: [String: File]) -> Set<String> {
 
 /// Names that draw a view with state of its own, directly or through other views.
 func statefulNames(_ files: [String: File]) -> Set<String> {
-    var found = files.values.reduce(into: Set(["onReceive", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
+    var found = files.values.reduce(into: Set(["onReceive", "onAppear", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
     let units = files.values.flatMap(\.units)
     var grew = true
     while grew {
@@ -417,7 +417,7 @@ func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws 
             if let problem = unit.problem ?? was.problem { throw reject(problem) }
             if unit.opaque && (unit.returns || was.returns) { throw reject("returns some View with an explicit return") }
             if let type = unit.type, launchTypes.contains(type) { throw reject("runs only when the app starts") }
-            if unit.launches != was.launches { throw reject("changes an onReceive action, which may have run already") }
+            if unit.launches != was.launches { throw reject("changes an onReceive or onAppear action, which may have run already") }
             if launched.contains(unit.name), !(unit.opaque && unit.name == "body") {
                 throw reject("may have been used to create the app's first state")
             }

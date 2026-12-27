@@ -33,6 +33,8 @@ struct Counter: View {
     let title: String
     @State private var count = opening()
     @State private var note = ""
+    @State private var shown = 0
+    private func arrival() -> Int { 1 }
     private var total: Int { count * 2 }
     private var heading: some View { Text("Plain heading") }
     private var explicit: some View { return Text("Explicit") }
@@ -56,6 +58,7 @@ struct Counter: View {
             Text("Size \\(size(Tree(children: [Tree(), Tree(children: [Tree()])])))")
             Button("Add") { count += 1 }
             TextField("Note", text: $note)
+            Text("Shown \\(shown)").onAppear { shown += arrival() }
             Row(value: count) { Text("inner \\(count)") }
             Details()
         }.framed()
@@ -113,7 +116,7 @@ PATCHED = {
     "class method and super": [("Model.swift", '"noise"', '"sound"'), ("Model.swift", '"woof after "', '"bark after "')],
     "protocol extension": [("Model.swift", '"Hello \\(name)"', '"Hi \\(name)"')],
     "two files": [("Shop.swift", "count * 2", "count * 3"), ("Model.swift", '"Hello \\(name)"', '"Hey \\(name)"')],
-    "modifiers and a ZStack around a child with state": [("Shop.swift", ROW, "ZStack { " + ROW.strip() + KEPT + " }")],
+    "modifiers, a ZStack and a ScrollView around a child with state": [("Shop.swift", ROW, "ScrollView { ZStack { " + ROW.strip() + KEPT + " } }")],
     "button action": [("Shop.swift", "count += 1", "count += 5")],
 }
 
@@ -133,6 +136,8 @@ REBUILT = {
     "overload": ('"Total \\(value)"', '"Sum \\(value)"', "has overloads"),
     "first state": ("base() + 1", "base() + 5", "opening() may have been used to create the app's first state"),
     "first state, indirectly": ("Int { 2 }", "Int { 7 }", "base() may have been used"),
+    "action that ran": ("shown += arrival()", "shown += 2", "changes an onReceive or onAppear action"),
+    "used by an action that ran": ("Int { 1 }", "Int { 3 }", "arrival() may have been used"),
     "app": ('"Corner shop"', '"Night shop"', "Shop.title runs only when the app starts"),
     # Without a rebuild, the row would quietly go back to "closed".
     "child with state moves": ("            Text(name)\n", "", "moves a child view that may have its own state"),
@@ -219,7 +224,7 @@ class HotTests(unittest.TestCase):
         process, _ = self.start(self.write(), "--hot")
         for step in BEFORE:
             self.send(process, *step)
-        edits = PATCHED["modifiers and a ZStack around a child with state"] + PATCHED["two files"] + PATCHED["opaque type changes"] + PATCHED["private member of a generic view"]
+        edits = PATCHED["modifiers, a ZStack and a ScrollView around a child with state"] + PATCHED["two files"] + PATCHED["opaque type changes"] + PATCHED["private member of a generic view"]
         for i in range(1, len(edits) + 1):
             self.write(edits[:i])
             reply = self.send(process, "reload")
