@@ -130,7 +130,7 @@ final class ListBox: ScrollBox {
             for node in part.footer {
                 var face = face
                 if style.hasNotes { face.font = .caption }
-                add(node, face, style.hasNotes ? [7, style.inset, 25 / 3, style.inset] : [15, style.inset, 15, style.inset], least: style.hasNotes ? 0 : Self.row)
+                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: style.hasNotes ? 0 : Self.row)
             }
             isFooted = !part.footer.isEmpty
             gap = part.spacing ?? traits.sectionSpacing ?? style.gap

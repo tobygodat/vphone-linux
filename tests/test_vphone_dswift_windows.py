@@ -224,6 +224,44 @@ class Windows(unittest.TestCase):
                 run = self.rows(content, {"all": [["tap", "r1 0"], ["scroll", "r50 0"], ["tap", "r50 0"], ["scroll", "r1 1"], ["scroll", "r50 1"], ["expect", "r50 1"]]})["all"]
                 self.assertNotIn("r1", self.names(run["trees"][2]))
 
+    def test_a_grid_settles_when_its_rows_share_lines(self):
+        source = """import SwiftUI
+struct Trio: View { let n: Int; var body: some View { Text("a\\(n)"); Text("b\\(n)"); Color.red.frame(width: 90, height: 60) } }
+struct Root: View {
+    var body: some View {
+        ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 90)), GridItem(.fixed(60))]) {
+            Text("first"); ForEach(0..<25, id: \\.self) { Trio(n: $0) } } }.frame(height: 300)
+    }
+}
+"""
+        steps = [["expect", "first"], *(["scroll", step] for step in ("-150", "2000", "300", "-400", "300"))]
+        run = self.run_app(source, {"all": steps})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+
+    def test_an_adaptive_grid_beside_a_view_in_a_row(self):
+        content = """HStack { Text("a"); ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
+            ForEach(0..<40, id: \\.self) { Text("r\\($0)") } } } }"""
+        run = self.run_app("import SwiftUI\nstruct Root: View { var body: some View { " + content + " } }\n", {"all": [["expect", "r0"], ["scroll", "50"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+
+    def test_a_list_ends_above_the_bars(self):
+        rows = "List(0..<60, id: \\.self) { Text(\"r\\($0)\") }.listStyle(.plain)"
+        bottom = '.toolbar { ToolbarItem(placement: .bottomBar) { Button("Below") {} } }'
+        for name, end, content in (
+            ("free", 792, rows + bottom),
+            ("title", 840, f'NavigationStack {{ {rows}.navigationTitle("Title") }}'),
+            ("item", 788, f'NavigationStack {{ {rows}.toolbar {{ Button("Item") {{}} }}{bottom} }}'),
+            ("tabs", 791, f'TabView {{ {rows}.tabItem {{ Text("One") }}; Text("two").tabItem {{ Text("Two") }} }}'),
+            ("both", 743, f'TabView {{ NavigationStack {{ {rows}.navigationTitle("Title"){bottom} }}.tabItem {{ Text("One") }} }}'),
+            ("sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
+        ):
+            with self.subTest(name):
+                source = "import SwiftUI\nstruct Root: View { var body: some View { " + content + " } }\n"
+                run = self.run_app(source, {"all": [["expect", "r0"], ["scroll", "9000"], ["expect", "r59"]]})["all"]
+                self.assertTrue(run["ok"], run.get("error"))
+                last = next(item["rect"] for item in layout.positions(run["trees"][-1]) if item["title"] == "r59")
+                self.assertAlmostEqual(last[1] + last[3], end, delta=1)
+
     def test_widths_match_those_that_are_drawn(self):
         """The app measures without kerning, so its widths differ a little."""
         lines = [line for line in TEXTS if "\n" not in line and line.isascii()]

@@ -5,14 +5,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from reports import MODULES as REPORTS
+from reports import insert
+
 HERE = Path(__file__).resolve().parent
 MODULES = """VphoneFoundation Combine CoreData CoreGraphics CoreImage ImageIO MobileCoreServices CoreServices
 UniformTypeIdentifiers os OSLog Security Network SystemConfiguration LocalAuthentication SafariServices QuartzCore CoreText
 Vision Symbols Compression Accelerate CommonCrypto simd Metal MetalKit MessageUI CoreLocationUI CoreMedia CoreVideo""".split()
 # Modules with the declarations an app needs to compile and start, but no device, account or service behind them.
-STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit CoreHaptics CoreMotion CoreTelephony
-FoundationModels GameKit HealthKit LocalAuthentication MessageUI Metal MetalKit Network Security Speech StoreKit SystemConfiguration
-Translation Vision WatchConnectivity WeatherKit""".split()
+STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit Contacts CoreHaptics CoreLocation CoreMotion
+CoreTelephony EventKit FoundationModels GameKit HealthKit LocalAuthentication MediaPlayer MessageUI Metal MetalKit Network Photos Security
+Speech StoreKit SystemConfiguration Translation UserNotifications Vision WatchConnectivity WeatherKit""".split()
 HEICS = """import VphoneFoundation
 public let kCGImagePropertyHEICSDictionary: CFString = "{HEICS}"
 public let kCGImagePropertyHEICSDelayTime: CFString = "DelayTime"
@@ -89,6 +92,9 @@ def sources(module, engine, out):
         if not count:
             raise ValueError(f"{module}/{name} no longer has {pattern!r}. Update the engine pin and shims.py together")
         (out / name).write_text(text)
+    for (owner, name), places in REPORTS.items():
+        if owner == module:
+            (out / name).write_text(insert((out / name).read_text(), places, f"{module}/{name}"))
     return sorted(map(str, out.glob("*.swift")))
 
 

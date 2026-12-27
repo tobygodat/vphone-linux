@@ -249,7 +249,7 @@ final class Ruler {
     private func show(_ nodes: [Node], isFront: Bool = true) {
         let presentation = nodes.first?.presentation
         if presentation == nil || presentation!.style == .sheet || presentation!.style == .cover {
-            let root = Measurer().stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
+            let root = Measurer(isInSheet: presentation?.style == .sheet).stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
             if presentation?.style == .sheet {
                 roof = Self.screen.height - min(812, nodes[0].sheetOptions?.detent?.height ?? 812)
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
@@ -753,6 +753,19 @@ private final class ScreenBox: Sized {
     }
 }
 
+/// Tabs or a tool bar at the bottom of the screen, over what is left for the content.
+private final class DockBox: Sized {
+    let content: Sized, isTabs: Bool, isFree: Bool
+    init(_ content: Sized, isTabs: Bool, isFree: Bool) { (self.content, self.isTabs, self.isFree) = (content, isTabs, isFree) }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
+        let room = isFree || !isTabs && isAboveAnother ? 48.0 : isTabs ? 49 : 52
+        scene.safe.height -= room
+        center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, (0.5, 0.5), scene)
+        scene.safe.height += room
+    }
+}
+
 /// A list or scroll view. Its content keeps its ideal length along the scrolling axes.
 @MainActor class ScrollBox: Sized {
     let spot: ScrollSpot
@@ -852,6 +865,9 @@ extension Alignment {
 /// Turns nodes into views that know their size.
 @MainActor final class Measurer {
     private var rulers: [String: Ruler] = [:]
+    private let isInSheet: Bool
+
+    init(isInSheet: Bool) { self.isInSheet = isInSheet }
 
     func ruler(_ face: Typeface) -> Ruler {
         let key = "\(face.size) \(face.weight) \(face.design.rawValue)"
@@ -942,10 +958,11 @@ extension Alignment {
         if node.isList { return ListBox(node, face, in: self) }
         if let lazy = node.list as? LazyNote { return LazyBox(node, lazy, face, in: self) }
         if node.kind == "skip" { return Sized() }
-        if node.isToolbar || node.navigationBar != nil, let bar = children.first {
-            let titled = bar.children?.contains { $0.kind == "text" } == true, back = bar.children?.contains { $0.kind == "button" } == true
-            let isLarge = titled && node.navigationBar != .inline
-            let height = node.isToolbar ? 44 : titled || back ? 52 + (isLarge ? 54 : 0) : 0.0
+        if node.isTabs || node.isDocked { return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree) }
+        if node.navigationBar != nil, let bar = children.first?.children {
+            let titled = bar.contains { $0.kind == "text" }
+            let isShown = titled || bar.contains { $0.kind == "button" || $0.slot != nil }
+            let height = isShown ? 54 + (isInSheet ? 16 : 0) + (titled && node.navigationBar != .inline ? 52 : 0) : 0.0
             return ScreenBox(bar: height, stack(Array(children.dropFirst()), face))
         }
         let isRow = node.kind == "row"

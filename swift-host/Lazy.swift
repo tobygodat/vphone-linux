@@ -128,7 +128,7 @@ public struct ScrollViewReader: View, Primitive {
     public let body: Group
     public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Group) {
         body = Group { tree in
-            tree.namesRows = true
+            tree.namesCells = true
             return tree.render(content(ScrollViewProxy(windows: Windows.of(tree))))
         }
     }

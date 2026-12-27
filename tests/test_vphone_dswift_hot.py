@@ -346,6 +346,54 @@ PRESENTED_REBUILT = {
     "other binding": ("$shown", "$other", "moves a child view that may have its own state"),
     "sheet on another view": ("            .sheet(", "            .padding().id(1).sheet(", "moves a child view that may have its own state"),
 }
+BARRED = '''import SwiftUI
+
+@main struct Barred: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var tab = "home"
+    @State private var count = 0
+    private var heading: String { "Bars" }
+    private var isAllowed: Bool { count >= 0 }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                VStack {
+                    Text("Sum \\(count)")
+                    if isAllowed { Counter() }
+                }
+                .navigationTitle(heading)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Add") { count += 1 } }
+                    ToolbarItem(placement: .bottomBar) { Text("Below") }
+                }
+            }
+            .tabItem { Text("Home") }.tag("home")
+            Counter().tabItem { Text("Other") }.tag("other")
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+# Each edit loads into the running app or rebuilds it. Both must show what a fresh build shows.
+BARRED_EDITS = {
+    "title": ('"Bars"', '"Rods"', "patched"),
+    "child view": ('"Counter ', '"Clicks ', "patched"),
+    "action of an item": ("count += 1 }", "count += 5 }", None),
+    "text of an item": ('"Below"', '"Under"', None),
+    "name of a tab": ('"Home"', '"House"', None),
+    "tag of a tab": ('.tag("other")', '.tag("another")', None),
+    "placement": (".topBarTrailing", ".topBarLeading", None),
+    "item goes away": ('                    ToolbarItem(placement: .bottomBar) { Text("Below") }\n', "", None),
+    "tab goes away": ('            Counter().tabItem { Text("Other") }.tag("other")\n', "", "restarted"),
+    "other tab content": ('Counter().tabItem', 'Text("New").tabItem', "restarted"),
+    "condition of a child": ("Bool { count >= 0 }", "Bool { count > 0 }", "restarted"),
+}
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
@@ -722,6 +770,35 @@ class HotTests(unittest.TestCase):
                 self.assertIn(reason, reply["reason"])
                 self.assertEqual(reply["items"], self.fresh_screen(app))
                 self.finish(process)
+
+    def test_edits_of_tabs_and_tool_bars(self):
+        app, other = self.work / "Barred.swift", self.work / "fresh" / "Barred.swift"
+        other.parent.mkdir()
+        before = [["tap", "Other"], ["tap", "Counter 0"], ["tap", "Home"], ["tap", "Counter 0"]]
+        for name, (old, new, expected) in BARRED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(BARRED.count(old), 1)
+                app.write_text(BARRED)
+                process, _ = self.start([app], "--hot")
+                for step in before:
+                    self.send(process, *step)
+                app.write_text(text := BARRED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertIn(reply["reload"], ("patched", "restarted") if expected is None else (expected,), reply)
+                other.write_text(text)
+                if reply["reload"] == "restarted":
+                    self.finish(process)
+                    self.assertEqual(reply["items"], self.fresh_screen(other))
+                    continue
+                home = "House" if name == "name of a tab" else "Home"
+                after = [["tap", "Add"], ["tap", "Other"], ["tap", home]]
+                screens = [reply["items"], *(self.send(process, *step)["items"] for step in after)]
+                self.finish(process)
+                process, _ = self.start([other])
+                title = "Clicks" if name == "child view" else "Counter"
+                fresh = [self.send(process, step[0], step[1].replace("Counter", title).replace("Home", home))["items"] for step in [*before, *after]]
+                self.finish(process)
+                self.assertEqual(screens, fresh[len(before) - 1:])
 
     def test_unsafe_edits_rebuild_with_a_reason(self):
         for name, (old, new, reason) in REBUILT.items():
