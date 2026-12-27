@@ -895,7 +895,7 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
      """\
     /// The bar takes its presses from content that reaches under it.
     override package func capturesHit(at point: CGPoint) -> Bool {
-        bottomBar ? tabs.contains { $0.segment.contains(point) } : super.capturesHit(at: point)
+        tabs.contains { $0.segment.contains(point) }
     }
 
     /// The bar's region is unsafe for the selected tab, so its background continues under the bar.

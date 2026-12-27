@@ -6,8 +6,10 @@
     ["tap", "Kept"],
     ["expect", "Under"],
     ["tap", "Lines"],
-    ["expect", "Line 1"],
-    ["tap", "List"],
-    ["expect", "Listed"]
+    ["expect", "Line 1, 0"],
+    ["tap", "Color"],
+    ["expect", "Colored"],
+    ["tap", "Lines"],
+    ["expect", "Line 1, 0"]
   ]
 }
