@@ -353,7 +353,7 @@ A background's controls and texts come before those of the view in front of it, 
 
 `.onAppear` runs its action when a view was not on the previous screen, then builds the screen again. A view that stays, moves in a `ForEach` or gets new values does not appear again. Going Back makes the screen below appear again. The first frame in a trace comes after these actions. If each build shows another new view, the scenario fails.
 
-Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order. Apple documents none of this, so don't rely on it.
+Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order. The first values of every `.onReceive` arrive before any `.onAppear`, where iOS handles both one view at a time. Apple documents none of this, so don't rely on it.
 
 ### Navigate between screens
 
