@@ -1049,7 +1049,7 @@ public struct Picker<Selection: Hashable>: View {
                 return tree.link(label) {
                     VStack {
                         choices(selected) { path?.wrappedValue.removeLast() }
-                    }.navigationTitle(title).group
+                    }.padding().navigationTitle(title).group
                 }
             }
         }
