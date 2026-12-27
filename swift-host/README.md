@@ -353,7 +353,8 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 - `.resizable()` without a width and height
 - `.layoutPriority`
 - `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
-- a `List` or `Form`
+- a `List`, `Form` or `Section`
+- `Spacer(minLength:)`
 - a `ScrollView`
 
 [layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point, except for text widths, which are estimates. `tests/fixtures/layout` has the recorded apps. `tests/fixtures/lists` has those for [lists](#lists-and-forms). Navigation bars and controls were not compared.
