@@ -232,6 +232,39 @@ struct Root: View {{ var body: some View {{ VStack {{
         self.run_app("import SwiftUI\nstruct Root: View { var body: some View { Text(\"\\(UIView())\") } }", [["expect", "x"]],
                      status=2, error="cannot find 'UIView' in scope")
 
+    def test_hot_edits_can_use_parts_of_uikit_that_the_app_did_not(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        source = """import SwiftUI
+import UIKit
+@main struct Hot: App { var body: some Scene { WindowGroup { Root() } } }
+struct Root: View {
+    @State private var count = 0
+    private var line: String { UIDevice.current.name }
+    private var tint: Color { Color(uiColor: .systemRed) }
+    var body: some View { VStack { Text(line).foregroundColor(tint); Button("Add") { count += 1 }; Text("Count \\(count)") } }
+}
+"""
+        path = work / "Hot.swift"
+        path.write_text(source)
+        process = subprocess.Popen([ROOT / "vphone", "swift", "explore", "--live", "--hot", path], env=self.env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: (process.kill(), process.communicate()))
+
+        def send(*step):
+            process.stdin.write(json.dumps(step) + "\n")
+            process.stdin.flush()
+            return json.loads(process.stdout.readline())
+
+        process.stdout.readline()
+        send("tap", "Add")
+        path.write_text(source.replace("UIDevice.current.name", "UIFont.boldSystemFont(ofSize: 20).fontName").replace(".systemRed", ".link"))
+        reply = send("reload")
+        self.assertEqual(reply["reload"], "patched", reply)
+        shown = json.dumps(reply["items"])
+        self.assertIn(".SFUI-Semibold", shown)
+        self.assertIn("Count 1", shown)
+        process.communicate(timeout=60)
+
     def test_packed_app_shows_a_picture_made_at_run_time(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "Root.swift").write_text(f"import SwiftUI\nstruct Root: View {{ var body: some View {{ VStack {{ Text(\"x\"); Image(uiImage: UIImage(data: {swift(png(4, 4))})!) }} }} }}")
