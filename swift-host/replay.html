@@ -110,7 +110,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
   </header>
   <section id="verdict">
     <div id="picker">
-      <select id="run" aria-label="Recorded run"></select>
+      <select id="run" aria-label="Recorded run" disabled></select>
       <button id="jump" hidden>Next failure</button>
     </div>
     <div aria-live="polite">
@@ -127,7 +127,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
     <figcaption>
       <div class="layouts">
         <label hidden><input id="phone" type="checkbox">Phone layout</label>
-        <div id="compare" role="group" aria-label="Compare recorded screens">
+        <div id="compare" role="group" aria-label="Compare recorded screens" hidden>
           <button id="before">Before</button>
           <button id="after">After</button>
         </div>
@@ -280,7 +280,6 @@ runs.forEach((id, i) => {
 run.append(options);
 run.selectedIndex = failed ? runs.findIndex(id => !cases[id].ok) : 0;
 run.onchange = selectRun;
-$("#jump").hidden = failed < 2;
 $("#jump").onclick = () => {
   let next = run.selectedIndex;
   do {
@@ -305,6 +304,8 @@ async function openReplay() {
       unavailable = "This browser could not open Phone layout. Showing the semantic layout.";
     }
   }
+  run.disabled = false;
+  $("#jump").hidden = failed < 2;
   selectRun();
 }
 openReplay();
