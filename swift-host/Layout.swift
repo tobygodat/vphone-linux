@@ -35,6 +35,21 @@ enum LayoutStep {
     case fixed(width: Bool, height: Bool)
     case behind([Node], Alignment)
     case safeArea(Edge.Set)
+    case front([Node], Alignment)
+    case mask([Node], Alignment)
+    /// A step that needs nothing from the host but its JSON for `layout.py`.
+    case effect(String)
+}
+
+/// The outline of a fill node. Its color, gradient or line width are on the node.
+struct Outline: Hashable {
+    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven }
+    var kind: Kind
+    var radius: Double = 0
+    var line: Double?
+    var isInset = false
+    /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim` and `dash`.
+    var detail = ""
 }
 
 extension Node {
@@ -52,7 +67,7 @@ extension Node {
     /// The color or gradient of a centered two-layer ZStack, which the flat drawing supports.
     var flatBackdrop: Node? {
         guard kind == "layers", let children, children.count == 2, layerAlignment == .center,
-              let back = children.first, back.kind == "fill", back.shape == nil, children[1].kind != "fill" else { return nil }
+              let back = children.first, back.kind == "fill", back.shape == nil, back.paint == nil, children[1].kind != "fill" else { return nil }
         return back.steps.allSatisfy { if case .safeArea(.all) = $0 { true } else { false } } ? back : nil
     }
 
@@ -140,20 +155,12 @@ extension View {
     public func ignoresSafeArea(edges: Edge.Set = .all) -> some View { modify { $0.order(.safeArea(edges)) } }
     public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View { ignoresSafeArea(edges: edges) }
 
-    public func background(_ background: some View, alignment: Alignment = .center) -> some View {
+    @_disfavoredOverload public func background(_ background: some View, alignment: Alignment = .center) -> some View {
         layer(background.group, alignment)
     }
     public func background(alignment: Alignment = .center, @ViewBuilder content: () -> Group) -> some View {
         layer(content(), alignment)
     }
-    public func background(_ color: Color, in shape: some Shape) -> some View { layer(shape.fill(color).group, .center) }
-    public func background(_ gradient: LinearGradient, in shape: some Shape) -> some View {
-        layer(shape.fill(gradient).group, .center)
-    }
-    public func background(_ material: Material) -> some View { background(material.color) }
-    public func background(_ material: Material, in shape: RoundedRectangle) -> some View { background(material.color, in: shape) }
-    public func background(_ material: Material, in shape: some Shape) -> some View { background(material.color, in: shape) }
-
     private func layer(_ back: Group, _ alignment: Alignment) -> Group {
         ViewBuilder.pair(group, back) { nodes, back in
             nodes.map { node in

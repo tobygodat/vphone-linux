@@ -363,32 +363,6 @@ public struct RoundedColor: Sendable {
     }
 }
 
-public enum UnitPoint: String, Sendable, Encodable {
-    case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing
-}
-
-public struct Gradient: Sendable {
-    let colors: [Color]
-    public init(colors: [Color]) { self.colors = colors }
-}
-
-public struct LinearGradient: Sendable, Encodable {
-    let colors: [Color]
-    let startPoint: UnitPoint
-    let endPoint: UnitPoint
-
-    public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {
-        colors = gradient.colors
-        self.startPoint = startPoint
-        self.endPoint = endPoint
-    }
-
-    public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) {
-        self.init(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint)
-    }
-
-}
-
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
@@ -429,7 +403,10 @@ struct Node {
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
-    var gradient: LinearGradient?
+    /// A gradient as JSON, in the form that the drawing of older screens reads.
+    var gradient: String?
+    /// Any other style as JSON, for `layout.py`.
+    var paint: String?
     var padding: Double?
     var labelBackground: Color?
     var radius: Double?
@@ -464,6 +441,7 @@ struct Node {
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
+    var isHidden = false
 }
 
 extension View {
@@ -496,9 +474,10 @@ extension View {
         modify { $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue }
     }
     public func bold() -> some View { modify { $0.bold = true } }
-    public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = $0.foreground ?? color } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
-        if let color { foregroundStyle(color) } else { self }
+        if let color {
+            modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
+        } else { self }
     }
     public func background(_ color: Color) -> some View {
         modify {
@@ -712,7 +691,7 @@ private extension Node {
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
-            label.foreground = text.foreground ?? label.foreground
+            if text.foreground != nil || text.paint != nil { (label.foreground, label.paint) = (text.foreground, text.paint) }
         }
         if label.title == nil { label.title = symbol }
         else { label.value = symbol }
