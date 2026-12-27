@@ -11,7 +11,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from render import PHONE_COLORS, PHONE_TYPE, render, valid_gradient
+from render import PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
 PAGE_LIMIT = 16 * MIB
@@ -39,6 +39,8 @@ NODE_KEYS = {
     "style",
     "tint",
     "navigationTitle",
+    "navigationBar",
+    "navigationList",
     "keyboardType",
     "textFieldStyle",
     "autocapitalization",
@@ -102,6 +104,60 @@ def validate(result, index):
         or (failed is not None and (type(failed) is not int or failed > len(steps) or done != failed - 1))
     ):
         raise ValueError(f"Inconsistent outcome for result {index}")
+
+
+def invalid_constant(value):
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
+def load_results(root, choice):
+    """For one-run exports, discard each other result as the JSON decoder finishes it."""
+    marker = object()
+    count = failed = 0
+    selected = None
+
+    def compact(pairs):
+        nonlocal count, failed, selected
+        item = dict(pairs)
+        if len(item) != len(pairs):
+            raise ValueError("Duplicate key in report")
+        if "steps" not in item:
+            return item
+        count += 1
+        if count > 10000:
+            raise ValueError("Invalid result count")
+        validate(item, count)
+        if choice == count or (choice == "first-failure" and not item["ok"] and not failed):
+            selected = count, item
+        failed += not item["ok"]
+        return marker
+
+    data = read(root, "report.json", 16 * MIB)
+    if choice is None:
+        report = json.loads(data)
+    else:
+        report = json.loads(data, object_pairs_hook=compact, parse_constant=invalid_constant)
+    results = report["results"]
+    if (
+        not isinstance(results, list)
+        or not 1 <= len(results) <= 10000
+        or type(report["scenarios"]) is not int
+        or type(report["failed"]) is not int
+        or report["scenarios"] != len(results)
+    ):
+        raise ValueError("Invalid result count")
+    if choice is None:
+        failed = sum(not item["ok"] for item in results)
+    elif count != len(results) or any(item is not marker for item in results):
+        raise ValueError("Invalid results array")
+    if report["failed"] != failed or report["ok"] is not (failed == 0):
+        raise ValueError("Inconsistent report totals")
+    if choice is None:
+        return enumerate(results, 1), failed, None
+    if selected is None:
+        raise ValueError("No failed run" if choice == "first-failure" else f"Run {choice} not in report")
+    index, result = selected
+    return [selected], int(not result["ok"]), {"index": index, "total": count}
 
 
 def evidence(root, result):
@@ -170,6 +226,10 @@ def supports_phone(scene):
         if node.keys() - NODE_KEYS or ("children" in node and kind not in ("row", "column", "overlay")):
             return False
         if not valid_hints(node):
+            return False
+        if "navigationBar" in node and not has_navigation_bar(node):
+            return False
+        if "navigationList" in node and (kind != "column" or node["navigationList"] is not True):
             return False
         width = node.get("maxWidth", "infinity")
         if width != "infinity" and (type(width) not in (float, int) or not 0 <= width <= 100000):
@@ -327,32 +387,30 @@ class Replay:
             return None
         return base64.b64encode(packed).decode()
 
-    def page(self, root):
-        report = json.loads(read(root, "report.json", 16 * MIB))
-        results = report["results"]
-        if (
-            not isinstance(results, list)
-            or not 1 <= len(results) <= 10000
-            or type(report["scenarios"]) is not int
-            or type(report["failed"]) is not int
-            or report["scenarios"] != len(results)
-        ):
-            raise ValueError("Invalid result count")
-        for index, result in enumerate(results, 1):
+    def page(self, root, choice=None):
+        results, failed, selection = load_results(root, choice)
+        for index, result in results:
             self.add(root, result, index)
-        failed = sum(not result["ok"] for result in results)
-        if report["failed"] != failed or report["ok"] is not (failed == 0):
-            raise ValueError("Inconsistent report totals")
         template = Path(__file__).with_suffix(".html").read_text()
         script = template.split("<script>")[1].split("</script>")[0]
         digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
         template = template.replace("SCRIPT_HASH", digest)
         payload = {"runs": self.runs, "cases": [], "images": [], "phone": None, "failed": failed}
+        if selection:
+            payload["selection"] = selection
         self.account(len(template.encode()) + len(json_text(payload)))
         payload["cases"] = self.cases
         payload["images"] = [value for _, value in self.images.values()]
         payload["phone"] = self.phone_payload()
         return template.replace("REPORT_JSON", json_text(payload))
+
+
+def run_choice(value):
+    if value == "first-failure":
+        return value
+    if len(value) <= 5 and value.isascii() and value.isdecimal() and 1 <= int(value) <= 10000:
+        return int(value)
+    raise argparse.ArgumentTypeError("expected a run number (1–10000) or first-failure")
 
 
 def main():
@@ -361,6 +419,13 @@ def main():
         "run", type=Path, help="output directory from vphone swift, a packed run or swift-host/run"
     )
     parser.add_argument("--output", type=Path, help="new HTML file (default: RUN/replay.html)")
+    parser.add_argument(
+        "--run",
+        dest="choice",
+        type=run_choice,
+        metavar="N|first-failure",
+        help="export just one run by position (starting at 1) or the first failed run",
+    )
     args = parser.parse_args()
     output = args.output or args.run / "replay.html"
     try:
@@ -369,9 +434,9 @@ def main():
                 os.stat("report.json", dir_fd=root, follow_symlinks=False)
             except FileNotFoundError:
                 with directory("swift-host", root) as host:
-                    page = Replay().page(host)
+                    page = Replay().page(host, args.choice)
             else:
-                page = Replay().page(root)
+                page = Replay().page(root, args.choice)
         with output.open("x", encoding="utf-8") as file:
             file.write(page)
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:

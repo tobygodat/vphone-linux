@@ -161,7 +161,18 @@ With a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker
 
 Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewhere, add `--output review.html`. Choose a new filename each time.
 
-The file opens on the first failure. Choose a numbered run to inspect a repeat. Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
+By default, the file contains all runs and opens on the first failure. Choose a numbered run to inspect a repeat.
+
+If the whole suite won't fit in one page, export one saved result instead:
+
+```sh
+./swift-host/replay runs/kit --run first-failure --output failure.html
+./swift-host/replay runs/kit --run 2 --output second.html
+```
+
+`--run` counts from 1 in report order, including repeats. `first-failure` selects the first failed run in that order, not the first to finish. A missing position or an all-pass report with `first-failure` produces an error and no file. The exporter validates the full report but reads evidence only for the selected run. Its page shows the original position and that run’s verdict, not a suite verdict.
+
+Select a step to see the last recorded screen at that point. **Before** and **After** compare consecutive captures. An immediate assertion reuses the preceding screen. A failed tap may have no new screen.
 
 Complete recordings open in the recorder’s [Phone layout](PREVIEW.md). Clear **Phone layout** for the original 390-wide semantic drawing. Switching keeps the same run, step and side of the comparison. Neither drawing is a device screenshot. Checks use recorded values, not the drawing.
 
@@ -169,7 +180,7 @@ The command needs Python 3.10+, not Swift or a server. It reads `report.json` an
 
 **Keep the HTML private.** It contains scenario names, steps, entered values, screens, and error messages. For failures without a completion count, it includes up to the last 4 KiB of `app.log`. Review these before sharing. The command neither uploads results nor collects sources or environment variables.
 
-Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. If the suite exceeds a total limit, run fewer scenarios.
+Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per run, 16 MiB each for the report and HTML, and 512 MiB of trace and log input. The replay skips individual traces over 2 MiB. The same limits apply with `--run`, including the size of the original `report.json`.
 
 The page explains when only the semantic drawing is available. Phone layout needs a complete, supported trace with at most 4,096 nodes and 32,768 label and value characters per screen. The exporter omits the optional layouts if their decoded data exceeds 16 MiB or the page would exceed its limit. Browsers without `DecompressionStream` can still show the semantic drawings.
 
@@ -295,7 +306,11 @@ NavigationStack {
 
 `NavigationLink` also accepts `destination: SomeView()` with a title or a button-style label. Links and Back are ordinary buttons in the trace. Use `["tap", "Frames"]`, `["tap", "Back"]`, or `["tap", "vphone.back"]` if your app has another **Back** control. Only the top screen participates in actions and assertions.
 
-Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `.navigationBarTitleDisplayMode` chooses an approximate font, not a scrolling bar. `NavigationView` supports one root. Without links it keeps its previous title metadata only.
+Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `NavigationView` supports one root. Without links it keeps its previous title metadata only.
+
+In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height. This approximates the initial layout, not scrolling or title collapse.
+
+New captures mark the stack with `navigationBar` (`large` or `inline`) and its lists with `navigationList` (`true`). Without those hints, older recordings keep the original row layout. The 390-wide drawing and selectors stay the same in both cases.
 
 The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, path or value routing, deep links, programmatic dismissal and system gestures are unsupported.
 

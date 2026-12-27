@@ -231,7 +231,9 @@ reloading. Stop the server with Ctrl+C. Pass the downloaded file to `run`:
 
 Open `results/replay.html` offline, even if a check failed. The
 [private report](../swift-host/README.md#inspect-a-finished-run-offline)
-needs no running app or server.
+needs no running app or server. To save just the first failed run from a large
+batch, use `./vphone-check/replay results --run first-failure --output failure.html`.
+Replace `first-failure` with a run number, starting at 1, to inspect a specific repeat.
 
 Use only deterministic apps without external side effects. Each interaction
 repeats earlier actions. Don't expose or proxy the server. Packed preview
