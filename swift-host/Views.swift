@@ -349,7 +349,8 @@ extension View {
         }
     }
     public func cornerRadius(_ radius: Double, antialiased: Bool = true) -> some View {
-        modify {
+        let radius = min(radius, 10_000)
+        return modify {
             $0.steps.append(.corners(radius))
             $0.radius = radius
         }
