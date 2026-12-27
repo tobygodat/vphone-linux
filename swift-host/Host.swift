@@ -4,6 +4,9 @@ import Foundation
 import FoundationEssentials
 #endif
 import Glibc
+#if VPHONE_COMBINE
+import Combine
+#endif
 
 @MainActor public protocol App {
     associatedtype Body: Scene
@@ -191,12 +194,29 @@ extension Node {
         var remaining = Double(milliseconds) / 1000
         let deadline = start + remaining
         var visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
+        #if VPHONE_COMBINE
+        let end = CombineClock.shared.start(milliseconds: milliseconds)
+        var last: Int?
+        defer { CombineClock.shared.stop(at: last) }
+        #endif
         while !visible.contains(target) {
-            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: min(remaining, 0.05)))
-            tree = root.nodes
+            func turn(_ seconds: Double) {
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                tree = root.nodes
+            }
+            #if VPHONE_COMBINE
+            let due = CombineClock.shared.wait(before: end)
+            last = due == 0 ? CombineClock.shared.fire { turn(0) } : nil
+            if due != 0 { turn(min(remaining, due ?? 0.05, 0.05)) }
+            #else
+            turn(min(remaining, 0.05))
+            #endif
             if unsupported != nil { break }
             visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
             remaining = deadline - clock.systemUptime
+            #if VPHONE_COMBINE
+            if CombineClock.shared.wait(before: end) != nil { remaining = 0.05; continue }
+            #endif
             if remaining <= 0 {
                 trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
                 break

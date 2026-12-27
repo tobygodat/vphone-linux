@@ -113,7 +113,7 @@ SAMPLES = {
                                                                            "titleVisibility": ".visible"},
     ".onAppear": {"perform": "{}"}, ".onDisappear": {"perform": "{}"}, ".onTapGesture": {"count": "2", "perform": "{}"},
     ".onLongPressGesture": {"minimumDuration": "1", "perform": "{}"}, ".onSubmit": {"_": "{}"}, ".task": {"id": "1", "priority": ".background"},
-    ".onChange": {"of": "1", "perform": "{ _ in }", "initial": "true"}, ".onReceive": {"_": "hole()", "perform": "{ _ in }"},
+    ".onChange": {"of": "1", "perform": "{ _ in }", "initial": "true"}, ".onReceive": {"_": "Published(initialValue: 1).projectedValue", "perform": "{ _ in }"},
     ".onDelete": {"perform": "{ _ in }"}, ".onMove": {"perform": "{ _, _ in }"}, ".refreshable": {"action": "{}"},
     ".animation": {"_": ".default", "value": "1"}, ".transition": {"_": ".opacity"}, ".gesture": {"_": "TapGesture()"},
     ".simultaneousGesture": {"_": "TapGesture()"}, ".highPriorityGesture": {"_": "TapGesture()"},
@@ -160,6 +160,9 @@ TAP = 'struct P: View { @State var on = false; var body: some View { VStack { %s
 YES = [["expect", "no"], ["tap", "b"], ["expect", "yes"]]
 MODEL = """final class M: ObservableObject { @Published var n = 0 }
 struct P: View { @StateObject var m = M(); var body: some View { VStack { Button("b") { m.n = 1 }; Text(m.n == 1 ? "yes" : "no") } } }"""
+RECEIVE = """final class M: ObservableObject { @Published var n = 0 }
+struct P: View { @StateObject var m = M(); @State var on = false; var body: some View { VStack {
+Button("b") { m.n = 1 }; Text(on ? "yes" : "no").onReceive(%s } } }"""
 CHILD = """struct C: View { @Binding var v: Bool; var body: some View { Toggle("b", isOn: $v) } }
 struct P: View { @State var on = false; var body: some View { VStack { C(v: $on); Text(on ? "yes" : "no") } } }"""
 BEHAVIOR = {
@@ -176,6 +179,8 @@ BEHAVIOR = {
     "@State =": (TAP % 'Button("b") { on = true }', YES),
     "@Binding": (CHILD, YES), "$Binding": (CHILD, YES), "type Binding": (CHILD, YES),
     "@StateObject": (MODEL, YES), "@Published =": (MODEL, YES), ": ObservableObject": (MODEL, YES),
+    ".onReceive(_:) {1}": (RECEIVE % "m.$n) { on = $0 == 1 }", YES),
+    ".onReceive(_:, perform: {1})": (RECEIVE % "m.$n, perform: { on = $0 == 1 })", YES),
     "TextField(_:, text:)": (
         'struct P: View { @State var t = ""; var body: some View { VStack { TextField("b", text: $t); Text("got " + t) } } }',
         [["enter", "b", "x"], ["expect", "got x"]]),
