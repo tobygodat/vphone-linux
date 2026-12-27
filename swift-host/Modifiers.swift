@@ -1,4 +1,4 @@
-@MainActor public protocol ViewModifier {
+@preconcurrency @MainActor public protocol ViewModifier {
     associatedtype Body: View
     typealias Content = ModifiedViewContent
     @ViewBuilder func body(content: Content) -> Body
