@@ -5,8 +5,6 @@
     /// The pages that have appeared and not disappeared since.
     private(set) var appeared: Set<Int> = []
     private var next: Int?
-    /// Whether something other than a swipe has set the page.
-    private var hasJumped = false
 
     private init(_ state: TabState) { self.state = state }
 
@@ -29,16 +27,14 @@
             dots.isProminent = tree.environment[.pageBackground, default: false]
             column.children!.append(dots)
         }
-        guard state.found, let action = action(shown, count) else { return [] }
+        guard state.found, let action = action(shown) else { return [] }
         return tree.render(beside: Group { tree in
             tree.report { [] } as: { Report(appear: action, update: { _ in action }) }
         })
     }
 
-    private func action(_ shown: Int, _ count: Int) -> (() -> Void)? {
+    private func action(_ shown: Int) -> (() -> Void)? {
         if let next {
-            let beyond = 2 * next - shown
-            if !hasJumped, (0..<count).contains(beyond), !appeared.contains(beyond) { return { self.appear(beyond) } }
             return {
                 self.next = nil
                 self.appeared.remove(shown)
@@ -48,7 +44,6 @@
         guard !appeared.contains(shown) else { return nil }
         guard !appeared.isEmpty else { return { self.appear(shown) } }
         return {
-            self.hasJumped = true
             self.appeared = []
             self.state.changed()
         }

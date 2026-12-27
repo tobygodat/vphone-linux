@@ -121,7 +121,7 @@ class Pages(unittest.TestCase):
               ["swipe", "two count 0", "left"], ["swipe", "three count 0", "left"], ["tap", "First"], ["expect", "one count 1"], ["tap", "Third"],
               ["tap", "Style"], ["absent", "page dots"], ["tap", "First"], ["swipe", "one count 0", "left"], ["tap", "Style"]])
         self.assertEqual(log, [
-            "appear one", "appear two", "appear three", "page 2", "disappear one", "page 3", "disappear two",
+            "appear one", "appear two", "page 2", "disappear one", "appear three", "page 3", "disappear two",
             "page 1", "disappear three", "appear one", "page 3", "disappear one", "appear three", "disappear three", "appear three",
             "page 1", "disappear three", "appear one", "appear two", "page 2", "disappear one", "disappear two", "appear two"])
         self.near(self.places_and_dots(trees[0]), {"one count 0": [155.5, 450, 91, 20.33], "Add one": [169.33, 472.33, 63.33, 20.33],
@@ -151,10 +151,12 @@ class Pages(unittest.TestCase):
                         }.tabViewStyle(.page)
                         TabView { ForEach(["x", "y"], id: \\.self) { Text($0) } }.tabViewStyle(.page(indexDisplayMode: .never))
                         TabView(selection: .constant(0)) { Text("Stays").tag(0); Text("Never").tag(1) }.tabViewStyle(.page(indexDisplayMode: .never))
+                        TabView(selection: $fixed) { ForEach(4..<7) { Text("leaf \($0)") } }.tabViewStyle(.page(indexDisplayMode: .never))
+                        Text("fixed \(fixed)")
                     }
                 }
             }
-        """, [["expect", "elm 2"], ["absent", "ash 1"], ["value", "page dots", "2 of 4"], ["swipe", "elm 1", "right"], ["expect", "at ash"],
+        """, [["swipe", "leaf 4", "left"], ["expect", "leaf 5"], ["expect", "fixed 1"], ["expect", "elm 2"], ["absent", "ash 1"], ["value", "page dots", "2 of 4"], ["swipe", "elm 1", "right"], ["expect", "at ash"],
               ["swipe", "ash 1", "right"], ["expect", "at ash"], ["swipe", "ash 1", "left"], ["tap", "Drop ash"], ["value", "page dots", "1 of 3"],
               ["swipe", "elm 1", "left"], ["swipe", "oak 1", "left"], ["expect", "at end"], ["swipe", "x", "left"], ["expect", "y"], ["absent", "x"],
               ["swipe", "Stays", "left"], ["expect", "Stays"], ["absent", "Never"]])
