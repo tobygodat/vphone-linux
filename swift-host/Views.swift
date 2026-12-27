@@ -55,6 +55,7 @@ public struct Group: View, Primitive {
     }
 
     let content: Content
+    var tag: AnyHashable?
     init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
     init(_ children: [Node]) { content = .ready(children) }
     public init(@ViewBuilder content: () -> Group) { self = content() }
@@ -161,6 +162,11 @@ private struct Reporter {
     let tasks = RunningTasks()
     /// Screens that the views being built show over this one.
     var presented: [Node] = []
+    /// What the views being built put in the bars of their navigation screen. Nil outside of one.
+    var bars: [BarItem]?
+    /// The `TabView` whose tabs are being built, and the tag of the view being built.
+    var tabs: TabState?
+    var tag: AnyHashable?
     private(set) var level = PresentationSlot()
     fileprivate private(set) var screen: NavigationScreen?
     weak var focus: FieldFocus? {
@@ -251,15 +257,26 @@ private struct Reporter {
 
     /// Builds a screen of its own. Returns the screens that it shows over itself.
     func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ environment: EnvironmentValues, _ content: () -> Void) -> [Node] {
-        let outer = (level, screen, preferences, presented, self.environment)
-        (level, screen, preferences, presented, self.environment) = (slot, nil, PreferenceValues(), [], environment)
+        let outer = (level, screen, preferences, presented, self.environment, bars, tabs, tag)
+        (level, screen, preferences, presented, self.environment, bars, tabs, tag) = (slot, nil, PreferenceValues(), [], environment, nil, nil, nil)
         path.append(.presented(id))
         defer {
             path.removeLast()
-            (level, screen, preferences, presented, self.environment) = outer
+            (level, screen, preferences, presented, self.environment, bars, tabs, tag) = outer
         }
         content()
         return presented
+    }
+
+    /// Builds views that keep their state but are not on show unless `isShown` says so afterwards.
+    func hiding(unless isShown: () -> Bool, _ content: () -> [Node]) -> [Node] {
+        let start = appearing.count
+        let outer = (preferences, presented, bars)
+        let nodes = content()
+        if isShown() { return nodes }
+        appearing.removeSubrange(start...)
+        (preferences, presented, bars) = outer
+        return []
     }
 
     func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
@@ -562,6 +579,15 @@ struct Node {
     var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
+    var tag: AnyHashable?
+    var isTabs = false
+    /// Whether the last child is a tool bar at the bottom.
+    var isDocked = false
+    var isSelected = false
+    /// Where a group of items goes in its bar.
+    var slot: String?
+    var isProminent = false
+    var hiddenBars: Set<ToolbarPlacement> = []
     var sheetOptions: SheetOptions?
     var presentation: Presentation?
 }
@@ -832,7 +858,7 @@ private extension Node {
     }
 }
 
-private extension Group {
+extension Group {
     func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
             guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
@@ -1017,13 +1043,16 @@ private extension ViewTree {
             Host.unsupported = "Nested navigation containers are unsupported."
             return []
         }
-        defer { screen = nil }
+        let outerBars = bars
+        defer { (screen, bars) = (nil, outerBars) }
+        var inherited = NavigationBarItem.TitleDisplayMode.automatic
         let keys = selections.wrappedValue
         var content = root
         var depth = 0
         while true {
             let selection = depth < keys.count ? keys[depth] : nil
             screen = NavigationScreen(selections: selections, selection: selection)
+            bars = []
             let covered = appearing.count
             var environment = environment
             if depth > 0 {
@@ -1036,9 +1065,10 @@ private extension ViewTree {
                 return []
             }
             if selection == nil {
-                if legacy && depth == 0 && screen?.hasLinks == false { return nodes }
-                return [navigationColumn(for: nodes, selections: selections)]
+                if legacy && depth == 0 && screen?.hasLinks == false && bars?.isEmpty != false { return nodes }
+                return [navigationColumn(for: nodes, selections: selections, inherited: inherited)]
             }
+            inherited = displayMode(of: nodes) ?? inherited
             guard let destination = screen?.destination else {
                 Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
                 return []
@@ -1050,7 +1080,18 @@ private extension ViewTree {
         }
     }
 
-    func navigationColumn(for nodes: [Node], selections: Binding<[[Identity]]>) -> Node {
+    /// A screen without a mode of its own has that of the one below.
+    func displayMode(of nodes: [Node]) -> NavigationBarItem.TitleDisplayMode? {
+        for node in nodes {
+            if let mode = node.titleDisplayMode, mode != .automatic { return mode }
+            if let mode = displayMode(of: node.children ?? []) { return mode }
+        }
+        return nil
+    }
+
+    func navigationColumn(
+        for nodes: [Node], selections: Binding<[[Identity]]>, inherited: NavigationBarItem.TitleDisplayMode
+    ) -> Node {
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
         func readTitles(_ nodes: [Node]) {
@@ -1071,14 +1112,18 @@ private extension ViewTree {
             }
         }
         readTitles(nodes)
+        if mode ?? .automatic == .automatic, inherited == .inline { mode = .inline }
+        let items = bars ?? []
+        let isHidden = nodes.contains { $0.hides(.navigationBar) }
         var header: [Node] = []
         let isRoot = selections.wrappedValue.isEmpty
-        if !isRoot {
+        if !isRoot, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
             header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: {
                 selections.wrappedValue.removeLast()
             }))
         }
-        if let title, !title.isEmpty {
+        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])
+        if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline
             case .inline: .headline
@@ -1087,10 +1132,18 @@ private extension ViewTree {
             header.append(Node(kind: "text", title: title, font: font, bold: true))
         }
         var column = Node(kind: "column", children: nodes, gap: 18, alignment: .leading)
+        header += slots
         if !header.isEmpty {
             header.append(Node(kind: "spacer"))
             column.children = [Node(kind: "row", children: header, gap: 14)] + nodes
             column.navigationBar = mode ?? .automatic
+        }
+        if !slots.isEmpty { column.ordered = true }
+        let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])
+        if !bottom.isEmpty {
+            column = Node(kind: "column", children: [column, Node(kind: "row", children: bottom)])
+            column.isDocked = true
+            column.ordered = true
         }
         return column
     }
@@ -1136,51 +1189,6 @@ public struct NavigationLink: View, Primitive {
 
     @_disfavoredOverload public init(_ title: String, destination: some View) {
         self.init(destination: destination) { Text(title) }
-    }
-}
-
-public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigationBarTrailing }
-
-@MainActor public struct ToolbarItemGroup {
-    fileprivate let placement: ToolbarItemPlacement
-    fileprivate let content: Group
-
-    public init(placement: ToolbarItemPlacement, @ViewBuilder content: () -> Group) {
-        self.placement = placement
-        self.content = content()
-    }
-}
-
-@MainActor @resultBuilder public enum ToolbarContentBuilder {
-    public static func buildExpression(_ group: ToolbarItemGroup) -> [ToolbarItemGroup] { [group] }
-    public static func buildExpression(_ button: Button) -> [ToolbarItemGroup] {
-        [ToolbarItemGroup(placement: .navigationBarTrailing) { button.padding(8) }]
-    }
-    public static func buildOptional(_ groups: [ToolbarItemGroup]?) -> [ToolbarItemGroup] { groups ?? [] }
-    public static func buildBlock(_ groups: [ToolbarItemGroup]...) -> [ToolbarItemGroup] { groups.flatMap { $0 } }
-
-    public static func buildFinalResult(_ groups: [ToolbarItemGroup]) -> Group {
-        Group { tree in
-            var leading: [Node] = []
-            var trailing: [Node] = []
-            for (index, group) in groups.enumerated() {
-                let nodes = tree.render(group.content, at: .position(index))
-                switch group.placement {
-                case .navigationBarLeading: leading += nodes
-                case .navigationBarTrailing: trailing += nodes
-                }
-            }
-            return leading + [Node(kind: "spacer")] + trailing
-        }
-    }
-}
-
-extension View {
-    public func toolbar(@ToolbarContentBuilder content: () -> Group) -> some View {
-        VStack(alignment: .leading) {
-            HStack(content: content)
-            self
-        }.modify { $0.isToolbar = true }
     }
 }
 

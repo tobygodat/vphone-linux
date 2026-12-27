@@ -32,6 +32,7 @@ extension String {
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection), ("toolbar", node.isToolbar),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol),
+                ("tabs", node.isTabs), ("docked", node.isDocked), ("selected", node.isSelected), ("prominent", node.isProminent),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
@@ -42,6 +43,7 @@ extension String {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
             if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
+            if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {
                 self += ",\"presentation\":\"\(presentation.style.rawValue)\",\"backdrop\":"

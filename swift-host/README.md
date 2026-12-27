@@ -405,7 +405,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. The host draws a static column. There is no virtualization, scrolling model, selection, or swipe action.
 
-`.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. A plain `Button`, or either one inside `if`, also works. Plain buttons go on the trailing side. The buttons run their Swift callbacks.
+`.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). Without one, its controls go above the content. The buttons run their Swift callbacks.
 
 The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
@@ -461,6 +461,14 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 - `["tap", "vphone.dismiss"]` stands for swiping a sheet down or tapping outside a dialog. It runs a dialog's Cancel action, and fails for an alert, a cover or a sheet with `interactiveDismissDisabled()`.
 
 Order, elements and places follow recordings of Apple's simulator. The height of `.medium` and other partial detents, and of a text field in an alert, are estimates.
+
+### Tabs and tool bars
+
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab leaves the last one on show. The selected tab has `"selected": true` in the trace. There are no paged tabs.
+
+`.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
+
+Places follow recordings of Apple's simulator. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
 
 ### Combine
 
