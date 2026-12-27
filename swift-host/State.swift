@@ -160,7 +160,7 @@ extension StateProperty {
     public var projectedValue: Wrapper { Wrapper(object: wrappedValue) }
 }
 
-@MainActor @propertyWrapper public struct Binding<Value>: Comparing {
+@MainActor @dynamicMemberLookup @propertyWrapper public struct Binding<Value>: Comparing {
     private let getValue: () -> Value
     private let setValue: (Value) -> Void
     /// The state or model behind the binding and its value back then, for telling whether a view got the same binding.
@@ -173,7 +173,10 @@ extension StateProperty {
         setValue = set
     }
 
-    init(get: @escaping () -> Value, set: @escaping (Value) -> Void, source: AnyObject, path: AnyKeyPath?, seen: Value) {
+    public init(projectedValue: Binding<Value>) { self = projectedValue }
+
+    /// Pass no `seen` when whoever reads the binding hears of every change by itself.
+    init(get: @escaping () -> Value, set: @escaping (Value) -> Void, source: AnyObject?, path: AnyKeyPath?, seen: Value?) {
         self.init(get: get, set: set)
         (self.source, self.path, self.seen) = (source, path, seen)
     }
@@ -183,7 +186,8 @@ extension StateProperty {
     }
 
     func isSame(as other: Self) -> Bool {
-        guard let source, source === other.source, path == other.path, let seen, let last = other.seen else { return false }
+        guard let source, source === other.source, path == other.path else { return false }
+        guard let seen, let last = other.seen else { return seen == nil && other.seen == nil }
         return Inputs.matches(seen, last)
     }
 
@@ -192,4 +196,15 @@ extension StateProperty {
         nonmutating set { setValue(newValue) }
     }
     public var projectedValue: Self { self }
+
+    public subscript<Subject>(dynamicMember path: WritableKeyPath<Value, Subject>) -> Binding<Subject> {
+        // A path through an object can lead to other values while the object stays the same.
+        let source = path is ReferenceWritableKeyPath<Value, Subject> ? nil : source
+        return Binding<Subject>(get: { getValue()[keyPath: path] }, set: {
+            var value = getValue()
+            value[keyPath: path] = $0
+            setValue(value)
+        }, source: source, path: self.path.map { $0.appending(path: path) } ?? path,
+           seen: source == nil ? nil : seen?[keyPath: path])
+    }
 }

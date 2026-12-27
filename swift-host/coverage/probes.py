@@ -168,7 +168,60 @@ struct P: View { @State var on = false; var body: some View { VStack { C(v: $on)
 OBSERVED = """final class M: ObservableObject { @Published var n = 0; @Published var on = false }
 struct C: View { @ObservedObject var v: M; var body: some View { %s; Text(v.n == 1 || v.on ? "yes" : "no") } }
 struct P: View { @StateObject var m = M(); var body: some View { C(v: m) } }"""
+OUTER = """final class M: ObservableObject { @Published var n = 0; @Published var on = false }
+struct C: View { @EnvironmentObject var v: M; var body: some View { %s; Text(v.n == 1 || v.on ? "yes" : "no") } }
+struct P: View { @StateObject var m = M(); var body: some View { VStack { C() }.environmentObject(m) } }"""
+STORE = """@Observable final class M { var n = 0; var on = false }
+struct C: View { @Environment(M.self) var v; var body: some View { Button("b") { v.n = 1 }; Text(v.n == 1 ? "yes" : "no") } }
+struct P: View { @State var m = M(); var body: some View { VStack { C() }.environment(m) } }"""
+READ = """struct C: View { @Environment(%s) var v; var body: some View { Text(%s ? "yes" : "no") } }
+struct P: View { @State var on = false; var body: some View { VStack { Button("b") { on = true }; C()%s } } }"""
+SCHEME = (READ % ("\\.colorScheme", "v == .dark", ".environment(\\.colorScheme, on ? .dark : .light)"), YES)
+LEVEL = (READ % ("\\.level", "v == 2", ".environment(\\.level, on ? 2 : 1)"), YES)
+CLOSE = """struct C: View { @Environment(\\.%s) var v; var body: some View { Button("b") { %s() } } }
+struct P: View { var body: some View { NavigationStack { NavigationLink("open") { C() } } } }"""
+CLOSED = [["tap", "open"], ["absent", "open"], ["tap", "b"], ["expect", "open"]]
+TINTED = """struct C: ViewModifier { @State var on = false; func body(content: Content) -> some View { Button("b") { on = true }; if on { content } } }
+struct P: View { var body: some View { VStack { Text("yes").modifier(C()) } } }"""
+SHOWS = [["absent", "yes"], ["tap", "b"], ["expect", "yes"]]
+BINDABLE = """@Observable final class M { var on = false }
+struct C: View { @Bindable var v: M; var body: some View { Toggle("b", isOn: $v.on) } }
+struct P: View { @State var m = M(); var body: some View { VStack { C(v: m); Text(m.on ? "yes" : "no") } } }"""
+FIELD = """struct M { var on = false }
+struct C: View { @Binding var v: M; var body: some View { Toggle("b", isOn: $v.on) } }
+struct P: View { @State var m = M(); var body: some View { VStack { C(v: $m); Text(m.on ? "yes" : "no") } } }"""
+FRESH = """struct C: View { @State var n = 0; var body: some View { Button("add") { n += 1 }; Text("n \\(n)") } }
+struct P: View { @State var on = false; var body: some View { VStack { Button("b") { on = true }; VStack { C() }.id(on) } } }"""
+SAVED = """struct C: View { @AppStorage("probe") var v = 1; var body: some View { Text(v == 2 ? "yes" : "no") } }
+struct P: View { @AppStorage("probe") var v = 1; var body: some View { VStack { Button("b") { v += 1 }; C() } } }"""
+WRITES = """struct P: View { @State var on = false; @State var seen = 0; var body: some View { VStack { Button("b") { on = true }
+VStack { Text("a").preference(key: Total.self, value: 2); Text("c").preference(key: Total.self, value: on ? 3 : 1) }
+.onPreferenceChange(Total.self%s; Text(seen == 5 ? "yes" : "no") } } }"""
+WATCH = """struct P: View { @State var n = 0; @State var seen = 0; var body: some View { VStack { Button("b") { n = 1 }
+Text(seen == 1 ? "yes" : "no")%s } } }"""
 BEHAVIOR = {
+    ".environmentObject(_:)": (OUTER % 'Button("b") { v.n = 1 }', YES), "@EnvironmentObject": (OUTER % 'Button("b") { v.n = 1 }', YES),
+    "$EnvironmentObject.member": (OUTER % 'Toggle("b", isOn: $v.on)', YES),
+    ".environment(_:)": (STORE, YES), "@Environment(_:)": (STORE, YES),
+    ".environment(_: \\.colorScheme, _:)": SCHEME, "@Environment(\\.colorScheme)": SCHEME, ".environment(_ .dark)": SCHEME,
+    ".environment(_: \\.custom, _:)": LEVEL, "@Environment(\\.custom)": LEVEL, ": EnvironmentKey": LEVEL,
+    "@Environment(\\.isEnabled)": (READ % ("\\.isEnabled", "!v", ".disabled(on)"), YES),
+    "@Environment(\\.dismiss)": (CLOSE % ("dismiss", "v"), CLOSED),
+    "@Environment(\\.presentationMode)": (CLOSE % ("presentationMode", "v.wrappedValue.dismiss"), CLOSED),
+    ".modifier(_:)": (TINTED, SHOWS), ": ViewModifier": (TINTED, SHOWS),
+    "$Bindable.member": (BINDABLE, YES), "$Binding.member": (FIELD, YES), "$State.member": (FIELD, YES),
+    ".id(_:)": (FRESH, [["tap", "add"], ["expect", "n 1"], ["tap", "b"], ["expect", "n 0"]]),
+    "@AppStorage(_:)": (SAVED, YES),
+    ".preference(key:, value:)": (WRITES % ") { seen = $0 }", YES), ".onPreferenceChange(_:) {1}": (WRITES % ") { seen = $0 }", YES),
+    ".onPreferenceChange(_:, perform:)": (WRITES % ", perform: { seen = $0 })", YES), ": PreferenceKey": (WRITES % ") { seen = $0 }", YES),
+    ".onChange(of:) {2}": (WATCH % ".onChange(of: n) { old, new in seen = new - old }", YES),
+    ".onChange(of:) {1}": (WATCH % ".onChange(of: n) { new in seen = new }", YES),
+    ".onChange(of:) {}": (WATCH % ".onChange(of: n) { seen = n }", YES),
+    ".onChange(of:, perform: {1})": (WATCH % ".onChange(of: n, perform: { new in seen = new })", YES),
+    ".onChange(of:, _: {2})": (WATCH % ".onChange(of: n, { old, new in seen = new - old })", YES),
+    ".onChange(of:, initial:) {2}": (WATCH % ".onChange(of: n, initial: true) { old, new in seen = new }", YES),
+    ".task {}": ('struct P: View { @State var on = false; var body: some View { Text(on ? "yes" : "no").task { on = true } } }', [["expect", "yes"]]),
+    ".task(id:) {}": (WATCH % ".task(id: n) { seen = n }", YES),
     "@ObservedObject": (OBSERVED % 'Button("b") { v.n = 1 }', YES),
     "$ObservedObject.member": (OBSERVED % 'Toggle("b", isOn: $v.on)', YES),
     "$StateObject.member": (MODEL.replace("n = 0", "on = false").replace('Button("b") { m.n = 1 }', 'Toggle("b", isOn: $m.on)').replace("m.n == 1", "m.on"), YES),
@@ -209,6 +262,7 @@ BEHAVIOR = {
         'struct P: View { var body: some View { ForEach([5, 6], id: \\.self) { Text("row \\($0)") } } }', [["expect", "row 6"]]),
 }
 # Forms that pass their probe but differ from Apple's documented behavior in a way the probe can't see.
+SCHEME_NOTE = "views can read it, but the drawing stays light"
 # Four APIs were here because every view was redrawn. These show that only the views observing a model run now:
 #   @StateObject, @ObservedObject, $ObservedObject.member, @Published =, : ObservableObject
 #       ObservedModels in swiftui-reference, and test_objects_run_only_the_views_that_observe_them
@@ -217,6 +271,8 @@ BEHAVIOR = {
 NOTES = {
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
     "NavigationView": "one column, no split view or deep links",
+    "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",
+    ".environment(_: \\.colorScheme, _:)": SCHEME_NOTE, ".environment(_ .dark)": SCHEME_NOTE,
     **{f"Font.custom({labels})": "keeps the size, but draws the system font" for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
 # When the general probe fails, a narrower spelling that the host does accept makes the form partial.
@@ -299,6 +355,10 @@ class ProbeModel: ObservableObject { var text = "b" }
 @Observable final class ProbeStore { var text = "b" }
 """
 MODIFIER = "import SwiftUI\nstruct ProbeModifier: ViewModifier { func body(content: Content) -> some View { content } }\n"
+KEYS = """struct Level: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues { var level: Int { get { self[Level.self] } set { self[Level.self] = newValue } } }
+struct Total: PreferenceKey { static let defaultValue = 0; static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() } }
+"""
 CUSTOM_KEY = "import SwiftUI\nextension EnvironmentValues { var custom: Int { get { 1 } set {} } }\n"
 
 

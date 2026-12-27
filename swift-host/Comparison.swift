@@ -48,6 +48,8 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
             withUnsafeBytes(of: b) { b in
                 guard a.count > 0, memcmp(a.baseAddress!, b.baseAddress!, a.count) != 0 else { return true }
                 if _isPOD(T.self) { return false }
+                // Only objects of the host differ, such as those of @StateObject.
+                if of(T.self).fields.isEmpty { return true }
                 if isFirst, !of(T.self).isKnown {
                     of(T.self).isKnown = true
                     return false

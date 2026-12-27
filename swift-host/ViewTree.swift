@@ -8,6 +8,8 @@ enum Identity: Hashable {
     case screen(Int)
     case receiver
     case appear
+    case id(AnyHashable)
+    case beside
 }
 
 #if VPHONE_COMBINE
@@ -29,15 +31,43 @@ struct Place {
 }
 #endif
 
-struct Appearance {
+/// What a view asks to happen once the screen is built.
+struct Report {
+    /// Handed to `update` on the next screen, if the view is still there.
+    var value: Any?
+    var appear: (() -> Void)?
+    var disappear: (() -> Void)?
+    var update: ((Any?) -> (() -> Void)?)?
+    /// Of several around the same view, the outer one goes first. Otherwise the inner one does.
+    var outerFirst = false
+}
+
+struct Reporter {
     let place: [Identity]
-    let appear, disappear: (() -> Void)?
+    let report: Report
+
+    /// Whether this view hears of a change before the other. What an `if` or a `ForEach` holds goes last. Before
+    /// that, a view goes after what it holds, and the last of several siblings goes first.
+    func updates(before other: Reporter) -> Bool {
+        func choices(_ place: [Identity]) -> Int {
+            place.count { if case .branch = $0 { true } else if case .item = $0 { true } else { false } }
+        }
+        let (mine, others) = (choices(place), choices(other.place))
+        if mine != others { return mine < others }
+        for (a, b) in zip(place, other.place) where a != b {
+            if case .position(let a) = a, case .position(let b) = b { return a > b }
+            return false
+        }
+        return report.outerFirst && other.report.outerFirst ? place.count < other.place.count : place.count > other.place.count
+    }
 }
 
 /// What views tell the tree while they are placed, besides their nodes. A view that is skipped tells it again.
 struct Reports {
-    /// Views with `.onAppear` or `.onDisappear`, in the reverse of the order in which they appear.
-    var appearing: [Appearance] = []
+    /// Views with `.onAppear`, `.onChange` and the like, in the reverse of the order in which they appear.
+    var appearing: [Reporter] = []
+    /// Joined rather than listed, so a view that runs again starts with none and adds its own to these.
+    var preferences = PreferenceValues()
     var links: [(key: [Identity], destination: () -> Group)] = []
     #if VPHONE_COMBINE
     var receivers: [Receivers.Built] = []
@@ -46,6 +76,7 @@ struct Reports {
     mutating func append(_ other: Reports) {
         if !other.appearing.isEmpty { appearing += other.appearing }
         if !other.links.isEmpty { links += other.links }
+        preferences.add(other.preferences)
         #if VPHONE_COMBINE
         if !other.receivers.isEmpty { receivers += other.receivers }
         #endif
@@ -124,7 +155,9 @@ struct Reports {
         readers.watch?.stop()
     }
 
-    fileprivate func runBody() {}
+    fileprivate func runBody(in tree: ViewTree) {}
+    /// Hands on values that a view further out passed down.
+    fileprivate func take(_ environment: EnvironmentValues, in tree: ViewTree) {}
 
     func reader(for part: Reading.Part) -> Reader {
         if let reader = part == .body ? readers.body : readers.result { return reader }
@@ -154,7 +187,7 @@ struct Reports {
 
     /// Runs the body if it is out of date, and then `place` for its result. Earlier reads count until the new ones
     /// are known, so that a change in between is not lost.
-    fileprivate func update(_ place: (Group) -> [Node]) {
+    fileprivate func update(in tree: ViewTree, _ place: (Group) -> [Node]) {
         let outer = (Reading.record, Reading.part)
         defer { (Reading.record, Reading.part) = outer }
         Reading.record = self
@@ -164,7 +197,7 @@ struct Reports {
             let last = readers.body
             readers.body = nil
             Reading.part = .body
-            runBody()
+            runBody(in: tree)
             last?.stop()
         }
         let last = readers.result
@@ -202,9 +235,12 @@ struct Reports {
 private final class ViewRecord<V: View>: Record {
     private var view: V
     private var cells: [AnyObject] = []
+    private var environment: EnvironmentValues
+    private var readsEnvironment = false
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
         self.view = view
+        environment = tree.environment
         super.init(key: key, depth: depth, parent: parent)
         attach(in: tree)
     }
@@ -228,10 +264,24 @@ private final class ViewRecord<V: View>: Record {
         Inputs.forEachProperty(of: view) { index, property, address in
             let cell = property.attach(address, index < cells.count ? cells[index] : nil, tree)
             if index < cells.count { cells[index] = cell } else { cells.append(cell) }
+            if cell is EnvironmentReader { readsEnvironment = true }
         }
     }
 
-    override func runBody() {
+    override func take(_ environment: EnvironmentValues, in tree: ViewTree) {
+        guard self.environment.storage !== environment.storage else { return }
+        self.environment = environment
+        resultChanged = true
+        guard readsEnvironment else { return }
+        let outer = Reading.record
+        defer { Reading.record = outer }
+        Reading.record = self
+        for case let reader as EnvironmentReader in cells where reader.take(environment, in: tree) { bodyChanged = true }
+    }
+
+    override func runBody(in tree: ViewTree) {
+        // The same view may stand in two places, and its body has to read the values of this one.
+        if readsEnvironment, isRepeated { attach(in: tree) }
         let view = view
         result = Reading.track { view.body.group }
     }
@@ -244,7 +294,9 @@ private final class ViewRecord<V: View>: Record {
     private(set) var path: [Identity] = []
     var reports = Reports()
     private var choices = 0
-    private var shown: [Appearance] = []
+    private var shown: [Reporter] = []
+    private(set) var environment = EnvironmentValues()
+    let tasks = RunningTasks()
     var screen: NavigationScreen?
     weak var focus: FieldFocus? {
         didSet {
@@ -276,6 +328,7 @@ private final class ViewRecord<V: View>: Record {
 
     /// Marks the views whose reads are out of date.
     private func mark() {
+        Outside.lookAll()
         for reader in Changes.shared.take() { reader.record?.mark(reader.part) }
     }
 
@@ -284,7 +337,11 @@ private final class ViewRecord<V: View>: Record {
         receivers.deliver()
         #endif
         mark()
-        guard root.isMarked || rebuildsAll else { return root.nodes }
+        if !root.isMarked && !rebuildsAll {
+            guard tasks.rest() else { return root.nodes }
+            mark()
+            guard root.isMarked else { return root.nodes }
+        }
         var cause = ""
         for _ in 0..<100 {
             build()
@@ -298,7 +355,11 @@ private final class ViewRecord<V: View>: Record {
             #endif
             if runAppearing(), !again {
                 again = true
-                cause = "onAppear or onDisappear changes the views each time it runs"
+                cause = "onAppear, onDisappear, onChange or onPreferenceChange changes the views each time it runs"
+            }
+            if tasks.rest(), !again {
+                again = true
+                cause = "A task changes the views each time they are built"
             }
             mark()
             guard root.isMarked || rebuildsAll && again else { return root.nodes }
@@ -311,9 +372,20 @@ private final class ViewRecord<V: View>: Record {
     private func runAppearing() -> Bool {
         let appearing = reports.appearing
         guard !appearing.isEmpty || !shown.isEmpty else { return false }
-        let (before, now) = (Set(shown.map(\.place)), Set(appearing.map(\.place)))
-        let actions = appearing.reversed().filter { !before.contains($0.place) }.compactMap(\.appear)
-            + shown.filter { !now.contains($0.place) }.compactMap(\.disappear)
+        var before: [[Identity]: Report] = [:]
+        for view in shown { before[view.place] = view.report }
+        let now = Set(appearing.map(\.place))
+        var changes: [(view: Reporter, action: () -> Void)] = []
+        var actions: [() -> Void] = []
+        for view in appearing.reversed() {
+            if let last = before[view.place] {
+                if let action = view.report.update?(last.value) { changes.append((view, action)) }
+            } else if let action = view.report.appear {
+                actions.append(action)
+            }
+        }
+        if changes.count > 1 { changes.sort { $0.view.updates(before: $1.view) } }
+        actions = changes.map(\.action) + actions + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
         shown = appearing
         for action in actions { action() }
         return !actions.isEmpty
@@ -321,14 +393,34 @@ private final class ViewRecord<V: View>: Record {
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
     func render(_ group: Group, onAppear appear: (() -> Void)? = nil, onDisappear disappear: (() -> Void)? = nil) -> [Node] {
+        report { render(group) } as: { Report(appear: appear, disappear: disappear) }
+    }
+
+    func report(_ content: () -> [Node], as report: () -> Report) -> [Node] {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (reports.appearing.count, choices)
-        let nodes = render(group)
-        reports.appearing.insert(Appearance(place: path, appear: appear, disappear: disappear),
-                                 at: choices == before ? start : reports.appearing.count)
+        let nodes = content()
+        let report = report()
+        var index = choices == before ? start : reports.appearing.count
+        if choices != before, !report.outerFirst {
+            // The same view's inner modifiers go first.
+            while index > start, reports.appearing[index - 1].place.starts(with: path),
+                  reports.appearing[index - 1].place.dropFirst(path.count).allSatisfy({ $0 == .appear }) { index -= 1 }
+        }
+        reports.appearing.insert(Reporter(place: path, report: report), at: index)
         return nodes
     }
+
+    func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
+        let outer = self.environment
+        self.environment = environment
+        defer { self.environment = outer }
+        return content()
+    }
+
+    func render(_ group: Group, id: some Hashable) -> [Node] { render(group, at: .id(AnyHashable(id))) }
+    func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
     private func build() {
         Host.buildingBody = true
@@ -348,42 +440,48 @@ private final class ViewRecord<V: View>: Record {
     /// Brings a view up to date, or only repeats what it reported last time.
     private func place(_ record: Record) {
         if record === root { reports = Reports() }
+        record.take(environment, in: self)
         if rebuildsAll { record.bodyChanged = true }
         guard record.isMarked else {
             reports.append(record.reports)
             choices += record.choices
             return
         }
-        let (start, before) = (reports.end, choices)
-        record.update { render($0) }
+        let (start, before, others) = (reports.end, choices, reports.preferences)
+        reports.preferences = PreferenceValues()
+        record.update(in: self) { render($0) }
         record.reports = reports.added(since: start)
+        (record.reports.preferences, reports.preferences) = (reports.preferences, others)
+        reports.preferences.add(record.reports.preferences)
         record.choices = choices - before
     }
 
     func render(_ group: Group, at identity: Identity? = nil) -> [Node] {
+        switch identity {
+        case .branch, .item: choices += 1
+        default: break
+        }
         switch group.content {
         case .ready(let nodes): return nodes
         case .deferred(let build):
             guard let identity else { return build(self) }
             path.append(identity)
             defer { path.removeLast() }
-            switch identity {
-            case .branch, .item: choices += 1
-            default: break
-            }
             return build(self)
         }
     }
 
     /// Renders the group at its own place and keeps the object that belongs there while the view stays.
-    func keep<T: AnyObject>(beside group: Group, _ update: (T?) -> T) -> [Node] {
+    func keep<T: AnyObject>(beside group: Group, _ update: (T?) -> T) -> [Node] { keep(update) { _ in render(group) } }
+
+    func keep<T: AnyObject>(_ update: (T?) -> T, _ content: (T) -> [Node]) -> [Node] {
         path.append(.receiver)
         defer { path.removeLast() }
-        if let record = Reading.record {
-            let key = Array(path[record.depth...])
-            record.kept[key] = update(record.keptBefore[key] as? T)
-        }
-        return render(group)
+        guard let record = Reading.record else { return content(update(nil)) }
+        let key = Array(path[record.depth...])
+        let object = update(record.keptBefore[key] as? T)
+        record.kept[key] = object
+        return content(object)
     }
 
     func watch(_ object: some ObservableObject) -> Watch { Watch(object, for: Reading.record!.watcher) }

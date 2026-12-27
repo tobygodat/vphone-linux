@@ -15,7 +15,8 @@ FLAGS = ["-swift-version", "6", "-parse-as-library", "-load-plugin-executable", 
 def main(folder):
     module = folder / "module"
     module.mkdir()
-    for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))):
+    for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))), \
+            ("VPhoneStorage", [HOST / "support/Storage.swift"]):
         subprocess.run(
             ["swiftc", *FLAGS, "-D", "VPHONE_COMBINE", "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
              module / f"{name}.swiftmodule", *files], check=True, cwd=module)
@@ -29,7 +30,9 @@ def main(folder):
     last.write_text('let last: Int = ""\n')
 
     def once(files):
-        result = subprocess.run(["swiftc", *FLAGS, "-typecheck", "-wmo", "-suppress-warnings", "-I", module, *shared, *files, last],
+        # An app that names @AppStorage gets this module without an import of its own.
+        storage = ["-Xfrontend", "-import-module", "-Xfrontend", "VPhoneStorage"]
+        result = subprocess.run(["swiftc", *FLAGS, "-typecheck", "-wmo", "-suppress-warnings", "-I", module, *storage, *shared, *files, last],
                                 capture_output=True, text=True, check=False)
         found = re.findall(r"^([^:\n]+\.swift):\d+:\d+: error: ([^\n]+)", result.stderr, re.M)
         if result.returncode != 1 or not found:
