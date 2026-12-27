@@ -36,7 +36,7 @@ struct SheetOptions {
 }
 
 /// One place that can show a screen, and who is showing one over it.
-final class PresentationSlot {
+final class PresentationSlot: Source {
     var id: AnyHashable?
     weak var showing: PresentationSlot?
 }
@@ -45,7 +45,7 @@ extension ViewTree {
     /// Renders the group and, over the whole screen, the content if there is an ID. A new ID closes the old screen first.
     func present(
         over group: Group, _ style: Presentation.Style, id: AnyHashable?, onDismiss: (() -> Void)? = nil,
-        close: @escaping @MainActor () -> Void, content: @escaping () -> Group
+        close: @escaping @MainActor () -> Void, content: Group
     ) -> [Node] {
         var slot: PresentationSlot!
         var nodes = keep(beside: group) { (last: PresentationSlot?) in
@@ -53,10 +53,14 @@ extension ViewTree {
             return slot
         }
         let level = level
-        guard let id, slot.id == nil || slot.id == id else {
+        slot.read()
+        let isOther = id != nil && slot.id != nil && slot.id != id
+        guard let id, !isOther else {
             slot.id = nil
             if level.showing === slot { level.showing = nil }
-            return nodes
+            // Once the old screen has heard that it is gone, the next build shows the new one.
+            guard isOther else { return nodes }
+            return nodes + render(beside: Group { $0.report({ [] }, as: { Report(appear: { slot.changed() }) }) })
         }
         guard level.showing == nil || level.showing === slot else {
             // UIKit shows one screen at a time and SwiftUI then resets the binding of the other.
@@ -66,7 +70,8 @@ extension ViewTree {
         level.showing = slot
         if style == .dialog, !nodes.isEmpty { nodes[0].isAnchor = true }
         _ = report(first: true, { () -> [Node] in
-            presented.append(screen(style, id, slot, close, content))
+            let screen = screen(style, id, slot, close, content)
+            reports.presented.append(screen)
             return []
         }, as: { Report(disappear: onDismiss) })
         return nodes
@@ -74,14 +79,10 @@ extension ViewTree {
 
     private func screen(
         _ style: Presentation.Style, _ id: AnyHashable, _ slot: PresentationSlot, _ close: @escaping @MainActor () -> Void,
-        _ content: @escaping () -> Group
+        _ content: Group
     ) -> Node {
-        var environment = environment
-        environment.close = close
         var children: [Node] = []
-        let next = separately(slot, id, environment) {
-            children = render(Group { tree in tree.render(content()) })
-        }
+        let next = separately(slot, id) { children = render(content.closing(close)) }
         var options = SheetOptions()
         func read(_ nodes: [Node]) {
             for node in nodes {
@@ -112,6 +113,12 @@ extension ViewTree {
         node.presentation = Presentation(style: style, next: next, dismiss: canDismiss ? dismiss : nil)
         return node
     }
+}
+
+private struct ItemScreen<Item>: View {
+    let item: Item
+    let content: (Item) -> Group
+    var body: Group { content(item) }
 }
 
 private extension Binding<Bool> {
@@ -163,7 +170,8 @@ extension View {
     ) -> Group {
         let group = group
         return Group { tree in
-            tree.present(over: group, style, id: isPresented.id, onDismiss: onDismiss, close: { isPresented.wrappedValue = false }, content: content)
+            tree.present(over: group, style, id: isPresented.id, onDismiss: onDismiss, close: { isPresented.wrappedValue = false },
+                         content: Destination(content: content).group)
         }
     }
 
@@ -173,9 +181,8 @@ extension View {
         let group = group
         return Group { tree in
             let value = item.wrappedValue
-            return tree.present(over: group, style, id: value.map { AnyHashable($0.id) }, onDismiss: onDismiss, close: { item.wrappedValue = nil }) {
-                value.map(content) ?? Group([])
-            }
+            return tree.present(over: group, style, id: value.map { AnyHashable($0.id) }, onDismiss: onDismiss, close: { item.wrappedValue = nil },
+                                content: value.map { ItemScreen(item: $0, content: content).group } ?? Group([]))
         }
     }
 

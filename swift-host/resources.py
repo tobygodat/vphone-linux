@@ -544,11 +544,12 @@ def swift_symbols(catalogs, declared):
 
     colors = emit("ColorResource", [*catalogs.colors, *catalogs.problems["color"]])
     emit("ImageResource", [*catalogs.images, *catalogs.problems["image"]])
-    lines.append("extension Color {")
-    for part, value in colors.items():
-        if isinstance(value, str) and part not in SWIFTUI_COLORS and part not in declared:
-            lines.append(f"    nonisolated static var `{part}`: Color {{ Color(.{part}) }}")
-    lines.append("}")
+    for kind in ("Color", "ShapeStyle where Self == Color"):
+        lines.append(f"extension {kind} {{")
+        for part, value in colors.items():
+            if isinstance(value, str) and part not in SWIFTUI_COLORS and part not in declared:
+                lines.append(f"    nonisolated static var `{part}`: Color {{ Color(.{part}) }}")
+        lines.append("}")
     return "\n".join(["import SwiftUI", *lines]) + "\n"
 
 

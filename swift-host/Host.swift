@@ -38,21 +38,10 @@ public struct WindowGroup: Scene {
     public init(@ViewBuilder content: () -> Group) { self.content = content() }
 }
 
-/// The app at the root of the tree. Its body runs once, or for each screen if the app has state of its own.
-@MainActor private final class AppRoot<Content: App>: View, StateHolder {
-    private let app: Content
-    private lazy var hasState = Mirror(reflecting: app).children.contains { $0.value is any StateProperty }
-    private var last: Group?
-
-    init(app: Content) { self.app = app }
-    var stateHolder: Any { app }
-
-    var body: Group {
-        if let last, !hasState { return last }
-        let content = app.body.content
-        last = content
-        return content
-    }
+/// The app at the root of the tree, so that it can have state of its own.
+private struct AppRoot<Content: App>: View {
+    let app: Content
+    var body: Group { app.body.content }
 }
 
 struct Frame {
@@ -165,7 +154,7 @@ extension String {
             try appendFont(node)
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background ?? back?.foreground { self += ",\"background\":\"\(background.rawValue)\"" }
-            if let gradient = node.gradient ?? back?.gradient { try appendObject("gradient", gradient) }
+            if let gradient = node.gradient ?? back?.gradient { self += ",\"gradient\":" + gradient }
             if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
             if let border = node.border {
                 self += ",\"border\":\"\(border.color.rawValue)\""
@@ -210,15 +199,17 @@ extension Node {
     fileprivate func shows(_ text: String) -> Bool { visibleText == text || label == text }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
+        if isHidden { return [] }
         let disabled = parent || self.disabled == true
-        var behind: [Node] = []
+        var behind: [Node] = [], front: [Node] = []
         if ordered {
             for case .behind(let nodes, _) in steps.reversed() { behind += nodes.flatMap { $0.leaves(disabled: disabled) } }
+            for case .front(let nodes, _) in steps { front += nodes.flatMap { $0.leaves(disabled: disabled) } }
         }
-        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } }
+        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } + front }
         var leaf = self
         leaf.disabled = disabled
-        return behind + [leaf]
+        return behind + [leaf] + front
     }
 }
 
@@ -362,6 +353,11 @@ extension Node {
                         tap()
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
+                        // Leaving the field writes its text once more, as on Apple. A focused field is not left.
+                        if control.focus == nil {
+                            tree = root.nodes
+                            enter(step[2])
+                        }
                     } else {
                         trace.failure = "\(target) does not support \(op)"
                         break

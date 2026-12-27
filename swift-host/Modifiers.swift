@@ -2,6 +2,11 @@
     associatedtype Body: View
     typealias Content = ModifiedViewContent
     @ViewBuilder func body(content: Content) -> Body
+    func _apply(to content: Group) -> Group
+}
+
+extension ViewModifier {
+    public func _apply(to content: Group) -> Group { Modified(content: content, modifier: self).group }
 }
 
 /// The view a modifier was applied to.
@@ -14,10 +19,6 @@ struct Modified<Modifier: ViewModifier>: View {
     let content: Group
     let modifier: Modifier
     var body: Group { modifier.body(content: ModifiedViewContent(body: content)).group }
-}
-
-extension Modified: StateHolder {
-    var stateHolder: Any { modifier }
 }
 
 public struct EmptyModifier: ViewModifier {
@@ -35,12 +36,14 @@ public struct ModifiedContent<Content, Modifier> {
     }
 }
 
-extension ModifiedContent: View where Content: View, Modifier: ViewModifier {
-    public var body: some View { content.modifier(modifier) }
+extension ModifiedContent: View, Primitive where Content: View, Modifier: ViewModifier {
+    public var body: Group { modifier._apply(to: content.group) }
 }
 
 extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier {
-    public func body(content: ModifiedViewContent) -> some View { content.modifier(self.content).modifier(modifier) }
+    public func body(content: ModifiedViewContent) -> Group { _apply(to: content.group) }
+    /// Each of the two is a view of its own with its own state.
+    public func _apply(to content: Group) -> Group { modifier._apply(to: self.content._apply(to: content)) }
 }
 
 extension ViewModifier {
@@ -50,7 +53,7 @@ extension ViewModifier {
 }
 
 extension View {
-    public func modifier(_ modifier: some ViewModifier) -> some View { Modified(content: group, modifier: modifier) }
+    public func modifier(_ modifier: some ViewModifier) -> some View { modifier._apply(to: group) }
 
     /// A new ID makes this a new view: its state starts again, and it appears again.
     public func id(_ id: some Hashable) -> some View {

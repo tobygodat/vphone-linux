@@ -1,0 +1,22 @@
+{
+  "order": [
+    ["expect", "Orders so far: 0"],
+    ["tap", "Order tea"],
+    ["expect", "Orders so far: 1"],
+    ["expect", "Tea costs 2.5"],
+    ["tap", "Edit"],
+    ["expect", "Done"],
+    ["tap", "Done"],
+    ["expect", "Edit"]
+  ],
+  "tabs": [
+    ["tap", "About"],
+    ["expect", "Welcome to the shop"],
+    ["expect", "iOS code"],
+    ["expect", "3 teas cost 7.5"],
+    ["absent", "Order tea"],
+    ["tap", "Orders"],
+    ["tap", "Order tea"],
+    ["expect", "Orders so far: 1"]
+  ]
+}

@@ -10,11 +10,21 @@ extension PreferenceKey where Value: ExpressibleByNilLiteral {
 
 /// The values that views have written so far, joined in view order.
 struct PreferenceValues {
-    private var values: [ObjectIdentifier: Any] = [:]
+    private struct Entry {
+        let value: Any
+        let add: (inout PreferenceValues) -> Void
+    }
+    private var values: [ObjectIdentifier: Entry] = [:]
 
     subscript<Key: PreferenceKey>(key: Key.Type) -> Key.Value? {
-        get { values[ObjectIdentifier(key)] as? Key.Value }
-        set { values[ObjectIdentifier(key)] = newValue }
+        get { values[ObjectIdentifier(key)]?.value as? Key.Value }
+        set { values[ObjectIdentifier(key)] = newValue.map { value in Entry(value: value) { $0.add(value, for: key) } } }
+    }
+
+    /// Joins what a whole view wrote behind these.
+    mutating func add(_ others: PreferenceValues) {
+        if values.isEmpty { return values = others.values }
+        for entry in others.values.values { entry.add(&self) }
     }
 
     mutating func add<Key: PreferenceKey>(_ value: Key.Value, for key: Key.Type) {
@@ -24,15 +34,22 @@ struct PreferenceValues {
     }
 }
 
+/// Runs the closure in a body of its own, so that only what the closure reads runs it again.
+private struct PreferenceReader<Value>: View {
+    let value: Value
+    let content: (Value) -> Group
+    var body: Group { content(value) }
+}
+
 private extension ViewTree {
     /// Renders the content, takes the value it wrote for the key and writes what `change` makes of it instead.
     func collect<Key: PreferenceKey>(_ key: Key.Type, from group: Group, _ change: (Key.Value?) -> Key.Value?) -> [Node] {
-        let outer = preferences[key]
-        preferences[key] = nil
+        let outer = reports.preferences[key]
+        reports.preferences[key] = nil
         let nodes = render(group)
-        let value = change(preferences[key])
-        preferences[key] = outer
-        if let value { preferences.add(value, for: key) }
+        let value = change(reports.preferences[key])
+        reports.preferences[key] = outer
+        if let value { reports.preferences.add(value, for: key) }
         return nodes
     }
 }
@@ -49,7 +66,7 @@ extension View {
         return Group { tree in
             tree.collect(key, from: group) { written in
                 var value = written ?? key.defaultValue
-                change(&value)
+                Reading.track { change(&value) }
                 return value
             }
         }
@@ -78,25 +95,17 @@ extension View {
     public func overlayPreferenceValue<Key: PreferenceKey>(
         _ key: Key.Type = Key.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (Key.Value) -> Group
     ) -> some View {
-        layered(key, alignment, content) { back, front in
-            [Node(kind: "layers", children: back + front, layerAlignment: alignment)]
-        }
+        layered(key, content) { .front($0, alignment) }
     }
 
     public func backgroundPreferenceValue<Key: PreferenceKey>(
         _ key: Key.Type = Key.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (Key.Value) -> Group
     ) -> some View {
-        layered(key, alignment, content) { nodes, back in
-            nodes.map { node in
-                var node = node
-                node.order(.behind(back, alignment))
-                return node
-            }
-        }
+        layered(key, content) { .behind($0, alignment) }
     }
 
     private func layered<Key: PreferenceKey>(
-        _ key: Key.Type, _ alignment: Alignment, _ content: @escaping (Key.Value) -> Group, _ join: @escaping ([Node], [Node]) -> [Node]
+        _ key: Key.Type, _ content: @escaping (Key.Value) -> Group, _ step: @escaping ([Node]) -> LayoutStep
     ) -> Group {
         let group = group
         return Group { tree in
@@ -105,7 +114,12 @@ extension View {
                 value = $0
                 return $0
             }
-            return join(nodes, tree.render(beside: Group { $0.render(content(value ?? key.defaultValue)) }))
+            let layer = tree.render(beside: PreferenceReader(value: value ?? key.defaultValue, content: content).group)
+            return nodes.map { node in
+                var node = node
+                node.order(step(layer))
+                return node
+            }
         }
     }
 }

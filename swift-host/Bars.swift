@@ -127,7 +127,7 @@ extension View {
         let (items, group) = (content().items, group)
         return Group { tree in
             @MainActor func render(_ item: ToolbarItems.Item) -> [Node] { tree.render(item.content, id: item.path) }
-            guard tree.bars != nil else {
+            guard tree.hasBars else {
                 // No bar belongs to this screen, so its controls go above the content.
                 var (leading, trailing): ([Node], [Node]) = ([], [])
                 for item in items {
@@ -141,9 +141,10 @@ extension View {
                 return [column]
             }
             let nodes = tree.render(beside: group)
-            tree.bars! += items.compactMap { item in
-                if item.placement == .keyboard, tree.focus == nil { return nil }
-                return BarItem(placement: item.placement, nodes: render(item))
+            if items.contains(where: { $0.placement == .keyboard }) { tree.focusChange.read() }
+            for item in items where item.placement != .keyboard || tree.focus != nil {
+                let built = render(item)
+                tree.reports.bars.append(BarItem(placement: item.placement, nodes: built))
             }
             return nodes
         }

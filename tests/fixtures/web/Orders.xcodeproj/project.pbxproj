@@ -1,0 +1,26 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		F0 /* Orders */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Orders; sourceTree = "<group>"; };
+		F1 = {isa = PBXGroup; children = (F0, F2); sourceTree = "<group>"; };
+		F2 /* Prices */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = Prices; sourceTree = "<group>"; };
+		B0 = {isa = PBXBuildFile; productRef = D0; };
+		P0 = {isa = PBXSourcesBuildPhase; files = (); };
+		P1 = {isa = PBXFrameworksBuildPhase; files = (B0); };
+		P2 = {isa = PBXResourcesBuildPhase; files = (); };
+		D0 = {isa = XCSwiftPackageProductDependency; productName = Prices; };
+		L0 = {isa = XCLocalSwiftPackageReference; relativePath = Prices; };
+		T0 /* Orders */ = {isa = PBXNativeTarget; name = Orders; productName = Orders; productType = "com.apple.product-type.application";
+			buildConfigurationList = C0; buildPhases = (P0, P1, P2); fileSystemSynchronizedGroups = (F0); packageProductDependencies = (D0); };
+		T1 /* Widget */ = {isa = PBXNativeTarget; name = Widget; productName = Widget; productType = "com.apple.product-type.app-extension";
+			buildConfigurationList = C0; buildPhases = (); };
+		R0 = {isa = PBXProject; buildConfigurationList = C1; mainGroup = F1; developmentRegion = en; packageReferences = (L0); targets = (T0, T1); };
+		C0 = {isa = XCConfigurationList; buildConfigurations = (S0); };
+		C1 = {isa = XCConfigurationList; buildConfigurations = (S1); };
+		S0 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.orders; }; };
+		S1 = {isa = XCBuildConfiguration; name = Release; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; };
+	};
+	rootObject = R0;
+}

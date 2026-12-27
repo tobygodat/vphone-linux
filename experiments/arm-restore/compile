@@ -12,7 +12,7 @@ for arch in aarch64 x86_64; do
         clang -target "$arch-linux-musl" -O2 -c no_responses.c -o "$arch/no_responses.o"
         swiftc "${flags[@]}" -module-name Combine -emit-object -emit-module \
             -emit-module-path "$arch/Combine.swiftmodule" Combine/Core.swift -o "$arch/Combine.o"
-        swiftc "${flags[@]}" -module-name SwiftUI -I "$arch" -emit-object -emit-module \
+        swiftc "${flags[@]}" -module-name SwiftUI -D VPHONE_OBSERVATION -I "$arch" -emit-object -emit-module \
             -emit-module-path "$arch/SwiftUI.swiftmodule" ./*.swift -o "$arch/SwiftUI.o"
     else
         swiftc "${flags[@]}" -module-name App -I "$arch" -emit-object app/*/*.swift -o App.o
