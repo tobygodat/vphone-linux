@@ -137,6 +137,7 @@ extension Node {
             $0 = row
             $0.opened = edge
         }
+        (opened.cell, opened.appears) = (content.cell, content.appears)
         return opened
     }
 }

@@ -146,6 +146,11 @@ class Windows(unittest.TestCase):
         plain = self.run_app(source.replace(LONG, 'Text("x")'), {"all": [["expect", "x"], ["scroll", "10"]]})["all"]
         self.assertIn("Nothing to scroll", plain["error"])
 
+    def test_rows_may_be_empty_for_a_while(self):
+        content = "List(0..<count, id: \\.self) { n in if count == 100 || n != 1 { Row(name: \"r\\(n)\") } }.frame(height: 400)"
+        run = self.rows(content, {"all": [["tap", "r1 0"], ["scroll", "r60 0"], ["scroll", "r0 0"], ["tap", "Fewer"], ["absent", "r1 1"], ["expect", "r0 0"]]})
+        self.assertEqual(self.names(run["all"]["trees"][-1]), ["r0"])
+
     def test_a_list_in_a_sheet_scrolls_and_the_one_behind_stays(self):
         content = """List(0..<count, id: \\.self) { Row(name: "r\\($0)") }.sheet(isPresented: .constant(true)) {
             List(0..<50, id: \\.self) { Row(name: "s\\($0)") } }"""

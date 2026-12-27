@@ -22,7 +22,11 @@
     }
 
     #if VPHONE_HOT
-    func wantKnown() { wanted.formUnion(lengths.keys) }
+    private var showsKnown = false
+    func wantKnown() {
+        wanted.formUnion(lengths.keys)
+        showsKnown = true
+    }
     #endif
 
     func skip(_ ids: ArraySlice<AnyHashable>) -> Node { Node(kind: "skip", list: SkipNote(self, ids)) }
@@ -47,10 +51,17 @@
         }
         return isNew
     }
-    fileprivate var empty: Set<AnyHashable> { built.filter { lengths[$0] == nil } }
+    fileprivate func want(_ shown: Set<AnyHashable>, besides found: [AnyHashable: Double]) {
+        let empty = built.filter { found[$0] == nil }
+        want(empty.isEmpty ? shown : shown.union(empty.intersection(ids)))
+    }
 
-    fileprivate func want(_ ids: Set<AnyHashable>) {
+    private func want(_ ids: Set<AnyHashable>) {
         wanted = ids
+        #if VPHONE_HOT
+        defer { showsKnown = false }
+        if showsKnown, ids.isSubset(of: built) { return }
+        #endif
         // Rows that left the view go as well, so that the lengths of the others don't depend on what happens to be built.
         if !needsAll, ids != built { changed() }
     }
@@ -266,7 +277,7 @@ struct Holding {
         for (rows, wanted, lengths) in found.values {
             // Other rows are placed by these lengths, and a row can hold a lazy stack of its own.
             if rows.learn(lengths), passes < 20 { isMissing = true }
-            rows.want(wanted.union(rows.empty))
+            rows.want(wanted, besides: lengths)
         }
         passes += 1
         guard !isMissing, !isNested else { return nil }
