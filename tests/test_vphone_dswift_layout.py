@@ -20,12 +20,10 @@ with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
     import layout
     from render import leaves, render
 
-# The host has no accessibility labels or onDisappear, so the recorded apps get them as identifiers.
-LABELS = """
+# The host has no onDisappear.
+ABSENT = """
 extension View {
-    func accessibilityElement() -> Self { self }
     func onDisappear(_ action: () -> Void) -> Self { self }
-    func accessibilityLabel(_ name: String) -> some View { accessibilityIdentifier(name) }
 }
 """
 
@@ -36,7 +34,7 @@ class Recorder(layout.Canvas):
         self.boxes = []
 
     def note(self, node, box):
-        self.boxes.append((node.get("identifier", node.get("title")), box))
+        self.boxes.append((node.get("label", node.get("identifier", node.get("title"))), box))
 
     def fill(self, node, env, box):
         self.note(node, box)
@@ -90,7 +88,7 @@ class SwiftLayout(unittest.TestCase):
         source = (CASES / f"{case}.swift").read_text()
         recorded = json.loads((CASES / "apple.json").read_text())[case]
         text = next(label for label, _ in recorded if f'Text("{label}")' in source)
-        tree = self.run_app(source + LABELS, case, [["expect", text], *steps])[0]
+        tree = self.run_app(source + ABSENT, case, [["expect", text], *steps])[0]
         list(layout.checked(tree))
         ours = placed(tree)
         for label, apple in recorded:
@@ -245,6 +243,25 @@ class SwiftLayout(unittest.TestCase):
             self.assertEqual([round(gap, 1) for gap in gaps], [22.3, 22.3])
             self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.66)
             self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
+
+    def test_labels_name_controls_and_shapes(self):
+        tree = self.exercise("""
+            HStack {
+                Button { count += 1 } label: { Image(systemName: "plus") }.accessibilityLabel("Add one")
+                Button { count += 10 } label: { Image(systemName: "plus.square").accessibilityLabel(Text("Add ten")) }
+                Color.red.frame(width: 20, height: 10).accessibilityElement().accessibilityLabel("Total \\(count)")
+                Text("plain").accessibilityElement(children: .combine).disabled(true)
+            }
+            """, [["tap", "Add one"], ["tap", "Add ten"], ["expect", "Total 11"], ["absent", "Total 0"], ["tap", "plus"],
+                  ["expect", "Total 12"], ["expect", "plain"]])[-1]
+        list(layout.checked(tree))
+        self.assertEqual([(item["kind"], item.get("label"), item.get("title"), item["disabled"]) for item in layout.positions(tree)], [
+            ("button", "Add one", "plus", False), ("button", "Add ten", "plus.square", False), ("fill", "Total 12", None, False),
+            ("text", None, "plain", True)])
+        self.exercise('Color.red.accessibilityLabel("Dot")', [["expect", "Spot"]], error='visible: ["Dot"]')
+        tree = self.exercise('VStack { Text("7").accessibilityLabel("Seven left"); Text("end") }', [["expect", "7"], ["expect", "Seven left"]])[0]
+        self.assertNotIn("ordered", tree[0])
+        self.assertEqual(tree[0]["children"][0]["label"], "Seven left")
 
     def test_older_screens_keep_their_drawing(self):
         (tree,) = self.exercise("""

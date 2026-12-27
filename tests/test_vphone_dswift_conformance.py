@@ -103,6 +103,19 @@ class Verdicts(unittest.TestCase):
         self.assertEqual((result["status"], result["frames"]), ("match", {"frame": 1, "size": 2, "of": 3}))
         self.assertIsNone(self.judge(apple, [leaf("text", n) for n in "abc"])["frames"])
 
+    def test_positions_and_labels_of_ordered_screens(self):
+        apple = recording([node("text", "low", (180, 100, 42, 20.33)), node("element", "box", (191, 463, 20, 10)),
+                           node("element", "star", (191, 473, 20, 10))])
+        box = {"kind": "fill", "foreground": "red", "steps": [["frame", 20, 10, ["center", "center"]]]}
+        star = {"kind": "text", "title": "star.fill", "isSymbol": True, "stretch": [20, 20], "steps": box["steps"]}
+        tree = [{"kind": "column", "ordered": True, "gap": 0, "children": [
+            {**box, "label": "box"}, box, {**star, "label": "star"}]}]
+        result = self.judge(apple, tree)
+        self.assertEqual(result["frames"], {"frame": 0, "size": 2, "of": 3})
+        self.assertIn("item 1: Linux shows nothing more, Apple shows text 'low'", result["difference"]["text"])
+        apple = recording([node("button", "Add")])
+        self.assertEqual(self.judge(apple, [{"kind": "button", "title": "plus", "label": "Add", "disabled": False}])["status"], "match")
+
     def test_missing_names_come_from_the_compiler(self):
         errors = ("a.swift:3:4: error: type 'Color' has no member 'gray'\na.swift:5:1: error: cannot find type 'Wide' in scope\n"
                   "a.swift:9:1: error: type 'Color' has no member 'gray'\n")

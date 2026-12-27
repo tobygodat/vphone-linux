@@ -29,6 +29,7 @@ NODE_KEYS = {
     "title",
     "value",
     "identifier",
+    "label",
     "children",
     "gap",
     "padding",
