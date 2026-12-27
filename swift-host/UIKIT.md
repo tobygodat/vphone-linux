@@ -30,7 +30,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `["did", "copy", text]` | Setting `UIPasteboard.general.string`, `.url`, `.strings` or `.urls`. A picture is `image`. |
 | `["did", "haptic", kind]` | `impact light`, `medium`, `heavy`, `soft` or `rigid`, `notification success`, `warning` or `error`, `selection` |
 
-`--engine web` does not have this step.
+`--engine web` does not have this step. The [Arm guest experiment](../experiments/arm-restore/README.md) does not build UIKit at all.
 
 **Some calls are accepted and ignored.** The command prints them as `Ignored:` and the report lists them under `ignored`. Today these are the keyboard notifications, because the host shows no keyboard.
 
