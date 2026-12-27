@@ -209,55 +209,34 @@ private enum Identity: Hashable {
 
 public protocol ObservableObject: AnyObject {}
 
-@Observable @propertyWrapper public final class Published<Value> {
+@propertyWrapper public final class Published<Value> {
     public var wrappedValue: Value
 
     public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
 }
 
 @MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: ModelProperty {
-    private enum Storage {
-        case initial(@MainActor () -> Object)
-        case resolved(Object)
+    private nonisolated(unsafe) let make: () -> Object
+    private var state: State<Object?>?
+
+    public nonisolated init(wrappedValue make: @autoclosure @escaping () -> Object) { self.make = make }
+
+    fileprivate func install() {
+        state = State(wrappedValue: make())
     }
-
-    private enum Installation: Sendable {
-        case pending(@MainActor () -> Object)
-        case installed(State<Storage>)
-    }
-
-    private var installation: Installation
-
-    public nonisolated init(wrappedValue make: @autoclosure @escaping @MainActor () -> Object) {
-        installation = .pending(make)
-    }
-
-    private var state: State<Storage> {
-        switch installation {
-        case .pending(let make):
-            let state = State(wrappedValue: Storage.initial(make))
-            installation = .installed(state)
-            return state
-        case .installed(let state):
-            return state
-        }
-    }
-
-    fileprivate func install() { _ = state }
 
     fileprivate func attach(to previous: AnyObject?) -> AnyObject {
-        state.attach(to: previous)
+        let state = state ?? State(wrappedValue: nil)
+        self.state = state
+        let cell = state.attach(to: previous)
+        if state.wrappedValue == nil { state.wrappedValue = make() }
+        return cell
     }
 
     public var wrappedValue: Object {
-        switch state.wrappedValue {
-        case .initial(let make):
-            let object = make()
-            state.wrappedValue = .resolved(object)
-            return object
-        case .resolved(let object):
-            return object
-        }
+        if let object = state?.wrappedValue { return object }
+        Host.unsupported = "Use @StateObject only as a stored view property after initialization."
+        return make()
     }
 }
 
