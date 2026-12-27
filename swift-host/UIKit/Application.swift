@@ -48,7 +48,7 @@ public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
 
     private var lastTask = 0
 
-    private override init() {}
+    fileprivate override init() {}
     /// The app stays in front for the whole run.
     public let applicationState = State.active
     public var isIdleTimerDisabled = false

@@ -3,12 +3,12 @@ import FoundationInternationalization
 import func Glibc.getenv
 @_exported import Observation
 
-@MainActor public protocol View {
+@preconcurrency @MainActor public protocol View {
     associatedtype Body: View
     @ViewBuilder var body: Body { get }
 }
 
-@MainActor public protocol PreviewProvider {
+@preconcurrency @MainActor public protocol PreviewProvider {
     associatedtype Previews: View
     @ViewBuilder static var previews: Previews { get }
 }
@@ -17,7 +17,7 @@ import func Glibc.getenv
 public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> Group) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
-@MainActor @resultBuilder public enum ViewBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildExpression(_ view: some View) -> Group { view.group }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
@@ -183,6 +183,12 @@ struct Node {
     var sheetOptions: SheetOptions?
     var presentation: Presentation?
     var isHidden = false
+    /// Settings that the texts inside inherit.
+    var text: [TextSetting] = []
+    var weight: Font.Weight?
+    var hasCase = false
+    /// The label and the value label of a progress view, or one list with the parts of a joined text.
+    var parts: [[Node]]?
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
@@ -233,9 +239,12 @@ extension View {
         }
     }
     public func fontWeight(_ weight: Font.Weight) -> some View {
-        modify { $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue }
+        modify {
+            $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
+            $0.weight = weight
+        }
     }
-    public func bold() -> some View { modify { $0.bold = true } }
+    public func bold() -> some View { modify { ($0.bold, $0.weight) = (true, nil) } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -283,6 +292,9 @@ extension View {
     }
     public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
+    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
+        if let color { tint(color) } else { self }
+    }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
@@ -304,13 +316,6 @@ extension View {
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
         group.control("button", tap: action)
     }
-}
-
-public struct Text: View, Primitive {
-    let title: String
-    @_disfavoredOverload public init(_ title: String) { self.title = title }
-    public init(verbatim title: String) { self.title = title }
-    public var body: Group { return Group([Node(kind: "text", title: title)]) }
 }
 
 @_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
@@ -418,8 +423,8 @@ public struct SizedImage: View, Primitive {
 
 public struct Label: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, systemImage: String) {
-        self.init { Text(title) } icon: { Image(systemName: systemImage) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String) {
+        self.init { Text(String(title)) } icon: { Image(systemName: systemImage) }
     }
     public init(title: () -> Text, icon: () -> Image) {
         let (title, icon) = (title(), icon())
@@ -459,6 +464,9 @@ private extension Node {
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
+            label.weight = text.weight ?? label.weight
+            label.text += text.text
+            label.parts = text.parts
             if text.foreground != nil || text.paint != nil { (label.foreground, label.paint) = (text.foreground, text.paint) }
         }
         if label.title == nil { label.title = symbol }
@@ -495,8 +503,8 @@ extension Group {
 
 public struct Button: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, action: @escaping () -> Void) {
-        self.init(action: action) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, action: @escaping () -> Void) {
+        self.init(action: action) { Text(String(title)) }
     }
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         body = label().control("button", tap: action)
@@ -506,8 +514,8 @@ public struct Button: View, Primitive {
 
 public struct Toggle: View, Primitive {
     public let body: Group
-    @_disfavoredOverload public init(_ title: String, isOn: Binding<Bool>) {
-        self.init(isOn: isOn) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { Text(String(title)) }
     }
     public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
         let label = label()
@@ -523,7 +531,8 @@ public struct TextField: View, Primitive {
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
-    @_disfavoredOverload public init(_ title: String, text: Binding<String>) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
+        let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
     public var body: Group { return Group { _ in [node()] } }
@@ -786,16 +795,16 @@ public struct NavigationLink: View, Primitive {
         body = Group { $0.link(label, destination: destination) }
     }
 
-    @_disfavoredOverload public init(_ title: String, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
+        self.init(destination: destination) { Text(String(title)) }
     }
 
     public init(destination: some View, @ViewBuilder label: () -> Group) {
         self.init(destination: { destination }, label: label)
     }
 
-    @_disfavoredOverload public init(_ title: String, destination: some View) {
-        self.init(destination: destination) { Text(title) }
+    @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
+        self.init(destination: destination) { Text(String(title)) }
     }
 }
 
@@ -822,7 +831,8 @@ extension Text {
 }
 
 extension TextField {
-    @_disfavoredOverload public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
+        let title = String(title)
         let locale = format.locale.resolved(for: "LC_MONETARY")
         let currency = format.locale(locale)
         node = { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
@@ -862,7 +872,7 @@ extension TextField {
     }
 }
 
-@MainActor @propertyWrapper public final class FocusState: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public final class FocusState: StateProperty {
     private let field = State(wrappedValue: FieldFocus())
 
     public init() {}
@@ -920,8 +930,8 @@ public struct Picker<Selection: Hashable>: View {
     private let content: Group
     private var style = PickerStyle.automatic
 
-    @_disfavoredOverload public init(_ title: String, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
-        self.title = title
+    @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
+        self.title = String(title)
         self.selection = selection
         self.content = content()
     }

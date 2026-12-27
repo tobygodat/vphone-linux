@@ -132,7 +132,7 @@ extension ViewTree {
     /// Puts the bottom bar under a screen that has no navigation stack.
     func docked(_ nodes: [Node], since start: Reports.Mark) -> [Node] {
         let items = reports.removeBars(since: start)
-        let bar = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom])
+        let bar = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])
         guard !bar.isEmpty else { return nodes }
         var column = Node(kind: "column", children: nodes + [Node(kind: "row", children: bar)])
         column.isDocked = true
@@ -144,6 +144,6 @@ extension ViewTree {
     /// What a failing check adds if the screen has items that no bar shows.
     var lostItems: String {
         reports.bars.contains(where: \.isLost)
-            ? ". Some .toolbar items here are hidden, as on iOS: without a NavigationStack around it, a screen shows only .bottomBar items" : ""
+            ? ". Some .toolbar items here are hidden, as on iOS: without a NavigationStack around it, a screen shows only .bottomBar and .keyboard items" : ""
     }
 }

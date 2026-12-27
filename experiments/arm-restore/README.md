@@ -116,7 +116,7 @@ Signals appear as negative numbers in the report and as `128 + signal` on the co
   This tests app logic, not iOS, IPAs, or pixels. There is no package resolution or Apple SDK.
 - `eventually` and common async work such as `Task` are rejected. The compiler check cannot detect all background work.
   Use `./vphone swift` from the repository root for delayed checks.
-- `ObservableObject` and `@Published` work. The rest of Combine, `.onReceive` and recorded network responses are not built here.
+- `ObservableObject` and `@Published` work. The rest of Combine, `.onReceive`, `import UIKit` and recorded network responses are not built here.
 - Each scenario fits in 32 KiB of JSON-encoded steps and a 1 MiB trace. The native timeout and guest console inactivity limit are 30 seconds.
 - The runtime container defaults to the first two available CPUs and 1 GiB without additional swap.
   Set `ARM_CPUS=0 ARM_MEMORY=1g` for one CPU. Choose 1–20 workers according to memory.

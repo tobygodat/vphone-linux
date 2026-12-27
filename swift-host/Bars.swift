@@ -1,4 +1,4 @@
-@MainActor public protocol ToolbarContent {
+@preconcurrency @MainActor public protocol ToolbarContent {
     associatedtype Body: ToolbarContent
     @ToolbarContentBuilder var body: Body { get }
 }
@@ -44,7 +44,7 @@ public struct ToolbarItemGroup: ToolbarContent {
     }
 }
 
-@MainActor @resultBuilder public enum ToolbarContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
     public static func buildExpression(_ content: some ToolbarContent) -> ToolbarItems { content.resolved }
     @_disfavoredOverload public static func buildExpression(_ view: some View) -> ToolbarItems {
         ToolbarItems(items: [.init(placement: .automatic, content: view.group)])
@@ -66,8 +66,8 @@ extension View {
             let nodes = tree.render(beside: group)
             if items.contains(where: { $0.placement == .keyboard }) { tree.focusChange.read() }
             for item in items where item.placement != .keyboard || tree.focus != nil {
-                // Without a navigation stack, iOS shows only the bottom items.
-                let isLost = !tree.hasBars && item.placement.slot != .bottom
+                // Without a navigation stack, iOS shows only the bottom items and those over the keyboard.
+                let isLost = !tree.hasBars && ![.bottom, .keyboard].contains(item.placement.slot)
                 let built = isLost ? [] : render(item)
                 tree.reports.bars.append(BarItem(placement: item.placement, nodes: built, isLost: isLost))
             }

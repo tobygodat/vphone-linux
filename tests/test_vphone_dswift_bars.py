@@ -191,6 +191,19 @@ class Bars(unittest.TestCase):
                 self.exercise(source, [["expect", "Open"], *([["tap", "Open"]] if explained else []), last])
             self.assertEqual("without a NavigationStack around it" in str(failure.exception), explained)
 
+    def test_keyboard_items_need_no_navigation_stack(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var note = ""
+                @FocusState private var editing: Bool
+                var body: some View {
+                    TextField("Note", text: $note).focused($editing).toolbar {
+                        ToolbarItemGroup(placement: .keyboard) { Button("Done") { editing = false } }
+                    }
+                }
+            }
+        """, [["absent", "Done"], ["enter", "Note", "x"], ["expect", "Done"], ["tap", "Done"], ["absent", "Done"]])
+
     def test_hidden_bars_and_own_content(self):
         self.exercise("""
             struct Items: ToolbarContent {
