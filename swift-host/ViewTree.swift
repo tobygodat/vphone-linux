@@ -257,7 +257,7 @@ private final class ViewRecord<V: View>: Record {
         }
     }
     /// Runs every body in each build, for checking that skipping views shows the same screens.
-    private let rebuildsAll = getenv("VPHONE_REBUILD") != nil
+    var rebuildsAll = getenv("VPHONE_REBUILD") != nil
 
     init(_ root: any View) {
         func record<V: View>(_ view: V) -> Record { ViewRecord(view, key: [], depth: 0, parent: nil, in: self) }

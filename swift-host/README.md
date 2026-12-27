@@ -270,7 +270,7 @@ If a button starts a main-actor task, add `eventually` to the JSON you pass to `
 
 Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. With [`--responses`](RESOURCES.md#answer-requests-from-a-file), the host also finishes started work after each action. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
 
-The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
+The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Apps with `@Observable` also get their own variant, so that others don't load the Observation library. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
 
 The assertion's frame includes `waited_ms` in `trace.json`. On an assertion timeout, the command exits `1` and reports the last visible strings and SVG. Set `--timeout` in **seconds** above the total time needed for the scenario. That independent process limit can stop a blocked app before it writes a trace.
 
@@ -306,7 +306,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, rounded rectangle, circle, capsule and ellipse. No `Path`, `overlay`, `clipShape` or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. No automatic redraws. |
+| `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
@@ -318,7 +318,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No UIKit, animation, other lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No UIKit, animation, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -421,9 +421,24 @@ Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
-`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not redraw because of `objectWillChange`.
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does.
 
-**The host redraws more than Apple does.** Every action rebuilds every visible view. SwiftUI reevaluates a view when something it depends on changes. If a parent's text reads a global, a static counter or a plain class, Apple can keep showing the old value until that parent updates. Linux shows the new value at once, so a check on such text can pass here and fail on Apple. Keep values you check in `@State`, `@StateObject` or `@Observable`.
+### What redraws
+
+As in SwiftUI, a view's `body` runs again only when something it depends on changes:
+
+| The body | Runs again when |
+| --- | --- |
+| reads `@State`, `@FocusState` or a `@Binding` | the value changes. Passing on `$value` is not a read, and setting an equal value changes nothing |
+| reads a property of an `@Observable` model | that property changes |
+| belongs to a view with `@StateObject` or `@ObservedObject` | the object sends `objectWillChange`, whichever property changed |
+| belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one |
+
+**Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
+
+The host runs every body when you set `VPHONE_REBUILD=1`. If a check passes only that way, the screen depends on a value SwiftUI doesn't track.
+
+Unlike Apple, the host builds every row of a list, not only the visible ones.
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 

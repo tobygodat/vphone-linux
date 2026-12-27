@@ -223,7 +223,7 @@ class Writer:
             return f"Text({self.binding(names, 'String') if self.writable(names, 'String') else '.constant(tag)'}.wrappedValue)" \
                 .replace("(.constant", "(Binding.constant")
         if kind == "appear":
-            return f"{self.text(names)}.onAppear {{ {self.action(names)} }}"
+            return f"{self.text(names)}.{rng.choice(['onAppear', 'onDisappear'])} {{ {self.action(names)} }}"
         if kind == "receive":
             stores = self.readable(names, "Store")
             if not stores:
