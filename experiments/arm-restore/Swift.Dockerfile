@@ -3,7 +3,7 @@ ADD --checksum=sha256:f30ec724d824ef43b5546e02ca06a8682dafab4b26a99fbb0e858c347e
     https://download.swift.org/swift-6.2.3-release/static-sdk/swift-6.2.3-RELEASE/swift-6.2.3-RELEASE_static-linux-0.0.1.artifactbundle.tar.gz /sdk.tar.gz
 RUN tar xf /sdk.tar.gz
 WORKDIR /src
-COPY Host.swift Views.swift compile ./
+COPY *.swift compile ./
 COPY --chmod=755 preview_macro.py ./
 RUN --network=none bash compile host
 RUN --network=none --mount=type=bind,source=app,target=/src/app bash compile app

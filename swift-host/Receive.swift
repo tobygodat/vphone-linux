@@ -2,9 +2,6 @@
 @_exported import struct Combine.Published
 #if VPHONE_COMBINE
 import Combine
-#if VPHONE_FOUNDATION
-@_exported import Foundation
-#endif
 import Glibc
 
 extension View {

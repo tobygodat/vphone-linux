@@ -137,10 +137,12 @@ private extension String {
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
             if let font = node.font {
                 self += ",\"font\":\"\(font.rawValue)\""
-                if let size = font.size, let weight = font.weight {
+                if let (size, weight) = font.exact {
                     try appendNumber("fontSize", size)
                     self += ",\"fontWeight\":\(weight.rawValue)"
                 }
+                if font.design != .default { self += ",\"fontDesign\":\"\(font.design.rawValue)\"" }
+                if font.isItalic { self += ",\"italic\":true" }
             }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }

@@ -10,7 +10,7 @@ for arch in aarch64 x86_64; do
     if [[ $1 == host ]]; then
         mkdir "$arch"
         swiftc "${flags[@]}" -module-name SwiftUI -emit-object -emit-module \
-            -emit-module-path "$arch/SwiftUI.swiftmodule" Host.swift Views.swift -o "$arch/SwiftUI.o"
+            -emit-module-path "$arch/SwiftUI.swiftmodule" ./*.swift -o "$arch/SwiftUI.o"
     else
         swiftc "${flags[@]}" -module-name App -I "$arch" -emit-object app/*/*.swift -o App.o
         nm -u App.o | swift-demangle > symbols

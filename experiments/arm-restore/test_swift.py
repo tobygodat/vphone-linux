@@ -42,8 +42,7 @@ class RecordingTests(unittest.TestCase):
             self.assertEqual(
                 set(files),
                 {
-                    "Host.swift",
-                    "Views.swift",
+                    *(path.name for path in swift_lab.HOST.glob("*.swift")),
                     "preview_macro.py",
                     "compile",
                     "A view.swift",

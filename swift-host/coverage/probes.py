@@ -69,9 +69,9 @@ SAMPLES = {
     "GroupBox": {"_": '"b"', "label": TEXT}, "DisclosureGroup": {"_": '"b"', "isExpanded": BINDING_BOOL},
     "LabeledContent": {"_": '"b"', "value": '"b"'},
     "ContentUnavailableView": {"_": '"b"', "systemImage": '"star"', "description": TEXT},
-    "TimelineView": {"_": ".everyMinute"}, "Font": {}, "withAnimation": {"_": ".default"},
+    "TimelineView": {"_": ".everyMinute"}, "Font": {"_": "Font.Weight.black"}, "withAnimation": {"_": ".default"},
     "system": {"size": "20", "weight": ".bold", "design": ".default", "_": ".body"},
-    "custom": {"_": '"b"', "size": "20", "relativeTo": ".body"},
+    "custom": {"_": '"b"', "size": "20", "relativeTo": ".body", "fixedSize": "20"},
     "Animation": {"duration": "1", "response": "1", "dampingFraction": "1", "blendDuration": "0", "delay": "1", "stiffness": "1",
                   "damping": "1", "bounce": "0", "_": "1", "autoreverses": "true"},
     "AnyTransition": {"edge": ".bottom", "scale": "1", "insertion": ".opacity", "removal": ".opacity", "with": ".opacity",
@@ -165,7 +165,13 @@ struct P: View { @StateObject var m = M(); @State var on = false; var body: some
 Button("b") { m.n = 1 }; Text(on ? "yes" : "no").onReceive(%s } } }"""
 CHILD = """struct C: View { @Binding var v: Bool; var body: some View { Toggle("b", isOn: $v) } }
 struct P: View { @State var on = false; var body: some View { VStack { C(v: $on); Text(on ? "yes" : "no") } } }"""
+OBSERVED = """final class M: ObservableObject { @Published var n = 0; @Published var on = false }
+struct C: View { @ObservedObject var v: M; var body: some View { %s; Text(v.n == 1 || v.on ? "yes" : "no") } }
+struct P: View { @StateObject var m = M(); var body: some View { C(v: m) } }"""
 BEHAVIOR = {
+    "@ObservedObject": (OBSERVED % 'Button("b") { v.n = 1 }', YES),
+    "$ObservedObject.member": (OBSERVED % 'Toggle("b", isOn: $v.on)', YES),
+    "$StateObject.member": (MODEL.replace("n = 0", "on = false").replace('Button("b") { m.n = 1 }', 'Toggle("b", isOn: $m.on)').replace("m.n == 1", "m.on"), YES),
     "Button(_:) {}": (TAP % 'Button("b") { on = true }', YES),
     "Button(_:, action:)": (TAP % 'Button("b", action: { on = true })', YES),
     "Button(action:) {}": (TAP % 'Button(action: { on = true }) { Text("b") }', YES),
@@ -205,9 +211,10 @@ BEHAVIOR = {
 # Forms that pass their probe but differ from Apple's documented behavior in a way the probe can't see.
 MODEL_NOTE = "works, but redraws every visible view after each action instead of following changes"
 NOTES = {
-    "@StateObject": MODEL_NOTE, "@Published": MODEL_NOTE, "ObservableObject": MODEL_NOTE,
+    "@StateObject": MODEL_NOTE, "@ObservedObject": MODEL_NOTE, "@Published": MODEL_NOTE, "ObservableObject": MODEL_NOTE,
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
     "NavigationView": "one column, no split view or deep links",
+    **{f"Font.custom({labels})": "keeps the size, but draws the system font" for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
 # When the general probe fails, a narrower spelling that the host does accept makes the form partial.
 NARROW = {
@@ -244,6 +251,14 @@ GESTURE = {"onEnded", "onChanged", "updating", "sequenced", "simultaneously"}
 PATH = {"move", "addLine", "addArc", "addCurve", "addQuadCurve", "addRect", "addEllipse", "addPath", "addRoundedRect", "addLines", "closeSubpath"}
 ROWS = {"onDelete", "onMove", "onInsert", "deleteDisabled", "moveDisabled"}
 NAMED = {"Color": "Color.red", "Font": "Font.body", "Animation": "Animation.default", "AnyTransition": "AnyTransition.opacity"}
+# Where to use a value so that a drawing shows it, and other values to compare it with.
+SHOWN = {
+    "Color": ('Text("a").foregroundColor({})', ("Color.red", "Color.blue")),
+    "Font": ('Text("a").font({})', ("Font.largeTitle", "Font.caption")),
+    "Font.Weight": ('Text("a").font(.system(size: 20, weight: {}))', ("Font.Weight.regular", "Font.Weight.bold")),
+    "Font.Design": ('Text("a").font(.system(size: 20, design: {}))', ("Font.Design.default",)),
+    "Font.TextStyle": ('Text("a").font(.system({}))', ("Font.TextStyle.largeTitle", "Font.TextStyle.caption")),
+}
 FILLS = {"Color": "Color.red", "RoundedRectangle": "RoundedRectangle(cornerRadius: 4)",
          "LinearGradient": "LinearGradient(gradient: Gradient(colors: [.red, .blue]), startPoint: .top, endPoint: .bottom)",
          "RadialGradient": "RadialGradient(gradient: Gradient(colors: [.red, .blue]), center: .center, startRadius: 0, endRadius: 9)",
@@ -513,6 +528,17 @@ def expression(text, forms, variant=0):
     if name in ("ToolbarItem", "ToolbarItemGroup"):
         return f'Text("a").toolbar {{ {name}{call(form)} }}', 'Text("a")', True
     return name + call(form), None, bool(form.closures) and name not in ("withAnimation", "Binding", "Path")
+
+
+def shown(text, forms):
+    """Draw a color or font value. Return (Swift view, control view) or None for other forms."""
+    if text.endswith(" as a view") or not re.match(r"(Color|Font)\b", text):
+        return None
+    value = expression(text, forms)[0]
+    name = re.match(r"\w+(?:\.[A-Z]\w+)*", text)[0]
+    view, others = SHOWN[name]
+    changed = re.match(r"(?:Color|Font)\(\)", text)
+    return view.format(value), view.format(NAMED[name] if changed else next(o for o in others if o != value))
 
 
 def source(text, forms=None, variant=0):
