@@ -53,10 +53,14 @@ private func isDrawnByInter(_ code: UInt32) -> Bool {
         var shape = cairo_matrix_t()
         cairo_matrix_init(&shape, Double(font.size), 0, font.italic && run.family == "Inter Variable" ? -0.17 * Double(font.size) : 0, Double(font.size), 0, 0)
         cairo_set_font_matrix(context, &shape)
-        for part in whole ? [run.text] : run.text.map({ String($0) }) {
+        let emoji = run.family == "Noto Color Emoji"
+        for text in whole && !emoji ? [run.text] : run.text.map({ String($0) }) {
+            // Cairo can't join the parts of an emoji, such as a hand and its skin tone, so draw the first. A flag is two letters.
+            let first = text.unicodeScalars.first!
+            let part = emoji && !(0x1F1E6...0x1F1FF ~= first.value) ? String(first) : text
             var extents = cairo_text_extents_t()
             cairo_text_extents(context, part, &extents)
-            let room = width(part)
+            let room = width(text)
             defer { x += room + spacing }
             if !whole {
                 cairo_move_to(context, x + (room - extents.x_advance) / 2, Double(origin.y))
