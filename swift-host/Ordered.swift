@@ -50,7 +50,7 @@ extension String {
                 ("list", node.isList), ("section", node.isSection),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
                 ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent),
-                ("link", node.isLink), ("submenu", node.opensMenu),
+                ("link", node.isLink), ("submenu", node.opensMenu), ("redacted", node.isRedacted == true),
             ] where flag { self += ",\"\(key)\":true" }
             if let form = node.fieldForm { self += ",\"fieldForm\":\"\(form.rawValue)\"" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }

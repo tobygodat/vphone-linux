@@ -200,7 +200,7 @@ extension Node {
     }
 
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
-        if isHidden { return [] }
+        if isHidden || isRedacted == true { return [] }
         let disabled = parent || self.disabled == true
         let tap = isControl ? nil : self.tap ?? outer
         // What was added after the tap gesture is not part of it.

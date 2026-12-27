@@ -775,7 +775,7 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
 def leaves(tree, disabled=False, taps=False):
     """Every text and control with whether it is disabled, in drawing order. A text that can be tapped counts as a button."""
     for node in tree:
-        if node.get("hidden"):
+        if node.get("hidden") or node.get("redacted"):
             continue
         blocked = disabled or node.get("disabled", False)
         steps, own = node.get("steps", []), taps or node.get("taps", False)

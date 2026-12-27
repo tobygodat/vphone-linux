@@ -22,6 +22,7 @@ INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "
              "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
+REDACTED = "#0000002e"
 CHROME = {"bordered", "borderedProminent"}
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
@@ -1011,7 +1012,7 @@ class Builder:
             return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
         outer = env.get("taps")
-        env = self.surroundings(node, env)
+        env = {**self.surroundings(node, env), "redacted": node.get("redacted", False)}
         steps = node.get("steps", [])
         if node.get("taps") and not outer:
             count = node.get("labelSteps", 0)
@@ -1560,6 +1561,9 @@ class Canvas:
     def symbol(self, node, env, box):
         own = "stretch" in node or "file" in node.get("symbol", {})
         self.mark(node, box if own else icons.within(node, env, self.type(env), box))
+        if env.get("redacted"):
+            self.lines.append(rect(*box, REDACTED, 3))
+            return
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
         if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:
@@ -1618,6 +1622,11 @@ class Canvas:
         node, env, (text, lines) = view.node, view.env, placed
         self.texts.append(box.x)
         self.mark(node, box)
+        if env.get("redacted"):
+            for index, line in enumerate(lines):
+                wide = min(box.w, text.width(line))
+                self.lines.append(rect(box.x, box.y + index * text.pitch + 2, wide, max(1, text.ascent), REDACTED, 3))
+            return
         centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         side = typeset.SIDES[view.setting.side or ("center" if centered else "leading")]
         looks = []
@@ -1771,7 +1780,7 @@ def positions(tree):
         for node in nodes:
             blocked = disabled or node.get("disabled", False)
             node = dict(node)
-            if node.get("hidden"):
+            if node.get("hidden") or node.get("redacted"):
                 result.append(node)
                 continue
             node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
@@ -1792,7 +1801,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "link", "submenu"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "link", "submenu", "redacted"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},

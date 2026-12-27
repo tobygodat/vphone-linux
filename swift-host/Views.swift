@@ -188,6 +188,7 @@ struct Node {
     var sheetOptions: SheetOptions?
     var presentation: Presentation?
     var isHidden = false
+    var isRedacted: Bool?
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
