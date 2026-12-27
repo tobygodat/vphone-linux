@@ -60,7 +60,7 @@ open class UIWindowScene: UIScene {
     public var keyWindow: UIWindow? { all.first { $0.isKeyWindow } }
     public let screen = UIScreen.main
     public let interfaceOrientation = UIInterfaceOrientation.portrait
-    public let traitCollection = UITraitCollection.current
+    public var traitCollection: UITraitCollection { .current }
 }
 
 public enum UIInterfaceOrientation: Int, Sendable {

@@ -209,6 +209,12 @@ extension LapCount: View {
         self.assertFalse((self.root / "runs").exists())
         self.assertFalse((self.root / "ran").exists())
 
+    @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    def test_a_path_may_go_up_inside_the_project(self):
+        self.assertIn("path = LapBook.swift", EXPLICIT)
+        (self.root / METADATA).write_text(EXPLICIT.replace("path = LapBook.swift", 'path = "Views/../LapBook.swift"'))
+        self.assertIn("Lap Book/LapBook.swift", self.invoke(status=0)["project"]["sources"])
+
     def test_unsupported_inputs(self):
         for more in ([BUNDLE], ["Another.swift"], ["--view", "LapCount"]):
             self.assertIn("one .xcodeproj", self.invoke(*more)["error"])
