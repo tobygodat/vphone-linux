@@ -93,12 +93,14 @@ private extension String {
             if let gap = node.gap { try appendNumber("gap", gap) }
             if let padding = node.padding { try appendNumber("padding", padding) }
             if let radius = node.radius { try appendNumber("radius", radius) }
+            if node.shadowRadius > 0 { try appendNumber("shadowRadius", node.shadowRadius) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
             if let font = node.font { self += ",\"font\":\"\(font.rawValue)\"" }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
+            if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
             if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
             if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
             if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }

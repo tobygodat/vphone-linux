@@ -101,6 +101,44 @@ For example, save this as `checkout.json` and pass it in place of `market.json`:
 {"delivery":[["tap","more"],["tap","delivery"],["value","delivery","on"],["expect","$54"]]}
 ```
 
+### Run checks from an Xcode app project
+
+Pass one trusted local `.xcodeproj` instead of a file list. Keep your usual `--checks` file.
+
+```sh
+./vphone swift "My Store.xcodeproj" --checks checkout.json --json
+```
+
+Check `project.target` and `project.sources` in the JSON result.
+The paths are relative to the directory that contains the project.
+You can also use `--docker` or `--pack`. The CLI resolves the files locally before either step.
+
+To discover controls before writing checks, use [explore](../swift-host/README.md#explore-a-screen-without-a-browser) with local Swift:
+
+```sh
+./vphone swift explore "My Store.xcodeproj" --record checkout.json
+```
+
+Use a new recording path. Restart exploration after an edit to the project, source files, or target membership.
+
+This runs **Swift source on Linux**, not an Xcode build.
+The CLI reads `project.pbxproj` without changing it. It does not apply Xcode build settings,
+load resources, run scripts or plugins from the project, or build the test targets.
+The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
+
+The project must have one app target. Separate unit and UI test targets are fine.
+The app must use group-relative paths inside the project directory and one of these layouts:
+
+- **Explicit sources:** The Sources phase lists Swift files without per-file settings or platform filters.
+- **Synchronized folder:** The app owns one folder and its Sources phase is empty.
+  The CLI includes nested Swift files, skips asset catalogs, and honors the app's file exclusions (`membershipExceptions`).
+  It rejects overlapping folders, other packages, custom file types, and other exception sets.
+  It accepts only [known resource extensions](../tools/xcode_sources.py) alongside Swift files.
+
+Mixed layouts, symlinks in source paths, configuration-based file filters, `.xcconfig` files,
+package or target dependencies, linked frameworks, and custom build phases return exit `2`.
+For a standalone view from an unsupported project, pass its Swift files with `--view` instead.
+
 ### Read the evidence
 
 `--output` must be a new directory. The default is `runs/swift-<timestamp>`.
@@ -173,6 +211,32 @@ It accepts `--parallel` or `--jobs` (1–64), up to 10,000 scenarios including r
 and `--timeout` in positive seconds per scenario. It supports `eventually` even
 if the original suite had no waits.
 
+**Record or review on the worker.** New bundles include two optional commands.
+Neither `run` nor `run explore` starts a server. Older bundles still run their
+checks. Pack again from source to add the viewers.
+
+```sh
+./vphone-check/preview
+```
+
+Open the printed loopback URL on the same machine. The [recorder](../swift-host/PREVIEW.md)
+starts with a blank test and runs the bundled app, not the saved checks.
+Tap a control, select text to add a check, then choose **Export JSON** before
+reloading. Stop the server with Ctrl+C. Pass the downloaded file to `run`:
+
+```sh
+./vphone-check/run --checks ~/Downloads/checks.json --output results
+./vphone-check/replay results
+```
+
+Open `results/replay.html` offline, even if a check failed. The
+[private report](../swift-host/README.md#inspect-a-finished-run-offline)
+needs no running app or server.
+
+Use only deterministic apps without external side effects. Each interaction
+repeats earlier actions. Don't expose or proxy the server. Packed preview
+accepts `--port` and `--timeout` (1–86400 seconds), not source files or `--watch`.
+
 **Worker requirements.** Use x86-64 Ubuntu 24.04 with Python 3.10+ (standard library),
 `libc6`, `libstdc++6` and `libgcc-s1`. Extraction uses `tar` and `xz-utils`.
 The worker needs an executable filesystem and writable temporary and results directories.
@@ -182,7 +246,7 @@ Native builds can require newer libraries. Check `manifest.json` for the actual
 ELF dependencies, symbol versions, compiler, ordered source hashes and file hashes.
 
 **Contents and privacy.** The bundle contains the stripped executable, unredacted
-checks, Python runner, renderer and notices. It excludes Swift files, compiler
+checks, Python runner, renderer, browser tools and notices. It excludes Swift files, compiler
 caches and run results. The `#Preview` plugin runs only on the builder.
 Executables can retain strings and paths such as `#filePath`.
 Keep secrets out of code and recordings. Checksums detect changes, not authorship.

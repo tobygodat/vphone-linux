@@ -24,6 +24,9 @@ Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+
 
 ./vphone swift swift-host/examples/Mixer.swift \
   --checks swift-host/examples/mixer.json --output runs/mixer
+
+./vphone swift swift-host/examples/Rally.swift \
+  --checks swift-host/examples/rally.json --output runs/rally
 ```
 
 Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with the receipt. To reproduce a regression, change the delivery charge from `6` to `9` in a copy of `Market.swift`. Run the first command with that copy and a **new** output directory. Step 6 expects `$54` and reports `$57`.
@@ -39,7 +42,7 @@ Inspect the first screen with local Swift, or use an [extracted worker](../docs/
 ./vphone-check/run explore </dev/null
 ```
 
-For your own source, replace `--demo` with `App.swift Cart.swift` or `Notes.swift --view Notes`. Leave stdin open to send steps. For example, let a Python agent find Market's input and the button it enables:
+For your own source, replace `--demo` with [an app project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) such as `Store.xcodeproj`, `App.swift Cart.swift`, or `Notes.swift --view Notes`. Leave stdin open to send steps. For example, let a Python agent find Market's input and the button it enables:
 
 ```sh
 python3 - <<'PY'
@@ -101,11 +104,13 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 
 ## Inspect a finished run offline
 
-Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. Run this command from the checkout, even if another machine ran the checks:
+Pass the output directory from `./vphone swift`, a packed worker, or `./swift-host/run`. From a checkout, run:
 
 ```sh
 ./swift-host/replay runs/kit
 ```
+
+With a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker), use `./vphone-check/replay runs/kit` instead. No checkout is required.
 
 Open `runs/kit/replay.html` in a browser with JavaScript enabled. To save elsewhere, add `--output review.html`. Choose a new filename each time.
 
@@ -119,7 +124,9 @@ Identical runs and screens share storage. Limits: 10,000 runs, 4,096 steps per r
 
 ## Check your own code
 
-Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGroup { MyView() }`, or omit the app and pass `--view MyView`. The root must be a custom view with a zero-argument initializer for `--view`. No source rewriting, package resolution, or Xcode project loading takes place.
+Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGroup { MyView() }`, or omit the app and pass `--view MyView`. The root must be a custom view with a zero-argument initializer for `--view`.
+
+To select files from a [single-app Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project), use `./vphone swift App.xcodeproj --checks checks.json`. Only the CLI reads project metadata. The host runs Swift source without rewriting files, resolving packages, or invoking Xcode.
 
 Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, or `eventually` assertion.
 
@@ -197,12 +204,21 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
+| [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
-| Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. Assertions inspect the tree, not text clipping or pixels. |
+| Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) also offers **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 Unsupported APIs normally fail at compile time. No UIKit, image assets, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+
+### Color-backed stacks
+
+Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then **Moss +1**. The score goes from 0 : 0 to 0 : 1 to 1 : 1. The court and the serving team's button turn blue, then green.
+
+`ZStack` accepts a `Color` followed by one foreground view, such as a `VStack`. The host centers the foreground over the color. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Partial edge sets fail the scenario.
+
+`trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
 
 ### List rows and taps
 
@@ -238,7 +254,7 @@ The label becomes the control's visible title and updates after each action. `To
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. The SVG does not draw these hints. Navigation titles do not match `expect`. The host does not navigate, show a keyboard, or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
-`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata only. `maxWidth` is a number or `"infinity"` for `.infinity`. These hints do not resize controls or change entered text.
+`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only the recorder's **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 
 ### Preview declarations
 

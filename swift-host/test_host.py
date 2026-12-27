@@ -60,6 +60,62 @@ class HostTests(unittest.TestCase):
         )
         self.assertIn("Fir &amp; pine", (self.output / "0001" / results[0]["frames"][-1]).read_text())
 
+    def test_score_and_background_follow_each_child(self):
+        result, = self.invoke(EXAMPLES / "Rally.swift", "--checks", EXAMPLES / "rally.json")
+        path = self.output / result["directory"]
+        frames = json.loads((path / "trace.json").read_text())["frames"]
+        self.assertEqual([frame["step"] for frame in frames], [0, 2, 5, 8, 10])
+        colors = {"indigo": "#4846a9", "green": "#14634a", "blue": "#075fc1", "mint": "#bcebcf"}
+        expected = [("0 : 0", "indigo"), ("0 : 1", "blue"), ("1 : 1", "green"),
+                    ("2 : 1", "green"), ("2 : 2", "blue")]
+        for frame, (score, color) in zip(frames, expected, strict=True):
+            stack, = frame["tree"]
+            self.assertEqual((stack["kind"], stack["background"]), ("overlay", color))
+            column, = stack["children"]
+            _, moss, bay = column["children"][1]["children"]
+            fills = [team if team == color else "mint" for team in ("green", "blue")]
+            self.assertEqual([moss["labelBackground"], bay["labelBackground"]], fills)
+            svg = ET.parse(path / f'{frame["step"]:03d}.svg').getroot()
+            canvas, background, card, *buttons = svg.findall(".//{*}rect")
+            self.assertEqual(background.attrib, dict(canvas.attrib, fill=colors[color]))
+            self.assertEqual(card.get("fill"), "#fff")
+            self.assertEqual([b.get("fill") for b in buttons], [colors[c] for c in fills])
+            self.assertTrue(all(b.get("rx") == "14" and b.get("filter") for b in buttons))
+            labels = svg.findall(".//{*}text")
+            self.assertEqual(labels[1].text, f"Moss {score} Bay")
+            self.assertEqual([t.text for t in labels[-2:]], ["Moss +1", "Bay +1"])
+            self.assertEqual([t.get("fill") for t in labels[-2:]],
+                             ["#182e28" if c == "mint" else "#fff" for c in fills])
+            self.assertLess(list(svg).index(background), list(svg).index(labels[0]))
+
+    def test_overlay_rejects_extra_controls_and_partial_safe_area(self):
+        self.source.write_text("""import SwiftUI
+struct Example: View {
+    @State private var more = false
+    var body: some View {
+        ZStack {
+            Color.black
+            Group {
+                Button("More") { more = true }
+                if more { Button("Other") {} }
+            }
+        }
+    }
+}
+struct Partial: View {
+    var body: some View { ZStack { Color.red.edgesIgnoringSafeArea(.top); Text("More") } }
+}
+struct Locked: View {
+    var body: some View { ZStack { Color.blue; Button("More") {} }.disabled(true) }
+}
+""")
+        self.checks.write_text('{"check":[["expect","More"],["tap","More"]]}')
+        for name, step, reason in [("Example", 2, "ZStack"), ("Partial", 1, ".all"), ("Locked", 2, "disabled")]:
+            self.output = self.work / name
+            case, = self.invoke(self.source, "--checks", self.checks, "--view", name, status=1)
+            self.assertEqual(case["failed_step"], step)
+            self.assertIn(reason, case["error"])
+
     def test_price_regression(self):
         self.source.write_text(MARKET[0].read_text())
         args = [self.source, *MARKET[1:]]

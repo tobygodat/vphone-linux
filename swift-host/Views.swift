@@ -210,7 +210,27 @@ public enum HorizontalAlignment: String, Sendable, Encodable { case leading, cen
 public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedProminent }
 public enum Color: String, Sendable, Encodable {
     case primary, secondary, white, black, blue, red, orange, green, purple, yellow, indigo, mint
+
+    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Color {
+        if edges != .all { Host.unsupported = "Color supports only edgesIgnoringSafeArea(.all)." }
+        return self
+    }
+
+    public func cornerRadius(_ radius: Double) -> RoundedColor {
+        RoundedColor(color: self, radius: radius)
+    }
 }
+
+public struct RoundedColor: Sendable {
+    fileprivate let color: Color
+    fileprivate let radius: Double
+    fileprivate var shadowRadius: Double = 0
+
+    public func shadow(radius: Double) -> Self {
+        RoundedColor(color: color, radius: self.radius, shadowRadius: radius)
+    }
+}
+
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
@@ -237,9 +257,9 @@ struct Node {
     var title: String?
     var value: String?
     var children: [Node]?
+    var identifier: String?
     var gap: Double?
     var alignment: HorizontalAlignment?
-    var identifier: String?
     var disabled: Bool?
     var font: Font?
     var bold: Bool?
@@ -247,9 +267,11 @@ struct Node {
     var foreground: Color?
     var background: Color?
     var padding: Double?
+    var labelBackground: Color?
     var radius: Double?
     var style: ButtonStyle?
     var tint: Color?
+    var shadowRadius: Double = 0
     var navigationTitle: String?
     var keyboardType: UIKeyboardType?
     var textFieldStyle: RoundedBorderTextFieldStyle?
@@ -285,6 +307,13 @@ extension View {
     public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = color } }
     public func foregroundColor(_ color: Color) -> some View { foregroundStyle(color) }
     public func background(_ color: Color) -> some View { modify { $0.background = color } }
+    public func background(_ fill: RoundedColor) -> some View {
+        modify {
+            $0.background = fill.color
+            $0.radius = fill.radius
+            $0.shadowRadius = fill.shadowRadius
+        }
+    }
     public func padding(_ length: Double = 16) -> some View { modify { $0.padding = length } }
     public func padding(_ edges: Edge.Set, _ length: Double = 16) -> some View {
         modify { node in
@@ -366,6 +395,10 @@ private extension Group {
                 return []
             }
             label.kind = kind
+            if kind == "button" {
+                label.labelBackground = label.background
+                label.background = nil
+            }
             if let value { label.value = value }
             label.tap = tap
             return [label]
@@ -415,6 +448,23 @@ public struct HStack: View, Primitive {
     public init(spacing: Double = 8, @ViewBuilder content: () -> Group) {
         body = content().map { [Node(kind: "row", children: $0, gap: spacing)] }
     }
+}
+
+public struct ZStack: View, Primitive {
+    @MainActor @resultBuilder public enum Layers {
+        public static func buildBlock(_ background: Color, _ foreground: some View) -> Group {
+            foreground.group.map { nodes in
+                guard nodes.count == 1 else {
+                    Host.unsupported = "ZStack needs a Color behind a single foreground view."
+                    return []
+                }
+                return [Node(kind: "overlay", children: nodes, background: background)]
+            }
+        }
+    }
+
+    public let body: Group
+    public init(@Layers content: () -> Group) { body = content() }
 }
 
 public struct Spacer: View, Primitive {
