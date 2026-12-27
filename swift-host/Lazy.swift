@@ -121,7 +121,7 @@ public struct LazyHGrid: View, Primitive {
 
 public struct ScrollViewProxy {
     fileprivate let windows: Windows
-    @MainActor public func scrollTo(_ id: some Hashable, anchor: UnitPoint? = nil) { windows.scroll(to: AnyHashable(id), anchor: anchor) }
+    @preconcurrency @MainActor public func scrollTo(_ id: some Hashable, anchor: UnitPoint? = nil) { windows.scroll(to: AnyHashable(id), anchor: anchor) }
 }
 
 public struct ScrollViewReader: View, Primitive {
