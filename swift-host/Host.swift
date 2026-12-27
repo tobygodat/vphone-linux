@@ -109,6 +109,10 @@ private extension String {
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
             if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
+            if let border = node.border {
+                self += ",\"border\":\"\(border.color.rawValue)\""
+                try appendNumber("borderWidth", border.width)
+            }
             if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
             if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
             if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
@@ -119,6 +123,7 @@ private extension String {
                 if width == .infinity { self += ",\"maxWidth\":\"infinity\"" }
                 else { try appendNumber("maxWidth", width) }
             }
+            if let height = node.maxHeight { try appendNumber("maxHeight", height) }
             if let padding = node.edgePadding {
                 self += ",\"edgePadding\":"
                 self += String(decoding: try JSONEncoder().encode(padding), as: UTF8.self)

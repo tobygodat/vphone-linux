@@ -271,6 +271,11 @@ public struct RoundedColor: Sendable {
     }
 }
 
+public struct RoundedRectangle: Sendable {
+    fileprivate let radius: Double
+    public init(cornerRadius: Double) { radius = cornerRadius }
+}
+
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
@@ -309,6 +314,7 @@ struct Node {
     var padding: Double?
     var labelBackground: Color?
     var radius: Double?
+    var border: (color: Color, width: Double)?
     var style: ButtonStyle?
     var tint: Color?
     var shadowRadius: Double = 0
@@ -318,6 +324,7 @@ struct Node {
     var textFieldStyle: RoundedBorderTextFieldStyle?
     var autocapitalization: UITextAutocapitalizationType?
     var maxWidth: Double?
+    var maxHeight: Double?
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
@@ -348,6 +355,12 @@ extension View {
     public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = color } }
     public func foregroundColor(_ color: Color) -> some View { foregroundStyle(color) }
     public func background(_ color: Color) -> some View { modify { $0.background = color } }
+    public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
+        background(color.cornerRadius(shape.radius))
+    }
+    public func border(_ color: Color, width: Double = 1) -> some View {
+        modify { $0.border = (color, width) }
+    }
     public func background(_ fill: RoundedColor) -> some View {
         modify {
             $0.background = fill.color
@@ -377,7 +390,18 @@ extension View {
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
     }
-    public func frame(maxWidth: Double) -> some View { modify { $0.maxWidth = maxWidth } }
+    public func frame(maxWidth: Double, maxHeight: Double? = nil) -> some View {
+        modify {
+            $0.maxWidth = maxWidth
+            if let maxHeight {
+                guard maxHeight.isFinite && maxHeight >= 0 else {
+                    Host.unsupported = "Use a finite, nonnegative maxHeight."
+                    return
+                }
+                $0.maxHeight = maxHeight
+            }
+        }
+    }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
         group.control("button", tap: action)
@@ -394,6 +418,16 @@ public struct Image: View, Primitive {
     private let name: String
     public init(systemName: String) { name = systemName }
     public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true)]) }
+}
+
+public struct Label: View, Primitive {
+    public let body: Group
+    public init(_ title: String, systemImage: String) {
+        body = HStack {
+            Image(systemName: systemImage)
+            Text(title)
+        }.body
+    }
 }
 
 private extension Node {
