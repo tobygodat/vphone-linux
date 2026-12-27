@@ -194,6 +194,19 @@ class SwiftDrawing(unittest.TestCase):
         self.assertEqual([text.get("fill") for text in svg.findall(".//{*}text")], ["#34c75980", "#3c3c4399", "#ff383c80"])
         self.assertIn("#ff383c80", [r.get("fill") for r in svg.findall(".//{*}rect")])
 
+    def test_an_angular_gradient_covers_a_stroke_outside_the_frame(self):
+        (tree,) = self.exercise("""
+            VStack {
+                Text("a")
+                Circle().stroke(AngularGradient(colors: [.pink, .indigo], center: .center), lineWidth: 30).frame(width: 100, height: 100)
+            }
+        """, [["expect", "a"]])
+        svg = ET.fromstring(render(tree, phone=True))
+        pattern = svg.find(".//{*}pattern")
+        self.assertGreaterEqual(float(pattern.get("width")), 130)
+        self.assertGreaterEqual(float(pattern.get("height")), 130)
+        self.assertLessEqual(float(pattern.get("x")), 201 - 65)
+
     def test_unsafe_saved_drawings_are_refused(self):
         good = {"kind": "fill", "ordered": True, "shape": "circle", "trim": [0, 0.5], "line": 2,
                 "stroke": ["round", "miter", 10, [4, 2], 0], "steps": [["shadow", 4, 0, 2, "red"], ["clip", {"shape": "capsule"}]],

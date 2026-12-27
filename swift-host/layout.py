@@ -858,7 +858,7 @@ class Canvas:
     def color(self, name):
         return self.palette[name]
 
-    def ink(self, env, box, default="primary"):
+    def ink(self, env, box, default="primary", spill=0):
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
         solid = self.solid(style, env)
@@ -871,7 +871,7 @@ class Canvas:
         if style["kind"] == "soft":
             style["kind"], stops[0] = "linear", (0, paint.mix(stops[1][1], stops[0][1], 0.2))
         name = self.name()
-        made = paint.gradient(style, stops, name, box) if len(stops) > 1 else None
+        made = paint.gradient(style, stops, name, box, spill) if len(stops) > 1 else None
         if not made:
             return solid
         self.lines.append(f"<defs>{made}</defs>")
@@ -1054,7 +1054,7 @@ class Canvas:
             stops = [[i / (len(plain["colors"]) - 1), color] for i, color in enumerate(plain["colors"])]
             ends = {"from": POINTS[plain["startPoint"]], "to": POINTS[plain["endPoint"]]}
             env = {**env, "paint": {"kind": "linear", "stops": stops, **ends}}
-        color = self.ink(env, box)
+        color = self.ink(env, box, spill=node.get("line", 0) + abs(node.get("inset", 0)))
         shadow = (env.get("paint") or {}).get("shadow")
         if shadow:
             self.lines.append(f'<g filter="url(#{self.filter("shadow", [*shadow[1:], shadow[0]])})">')
@@ -1111,7 +1111,7 @@ class Canvas:
     @alone
     def label(self, view, lines, box):
         node, env = view.node, view.env
-        color = self.ink(env, box)
+        color = self.ink(env, box, spill=view.font / 2)
         if node["kind"] == "field" and not node.get("value"):
             color = "#3c3c434d"
         self.mark(node, box)

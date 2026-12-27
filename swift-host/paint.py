@@ -188,8 +188,11 @@ def color_at(stops, at):
     return mix(before[1], after[1], (at - before[0]) / (after[0] - before[0]))
 
 
-def gradient(paint, stops, name, box):
-    """An SVG definition for a gradient over this box, or None if it draws nothing."""
+def gradient(paint, stops, name, box, spill=0):
+    """An SVG definition for a gradient over this box, or None if it draws nothing.
+
+    What it colors may reach `spill` points outside the box, as a stroke does.
+    """
     x, y, w, h = box
     kind = paint["kind"]
     stops = even(stops)
@@ -215,7 +218,7 @@ def gradient(paint, stops, name, box):
                 f'gradientTransform="translate({cx:g} {cy:g}) scale({across:g} {down:g})">'
                 f'{stop_list(stops, lambda at: (start + (end - start) * at) / end)}</radialGradient>')
     first, last = paint["angles"]
-    reach = 2 * (w + h) + 1
+    reach = 2 * (w + h + 4 * spill) + 1
     pieces = []
     for step in range(180):
         turn = math.radians(first + 2 * step)
@@ -225,8 +228,11 @@ def gradient(paint, stops, name, box):
             share = 1 if 2 * step + 1 < last - first + (360 - (last - first)) / 2 else 0
         ends = [f"{cx + reach * math.cos(a):.6g} {cy + reach * math.sin(a):.6g}" for a in (turn, next_turn)]
         pieces.append(f'<path d="M{cx:g} {cy:g}L{ends[0]}L{ends[1]}z" fill="{color_at(stops, share)}"/>')
+    if w <= 0 or h <= 0:
+        return None
+    x, y, w, h = x - spill, y - spill, w + 2 * spill, h + 2 * spill
     return (f'<pattern id="{name}" patternUnits="userSpaceOnUse" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
-            f'viewBox="{x:g} {y:g} {w:g} {h:g}">{"".join(pieces)}</pattern>') if w > 0 and h > 0 else None
+            f'viewBox="{x:g} {y:g} {w:g} {h:g}">{"".join(pieces)}</pattern>')
 
 
 def real(value, low=-1e6, high=1e6):
