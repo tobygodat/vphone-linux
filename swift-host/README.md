@@ -10,7 +10,7 @@ To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swi
 
 ## Try the examples
 
-Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 on Ubuntu 22.04 and 24.04 x86-64. Run from the repository root:
+Install [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. Put the toolchain's `swiftc` and `clang` on `PATH`. The batch launcher uses glibc 2.32 or newer and a linker that supports `--wrap`. We tested Swift 6.2.3 on Ubuntu 22.04 and 24.04 x86-64, and Swift 6.4.4 on 24.04. Run from the repository root:
 
 ```sh
 ./swift-host/run swift-host/examples/Market.swift \
@@ -79,16 +79,18 @@ For a packed Market worker, replace the command in `Popen` with `["./vphone-chec
 
 ### Run each action once
 
-Add `--live` after `explore` to keep one Swift process for this session. For example, send two lines, close stdin, then verify the recording in a fresh process:
+Add `--live` after `explore` to keep one Swift process for this session. Add `--verify DIR` to check the recording in a fresh process before the command exits:
 
 ```sh
-printf '%s\n' '["tap","more"]' '["expect","$48"]' | ./vphone swift explore --live --demo --record boxes.json
-./vphone swift swift-host/examples/Market.swift --checks boxes.json
+printf '%s\n' '["tap","more"]' '["expect","$48"]' |
+    ./vphone swift explore --live --demo --record boxes.json --verify boxes
 ```
 
-With a newly packed Market worker, use `./vphone-check/run explore --live --record boxes.json` and `./vphone-check/run --checks boxes.json`. Neither mode starts a server. Each session has its own temporary directory. The shell discards app logs and exchanges steps and screens over private pipes.
+With a newly packed Market worker, use `./vphone-check/run explore --live --record boxes.json --verify boxes`. Neither mode starts a server. Each session has its own temporary directory. The shell discards app logs and exchanges steps and screens over private pipes.
 
-Live mode keeps app state, **including globals**, until EOF or the first error. The host evaluates the view again before each step. If the visible content or controls changed independently, the host rejects a stale action and returns the current items. Only `eventually` services the main run loop. Clocks and background work can still advance between lines. A live recording captures your steps, not the timing or proof of reproducibility. Run the ordinary checks before relying on it.
+Live mode keeps app state, **including globals**, until EOF or the first error. The host evaluates the view again before each step. If the visible content or controls changed independently, the host rejects a stale action and returns the current items. Only `eventually` services the main run loop. Clocks and background work can still advance between lines. A live recording captures your steps, not the timing or proof of reproducibility. Verify it before relying on it.
+
+`--verify` needs `--live`, `--record`, and a directory that does not exist. After EOF, the command stops the live app, saves the recording, then runs the saved steps **once** in a new process of the same build. The directory has the same files as an ordinary check, so `./swift-host/replay boxes` works. Without `--verify`, nothing runs again. To check later or more than once, pass the recording to `./vphone swift swift-host/examples/Market.swift --checks boxes.json`.
 
 ### JSON lines protocol
 
@@ -102,8 +104,9 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 - Controls have `disabled` (including disabled ancestors) and `target`. The host matches both identifiers and titles across all controls. The reply prefers a unique identifier, then a unique title. A `null` target means no unambiguous selector. Only actionable controls have `action`. Send `[action,target]` for `tap`, or append a string for `enter` or `enterEnabled`. The latter target is unique **only among enabled controls**, so `value` and plain `enter` remain ambiguous.
 - The most recent screen replaces the previous one. `expect`, `value`, and `absent` never wait. Only `eventually` runs the main loop and reports `waited_ms`.
 - On clean EOF, `--record FILE` saves the exact steps as one scenario named `Recording`, then emits a `recorded` reply. It requires at least one `expect`, `value`, or `eventually`. Without `--record`, EOF ends inspection without saving a test.
+- `--verify DIR` adds one last reply after `recorded`. `verification` is the directory and `ok` is the fresh result. If the fresh run fails, the reply has `error`, `evidence` and the failed `step`, and the command exits `1`. A `null` step means that the app crashed or timed out, or that the check could not run. If the check could not run, for example because a source changed, the command exits `2`. The recording stays in every case. A reply without `verification` means no fresh check ran.
 - The first failure stops the session without an export. A failed action or assertion exits `1` with `ok: false`, `step`, `error`, and the last items. Invalid input, a changed source or replay prefix, a build error, or a process timeout exits `2`. Restart after errors. Successful inspection or recording exits `0`.
-- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server, shared session, or SVG output. Keep replies and recordings private.
+- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server or shared session. Only `--verify` writes SVGs. Keep replies and recordings private.
 
 ### Steer several live sessions from one command
 
@@ -224,11 +227,17 @@ The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` me
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
 
-When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses optimized Swift 6 (`-O`).
+When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses optimized Swift (`-O`).
 
 After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
 
 Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
+
+### Language mode
+
+Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-version 5` to `./swift-host/run`. If the app target sets **Default Actor Isolation** to `MainActor`, add `--default-isolation MainActor`. An [Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) supplies both settings itself.
+
+**Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error. Swift 6.2.3, which `--docker` uses, and 6.3.3 accept that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
 ## Check a delayed update
 
@@ -285,7 +294,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color or linear gradient behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state). No Combine publishers, projected model bindings or automatic redraws. |
+| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. No Combine publishers, projected model bindings or automatic redraws. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
@@ -353,7 +362,11 @@ Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
-`@StateObject private var ledger = Ledger()` creates the `ObservableObject` on first access and keeps it for the same lifetime as `@State`. Later initializers for the same view identity do not replace it. `@Published` properties participate in Swift Observation. The host reads the new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
+
+**The host redraws more than Apple does.** Every action rebuilds every visible view. SwiftUI reevaluates a view when something it depends on changes. If a parent's text reads a global, a static counter or a plain class, Apple can keep showing the old value until that parent updates. Linux shows the new value at once, so a check on such text can pass here and fail on Apple. Keep values you check in `@State`, `@StateObject` or `@Observable`.
+
+SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 

@@ -144,6 +144,29 @@ class SwiftEdits(unittest.TestCase):
         self.save("Footer.swift", FILES["Footer.swift"].replace("Thanks 1", "Thanks 3"))
         self.assertEqual(self.build("Thanks 3", view=view)[2], {"Footer.swift"})
 
+    def test_language_settings_keep_separate_objects(self):
+        self.save("Order.swift", "var price = 24\nstruct Order { var total: Int { price } }\n")
+        checks = self.base / "language.json"
+        checks.write_text('{"receipt": [["expect", "whole 24"]]}')
+
+        def run(status, *language):
+            self.runs += 1
+            result = subprocess.run(
+                [ROOT / "swift-host/run", *sorted(self.source.glob("*.swift")), *language,
+                 "--checks", checks, "--output", self.base / str(self.runs)],
+                env=self.env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+            return result.stdout + result.stderr, self.compiled()
+
+        isolated = ("--default-isolation", "MainActor")
+        run(0, *isolated)
+        self.assertIn("concurrency-safe", run(2)[0])
+        run(0, "--swift-version", "5")
+        self.save("Footer.swift", FILES["Footer.swift"].replace("Thanks 1", "Thanks 2"))
+        self.assertEqual(run(0, *isolated)[1], {"Footer.swift"})
+        self.assertIn("concurrency-safe", run(2)[0])
+
     def test_watch_reuses_unchanged_files(self):
         server = subprocess.Popen(
             [ROOT / "swift-host/preview", *sorted(self.source.glob("*.swift")), "--watch"],

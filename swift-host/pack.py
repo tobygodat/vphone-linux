@@ -49,6 +49,7 @@ The executable includes the Swift runtime and Foundation. See notices/.
 
 ./run
 ./run explore --help   # inspect screens and record JSON steps without Swift
+./run explore --live --record new.json --verify verified  # record, then check
 ./run --repeat 64 --jobs 2 --output results --json
 ./replay results
 

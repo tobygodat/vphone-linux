@@ -10,6 +10,7 @@ UNSUPPORTED_SETTINGS = {
     "EXCLUDED_SOURCE_FILE_NAMES", "INCLUDED_SOURCE_FILE_NAMES", "OTHER_SWIFT_FLAGS", "OTHER_LDFLAGS",
     "SWIFT_OBJC_BRIDGING_HEADER", "SWIFT_INCLUDE_PATHS", "SWIFT_EXEC",
 }
+SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2", "5": "5", "5.0": "5", "6": "6", "6.0": "6"}
 RESOURCES = {".plist", ".entitlements", ".strings", ".xcstrings", ".md", ".txt", ".json",
              ".png", ".jpg", ".jpeg", ".pdf", ".svg"}
 
@@ -174,6 +175,32 @@ class Project:
                 if key.partition("[")[0] in UNSUPPORTED_SETTINGS:
                     raise ValueError(f"unsupported project setting: {key}")
 
+    def setting(self, app, key):
+        """Return the value every app configuration agrees on, or None."""
+        def configs(owner):
+            configs = self.obj(owner["buildConfigurationList"])["buildConfigurations"]
+            return {field(self.obj(ref), "name"): self.obj(ref)["buildSettings"] for ref in configs}
+
+        project = configs(self.root)
+        values = set()
+        for name, settings in configs(app).items():
+            inherited = project.get(name, {})
+            if conditional := next((k for k in (*settings, *inherited) if k.startswith(f"{key}[")), None):
+                raise ValueError(f"unsupported project setting: {conditional}")
+            values.add(settings.get(key, inherited.get(key)))
+        if len(values) != 1:
+            raise ValueError(f"build configurations disagree on {key}")
+        return values.pop()
+
+    def language(self, app):
+        version = self.setting(app, "SWIFT_VERSION") or "6"
+        if not isinstance(version, str) or version not in SWIFT_VERSIONS:
+            raise ValueError(f"unsupported SWIFT_VERSION: {version}")
+        isolation = self.setting(app, "SWIFT_DEFAULT_ACTOR_ISOLATION") or "nonisolated"
+        if isolation not in ("MainActor", "nonisolated"):
+            raise ValueError(f"unsupported SWIFT_DEFAULT_ACTOR_ISOLATION: {isolation}")
+        return {"swift_version": SWIFT_VERSIONS[version], "default_isolation": isolation}
+
     def source_phase(self, app):
         sources = None
         for ref in field(app, "buildPhases", list):
@@ -285,4 +312,9 @@ def resolve(bundle, *, observe=lambda path: None):
             raise ValueError(f"duplicate Swift source or filename: {path}")
         names.add(path.name)
         files.add(identity)
-    return paths, {"target": field(project.obj(target), "name"), "sources": [str(p.relative_to(base)) for p in paths]}
+    app = project.obj(target)
+    return paths, {
+        "target": field(app, "name"),
+        "sources": [str(p.relative_to(base)) for p in paths],
+        **project.language(app),
+    }
