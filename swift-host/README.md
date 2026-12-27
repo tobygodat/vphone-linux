@@ -101,7 +101,7 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 ```
 
 - `ok` reports whether the current prefix ran, **not** whether you have a test. `items` lists semantic leaves in screen order. Each has a `kind` and `title`. For a nonempty field, `expect` sees its `value` rather than its placeholder. A switch's `value` is `"on"` or `"off"`. A text-and-image button's `value` is its symbol name.
-- Controls have `disabled` (including disabled ancestors) and `target`. The host matches both identifiers and titles across all controls. The reply prefers a unique identifier, then a unique title. A `null` target means no unambiguous selector. Only actionable controls have `action`. Send `[action,target]` for `tap`, or append a string for `enter` or `enterEnabled`. The latter target is unique **only among enabled controls**, so `value` and plain `enter` remain ambiguous.
+- Controls have `disabled` (including disabled ancestors) and `target`. The host matches identifiers, accessibility labels and titles across all controls. The reply prefers a unique identifier, then a unique label, then a unique title. A `null` target means no unambiguous selector. Only actionable controls have `action`. Send `[action,target]` for `tap`, or append a string for `enter` or `enterEnabled`. The latter target is unique **only among enabled controls**, so `value` and plain `enter` remain ambiguous.
 - The most recent screen replaces the previous one. `expect`, `value`, and `absent` never wait. Only `eventually` runs the main loop and reports `waited_ms`.
 - On clean EOF, `--record FILE` saves the exact steps as one scenario named `Recording`, then emits a `recorded` reply. It requires at least one `expect`, `value`, or `eventually`. Without `--record`, EOF ends inspection without saving a test.
 - `--verify DIR` adds one last reply after `recorded`. `verification` is the directory and `ok` is the fresh result. If the fresh run fails, the reply has `error`, `evidence` and the failed `step`, and the command exits `1`. A `null` step means that the app crashed or timed out, or that the check could not run. If the check could not run, for example because a source changed, the command exits `2`. The recording stays in every case. A reply without `verification` means no fresh check ran.
@@ -218,7 +218,8 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 }
 ```
 
-- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title or accessibility identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
@@ -301,6 +302,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
+| [`ScrollView`, `onAppear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader` or lazy loading. No `onDisappear` or `task`. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, rounded rectangle, circle, capsule and ellipse. No `Path`, `overlay`, `clipShape` or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
@@ -308,7 +310,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
-| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
@@ -316,7 +318,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No UIKit, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No UIKit, animation, other lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -348,12 +350,21 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 - `.resizable()` without a width and height
 - `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
 - a `List` with a height
+- a `ScrollView`
 
 [layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point, except for text widths, which are estimates. `tests/fixtures/layout` has the recorded apps. Navigation bars, controls and list styles were not compared.
 
 Other screens keep the simpler drawing described in the rest of this file.
 
 A background's controls and texts come before those of the view in front of it, in `trace.json` and in checks. A check can tap a control that another view covers. Materials are flat translucent colors without blur. `firstTextBaseline` aligns bottoms.
+
+### Scrolling and appearing
+
+`ScrollView(_:showsIndicators:)` shows the start of its content and clips the rest. Nothing scrolls, so checks see and tap all of the content, on or off the screen. When a vertical `ScrollView` or a `List` reaches the bottom of the screen, the picture grows to show all of it.
+
+`.onAppear` runs its action when a view was not on the previous screen, then builds the screen again. A view that stays, moves in a `ForEach` or gets new values does not appear again. Going Back makes the screen below appear again. The first frame in a trace comes after these actions. If each build shows another new view, the scenario fails.
+
+Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order. The first values of every `.onReceive` arrive before any `.onAppear`, where iOS handles both one view at a time. Apple documents none of this, so don't rely on it.
 
 ### Navigate between screens
 

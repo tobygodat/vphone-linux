@@ -32,7 +32,7 @@ Exit codes: 0 when every chosen case matches, 1 when one does not, 2 when nothin
 
 The comparison is the reference's own `compare.py`. Lines that start with `~` have no fixed order on Apple either. Everything else must be equal. Text, buttons, toggles and fields are compared. Navigation titles are not.
 
-**Frames have a separate score.** It counts the elements whose position and size are each within 1 point of Apple's, in the cases that ran. It never changes a case's result. The default host has no such score, because its traces hold no positions. To add one, its layout has to give each element in `trace.json` a `rect` of `[x, y, width, height]`, as the web engine does, in a window of 402 by 874 points with a safe area of 62 above and 34 below. The web engine draws DejaVu Sans, so most text has another size than Apple's.
+**Frames have a separate score.** It counts the elements whose position and size are each within 1 point of Apple's, in the cases that ran. It never changes a case's result. The window is 402 by 874 points with a safe area of 62 above and 34 below. The web engine writes a `rect` for each element. For the default host, [layout.py](../layout.py) computes them from the trace, so apps pay nothing. It places only [ordered screens](../README.md#layers-frames-and-shapes), and other screens are not scored. Its text widths are estimates, so an element that depends on one is often more than a point off. The web engine draws DejaVu Sans, so most text has another size than Apple's.
 
 Each run that includes Studio also plays a step that is wrong on purpose. If the host accepts it, the command stops with exit code 2.
 
@@ -40,7 +40,7 @@ Each run that includes Studio also plays a step that is wrong on purpose. If the
 
 - The Swift language mode is the one Apple's compiler needed, given in the recording. Time zone and locale are UTC and US English, as in the recordings.
 - Programs without a view run by themselves. Our Combine moves its timers only while a check waits, so `Clock.swift` keeps them moving in these programs.
-- In web traces, elements are put in the recorder's order, top to bottom and then left to right. Text that is drawn but missing from the accessibility tree is left out, because Apple's recordings come from that tree. The default host has no positions, so its elements stay in source order. In a stack whose children overlap or differ in height, that order can differ from Apple's without a real difference.
+- On screens with positions, elements are put in the recorder's order, top to bottom and then left to right. Text that is drawn but missing from the accessibility tree is left out, because Apple's recordings come from that tree. Without positions, elements stay in source order. In a stack whose children overlap or differ in height, that order can differ from Apple's without a real difference.
 - A case with no app at all, such as ColorValues, gets the web engine's default profile instead of iOS. Its primary, secondary, accent and dark gray colours differ for that reason only.
 - A recording that doesn't belong to its source and steps files is refused.
 

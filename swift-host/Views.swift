@@ -41,7 +41,7 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
         return Group { tree in combine(tree.render(first, at: .position(0)), tree.render(second, at: .position(1))) }
     }
 
-    public static func buildOptional(_ view: Group?) -> Group { view ?? Group([]) }
+    public static func buildOptional(_ view: Group?) -> Group { (view ?? Group([])).branch(view != nil) }
     public static func buildEither(first: Group) -> Group { first.branch(true) }
     public static func buildEither(second: Group) -> Group { second.branch(false) }
 }
@@ -60,8 +60,7 @@ public struct Group: View, Primitive {
     public init(@ViewBuilder content: () -> Group) { self = content() }
 
     fileprivate func branch(_ first: Bool) -> Group {
-        if case .ready = content { return self }
-        return Group { $0.render(self, at: .branch(first)) }
+        Group { $0.render(self, at: .branch(first)) }
     }
 
     func map(_ transform: @escaping ([Node]) -> [Node]) -> Group {
@@ -82,6 +81,7 @@ private enum Identity: Hashable {
     case property(Int)
     case screen(Int)
     case receiver
+    case appear
 }
 
 #if VPHONE_COMBINE
@@ -123,6 +123,10 @@ struct Place {
     private var path: [Identity] = []
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
+    /// Views with `.onAppear`, in the reverse of the order in which their actions run.
+    private var appearing: [(place: [Identity], action: () -> Void)] = []
+    private var shown: Set<[Identity]> = []
+    private var choices = 0
     fileprivate private(set) var screen: NavigationScreen?
     weak var focus: FieldFocus? {
         didSet { if oldValue !== focus { oldValue?.draft = nil } }
@@ -135,20 +139,50 @@ struct Place {
 
     /// Where the view being built is, for running view actions in Apple's order.
     var place: Place { Place(path) }
+    #endif
 
     var nodes: [Node] {
+        #if VPHONE_COMBINE
         receivers.deliver()
+        #endif
         var nodes = build()
+        var cause = ""
         for _ in 0..<100 {
-            guard receivers.subscribe(to: nodes) else { return nodes }
+            var again = false
+            #if VPHONE_COMBINE
+            if receivers.subscribe(to: nodes) {
+                again = true
+                cause = "onReceive gets a new value each time the view is built"
+            }
+            #endif
+            if runAppearing(), !again {
+                again = true
+                cause = "onAppear shows a new view each time it runs"
+            }
+            guard again else { return nodes }
             nodes = build()
         }
-        Host.unsupported = "onReceive gets a new value each time the view is built, so the view never settles."
+        Host.unsupported = cause + ", so the view never settles."
         return nodes
     }
-    #else
-    var nodes: [Node] { build() }
-    #endif
+
+    /// Runs the actions of views that were not on the previous screen.
+    private func runAppearing() -> Bool {
+        let new = appearing.filter { !shown.contains($0.place) }
+        shown = Set(appearing.map(\.place))
+        for view in new.reversed() { view.action() }
+        return !new.isEmpty
+    }
+
+    /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
+    func render(_ group: Group, onAppear action: @escaping () -> Void) -> [Node] {
+        path.append(.appear)
+        defer { path.removeLast() }
+        let (start, before) = (appearing.count, choices)
+        let nodes = render(group)
+        appearing.insert((path, action), at: choices == before ? start : appearing.count)
+        return nodes
+    }
 
     private func build() -> [Node] {
         Host.buildingBody = true
@@ -162,6 +196,7 @@ struct Place {
     }
 
     private func rebuild() -> [Node] {
+        appearing = []
         #if VPHONE_COMBINE
         receivers.reset()
         #endif
@@ -182,6 +217,10 @@ struct Place {
             guard let identity else { return build(self) }
             path.append(identity)
             defer { path.removeLast() }
+            switch identity {
+            case .branch, .item: choices += 1
+            default: break
+            }
             return build(self)
         }
     }
@@ -377,6 +416,8 @@ struct Node {
     var value: String?
     var children: [Node]?
     var identifier: String?
+    /// The accessibility label, if the app gave one.
+    var label: String?
     var gap: Double?
     var alignment: HorizontalAlignment?
     var disabled: Bool?
@@ -415,6 +456,7 @@ struct Node {
     var focus: FieldFocus?
     var shape: Outline?
     var layerAlignment: Alignment?
+    var scrollAxes: Axis.Set?
     var rowAlignment: VerticalAlignment?
     /// The app gave this stack a spacing. Otherwise `gap` is the host's default and Apple's depends on the children.
     var isSpaced = false
@@ -442,6 +484,10 @@ extension View {
     }
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
+    @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
+    public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    /// Every view is in the trace either way, so this changes nothing there.
+    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
     public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
     public func font(_ font: Font) -> some View {
         modify {
@@ -534,6 +580,8 @@ public struct Text: View, Primitive {
 }
 
 public enum ContentMode: Sendable { case fit, fill }
+
+public enum AccessibilityChildBehavior: Hashable, Sendable { case ignore, contain, combine }
 
 public struct Image: View, Primitive {
     public enum TemplateRenderingMode: Sendable { case template, original }
@@ -668,6 +716,7 @@ private extension Node {
                 guard label.identifier == nil else { return nil }
                 label.identifier = id
             }
+            label.label = label.label ?? child.label
         }
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
@@ -874,6 +923,7 @@ private extension ViewTree {
         while true {
             let selection = depth < keys.count ? keys[depth] : nil
             screen = NavigationScreen(selections: selections, selection: selection)
+            let covered = appearing.count
             let nodes = render(content, at: .screen(depth))
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
@@ -887,6 +937,8 @@ private extension ViewTree {
                 Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
                 return []
             }
+            // Only the top screen is on show, so going Back makes the one below appear again.
+            appearing.removeSubrange(covered...)
             depth += 1
             content = destination()
         }

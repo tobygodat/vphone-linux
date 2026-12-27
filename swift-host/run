@@ -390,7 +390,7 @@ def screen(tree):
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
-        keys = [node[k] for k in ("identifier", "title") if k in node]
+        keys = [node[k] for k in ("identifier", "label", "title") if k in node]
         candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
         controls.append((item, candidates))
         aliases = set(candidates.values())

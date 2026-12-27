@@ -11,6 +11,7 @@ extension String {
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
+            if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
             if let children = node.children {
                 self += ",\"children\":"
                 try appendOrdered(children)
@@ -37,6 +38,9 @@ extension String {
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
             if let (width, height) = node.stretch { try appendObject("stretch", [width, height]) }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }
+            if let axes = node.scrollAxes {
+                self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
+            }
             if let shape = node.shape {
                 self += ",\"shape\":\"\(shape.kind.rawValue)\""
                 if shape.radius > 0 { try appendNumber("radius", shape.radius) }
