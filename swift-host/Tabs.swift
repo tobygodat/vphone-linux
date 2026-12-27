@@ -5,7 +5,6 @@
         let button: [Node]
     }
 
-    /// The last tab on show, which stays when the selection names none.
     var shown = 0
     var visited: Set<Int> = []
     fileprivate(set) var tabs: [Tab] = []
@@ -88,7 +87,8 @@ public struct TabView: View, Primitive {
                     }
                 }
                 let selection = value()
-                let shown = state.shown
+                // Like the first screen, a selection that names no tab shows the first one.
+                let shown = selection == nil ? state.shown : 0
                 nodes = build { index, tag in selection.map { $0 == tag } ?? (index == shown) }
                 if !state.found, !state.tabs.isEmpty {
                     let last = min(shown, state.tabs.count - 1)
@@ -99,6 +99,7 @@ public struct TabView: View, Primitive {
             let content = tree.keep(beside: tabs) { (last: TabState?) in
                 state = last ?? TabState()
                 state.select = { [state = state!] index, tag in
+                    guard index != state.shown else { return }
                     state.shown = index
                     if let tag { set(tag) }
                 }

@@ -63,8 +63,8 @@ class Bars(unittest.TestCase):
                 }
             }
         """, [["tap", "Add"], ["tap", "Search"], ["absent", "a 1"], ["expect", "b 0"], ["tap", "Home"], ["expect", "a 1"],
-              ["tap", "Third"], ["expect", "c 0"], ["tap", "Lost"], ["expect", "c 0"]])
-        self.assertEqual(sorted(log), sorted(["appear a", "appear b", "disappear a", "appear a", "disappear b", "appear c", "tab c", "disappear a"]))
+              ["tap", "Third"], ["expect", "c 0"], ["tap", "Lost"], ["expect", "a 1"]])
+        self.assertEqual(sorted(log), sorted(["appear a", "appear b", "disappear a", "appear a", "disappear b", "appear c", "tab c", "disappear a", "appear a", "disappear c"]))
         self.assertEqual(log[0], "appear a")
         found = self.places(trees[0])
         for title, x in (("Home", 68), ("Search", 154), ("Last", 240)):

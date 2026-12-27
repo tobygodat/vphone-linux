@@ -464,11 +464,11 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 ### Tabs and tool bars
 
-`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab leaves the last one on show. The selected tab has `"selected": true` in the trace. There are no paged tabs.
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace. There are no paged tabs.
 
 `.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
 
-Places follow recordings of Apple's simulator. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
+Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
 
 ### Combine
 
