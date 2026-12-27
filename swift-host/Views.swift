@@ -510,8 +510,18 @@ public struct HStack: View, Primitive {
 }
 
 public struct Spacer: View, Primitive {
+    let minLength: Double?
+    public init(minLength: Double? = nil) { self.minLength = minLength }
+    public var body: Group {
+        var node = Node(kind: "spacer")
+        if let minLength { (node.gap, node.isSpaced, node.ordered) = (minLength, true, true) }
+        return Group([node])
+    }
+}
+
+public struct EmptyView: View, Primitive {
     public init() {}
-    public var body: Group { return Group([Node(kind: "spacer")]) }
+    public var body: Group { return Group([]) }
 }
 
 public struct Divider: View, Primitive {

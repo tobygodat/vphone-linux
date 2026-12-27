@@ -272,7 +272,7 @@ extension ListStyle where Self == SidebarListStyle { public static var sidebar: 
 public struct ListSectionSpacing: Sendable {
     let points: Double?
     public static let `default` = Self(points: nil)
-    public static let compact = Self(points: 16)
+    public static let compact = Self(points: 12)
     public static func custom(_ spacing: Double) -> Self { Self(points: spacing) }
 }
 

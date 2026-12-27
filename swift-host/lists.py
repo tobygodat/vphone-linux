@@ -1,0 +1,206 @@
+"""Lists and forms for `layout.py`: where rows, headers and footers go, by the frames that Apple's recordings show."""
+
+from collections import namedtuple
+
+import paint
+from layout import Rect, View, real, valid_color
+
+# Space beside the cards, beside the content of a row, above a section without a header, and between sections.
+# A header or footer takes the place of half of the space between sections. Cards have a color of their own.
+# In a style without `notes`, a footer looks like a row.
+Style = namedtuple("Style", "margin inset top gap cards notes", defaults=(True,))
+STYLES = {
+    "plain": Style(0, 16, 0, 0, False, False), "inset": Style(0, 16, 0, 0, False), "grouped": Style(0, 16, 35, 35, True),
+    "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
+}
+ROW, ABOVE = 52, 15
+FLAGS = {"prominent", "moves", "top", "bottom"}
+
+Row = namedtuple("Row", "view insets traits single", defaults=(False,))
+Section = namedtuple("Section", "header rows footer traits")
+Spot = namedtuple("Spot", "row y height place")
+
+
+class Rows(View):
+    def __init__(self, node, builder, env):
+        super().__init__()
+        self.node, self.style = node, STYLES[node["listStyle"]]
+        self.builder, self.env = builder, {**env, "row": True}
+        self.sections = self.read(node["children"])
+        self.spots = {}
+        builder.draw.lists.append(self)
+
+    def row(self, node):
+        traits = node.get("row", {})
+        usual = (ABOVE, self.style.inset) * 2
+        insets = [own if given is None else given for given, own in zip(traits.get("insets", (None,) * 4), usual)]
+        if "opened" in traits:
+            leads = traits["opened"] == "leading"
+            *actions, content = node["children"] if leads else node["children"][1:] + node["children"][:1]
+            colors = [n.get("tint", n.get("foreground", "gray")) for n in actions]
+            actions = [{**{k: v for k, v in n.items() if k != "paint"}, "foreground": "white"} for n in actions]
+            views = self.builder.views(actions, self.env)
+            return Row(Opened(self.builder.view(content, self.env, 0), list(zip(views, colors)), leads), insets, traits)
+        return Row(self.builder.view(node, self.env), insets, traits, self.names([node]) == 1)
+
+    def read(self, nodes):
+        sections, loose = [], []
+        for node in [*nodes, None]:
+            if node and not node.get("section"):
+                loose.append(self.row(node))
+                continue
+            if loose:
+                sections.append(Section([], loose, [], {}))
+                loose = []
+            if node:
+                parts = {"header": [], None: [], "footer": []}
+                for child in node["children"]:
+                    parts[child.get("row", {}).get("part")].append(child)
+                sections.append(Section([self.title(n) for n in parts["header"]], [self.row(n) for n in parts[None]],
+                                        [self.title(n, False) for n in parts["footer"]], node.get("row", {})))
+        return sections
+
+    def names(self, nodes):
+        """How many elements a screen reader finds. A single one stands for its whole row."""
+        return sum(self.names(node["children"]) if "children" in node and "label" not in node else "title" in node or "label" in node
+                   for node in nodes if not node.get("hidden")) + sum(
+                       self.names(step[2]) for node in nodes for step in node.get("steps", ()) if step[0] in ("front", "behind"))
+
+    def title(self, node, header=True):
+        env = {"foreground": "secondary", **{k: v for k, v in self.env.items() if k != "row"}}
+        raised = node.get("row", {}).get("prominent")
+        beside = self.style.inset
+        if header:
+            env.update({"font": "title3", "fontWeight": 600, "foreground": "primary"} if raised else {"font": "headline"})
+            insets = 10, beside, 10, beside
+        elif self.style.notes:
+            env["font"] = "caption"
+            insets = 7, beside, 8 + 1 / 3, beside
+        else:
+            insets = ABOVE, beside, ABOVE, beside
+        return Row(self.builder.view(node, env), insets, {}, self.names([node]) == 1)
+
+    def layout(self, width):
+        """Every view with its place in the content, and the height of it all."""
+        if width not in self.spots:
+            self.spots[width] = list(self.spread(width))
+        return self.spots[width]
+
+    def spread(self, width):
+        style = self.style
+        inner = max(0, width - 2 * style.margin)
+        y = 0
+
+        def tall(row, least=0):
+            top, leading, bottom, trailing = row.insets
+            return max(least, row.view.size(max(0, inner - leading - trailing), None)[1] + top + bottom)
+
+        gap, footed = 0, False
+        for number, section in enumerate(self.sections):
+            if number == 0:
+                y += 0 if section.header else style.top
+            elif style.cards:
+                y += gap * (2 - bool(section.header) - footed) / 2
+            else:
+                y += gap + 22 * bool(section.header)
+            for row in section.header:
+                high = tall(row)
+                yield Spot(row, y, high, None)
+                y += high
+            for index, row in enumerate(section.rows):
+                high = tall(row, ROW)
+                yield Spot(row, y, high, (index == 0, index == len(section.rows) - 1))
+                y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1)
+            for row in section.footer:
+                high = tall(row, 0 if style.notes else ROW)
+                yield Spot(row, y, high, None)
+                y += high
+            footed = bool(section.footer)
+            gap = section.traits.get("spacing", self.node.get("sectionSpacing", style.gap))
+        yield Spot(None, y + (style.top if self.sections else 0), 0, None)
+
+    def content(self, width):
+        return self.layout(width)[-1].y
+
+    def measure(self, width, height):
+        width = 320 if width is None else width
+        return width, self.content(width) if height is None else height
+
+    def place(self, x, y, width, height, draw):
+        self.shown = box = Rect(x, y, *self.size(width, height))
+        margin = self.style.margin
+        if not self.node.get("bare"):
+            color = "#f2f2f7" if self.style.cards else "#ffffff"
+            draw.rect(box, color)
+            draw.spill(box, color)
+        with draw.clip(draw.bleed(box, ("bottom",)), 0):
+            for row, top, tall, place in self.layout(box.w)[:-1]:
+                card = Rect(x + margin, y + top, box.w - 2 * margin, tall)
+                before, leading, after, trailing = row.insets
+                room = max(0, card.w - leading - trailing)
+                if place:
+                    self.back(row, card, place, draw)
+                draw.cell = card if row.single else None
+                draw.texts = []
+                high = row.view.size(room, None)[1]
+                at = card.y + before + (tall - before - after - high) / 2
+                row.view.place(card.x + leading, at, room, None, draw)
+                draw.cell = None
+                if place:
+                    self.line(row, card, place, draw.texts[:1] or [card.x + leading], draw)
+
+    def back(self, row, card, place, draw):
+        first, last = place
+        if "background" in row.traits:
+            for view in self.builder.views(row.traits["background"], {}):
+                view.place(*card, draw)
+        elif self.style.cards:
+            radius = 26 if self.style.margin else 0
+            corners = [radius * first, radius * first, radius * last, radius * last]
+            draw.lines.append(f'<path d="{paint.path({"shape": "uneven", "corners": corners}, card)}" fill="#fff"/>')
+
+    def line(self, row, card, place, starts, draw):
+        """Separators run from the row's first text to the edge of the row."""
+        first, last = place
+        end = card.x + card.w - (16 if self.style.margin else 0)
+        for edge, y, shown in (("top", card.y, first and not self.style.cards), ("bottom", card.y + card.h, not last or not self.style.cards)):
+            if row.traits.get(edge, shown):
+                draw.rect(Rect(starts[0], y - 1 / 3, max(0, end - starts[0]), 1 / 3), draw.color(row.traits.get(edge + "Tint", "#c6c6c8")))
+
+
+class Opened(View):
+    """A row with its swipe actions beside it. The row's own content makes room for them."""
+
+    WIDE = 74
+
+    def __init__(self, content, actions, leads):
+        """The actions are views and their colors, the outermost first."""
+        super().__init__()
+        self.content, self.actions, self.leads = content, actions, leads
+
+    def measure(self, width, height):
+        return self.content.size(width, height)
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        room = self.WIDE * len(self.actions)
+        self.content.place(x + room if self.leads else x - room, y, width, height, draw)
+        for index, (view, color) in enumerate(self.actions):
+            at = x + index * self.WIDE if self.leads else x + (width or w) - (index + 1) * self.WIDE
+            draw.rect(Rect(at + 2, y + (h - 40) / 2, self.WIDE - 4, 40), draw.color(color), 20)
+            vw, vh = view.size(self.WIDE - 4, None)
+            view.place(at + (self.WIDE - vw) / 2, y + (h - vh) / 2, self.WIDE - 4, None, draw)
+
+
+def valid_list(node):
+    return node.get("listStyle") in STYLES and node.get("form", True) is True and node.get("bare", True) is True \
+        and all(real(node.get(key, 0)) for key in ("rowSpacing", "sectionSpacing"))
+
+
+def valid_row(row):
+    good = {
+        "part": lambda v: v in ("header", "footer"), "opened": lambda v: v in ("leading", "trailing"), "spacing": real,
+        "insets": lambda v: isinstance(v, list) and len(v) == 4 and all(i is None or real(i, -100_000) for i in v),
+        "topTint": valid_color, "bottomTint": valid_color, "background": lambda v: isinstance(v, list),
+    }
+    return isinstance(row, dict) and all(type(v) is bool if k in FLAGS else k in good and good[k](v) for k, v in row.items())
