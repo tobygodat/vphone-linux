@@ -16,7 +16,7 @@ extension Binding {
 }
 
 /// `$model.name` is a binding to `model.name`.
-@MainActor @dynamicMemberLookup @propertyWrapper public struct Bindable<Value> {
+@preconcurrency @MainActor @dynamicMemberLookup @propertyWrapper public struct Bindable<Value> {
     public var wrappedValue: Value
 
     public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
