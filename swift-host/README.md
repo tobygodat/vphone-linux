@@ -594,7 +594,7 @@ Unlike Apple, the host builds every row of a list, not only the visible ones.
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
-Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+Construct a fresh child at each position. The host rejects duplicate IDs, unless the repeated rows show nothing, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
 ### State shared between views
 

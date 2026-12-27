@@ -92,6 +92,42 @@ class Labeled(unittest.TestCase):
         self.assertEqual(self.named(trees[3])["Alerts"]["value"], "off")
         self.assertIn("Size", {node.get("label") for node, _ in leaves(trees[3])})
 
+    def test_old_navigation_view_shows_its_title_without_links(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationView { VStack { List { Text("Row") }; Text("Under") }.navigationBarTitle(Text("Talk")) }
+                }
+            }
+        """, [["expect", "Talk"]])
+        self.assertEqual(self.places(trees[0])["Talk"][:2], [16, 119.67])
+
+    def test_an_image_without_a_name_takes_its_room(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    VStack(spacing: 0) { Text("Top"); Image("").resizable().frame(width: 300, height: 200); Image(systemName: ""); Text("Low") }
+                }
+            }
+        """, [["expect", "Low"]])
+        places = self.places(trees[0])
+        self.assertEqual(list(places), ["Top", "Low"])
+        self.assertAlmostEqual(places["Low"][1] - places["Top"][1] - places["Top"][3], 200, delta=0.02)
+
+    def test_a_repeated_id_may_only_show_nothing(self):
+        source = """
+            struct Root: View {
+                let names: [String?] = ["Salt", nil, nil]
+                var body: some View {
+                    VStack { ForEach(names, id: \\.self) { name in if let name { Text(name) } SHOWN } }
+                }
+            }
+        """
+        _, trees = self.exercise(source.replace("SHOWN", ""), [["expect", "Salt"]])
+        self.assertEqual([node["title"] for node, _ in leaves(trees[0])], ["Salt"])
+        failure, _ = self.exercise(source.replace("SHOWN", 'else { Text("None") }'), [["expect", "Salt"]], status=1)
+        self.assertIn("duplicate or invalid ID", failure)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -361,6 +361,7 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
+        if name.isEmpty { return Group([]) }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
     }
 }
@@ -406,6 +407,7 @@ public struct ResizableImage: View, Primitive {
 
     public var body: Group {
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
+        if image.name.isEmpty { return Group([Node.noImage(steps)]) }
         guard let box = image.picture else {
             return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
         }
@@ -420,6 +422,11 @@ public struct ResizableImage: View, Primitive {
     }
 }
 
+private extension Node {
+    /// As on iOS, an image without a name takes its room and shows nothing.
+    static func noImage(_ steps: [LayoutStep]) -> Node { Node(kind: "fill", foreground: .clear, steps: steps, ordered: true) }
+}
+
 public struct SizedImage: View, Primitive {
     fileprivate let name: String
     fileprivate var box: SymbolBox
@@ -431,6 +438,7 @@ public struct SizedImage: View, Primitive {
             Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
         }
+        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         if let steps {
             return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, stretch: (0, 0), steps: steps, ordered: true)])
         }
@@ -610,6 +618,8 @@ public struct Divider: View, Primitive {
     public var body: Group { return Group([Node(kind: "divider")]) }
 }
 
+private struct RepeatedID: Hashable { let index: Int }
+
 public struct ForEach: View, Primitive {
     fileprivate let rows: [(AnyHashable, Group)]
     fileprivate var tagsAreOffsets = false
@@ -649,12 +659,16 @@ public struct ForEach: View, Primitive {
         var rows: [(AnyHashable, Group)] = []
         for element in data {
             let key = element[keyPath: id]
-            guard key == key, seen.insert(key).inserted else {
-                Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs."
-                self.rows = []
-                return
+            if key == key, seen.insert(key).inserted {
+                rows.append((AnyHashable(key), content(element)))
+                continue
             }
-            rows.append((AnyHashable(key), content(element)))
+            // iOS leaves open what it shows for the same ID again, but nothing is nothing.
+            rows.append((AnyHashable(RepeatedID(index: rows.count)), Group { [row = content(element)] tree in
+                let nodes = tree.render(row)
+                if !nodes.isEmpty { Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs." }
+                return []
+            }))
         }
         self.rows = rows
     }
@@ -715,7 +729,7 @@ private extension ViewTree {
                 return []
             }
             guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty && items.isEmpty { return nodes }
+                if legacy && depth == 0 && links.isEmpty && items.isEmpty && !nodes.contains(where: \.namesScreen) { return nodes }
                 return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
             }
             inherited = displayMode(of: nodes) ?? inherited
@@ -816,6 +830,10 @@ private extension ViewTree {
         }
         return column
     }
+}
+
+private extension Node {
+    var namesScreen: Bool { navigationTitle?.isEmpty == false || (children ?? []).contains(where: \.namesScreen) }
 }
 
 public struct NavigationStack: View {

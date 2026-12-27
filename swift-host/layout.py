@@ -1178,8 +1178,11 @@ class Builder:
             content = content[0] if len(content) == 1 else Stack(1, content, None, 0.5)
             bars = self.bars(bar, node, env)
             # As recorded, no space parts the first card from a large title or a search field.
-            if isinstance(content, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
-                content.top = 0
+            top = content
+            while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
+                top = top.children[0]
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+                top.top = 0
             return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
         return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
