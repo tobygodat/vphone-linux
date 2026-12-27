@@ -28,7 +28,10 @@
         didSet { if overrideUserInterfaceStyle == .dark { SideEffects.ignore("\(type(of: self)).overrideUserInterfaceStyle: the host draws light mode.") } }
     }
     public private(set) lazy var view: UIView! = UIView(frame: UIScreen.main.bounds)
-    public let presentedViewController: UIViewController? = nil
+    public var presentedViewController: UIViewController? {
+        if Launch.showsSheet { Launch.fail("UIViewController.presentedViewController: the host has no controller for SwiftUI's own sheets and dialogs.") }
+        return nil
+    }
 
     public init(nibName: String? = nil, bundle: Bundle? = nil) {
         if let nibName { Launch.fail("\(nibName).xib: the host can't load nib files.") }
@@ -39,7 +42,7 @@
         Launch.fail("UIViewController.present: the host can't show \(type(of: controller)).")
     }
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
-        Launch.fail("UIViewController.dismiss: nothing is presented on this host.")
+        Launch.fail("UIViewController.dismiss: the host can't close anything from UIKit. Use SwiftUI's dismiss.")
     }
 }
 

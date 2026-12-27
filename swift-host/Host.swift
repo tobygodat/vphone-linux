@@ -217,6 +217,8 @@ extension Node {
     static var unsupported: String?
     static func start() { startResponses() }
 
+    static var showsSheet: Bool { last?.level.showing != nil }
+
     static func endEditing() -> Bool {
         defer { last?.focus = nil }
         return last?.focus != nil
@@ -344,6 +346,7 @@ extension Node {
                         trace.failure = "No sheet or dialog can be dismissed"
                         break
                     }
+                    SideEffects.begin(step: trace.completed + 1)
                     dismiss()
                     root.rowActions?.close()
                     tree = settled(root)

@@ -187,6 +187,26 @@ struct Taps: View {
         self.assertNotIn("Total", json.dumps(reply["items"]))
         process.communicate(timeout=60)
 
+    def test_sheets_and_view_controllers(self):
+        view = """
+struct Start: View {
+    @State private var shown = false
+    @State private var note = "none"
+    private var root: UIViewController? { UIApplication.shared.windows.first?.rootViewController }
+    var body: some View { VStack {
+        Button("Open") { UIPasteboard.general.string = "opened"; shown = true }
+        Button("Look") { note = root?.presentedViewController == nil ? "nothing" : "something" }
+        Text(note)
+    }.sheet(isPresented: $shown, onDismiss: { UISelectionFeedbackGenerator().selectionChanged() }) {
+        Button("Look inside") { note = root?.presentedViewController == nil ? "nothing" : "something" }
+    } }
+}
+"""
+        self.run_app(DELEGATE + SCENE + view, [["tap", "Look"], ["expect", "nothing"], ["tap", "Open"], ["did", "copy", "opened"],
+                                              ["tap", "vphone.dismiss"], ["did", "haptic", "selection"], ["tap", "Look"], ["expect", "nothing"]])
+        _, error = self.run_app(DELEGATE + SCENE + view, [["tap", "Open"], ["tap", "Look inside"], ["expect", "never"]], status=1)
+        self.assertIn("SwiftUI's own sheets", error)
+
     def test_what_the_host_cannot_show_stops_the_app(self):
         for old, new, message in [
             ("UIHostingController(rootView: Start())", "UIViewController()", "can only show a UIHostingController"),

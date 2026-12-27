@@ -28,6 +28,8 @@
 
     /// The text field with the focus gives it up. Returns whether there was one.
     public static func endEditing() -> Bool { Host.endEditing() }
+    /// Whether SwiftUI shows a sheet, cover or dialog.
+    public static var showsSheet: Bool { Host.showsSheet }
     public static func fail(_ message: String) { Host.unsupported = Host.unsupported ?? message }
 }
 
