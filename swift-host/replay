@@ -467,6 +467,11 @@ class Replay:
         self.account(len(template.encode()) + len(json_text(payload)))
         payload["cases"] = self.cases
         payload["images"] = [value for _, value in self.images.values()]
+        if self.images:
+            font = base64.b64encode((Path(__file__).parent / "font/Inter.woff2").read_bytes()).decode()
+            if len(font) + 16 <= self.remaining:
+                self.account(len(font) + 16)
+                payload["font"] = font
         payload["phone"] = self.phone_payload()
         if self.assets:
             payload["assets"] = self.assets

@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Fit the correction in fitted.json to recorded widths of whole strings, or say how close it is. Needs numpy to fit.
+
+    python3 fit.py swiftui-reference            # fit to TextStyles and TextSizes, and to TextScripts for other scripts
+    python3 fit.py swiftui-reference --check    # how close every text case is, by size
+
+swiftui-reference is a checkout of github.com/tobygodat/swiftui-reference. TextCheck shares no string with the first two.
+"""
+
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.dont_write_bytecode = True
+
+import text
+from render import PHONE_TYPE
+
+WEIGHTS = {"ultraLight": 100, "thin": 200, "light": 300, "regular": 400, "medium": 500, "semibold": 600, "bold": 700, "heavy": 800,
+           "black": 900}
+NAMES = sorted({name for name, *_ in text.SCRIPTS} | {"other"})
+OTHER = 0.6
+SCRIPT_FONTS = [text.Font(17), text.Font(17, 600), text.Font(12), text.Font(24)]
+
+
+def font(code):
+    style = re.search(r"\.(" + "|".join(PHONE_TYPE) + r")\b", code)
+    size = float(re.search(r"size: ([\d.]+)", code)[1]) if "size:" in code else PHONE_TYPE[style[1]][0]
+    weight = re.search(r"weight: \.(\w+)|\.weight\(\.(\w+)", code)
+    weight = WEIGHTS[weight[1] or weight[2]] if weight else 600 if style and style[1] == "headline" else 400
+    design = re.search(r"design: \.(\w+)", code)
+    return text.Font(size, weight, design[1] if design else "default", ".italic()" in code)
+
+
+def samples(reference, case):
+    """Each string of a case with its font, width and height."""
+    if case == "TextScripts":
+        fonts = SCRIPT_FONTS
+    else:
+        fonts = [font(code) for code in re.findall(r"Page\(id: \d+, font: (.*), samples", (reference / f"cases/{case}.swift").read_text())]
+    steps = json.loads((reference / f"recordings/{case}.main.json").read_text())["steps"]
+    return [(style, node["label"], *node["frame"][2:]) for style, step in zip(fonts, steps) for node in step["nodes"]
+            if node["kind"] == "text"]
+
+
+def plain_parts(string, style):
+    """The width in Inter, in ems, with the numbers of digits and of characters."""
+    inter = text.inter_at(style.weight)
+    parts = [inter[char] for char in string]
+    kerning = sum(before[1][after[2]] for before, after in zip(parts, parts[1:])) / text.metrics().em
+    return sum(part[0] for part in parts) + kerning, sum(map(str.isdigit, string)), len(string)
+
+
+def fit(reference):
+    import numpy as np
+
+    def solve(rows, wanted):
+        return np.linalg.lstsq(np.array(rows, float), np.array(wanted), rcond=None)[0]
+
+    known = samples(reference, "TextStyles") + samples(reference, "TextSizes")
+    # iOS rounds widths up to a pixel, which adds half of one on average.
+    known = [(style, string, (wide - text.PIXEL / 2) / style.size) for style, string, wide, _ in known]
+    plain = [item for item in known if item[0].design == "default" and not item[0].italic]
+    sizes, weights = (sorted({item[0][i] for item in plain}) for i in (0, 1))
+    rows, wanted = [], []
+    for style, string, wide in plain:
+        advance, digits, count = plain_parts(string, style)
+        rows.append([*(count * (style.size == s) for s in sizes), *(advance * (style.weight == w) for w in weights), digits])
+        wanted.append(wide)
+    result = [round(float(v), 4) for v in solve(rows, wanted)]
+    data = {"scale": dict(zip(map(str, weights), result[len(sizes):-1])), "spacing": dict(zip(map(str, sizes), result)),
+            "digit": result[-1], "designs": {}, "monospaced": 0, "scripts": dict.fromkeys(NAMES, 0), "emoji": {"17": 0}}
+    save(data)
+    for design in ("rounded", "serif", "italic"):
+        chosen = [item for item in known if (item[0].italic if design == "italic" else item[0].design == design)]
+        rows = [[text.width(string, style._replace(design="default", italic=False)) / style.size, len(string)] for style, string, _ in chosen]
+        data["designs"][design] = [round(float(v), 4) for v in solve(rows, [wide for *_, wide in chosen])]
+    chosen = [item for item in known if item[0].design == "monospaced"]
+    data["monospaced"] = round(sum(wide for *_, wide in chosen) / sum(len(string) for _, string, _ in chosen), 4)
+
+    left, emoji = defaultdict(list), defaultdict(list)
+    for style, string, wide, _ in samples(reference, "TextScripts"):
+        lacking = Counter(kind for kind in text.kinds(string) if kind not in ("inter", "mark"))
+        pictures = lacking.pop("emoji", 0)
+        ems = (wide - text.PIXEL / 2 - text.width(string, style)) / style.size
+        if pictures:
+            emoji[style.size].append(ems / pictures)
+        for name in lacking if len(lacking) == 1 else ():
+            left[name].append(ems / lacking[name])
+    data["scripts"] = {name: round(sum(left[name]) / len(left[name]), 3) if name in left else OTHER for name in NAMES}
+    data["emoji"] = {str(size): round(sum(v) / len(v), 3) for size, v in sorted(emoji.items())}
+    save(data)
+
+
+def save(data):
+    (HERE / "fitted.json").write_text(json.dumps(data, indent=1) + "\n")
+    text.fitted.cache_clear()
+    text.corrected.cache_clear()
+    text.edges.cache_clear()
+
+
+def check(reference):
+    for case in ("TextStyles", "TextSizes", "TextCheck", "TextScripts"):
+        groups = defaultdict(list)
+        for style, string, wide, _ in samples(reference, case):
+            error = text.up(text.width(string, style)) - wide
+            kind = style.design if style.design != "default" else "italic" if style.italic else \
+                "to 22 points" if style.size <= 22 else "above 22 points"
+            for name in (kind, "all"):
+                groups[name].append((abs(error), abs(error) / wide))
+        print(case)
+        for name, errors in sorted(groups.items()):
+            near = sum(error <= 1 + 1e-9 for error, _ in errors)
+            middle = sorted(share for _, share in errors)[len(errors) // 2]
+            print(f"  {name:16} {near:4} of {len(errors):4} within 1 point ({near / len(errors):.0%}), median {middle:.2%} off")
+
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1])
+    if "--check" not in sys.argv:
+        fit(folder)
+    check(folder)
