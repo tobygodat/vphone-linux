@@ -50,6 +50,13 @@ class SwiftText(unittest.TestCase):
         self.assertGreaterEqual(heights, 79, f"of {len(APPLE['paragraphs'])}")
         self.assertGreaterEqual(widths, 65)
 
+    def test_windows_line_endings_draw_as_plain_ones(self):
+        for steps in ({}, {"ordered": True, "textAlignment": "trailing"}):
+            with self.subTest(steps=steps):
+                drawn = [render([{"kind": "text", "title": f"Boil the water{end}{end}Add the rice{end}Stir", **steps}], phone=True)
+                         for end in ("\r\n", "\n")]
+                self.assertEqual(*drawn)
+
     def test_breaks(self):
         def broken(string, room):
             return [line.rstrip() for line in text.lines(string, room, BODY)]

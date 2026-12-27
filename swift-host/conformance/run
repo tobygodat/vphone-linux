@@ -218,6 +218,7 @@ def judge(outcome, folder, recording, compare):
             return dict(result, status=CRASHED, error="The app wrote no trace")
         trace = convert(json.loads((folder / "trace.json").read_text()))
         result["frames"] = frames(trace, recording)
+        result["screens"] = {"unplaced": sum(not frame.get("placed") for frame in trace["frames"]), "of": len(trace["frames"])}
         difference, _ = compare.compare_trace(trace, recording)
         if difference:
             differences.append(explain(difference))
@@ -264,15 +265,17 @@ def measure(args):
             shutil.copytree(folder, args.keep)
         compiler = played["compiler"]
     totals = Counter(result["status"] for result in results.values())
-    score = Counter()
+    score, screens = Counter(), Counter()
     for result in results.values():
         score.update(result.get("frames") or {})
+        screens.update(result.get("screens") or {})
     return {
         "host": git(ROOT, "rev-parse", "HEAD") + (" with local changes" if git(ROOT, "status", "--porcelain") else ""),
         "engine": args.engine, "compiler": compiler,
         "reference": str(args.reference) if args.reference else COMMIT,
         "scenarios": len(results), "totals": {status: totals[status] for status in ORDER},
         "frames": {"tolerance": TOLERANCE, **score} if score["of"] else None,
+        "screens": {"unplaced": screens["unplaced"], "of": screens["of"]},
         "wrong step": wrong, "results": results,
     }
 
@@ -302,6 +305,8 @@ def show(summary):
               f"{score['tolerance']:g} point, {score['size']} its size. Only cases that ran count")
     else:
         print("Frames: not scored, because this engine's traces have no positions")
+    if skipped := [name for name, result in summary["results"].items() if result.get("screens", {}).get("unplaced")]:
+        print(f"Not scored: {summary['screens']['unplaced']} of {summary['screens']['of']} screens without positions, in " + ", ".join(skipped))
     print(f"Deliberately wrong step: {summary['wrong step']}")
 
 
