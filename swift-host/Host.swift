@@ -236,11 +236,11 @@ extension Node {
 
     /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
     static func settled(_ root: ViewTree) -> [Node] {
-        var tree = root.nodes
+        var tree = AnimationEnds.nodes(of: root)
         for _ in 0..<1000 {
             let state = settleResponses(0)
             if state == 0 { return tree }
-            tree = root.nodes
+            tree = AnimationEnds.nodes(of: root)
             if state == 1 { return tree }
         }
         unsupported = "The app keeps loading or changing by itself, so its screen never settles."
@@ -267,7 +267,7 @@ extension Node {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
                 now = min(limit, (clock.systemUptime - start) * 1000)
                 answered = settleResponses(Int32(now)) == 3
-                tree = root.nodes
+                tree = AnimationEnds.nodes(of: root)
             }
             #if VPHONE_COMBINE
             let due = CombineClock.shared.wait(before: end)
@@ -276,7 +276,7 @@ extension Node {
             if due == 0, let next {
                 // An answer that is due before Combine's next work arrives before it.
                 answered = settleResponses(Int32(next)) == 3
-                if answered { tree = root.nodes } else { last = CombineClock.shared.fire { turn(0, until: next) } }
+                if answered { tree = AnimationEnds.nodes(of: root) } else { last = CombineClock.shared.fire { turn(0, until: next) } }
             } else {
                 turn(min(remaining, due ?? 0.05, 0.05), until: next ?? Double(milliseconds))
             }
