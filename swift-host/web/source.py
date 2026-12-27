@@ -209,7 +209,7 @@ def symbols(text):
         ("Color", "UIColor", "UIColor", "UIColor(resource: .{})"),
         ("Image", "UIImage", "UIImage", "UIImage(resource: .{})"),
     ):
-        names = [name for name in re.findall(rf"static let (`?\w+`?) = {resource}Resource", text) if name != "accent"]
+        names = [name for name in re.findall(rf"(?m)^    nonisolated static let (`?\w+`?) = {resource}Resource", text) if name != "accent"]
         if names:
             lines = (f"    static var {name}: {kind} {{ MainActor.assumeIsolated {{ {value.format(name)} }} }}\n" for name in names)
             parts.append(f"extension {owner} {{\n" + "".join(lines) + "}\n")

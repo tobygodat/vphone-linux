@@ -47,18 +47,21 @@ class Reader:
         self.xcode = Xcode(bundle.name, text, [str(path.relative_to(self.root)) for path in files])
         found = self.target(name)
         if not found:
-            raise ValueError(f"no iOS app target with Swift sources in {bundle}")
+            raise ValueError(f"no app target with Swift sources in {bundle}")
         self.ref, self.sources = found
         self.app = self.xcode.objects[self.ref]
         self.members = self.membership()
 
     def target(self, name):
+        apps = [ref for ref in self.xcode.root.get("targets", [])
+                if self.xcode.objects.get(ref, {}).get("productType") == "com.apple.product-type.application"]
         if name is None:
-            return self.xcode.app()
-        for ref in self.xcode.root.get("targets", []):
-            if self.xcode.objects.get(ref, {}).get("name") == name:
+            # A project need not say that its only app is for iOS.
+            return self.xcode.app() or next(((ref, self.xcode.sources(ref)) for ref in apps[:1] if self.xcode.sources(ref)), None)
+        for ref in apps:
+            if self.xcode.objects[ref].get("name") == name:
                 return ref, self.xcode.sources(ref)
-        raise ValueError(f"no target named {name!r}")
+        raise ValueError(f"no app target named {name!r}")
 
     def membership(self):
         """Every file and catalog the target copies or compiles, relative to the project's folder."""
@@ -133,7 +136,9 @@ class Reader:
         for manifest in sorted(self.root.rglob("Package.swift")):
             if not VENDORED & set(manifest.relative_to(self.root).parts):
                 local.append(manifest.parent)
-        return {"remote": remote, "local": local, "pins": pins(self.root)}
+        problems = {name: "is not supported; only Swift packages are" for name, file in
+                    (("CocoaPods", "Podfile"), ("Carthage", "Cartfile")) if (self.root / file).exists()}
+        return {"remote": remote, "local": local, "pins": pins(self.root), "problems": problems}
 
 
 def read(bundle, name=None):

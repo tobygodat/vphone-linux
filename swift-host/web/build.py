@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import source
@@ -151,11 +152,18 @@ def digest(path):
     return [(str(file), hashlib.sha256(file.read_bytes()).hexdigest()) for file in files if file.is_file()]
 
 
+@contextmanager
+def locked(path):
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def app(args):
     """Return the built app and whether it was cached."""
     sources = [path.resolve(strict=True) for path in args.sources]
     models, packages, problems = read_project(args.web_project)
-    options = ["-swift-version", args.swift_version, "-Onone", "-wmo", "-module-name", "App"]
+    options = ["-swift-version", args.swift_version, "-Onone", "-wmo", "-suppress-warnings", "-module-name", "App"]
     if not any(path.name == "main.swift" for path in sources):
         options.append("-parse-as-library")
     if args.default_isolation != "nonisolated":
@@ -173,8 +181,7 @@ def app(args):
 
     initial = key()
     target = cache / initial
-    with (cache / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(cache / f"{initial}.lock"):
         if (target / "app").is_file():
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
@@ -217,7 +224,9 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
         from packages import Builder
 
         shared = flags()
-        product, failed = Builder(packages, problems, saved, shared).modules(set().union(*map(source.imports, texts)))
+        saved.mkdir(exist_ok=True)
+        with locked(saved / "lock"):
+            product, failed = Builder(packages, problems, saved, shared).modules(set().union(*map(source.imports, texts)))
         problems = {**problems, **failed}
         objects, package_flags = product.objects, product.flags
         for root, paths, name in product.bundles:

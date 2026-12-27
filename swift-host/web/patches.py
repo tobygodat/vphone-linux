@@ -5,13 +5,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 UIKIT = "Packages/UIKitWeb/Sources"
+STRINGS = HERE.parent / "support/Strings.swift"
 COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
     "Bridge.swift": COMBINE,
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
-    "Strings.swift": "Sources/SwiftUIWebCore/API",
+    "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
 }
 # (file, text that must occur once, its replacement). @ stands for UIKIT.
 EDITS = [
@@ -39,9 +40,43 @@ extension App {
         runtime.textEngine = UIKitScene.shared.textEngine
 """),
     ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(_ value: String) { key = value }\n",
-     "    public init(_ value: String) { key = vphoneLocalized(value) }\n"),
+     "    public init(_ value: String) { key = _vphoneString(value) ?? value }\n"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(stringLiteral value: String) { key = value }\n",
-     "    public init(stringLiteral value: String) { key = vphoneLocalized(value) }\n"),
+     "    public init(stringLiteral value: String) { key = _vphoneString(value) ?? value }\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "        key = stringInterpolation.output\n",
+     "        key = stringInterpolation.format.string() ?? stringInterpolation.output\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "        private var hasText = false\n",
+     """\
+        private var hasText = false
+        /// The same literal as the app's string tables name it.
+        fileprivate var format = _VphoneFormat()
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "appendLiteral(_ literal: String) { appendPlain(literal) }",
+     "appendLiteral(_ literal: String) { format.append(literal: literal); appendPlain(literal) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "appendInterpolation(_ string: String) { appendPlain(string) }",
+     "appendInterpolation(_ string: String) { format.append(string, text: string); appendPlain(string) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "{ appendPlain(String(string)) }",
+     "{ format.append(String(string), text: String(string)); appendPlain(String(string)) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "{ appendPlain(value.description) }",
+     "{ format.append(value, text: value.description); appendPlain(value.description) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "{ appendPlain(String(describing: value)) }",
+     "{ format.append(String(describing: value), text: String(describing: value)); appendPlain(String(describing: value)) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "            appendPlain(format.format(input))\n",
+     """\
+            self.format.append(format.format(input), text: format.format(input))
+            appendPlain(format.format(input))
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "            appendPlain(formatter?.string(for: subject) ?? String(describing: subject))\n",
+     """\
+            let text = formatter?.string(for: subject) ?? String(describing: subject)
+            format.append(text, text: text)
+            appendPlain(formatter?.string(for: subject) ?? String(describing: subject))
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "            appendPlain(String(format: specifier, value))\n",
+     """\
+            format.append(value, text: String(format: specifier, value), specifier: specifier)
+            appendPlain(String(format: specifier, value))
+"""),
     ("@/UIKitWebCore/App/UIWindow.swift", """\
 public protocol UIApplicationDelegate: AnyObject {
     #if !canImport(ObjectiveC)""",
@@ -297,19 +332,33 @@ def install(src):
     for path, text in texts.items():
         path.write_text(text)
     # SwiftUI, Core Data, packages and the app share the default host's Combine, so an object of one works in the others.
+    # Some packages name the lock that the engine's Combine exports.
+    (src / COMBINE / "Lock.swift").rename(src / "Packages/Shadows/Sources/Combine/Lock.swift")
     for path in (src / COMBINE).glob("*.swift"):
         path.unlink()
     for path in sorted((HERE.parent / "Combine").glob("*.swift")):
         (src / COMBINE / path.name).write_text(re.sub(r"\bCombine\.", "WebCombine.", path.read_text()))
     for name, folder in FILES.items():
-        (src / folder / f"Vphone{name}").write_text((HERE / "additions" / name).read_text())
+        text = (HERE / "additions" / name).read_text()
+        if name == "Strings.swift":
+            text = string_tables() + text
+        (src / folder / f"Vphone{name}").write_text(text)
     with (src / "Package.swift").open("a") as manifest:
         manifest.write(TARGET)
     (src / PRODUCT).mkdir()
     (src / PRODUCT / "Frameworks.swift").write_text("import SwiftUI\n")
 
 
+def string_tables():
+    """The default host's lookup and plural rules, under names that don't clash with this engine's."""
+    text = STRINGS.read_text().partition("\nextension Text {")[0] + "\n"
+    text = re.sub(r"(?ms)^public struct LocalizedStringResource.*?^}\n|^extension String \{.*?^}\n", "", text)
+    text = re.sub(r"(?ms)^private func reportResource.*?^}\n", "private func reportResource(_ problem: String) { print(\"vphone:\", problem) }\n", text)
+    text = text.replace("@_exported import Foundation\n", "import Foundation\n").replace("@_spi(Resources) import SwiftUI\n", "")
+    return text.replace("LocalizedStringKey", "_VphoneKey")
+
+
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), STRINGS, *(path for folder in folders for path in sorted(folder.glob("*.swift")))]

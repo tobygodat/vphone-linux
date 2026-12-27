@@ -10,7 +10,7 @@
   --language es --checks checks.json
 ```
 
-`--resources` takes a file, an `.xcassets`, `.lproj` or `.bundle` folder, or a plain folder. Repeat it as needed. The same options work with `explore`, `--pack` and [`./swift-host/preview`](PREVIEW.md). An app that uses none of this builds exactly as before.
+`--resources` takes a file, an `.xcassets`, `.lproj` or `.bundle` folder, or a plain folder. Repeat it as needed. The same options work with `explore`, `--pack` and [`./swift-host/preview`](PREVIEW.md). An app that uses none of this builds exactly as before. `--engine web` loads the same files. There, a missing or damaged asset draws nothing instead of failing the scenario.
 
 | Files | What works | Limits |
 | --- | --- | --- |

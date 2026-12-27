@@ -11,8 +11,13 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
+FIXTURE = ROOT / "tests/fixtures/web"
 sys.path.insert(0, str(ROOT / "swift-host/web"))
 import engine  # noqa: E402
+import fetch  # noqa: E402
+import patches  # noqa: E402
+import project  # noqa: E402
+import source  # noqa: E402
 
 
 class WebEngine(unittest.TestCase):
@@ -38,15 +43,77 @@ class WebEngine(unittest.TestCase):
         self.assertIn("Docker", json.loads(failure.stdout)["error"])
         self.assertFalse(output.exists())
 
-    def test_rejects_an_engine_the_hooks_do_not_fit(self):
-        entry = self.work / engine.ENTRY
-        entry.parent.mkdir(parents=True)
-        entry.write_text("extension App {\n}\n")
+    def test_rejects_an_engine_the_edits_do_not_fit(self):
+        for name, old, _ in patches.EDITS:
+            path = self.work / name.replace("@", patches.UIKIT, 1)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a") as file:
+                file.write(old + "\n")
+        changed = self.work / patches.EDITS[-1][0].replace("@", patches.UIKIT, 1)
+        changed.write_text("import SwiftUI\n")
+        first = self.work / patches.EDITS[0][0]
+        before = first.read_text()
         with mock.patch.object(engine, "step"), \
                 mock.patch.object(engine.subprocess, "check_output", return_value=engine.COMMIT + "\n"), \
-                self.assertRaisesRegex(ValueError, "Runtime"):
+                self.assertRaisesRegex(ValueError, f"{changed.name} needs exactly one"):
             engine.fetch(self.work)
-        self.assertEqual(entry.read_text(), "extension App {\n}\n")
+        self.assertEqual(first.read_text(), before)
+
+    def test_reads_a_project_the_default_host_refuses(self):
+        bundle = FIXTURE / "Orders.xcodeproj"
+        reader, info, described = project.read(bundle)
+        self.assertEqual(described, {"target": "Orders", "sources": ["Orders/OrdersApp.swift"], "swift_version": "5",
+                                     "default_isolation": "nonisolated"})
+        self.assertEqual(info["CFBundleIdentifier"], "com.example.orders")
+        self.assertEqual(sorted(name for _, name in reader.resources()),
+                         ["Assets.xcassets", "en.lproj/Localizable.strings", "es.lproj/Localizable.strings"])
+        self.assertIn("Orders/Shop.xcdatamodeld", reader.members)
+        packages = reader.packages()
+        self.assertEqual((packages["remote"], [path.name for path in packages["local"]]), ([], ["Prices"]))
+        with self.assertRaisesRegex(ValueError, "Widget"):
+            project.read(bundle, "Widget")
+        refused = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", bundle, "--checks", FIXTURE / "orders.json"],
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("unsupported", refused.stderr)
+
+    def test_prepares_sources_for_linux(self):
+        text = """import UIKit
+#if os(iOS) && !os(Linux)
+@UIApplicationMain
+#endif
+class Delegate: UIResponder, UIApplicationDelegate {
+    @objc private func add(_ note: Notification, by count: Int) {} // #selector(never)
+    @objc func add(then done: @escaping () -> Void) {}
+    func start() { center.addObserver(self, selector: #selector(Delegate.add(_:by:)), name: nil, object: nil) }
+}
+"""
+        copy = source.transform(text)
+        self.assertEqual(len(copy.splitlines()), len(text.splitlines()))
+        self.assertIn("#if os(Linux) && !os(iOS)\n@main", copy)
+        self.assertNotIn("@objc", copy)
+        self.assertIn('selector: _vphoneSelector("add", _vphoneModuleMethods)', copy)
+        code, calls = source.methods(copy, source.selectors([text]), 0)
+        self.assertEqual(calls, ["_vphoneMethod_0_0()"])
+        self.assertIn("target.add(_vphoneArgument(arguments, 0, (Notification).self), by: _vphoneArgument(arguments, 1, (Int).self))", code)
+        self.assertIn("_vphoneDelegates[ObjectIdentifier(Delegate.self)] = { Delegate() }", source.launch([text]))
+        self.assertIn('var price: Decimal { get { _genValue("price")! } set { _genSetValue(newValue, "price") } }',
+                      source.transform("@NSManaged public var price: Decimal\n"))
+
+    def test_says_why_a_package_is_left_out(self):
+        cache, url = self.work / "cache", "https://example.com/Odd"
+        wanted = {"remote": [{"url": "https://example.com/firebase-ios-sdk", "requirement": {}}, {"url": url, "requirement": {}}],
+                  "local": [], "pins": {url.lower(): "1" * 40}, "problems": {}}
+        folder = self.work / "odd"
+        folder.mkdir()
+        with mock.patch.object(fetch, "checkout", return_value=folder):
+            for license_text, reason in ((None, "no permissive license"), ("Permission is hereby granted, free\nof charge", "no Package.swift")):
+                if license_text:
+                    (folder / "LICENSE").write_text(license_text)
+                packages, problems = fetch.resolve(wanted, cache, lambda path: self.fail("no manifest to run"))
+                self.assertEqual(packages, {})
+                self.assertIn("binary", problems["firebase-ios-sdk"])
+                self.assertIn(reason, problems["odd"])
 
     def test_reports_drawn_frames_and_lenient_steps(self):
         app, checks = self.work / "app", self.work / "checks.json"
@@ -81,8 +148,7 @@ class RealEngine(WebEngine):
         return report
 
     def test_controls_locale_and_tasks(self):
-        fixture = ROOT / "tests/fixtures/web"
-        report = self.report(fixture / "Controls.swift", "--checks", fixture / "controls.json")
+        report = self.report(FIXTURE / "Controls.swift", "--checks", FIXTURE / "controls.json")
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
 
@@ -102,11 +168,22 @@ class RealEngine(WebEngine):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
 
-    def test_says_that_resources_are_not_loaded(self):
-        data = self.work / "data.json"
-        data.write_text("[]")
-        report, _ = self.swift(EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json", "--resources", data)
-        self.assertIn("doesn't read them yet", json.loads(report.stdout)["resources"]["skipped"][0])
+    def test_project_with_a_package_model_and_strings(self):
+        report = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
+        self.assertEqual(report["stand_ins"], ["HealthKit"])
+        self.assertNotIn("lenient_steps", report)
+        checks = self.work / "spanish.json"
+        checks.write_text(json.dumps({"a": [["expect", "Pedidos: 0"], ["tap", "About"], ["expect", "Te damos la bienvenida"]]}))
+        self.report(FIXTURE / "Orders.xcodeproj", "--language", "es", "--checks", checks)
+
+    def test_resources_of_the_default_host(self):
+        folder = ROOT / "tests/fixtures/ResourceApp"
+        steps = json.loads((folder / "checks.json").read_text())["log"]
+        # This engine adds the picture to the button's name instead of reporting it as the value.
+        steps = [["tap", "Icons/feather Add one"] if step == ["tap", "Add one"] else step for step in steps if step[0] != "value"]
+        checks = self.work / "birds.json"
+        checks.write_text(json.dumps({"log": steps}))
+        self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
 
     def test_failed_step_and_build_error(self):
         checks = self.work / "wrong.json"

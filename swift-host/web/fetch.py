@@ -111,7 +111,7 @@ def resolve(wanted, cache, container):
     from hashlib import sha256
 
     cache.mkdir(parents=True, exist_ok=True)
-    packages, problems = {}, {}
+    packages, problems = {}, dict(wanted["problems"])
     for folder in wanted["local"]:
         saved = cache / f"local-{sha256((folder / 'Package.swift').read_bytes()).hexdigest()[:16]}.json"
         try:

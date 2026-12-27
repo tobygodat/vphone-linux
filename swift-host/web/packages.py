@@ -186,7 +186,8 @@ class Builder:
             log = run.stdout + run.stderr
             errors = sorted({(place.split("/src/", 1)[-1], text) for place, text in
                              re.findall(r"^(/\S.*?:\d+:\d+): error: (.*)$", log, re.M)}) or [("", log[-300:])]
-            if fewest is None or len(errors) < len(fewest):
+            errors.sort(key=lambda error: "no such module" not in error[1])
+            if fewest is None or rank(errors) < rank(fewest):
                 fewest = errors
         message = f"{target['name']} does not compile: {len(fewest)} errors, first {fewest[0][0]}: {fewest[0][1]}"
         (out / "errors.json").write_text(json.dumps(message))
@@ -222,6 +223,11 @@ class Builder:
                     problems[name] = str(error)
         result.objects = list(dict.fromkeys(result.objects))
         return result, problems
+
+
+def rank(errors):
+    """A missing module hides the rest of a package's errors, so any other list says more."""
+    return "no such module" in errors[0][1], len(errors)
 
 
 def bundle_accessor(name):

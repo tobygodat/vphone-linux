@@ -36,6 +36,7 @@ public func SCErrorString(_ status: Int32) -> String { "vphone: network status \
 """
 # Files of ours beside the engine's.
 ADDED = {
+    "CoreGraphics": {"Drawing.swift": "import UIKitWebCore\npublic typealias CGBlendMode = UIKitWebCore.CGBlendMode\n"},
     "ImageIO": {"HEICS.swift": HEICS}, "QuartzCore": {"Drawing.swift": DRAWING}, "Security": {"ServerTrust.swift": TRUST},
     "SystemConfiguration": {"Errors.swift": STATUS},
 }
