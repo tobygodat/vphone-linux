@@ -11,6 +11,8 @@ final class Presentation {
     /// What a swipe or a tap outside does. Nil if the app turned that off.
     let dismiss: (@MainActor () -> Void)?
     var backdrop: [Node] = []
+    /// Light or dark, if this screen asks for another one than the window has.
+    var scheme: ColorScheme?
 
     init(style: Style, next: [Node], dismiss: (@MainActor () -> Void)?) {
         self.style = style
@@ -42,6 +44,9 @@ struct SheetOptions {
 final class PresentationSlot: Source {
     var id: AnyHashable?
     weak var showing: PresentationSlot?
+    var scheme: ColorScheme?
+    /// Set once a view on this screen uses `preferredColorScheme`.
+    var wantedScheme: ((ViewTree) -> ColorScheme?)?
 }
 
 public struct PresentationDetent: Hashable, Sendable {
