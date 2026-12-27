@@ -1,11 +1,12 @@
 /// A value kept while the app runs, shared by every view that names the same key.
-@MainActor @propertyWrapper public struct SceneStorage<Value> {
+@preconcurrency @MainActor @propertyWrapper public struct SceneStorage<Value> {
     private let stored: Stored<Value>
 
     public init(wrappedValue: Value, _ key: String) {
         stored = Stored(key) {
             SceneValues.values[key] as? Value ?? wrappedValue
         } save: { value in
+            MainThread.require(for: "@SceneStorage was set")
             SceneValues.values[key] = value
         }
     }

@@ -271,6 +271,11 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 
 **Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error, and so does `--docker`, which uses Swift 6.4.4. A local Swift 6.2.3 or 6.3.3 accepts that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
+**Code outside the main actor can use views and state, as in older apps.** The host marks `View`, `App`, `Scene`, `ViewModifier`, `PreviewProvider`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `DismissAction` and `OpenURLAction` as Apple does. A call from code without an actor compiles in Swift 5 mode and gives a warning in Swift 6 mode.
+
+- **Some warnings do not appear on Apple.** Apple ties `@State`, `Binding`, `@ViewBuilder`, `@Environment`, `@FocusState`, `@SceneStorage`, `@Bindable`, `PresentationMode`, `ToolbarItemGroup`, `@ToolbarContentBuilder`, `Alert`, `ActionSheet` and the binding of `@AppStorage` to no actor. Here they belong to the main actor, so Swift 6 mode warns about code that Apple accepts silently.
+- **Using state from a background thread stops the app.** Apple updates the screen when `DispatchQueue.global().async { count = 1 }` sets a `@State`. Here `app.log` says "@State was set from a background thread". The same goes for reading it, for setting it through a `Binding`, and for `@SceneStorage`, `@FocusState`, `dismiss` and `openURL`. Move the change into `DispatchQueue.main.async` and check it with [`eventually`](#check-a-delayed-update).
+
 ## Run Maestro flows
 
 If you already have [Maestro](https://github.com/mobile-dev-inc/Maestro) flows, pass the YAML file to `--checks`:
