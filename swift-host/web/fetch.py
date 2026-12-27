@@ -34,8 +34,15 @@ class Unusable(Exception):
 
 
 def git(*arguments, cwd=None):
+    """Run git, which may read from https addresses only, whatever a project, a redirect or a setting names."""
     return subprocess.run(["git", *arguments], cwd=cwd, capture_output=True, text=True, timeout=300, check=False,
-                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="https"))
+
+
+def address(url):
+    if not re.fullmatch(r"https://(?:[\w.%-]+@)?[A-Za-z0-9][\w.-]*(?::\d+)?/[^\s\x00-\x1f]+", url):
+        raise Unusable("has an address that isn't https")
+    return url
 
 
 def first(value):
@@ -46,7 +53,7 @@ def revision(url, requirement):
     """The commit of a requirement that no Package.resolved records: the lowest version it allows."""
     if exact := first(requirement.get("revision")):
         return exact
-    listing = git("ls-remote", url)
+    listing = git("ls-remote", "--", address(url))
     if listing.returncode:
         raise Unusable("cannot be read: " + listing.stderr.strip()[-200:])
     refs = dict(reversed(line.split("\t")) for line in listing.stdout.splitlines())
@@ -65,13 +72,16 @@ def revision(url, requirement):
 
 
 def checkout(cache, url, commit):
+    address(url)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise Unusable("names no full commit")
     folder = cache / f"{url.rsplit('/', 1)[-1].lower()}-{commit[:12]}"
     if (folder / ".complete").exists():
         return folder
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     git("init", "-q", cwd=folder)
-    for step in (["fetch", "-q", "--depth", "1", url, commit], ["-c", "core.symlinks=false", "checkout", "-q", "FETCH_HEAD"]):
+    for step in (["fetch", "-q", "--depth", "1", "--", url, commit], ["-c", "core.symlinks=false", "checkout", "-q", "FETCH_HEAD"]):
         result = git(*step, cwd=folder)
         if result.returncode:
             shutil.rmtree(folder)
@@ -128,6 +138,8 @@ def pod(name, version, exact, cache):
     """What CocoaPods says about a version of a pod, or about the lowest one the project allows."""
     if GOOGLE.match(name):
         raise Unusable(UNUSABLE["firebase-ios-sdk"])
+    if not all(re.fullmatch(r"\w[\w.+-]*", text) for text in (name, version)):
+        raise Unusable("has a name or version that CocoaPods doesn't allow")
     place = "/".join(md5(name.encode(), usedforsecurity=False).hexdigest()[:3])
     if not exact:
         listing = re.search(rf"^{re.escape(name)}/(.*)$", read(f"{PODS}/all_pods_versions_{place.replace('/', '_')}.txt"), re.M)

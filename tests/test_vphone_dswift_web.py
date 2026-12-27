@@ -247,6 +247,32 @@ github "One/Six"
         copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
         self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
 
+    def test_only_https_repositories_and_full_commits_are_fetched(self):
+        repository, marker = self.work / "Local", self.work / "ran"
+        subprocess.run(["git", "init", "-q", repository], check=True)
+        commit, good = "1" * 40, "https://example.com/Kit"
+        bad = [f"ext::sh -c touch% {marker}", f"file://{repository}", str(repository), "../Local", f"--upload-pack=touch {marker}",
+               "https://-oProxyCommand=x/y", "ssh://example.com/Kit", "git://example.com/Kit", "https://example.com/Kit --upload-pack=x"]
+        with mock.patch.object(fetch, "git", side_effect=AssertionError("git ran")):
+            for url in bad:
+                for action in (lambda: fetch.revision(url, {"version": "1.0"}), lambda: fetch.checkout(self.work, url, commit)):
+                    with self.subTest(url), self.assertRaisesRegex(fetch.Unusable, "isn't https"):
+                        action()
+            for wrong in ("--upload-pack=x", "../../Local", "main", commit + "\n", "1" * 12):
+                with self.subTest(wrong), self.assertRaisesRegex(fetch.Unusable, "full commit"):
+                    fetch.checkout(self.work, good, wrong)
+            for name, version in (("Kit", "../../1"), ("-Kit", "1.0"), ("../Kit", "1.0")):
+                with self.subTest(name), self.assertRaisesRegex(fetch.Unusable, "name or version"):
+                    fetch.pod(name, version, True, self.work)
+        for url in bad[:3]:  # Git itself refuses too, as it must after a redirect.
+            self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
+        self.assertFalse(marker.exists())
+        (self.work / "Cartfile").write_text(f'git "file://{repository}" "main"\ngit "{repository}" "main"\ngit "http://example.com/Old" == 1.0\n')
+        found, _ = project.carthage(self.work)
+        self.assertEqual(found[-1]["url"], "https://example.com/Old")
+        packages, problems = fetch.resolve({"remote": found[:2], "local": [], "pins": {}, "problems": {}}, self.work / "cache", None)
+        self.assertEqual((packages, set(problems.values())), ({}, {"has an address that isn't https"}))
+
     def test_reports_drawn_frames_and_lenient_steps(self):
         app, checks = self.work / "app", self.work / "checks.json"
         checks.write_text(json.dumps({"a": [["expect", "x"]]}))
