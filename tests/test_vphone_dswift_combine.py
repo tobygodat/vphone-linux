@@ -269,6 +269,173 @@ struct Restless: View {
     }
 }
 """
+PRINTED = r"""
+import Combine
+import SwiftUI
+
+struct Broken: Error {}
+final class Lines: TextOutputStream {
+    var all: [String] = []
+    func write(_ text: String) { if text.contains(where: { $0 != "\n" }) { all.append(text) } }
+}
+typealias Printed = Publishers.Print<PassthroughSubject<Int, Broken>>
+
+func fail(_ join: (Printed, Printed, Lines) -> AnyPublisher<String, Broken>) -> String {
+    let lines = Lines(), left = PassthroughSubject<Int, Broken>(), right = PassthroughSubject<Int, Broken>()
+    let watching = join(left.print("left", to: lines), right.print("right", to: lines), lines)
+        .sink { _ in lines.write("ended") } receiveValue: { lines.write("got \($0)") }
+    left.send(1)
+    right.send(2)
+    right.send(completion: .failure(Broken()))
+    left.send(3)
+    watching.cancel()
+    return lines.all.drop { !$0.contains("error") }.joined(separator: ", ")
+}
+func log<P: Publisher>(_ make: (Publishers.Print<Publishers.Sequence<[Int], Never>>, Lines) -> P) -> String {
+    let lines = Lines()
+    make([1, 2].publisher.print("up", to: lines), lines)
+        .sink { _ in lines.write("ended") } receiveValue: { lines.write("got \($0)") }.cancel()
+    return lines.all.joined(separator: ", ")
+}
+
+struct PrintedView: View {
+    let flatMapFails = fail { left, right, _ in left.flatMap { _ in right }.map(String.init).eraseToAnyPublisher() }
+    let zipFails = fail { left, right, _ in left.zip(right).map { "\($0)" }.eraseToAnyPublisher() }
+    let latestFails = fail { left, right, _ in left.combineLatest(right).map { "\($0)" }.eraseToAnyPublisher() }
+    let mergeFails = fail { left, right, _ in left.merge(with: right).map(String.init).eraseToAnyPublisher() }
+    let flatMap = log { up, lines in up.flatMap { Just($0 * 10) }.print("down", to: lines) }
+    let dropFirst = log { up, _ in up.dropFirst() }
+    let replaceEmpty = log { up, _ in up.replaceEmpty(with: 9) }
+    let buffer: String = {
+        let lines = Lines(), source = PassthroughSubject<Int, Broken>()
+        var subscription: (any Subscription)?
+        source.buffer(size: 5, prefetch: .byRequest, whenFull: .dropOldest).subscribe(AnySubscriber(
+            receiveSubscription: { subscription = $0 }, receiveValue: { lines.write("\($0)"); return .none },
+            receiveCompletion: { _ in lines.write("ended") }))
+        source.send(1)
+        source.send(completion: .finished)
+        lines.write("asks for 1")
+        subscription?.request(.max(1))
+        lines.write("asks again")
+        subscription?.request(.max(1))
+        return lines.all.joined(separator: ", ")
+    }()
+    let times: String = {
+        typealias Stride = DispatchQueue.SchedulerTimeType.Stride
+        let time = DispatchQueue.SchedulerTimeType(DispatchTime(uptimeNanoseconds: 1_000_000))
+        let far = time.distance(to: .init(.distantFuture)).magnitude
+        return "\((Stride.seconds(4) * 3).magnitude) \((Stride.milliseconds(1500) * 0.5).magnitude) \(far == .max)"
+    }()
+
+    var body: some View {
+        Text(flatMapFails)
+        Text(zipFails)
+        Text(latestFails)
+        Text(mergeFails)
+        Text(flatMap)
+        Text(dropFirst)
+        Text(replaceEmpty)
+        Text(buffer)
+        Text(times)
+    }
+}
+"""
+# Each line is what Apple's Combine printed for the same steps, in CombineEdges and CombineEdges2 of swiftui-reference.
+APPLE_PRINTED = [
+    "right: receive error: (Broken()), ended, left: receive value: (3)",
+    "right: receive error: (Broken()), left: receive cancel, right: receive cancel, ended",
+    "right: receive error: (Broken()), left: receive cancel, ended",
+    "right: receive error: (Broken()), left: receive cancel, right: receive cancel, ended",
+    "down: receive subscription: (FlatMap), down: request unlimited, up: receive subscription: ([1, 2]), "
+    "up: request unlimited, up: receive value: (1), down: receive value: (10), got 10, up: receive value: (2), "
+    "down: receive value: (20), got 20, up: receive finished, down: receive finished, ended",
+    "up: receive subscription: ([1, 2]), up: request unlimited, up: receive value: (1), up: receive value: (2), got 2, "
+    "up: receive finished, ended",
+    "up: receive subscription: ([1, 2]), up: request unlimited, up: receive value: (1), got 1, up: receive value: (2), "
+    "got 2, up: receive finished, ended, up: request unlimited",
+    "asks for 1, 1, asks again, ended",
+    "12000000000 750000000 true",
+]
+LATER = r"""
+import Combine
+import SwiftUI
+
+final class Later: ObservableObject {
+    @Published var log: [String] = []
+    private var bag = Set<AnyCancellable>()
+
+    func start() {
+        let main = DispatchQueue.main
+        let groups = PassthroughSubject<Int, Never>()
+        groups.collect(.byTimeOrCount(main, .seconds(1), 2)).sink { [unowned self] in log.append("group \($0)") }.store(in: &bag)
+        groups.send(1)
+        groups.send(2)
+        log.append("sent")
+        let ended = PassthroughSubject<Int, Never>()
+        let queued = ended.receive(on: main).map { [unowned self] in log.append("queued \($0)") }.sink { _ in }
+        ended.send(3)
+        ended.send(completion: .finished)
+        queued.cancel()
+        let quiet = PassthroughSubject<Int, Never>()
+        quiet.debounce(for: 0.1, scheduler: RunLoop.main)
+            .sink { [unowned self] _ in log.append("quiet ends") } receiveValue: { _ in }.store(in: &bag)
+        quiet.send(completion: .finished)
+    }
+}
+
+struct LaterView: View {
+    @StateObject private var later = Later()
+    var body: some View {
+        Button("Start") { later.start() }
+        Text(later.log.sorted().joined(separator: ", "))
+        Text(later.log.first ?? "nothing")
+        Text("\(later.log.count) lines")
+    }
+}
+"""
+LOOPS = r"""
+import Combine
+import SwiftUI
+
+final class Model: ObservableObject {
+    @Published var number = 0
+    let sent = PassthroughSubject<Int, Never>()
+}
+@MainActor var lines: [String] = []
+
+struct Loops: View {
+    @StateObject private var model = Model()
+    @State private var draft = "a1b2"
+    @State private var hidden = 0
+    @State private var shown = 0
+
+    var body: some View {
+        VStack {
+            Text("Draft \(draft)").onReceive(Just(draft)) { value in
+                lines.append("draft \(value)")
+                let digits = value.filter(\.isNumber)
+                if digits != value { draft = digits }
+            }
+            Text("Shown \(shown)")
+                .onReceive(Just(1)) { _ in hidden += 1; lines.append("hidden \(hidden)") }
+                .onReceive([1, 2].publisher) { lines.append("sequence \($0)") }
+            Text("Number \(model.number)")
+                .onReceive(model.$number) { lines.append("number \($0) of \(model.number)") }
+                .onReceive(model.sent) { value in
+                    lines.append("sent \(value) begins")
+                    if value < 2 { model.sent.send(value + 1) }
+                    lines.append("sent \(value) ends")
+                }
+            Button("Letters") { draft = "9z8" }
+            Button("Number") { model.number = 5; model.number = 6; lines.append("number ends") }
+            Button("Send") { model.sent.send(1); lines.append("send ends") }
+            Button("Report") { report = lines.joined(separator: ", "); lines = [] }
+            Text(report)
+        }
+    }
+    @State private var report = ""
+}
+"""
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
@@ -339,10 +506,46 @@ class CombineTests(unittest.TestCase):
         results = self.run_app("Restless", RESTLESS, {"loop": [["expect", "1"]]}, "--view", "Restless", status=1)
         self.assertIn("never settles", results["loop"]["error"])
 
+    def test_prints_what_apple_prints(self):
+        steps = [["expect", line] for line in APPLE_PRINTED]
+        results = self.run_app("Printed", PRINTED, {"printed": steps}, "--view", "PrintedView")
+        self.assertEqual(results["printed"]["texts"], [APPLE_PRINTED])
+
+    def test_work_waits_for_its_scheduler(self):
+        suite = {"later": [["tap", "Start"], ["expect", "sent"], ["eventually", "4 lines", "2000"],
+                           ["expect", "sent"], ["expect", "group [1, 2], queued 3, quiet ends, sent"]]}
+        self.run_app("Later", LATER, suite, "--view", "LaterView")
+
+    def test_receive_actions_run_in_apples_order(self):
+        steps = [["expect", "Draft 12"], ["tap", "Report"],
+                 ["expect", "number 0 of 0, hidden 1, sequence 1, sequence 2, draft a1b2, hidden 2, sequence 1, sequence 2, draft 12"],
+                 ["tap", "Number"], ["tap", "Report"],
+                 ["expect", "hidden 3, sequence 1, sequence 2, draft 12, number ends, number 5 of 6, number 6 of 6, "
+                            "hidden 4, sequence 1, sequence 2, draft 12"],
+                 ["tap", "Send"], ["tap", "Report"],
+                 ["expect", "hidden 5, sequence 1, sequence 2, draft 12, send ends, sent 1 begins, sent 1 ends, "
+                            "sent 2 begins, sent 2 ends"],
+                 ["tap", "Letters"], ["expect", "Draft 98"]]
+        self.run_app("Loops", LOOPS, {"loops": steps}, "--view", "Loops")
+
     def test_combine_names_need_the_import(self):
         source = SEARCH.replace("import Combine\n", "")
         error = self.run_app("Missing", source, {"app": [["expect", "Ticks 0"]]}, status=2)
         self.assertIn("AnyCancellable", error)
+
+    def test_receive_without_importing_combine(self):
+        source = '''import SwiftUI
+final class Model: ObservableObject { @Published var count = 1 }
+struct Copying: View {
+    @StateObject private var model = Model()
+    @State private var copy = 0
+    var body: some View {
+        Button("Add") { model.count += 1 }
+        Text("Copy \\(copy)").onReceive(model.$count) { copy = $0 }
+    }
+}
+'''
+        self.run_app("Copying", source, {"copy": [["tap", "Add"], ["expect", "Copy 2"]]}, "--view", "Copying")
 
     def test_requests_fail_offline(self):
         source = '''import Combine
@@ -386,6 +589,7 @@ struct Counting: View {
         files = runpy.run_path(f"{host}/run")["combine_sources"]
         self.assertEqual([p.name for p in files(b"import SwiftUI")], ["Core.swift"])
         self.assertNotIn("Networking.swift", [p.name for p in files(b"import Combine")])
+        self.assertIn("Clock.swift", [p.name for p in files(b"import SwiftUI\nText(title).onReceive(model.$title) {}")])
         self.assertIn("Networking.swift", [p.name for p in files(b"import Combine\nsession.dataTaskPublisher(for: url)")])
 
 

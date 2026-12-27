@@ -26,7 +26,9 @@ extension Publishers {
             }
         }
         public func receive<S: Subscriber>(subscriber: S) where SubjectType.Failure == S.Failure, SubjectType.Output == S.Input {
-            subject.receive(subscriber: subscriber)
+            subject.receive(subscriber: AnySubscriber<Output, Failure>(
+                receiveSubscription: { subscriber.receive(subscription: Connected($0, "Multicast")) },
+                receiveValue: subscriber.receive, receiveCompletion: subscriber.receive))
         }
         public func connect() -> any Cancellable { upstream.subscribe(subject) }
     }
@@ -56,7 +58,7 @@ extension Publishers {
             let first = lock { self.connection == nil }
             if !first { lock { subscribers += 1 } }
             upstream.subscribe(AnySubscriber<Output, Failure>(
-                receiveSubscription: { [self] in subscriber.receive(subscription: Connected($0, leave)) },
+                receiveSubscription: { [self] in subscriber.receive(subscription: Connected($0, "\($0)", leave)) },
                 receiveValue: subscriber.receive, receiveCompletion: subscriber.receive))
             guard first else { return }
             let connection = upstream.connect()
@@ -80,12 +82,13 @@ extension Publishers {
     private struct Connected: Subscription, CustomStringConvertible {
         private let subscription: any Subscription
         private let leave: () -> Void
-        init(_ subscription: any Subscription, _ leave: @escaping () -> Void) {
+        let description: String
+        init(_ subscription: any Subscription, _ description: String, _ leave: @escaping () -> Void = {}) {
             self.subscription = subscription
+            self.description = description
             self.leave = leave
         }
         var combineIdentifier: CombineIdentifier { subscription.combineIdentifier }
-        var description: String { "\(subscription)" }
         func request(_ demand: Subscribers.Demand) { subscription.request(demand) }
         func cancel() {
             leave()
@@ -160,6 +163,7 @@ extension Publishers {
         }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
             let gate = Gate("DropUntilOutput", subscriber, open: false)
+            subscriber.receive(subscription: gate)
             other.subscribe(gate.signal { (completion: Subscribers.Completion<Failure>) in completion })
             upstream.subscribe(gate)
         }
@@ -196,6 +200,16 @@ private final class Backlog<S: Subscriber>: Subscriber, Subscription, CustomStri
     }
 
     func receive(_ input: S.Input) -> Subscribers.Demand {
+        let direct: S? = lock {
+            guard completion == nil, demand > 0, values.isEmpty, let subscriber else { return nil }
+            demand -= 1
+            return subscriber
+        }
+        if let direct {
+            let more = direct.receive(input)
+            lock { demand += more }
+            return prefetch == .keepFull ? .max(1) : .none
+        }
         if lock({ completion != nil }) { return .none }
         let failed: (any Subscription)? = lock {
             if values.count >= size {
@@ -218,8 +232,14 @@ private final class Backlog<S: Subscriber>: Subscriber, Subscription, CustomStri
     }
 
     func receive(completion: Subscribers.Completion<S.Failure>) {
-        lock { if self.completion == nil { self.completion = completion } }
-        _ = drain()
+        let ended: S? = lock {
+            guard self.completion == nil else { return nil }
+            self.completion = completion
+            guard case .failure = completion else { return nil }
+            defer { subscriber = nil }
+            return subscriber
+        }
+        if let ended { ended.receive(completion: completion) } else { _ = drain() }
     }
 
     func request(_ demand: Subscribers.Demand) {
@@ -244,17 +264,19 @@ private final class Backlog<S: Subscriber>: Subscriber, Subscription, CustomStri
             return !draining
         }) else { return .none }
         var sent = 0
+        var held: S?
         while true {
             let next: (S, S.Input?)? = lock {
                 draining = false
-                guard let subscriber else { return nil }
+                held = self.subscriber ?? held
+                guard let subscriber = held else { return nil }
                 if demand > 0, !values.isEmpty {
                     draining = true
                     demand -= 1
                     return (subscriber, values.removeFirst())
                 }
-                guard let completion else { return nil }
-                if case .finished = completion, !values.isEmpty { return nil }
+                guard let completion, self.subscriber != nil else { return nil }
+                if case .finished = completion, !values.isEmpty || demand == .none { return nil }
                 self.subscriber = nil
                 return (subscriber, nil)
             }
@@ -281,6 +303,7 @@ private final class Gate<S: Subscriber>: Subscriber, Subscription, CustomStringC
     private var open: Bool
     private let closes: Bool
     private var signalled = false
+    private var demand = Subscribers.Demand.none
 
     init(_ name: String, _ subscriber: S, open: Bool) {
         description = name
@@ -291,21 +314,38 @@ private final class Gate<S: Subscriber>: Subscriber, Subscription, CustomStringC
 
     func receive(subscription: any Subscription) {
         guard link.accept(subscription, lock) else { return }
+        guard closes else {
+            let demand = lock { self.demand }
+            if demand > 0 { subscription.request(demand) }
+            return
+        }
         subscriber?.receive(subscription: self)
-        if lock({ signalled && closes }) { finish(.finished) }
+        if lock({ signalled }) { finish(.finished) }
     }
     func receive(_ input: S.Input) -> Subscribers.Demand {
         guard let subscriber = lock({ open ? subscriber : nil }) else { return .none }
         return subscriber.receive(input)
     }
-    func receive(completion: Subscribers.Completion<S.Failure>) { finish(completion) }
+    func receive(completion: Subscribers.Completion<S.Failure>) {
+        guard lock({ link.take() }) != nil else { return }
+        if closes { return finish(completion) }
+        lock {
+            defer { subscriber = nil }
+            return subscriber
+        }?.receive(completion: completion)
+    }
 
     private func finish(_ completion: Subscribers.Completion<S.Failure>) {
         let (subscriber, live) = close()
         for subscription in live { subscription.cancel() }
         subscriber?.receive(completion: completion)
     }
-    func request(_ demand: Subscribers.Demand) { lock { link.subscription }?.request(demand) }
+    func request(_ demand: Subscribers.Demand) {
+        lock {
+            if !link.isLive { self.demand += demand }
+            return link.subscription
+        }?.request(demand)
+    }
     func cancel() { for subscription in close().1 { subscription.cancel() } }
 
     private func close() -> (S?, [any Subscription]) {

@@ -15,9 +15,9 @@ FLAGS = ["-swift-version", "6", "-parse-as-library", "-load-plugin-executable", 
 def main(folder):
     module = folder / "module"
     module.mkdir()
-    for name, files in ("Combine", [HOST / "Combine/Core.swift"]), ("SwiftUI", sorted(HOST.glob("*.swift"))):
+    for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))):
         subprocess.run(
-            ["swiftc", *FLAGS, "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
+            ["swiftc", *FLAGS, "-D", "VPHONE_COMBINE", "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
              module / f"{name}.swiftmodule", *files], check=True, cwd=module)
     shared = sorted(folder.glob("shared*.swift"))
     probes = sorted(folder.glob("p*.swift"))
