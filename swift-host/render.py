@@ -4,6 +4,9 @@ import re
 from functools import lru_cache
 from html import escape
 
+import text as fonts
+
+
 class Palette(dict):
     """Named colors, those names with an opacity such as red@80, and #rrggbb or #rrggbbaa values."""
 
@@ -151,8 +154,6 @@ def typeface(node):
 
 
 def phone_width(node):
-    import text
-
     kind = node["kind"]
     if kind == "back":
         return 44
@@ -161,7 +162,7 @@ def phone_width(node):
         size = node["fontSize"]
         line = size * 1.3
     weight = font_weight(node)
-    font = text.Font(size, weight, node.get("fontDesign", "default"), node.get("italic", False))
+    font = fonts.Font(size, weight, node.get("fontDesign", "default"), node.get("italic", False))
     node.update(size=size, line=line, type=font, weight=weight)
     inset = 0
     if kind == "button" and "labelBackground" not in node and ("style" in node or "value" in node):
@@ -169,7 +170,7 @@ def phone_width(node):
     if kind == "field" and "textFieldStyle" in node:
         inset = 8
     node["inset"] = inset
-    width = text.up(text.width(node["label"], font))
+    width = fonts.up(fonts.width(node["label"], font))
     if (
         kind == "button"
         and node.get("navigationLink")
@@ -395,9 +396,7 @@ def fit(node, width):
         if "frameHeight" in node and kind != "field":
             node["lines"] = [node["label"]]
         else:
-            from text import lines
-
-            node["lines"] = lines(node["label"], max(node["size"], room), node["type"], 1 if kind == "field" else None)
+            node["lines"] = fonts.lines(node["label"], max(node["size"], room), node["type"], 1 if kind == "field" else None)
         h = len(node["lines"]) * node["line"]
         if "symbol" in node:
             h = max(h if "value" in node else 0, node["symbol"]["height"])
@@ -542,8 +541,6 @@ def sized_symbol(node, x, y, width, h, emit, phone):
 
 
 def phone_label(node, x, y, width, h, margin, emit, frame):
-    from text import width as measured
-
     if node["kind"] == "back":
         cx, cy = x + width / 2, y + h / 2
         opacity = ".45" if node.get("disabled") else "1"
@@ -622,7 +619,7 @@ def phone_label(node, x, y, width, h, margin, emit, frame):
     baseline = center - (len(node["lines"]) - 1) * line / 2 + size * 0.35
     spans = []
     for i, text in enumerate(node["lines"]):
-        length = min(width, measured(text, node["type"]))
+        length = min(width, fonts.width(text, node["type"]))
         fit = f' textLength="{length:g}" lengthAdjust="spacingAndGlyphs"'
         spans.append(f'<tspan x="{x:g}" y="{baseline + i * line:g}"{fit}>{printable(text)}</tspan>')
     emit(
