@@ -267,6 +267,7 @@ struct Node {
     var bold: Bool?
     var isSymbol = false
     var isList = false
+    var isNavigationLink = false
     var foreground: Color?
     var background: Color?
     var padding: Double?
@@ -391,7 +392,7 @@ private extension Node {
 }
 
 private extension Group {
-    func control(_ kind: String, value: String? = nil, tap: @escaping () -> Void) -> Group {
+    func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
             guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
                 Host.unsupported = kind == "button"
@@ -400,6 +401,7 @@ private extension Group {
                 return []
             }
             label.kind = kind
+            label.isNavigationLink = navigationLink
             if kind == "button" {
                 label.labelBackground = label.background
                 label.background = nil
@@ -567,7 +569,7 @@ private extension ViewTree {
         if screen?.selection == key {
             screen?.destination = destination
         }
-        return render(label.control("button") { selections.wrappedValue.append(key) })
+        return render(label.control("button", navigationLink: true) { selections.wrappedValue.append(key) })
     }
 
     func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
