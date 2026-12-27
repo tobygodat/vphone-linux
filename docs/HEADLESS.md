@@ -125,7 +125,8 @@ This runs **Swift source on Linux**, not an Xcode build.
 The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
 The JSON result reports them as `project.swift_version` and `project.default_isolation`. Without them,
 the app uses Swift 6 and `nonisolated`. The CLI rejects per-SDK values and build configurations that disagree.
-It does not apply other Xcode build settings, load resources, run scripts or plugins from the project, or build the test targets.
+It [loads images, colors, strings and data files](../swift-host/RESOURCES.md).
+It does not apply other Xcode build settings, run scripts or plugins from the project, or build the test targets.
 The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
 
 The project must have one app target. Separate unit and UI test targets are fine.
@@ -133,7 +134,7 @@ The app must use group-relative paths inside the project directory and one of th
 
 - **Explicit sources:** The Sources phase lists Swift files without per-file settings or platform filters.
 - **Synchronized folder:** The app owns one folder and its Sources phase is empty.
-  The CLI includes nested Swift files, skips asset catalogs, and honors the app's file exclusions (`membershipExceptions`).
+  The CLI includes nested Swift files and resources, and honors the app's file exclusions (`membershipExceptions`).
   It rejects overlapping folders, other packages, custom file types, and other exception sets.
   It accepts only [known resource extensions](../tools/xcode_sources.py) alongside Swift files.
 
@@ -254,7 +255,8 @@ checks, Python runner, renderer, browser tools and notices. It excludes Swift fi
 caches and run results. The `#Preview` plugin runs only on the builder.
 Executables can retain strings and paths such as `#filePath`.
 Keep secrets out of code and recordings. Checksums detect changes, not authorship.
-The packer rejects extra shared libraries and does not collect app assets.
+The packer includes the app's [resources](../swift-host/RESOURCES.md) in `App.app/`. It rejects extra shared libraries,
+except `libcurl.so.4` for apps that use `URLSession` types.
 The Swift license comes from the builder. The accompanying notices cover
 [Foundation](https://github.com/swiftlang/swift-foundation/blob/swift-6.2.3-RELEASE/NOTICE.txt)
 and [ICU](https://github.com/unicode-org/icu/blob/release-74-2/LICENSE) for the pinned toolchain.

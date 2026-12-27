@@ -149,7 +149,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
 <script id="report" type="application/json">REPORT_JSON</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {cases, images, runs, failed, phone, selection} = JSON.parse($("#report").textContent);
+const {cases, images, runs, failed, phone, selection, assets} = JSON.parse($("#report").textContent);
 $("#report").remove();
 const run = $("#run");
 const list = $("ol");
@@ -200,7 +200,10 @@ function showScreen(before) {
   image.classList.toggle("phone", usePhone);
   image.alt = [usePhone ? "Phone layout" : "Semantic layout", $("#caption").textContent,
                $("#action").textContent].filter(Boolean).join(": ");
-  const svg = usePhone ? layouts.images[variants[current.frames.indexOf(frame)]] : images[frame.image];
+  let svg = usePhone ? layouts.images[variants[current.frames.indexOf(frame)]] : images[frame.image];
+  if (assets) {
+    svg = btoa(atob(svg).replace(/href="\.\.\/assets\/([0-9a-f]{24}\.\w+)"/g, (tag, name) => `href="${assets[name]}"`));
+  }
   image.src = `data:image/svg+xml;base64,${svg}`;
 }
 

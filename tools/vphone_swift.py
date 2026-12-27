@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
@@ -27,9 +28,30 @@ def source_options(parser):
     parser.add_argument("sources", nargs="*", type=Path, metavar="SOURCE",
                         help="Swift files or one local .xcodeproj (app sources only, not an Xcode build)")
     parser.add_argument("--view", help="root View type for sources without an @main App")
+    parser.add_argument("--resources", dest="resource_paths", action="append", type=Path, default=[], metavar="PATH",
+                        help="asset catalog, strings, data file or folder for plain Swift files (repeatable)")
+    parser.add_argument("--language", metavar="CODE", help="language for strings (default: the project's, or en)")
+    parser.add_argument("--dark", action="store_true", help="use the dark variants in asset catalogs")
 
 
 def resolve_sources(args):
+    args.selection = None
+    if args.resource_paths or any(path.suffix == ".xcodeproj" for path in args.sources):
+        from app_resources import Selection
+
+        args.selection = Selection(args)
+    bundle = select_sources(args)
+    if args.selection:
+        args.selection.finish(args.sources)
+    return bundle
+
+
+def compiled(args):
+    """Yield the app's compiled resources, or None, and what they hold."""
+    return args.selection.compiled(args.sources) if args.selection else nullcontext((None, None))
+
+
+def select_sources(args):
     args.swift_version, args.default_isolation = "6", "nonisolated"
     if not args.sources:
         raise ValueError("Pass Swift files, one .xcodeproj or --demo")
@@ -37,10 +59,12 @@ def resolve_sources(args):
         return None
     if len(args.sources) != 1 or args.sources[0].suffix != ".xcodeproj" or args.view is not None:
         raise ValueError("pass only Swift files or one .xcodeproj without --view")
+    if args.resource_paths:
+        raise ValueError("--resources is for plain Swift files. An .xcodeproj lists its own")
     from xcode_sources import resolve
 
     bundle = args.sources[0]
-    args.sources, args.project = resolve(bundle)
+    args.sources, args.project = resolve(bundle, visit=args.selection.visit)
     args.swift_version = args.project["swift_version"]
     args.default_isolation = args.project["default_isolation"]
     return bundle
@@ -136,12 +160,16 @@ def explore(worker):
 
     def revision():
         paths = inputs
+        if worker:
+            paths = [*inputs, *(worker / "App.app").rglob("*")]
+        elif args.selection:
+            paths = [*inputs, *args.selection.files()]
         if bundle:
             from xcode_sources import resolve
 
             if resolve(bundle)[0] != inputs:
                 raise ValueError("Stale input: app sources changed. Restart exploration.")
-            paths = [*inputs, bundle / "project.pbxproj"]
+            paths = [*paths, bundle / "project.pbxproj"]
         return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, paths)]
 
     def check_revision():
@@ -233,7 +261,7 @@ def explore(worker):
         inputs = [worker / "app"] if worker else args.sources
 
         initial = revision()
-        app = inputs[0] if worker else runner["build"](args, eventual=True)[0]
+        app = inputs[0] if worker else build(args, runner)
         check_revision()
         if args.sessions is None:
             status = single()
@@ -295,7 +323,7 @@ def docker(inputs, output):
     return [*command, *mount(cache.resolve(), target="/cache"), *mount(output), IMAGE]
 
 
-def host_command(args, output):
+def host_command(args, output, resources):
     sources = [p.resolve(strict=True) for p in args.sources]
     checks = args.checks.resolve(strict=True)
     for path in [*sources, checks]:
@@ -304,17 +332,19 @@ def host_command(args, output):
     command = []
     if args.docker:
         extra = [HOST.parent / "LICENSE", Path(__file__).resolve()] if args.pack else []
-        command = docker([*sources, checks, *extra], output)
+        command = docker([*sources, checks, *extra, *([resources] if resources else [])], output)
     elif not shutil.which("swiftc"):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
     command.extend([HOST / "run", *sources, "--checks", checks,
                     "--swift-version", args.swift_version, "--default-isolation", args.default_isolation])
     if args.view is not None:
         command.extend(["--view", args.view])
+    if resources:
+        command.extend(["--resources", resources])
     return command
 
 
-def invoke(command, project):
+def invoke(command, project, resources=None):
     if command[0] == "docker":
         print("Docker: pinned Swift 6.2.3 (1.23 GB download if missing)", file=sys.stderr)
     process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
@@ -323,6 +353,8 @@ def invoke(command, project):
     summary = json.loads(process.stdout)
     if project:
         summary["project"] = project
+    if resources:
+        summary["resources"] = resources
     return process.returncode, summary
 
 
@@ -334,10 +366,13 @@ def pack(args):
     if args.pack.exists() or args.pack.is_symlink():
         raise FileExistsError(f"Already exists: {args.pack}")
     args.pack.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=args.pack.parent.resolve()) as tmp:
+    with (
+        tempfile.TemporaryDirectory(dir=args.pack.parent.resolve()) as tmp,
+        compiled(args) as (resources, report),
+    ):
         archive = Path(tmp) / "bundle.tar.xz"
-        command = host_command(args, Path(tmp))
-        status, summary = invoke([*command, "--portable", "--prepare", archive], args.project)
+        command = host_command(args, Path(tmp), resources)
+        status, summary = invoke([*command, "--portable", "--prepare", archive], args.project, report)
         if not status:
             archive.chmod(0o600)
             os.link(archive, args.pack)
@@ -346,21 +381,35 @@ def pack(args):
 
 
 def run(args, worker):
+    if worker:
+        return execute(args, worker)
+    with compiled(args) as (resources, report):
+        return execute(args, worker, resources, report)
+
+
+def execute(args, worker, resources=None, report=None):
     output = args.output or Path("runs") / f"swift-{time.time_ns()}"
     if worker:
         command = [sys.executable, "-B", worker / "swift-host/run", "--portable", "--binary", worker / "app",
                    "--checks", args.checks.resolve(strict=True)]
     else:
-        command = host_command(args, output.resolve())
+        command = host_command(args, output.resolve(), resources)
     output.mkdir(parents=True, mode=0o700)
     status, summary = invoke([
         *command, "--output", output.resolve() / "swift-host",
         "--jobs", str(2 if args.parallel is None else args.parallel),
         "--repeat", str(1 if args.repeat is None else args.repeat),
         "--timeout", str(10 if args.timeout is None else args.timeout),
-    ], args.project)
+    ], args.project, report)
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return status, summary
+
+
+def build(args, runner):
+    with compiled(args) as (args.resources, report):
+        for problem in report["skipped"] if report else ():
+            print("Not loaded:", problem, file=sys.stderr)
+        return runner["build"](args, eventual=True)[0]
 
 
 def evidence(results, failure):
@@ -370,6 +419,12 @@ def evidence(results, failure):
 def show(summary):
     if project := summary.get("project"):
         print(f"Target {project['target']!r}: {len(project['sources'])} Swift files only (not an Xcode build)")
+    if resources := summary.get("resources"):
+        from app_resources import summary as describe
+
+        print("Resources:", describe(resources))
+        for problem in resources["skipped"]:
+            print("Not loaded:", problem)
     if "error" in summary:
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
         return

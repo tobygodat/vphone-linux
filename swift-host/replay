@@ -11,10 +11,13 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from render import PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
+from render import IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
 PAGE_LIMIT = 16 * MIB
+ASSETS_LIMIT = 8 * MIB
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}
+TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3}
 CAPTURES = {"tap", "enter", "enterEnabled", "eventually"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
@@ -174,6 +177,15 @@ def evidence(root, result):
         return b""
 
 
+def valid_image(box):
+    if "file" not in box:
+        return not box.keys() & {"fit", "template"}
+    return (
+        isinstance(box["file"], str) and IMAGE_FILE.fullmatch(box["file"]) is not None
+        and box.get("fit", "fill") in ("fill", "stretch") and box.get("template", True) is True
+    )
+
+
 def valid_hints(node):
     def dimension(value):
         return valid_dimension(value) and value > 0
@@ -192,7 +204,8 @@ def valid_hints(node):
         box = node["symbol"]
         if not (
             kind in ("text", "button") and isinstance(box, dict)
-            and box.keys() == {"width", "height", "mode", "leading"}
+            and box.keys() - {"file", "fit", "template"} == {"width", "height", "mode", "leading"}
+            and valid_image(box)
             and box["mode"] in ("monochrome", "multicolor") and type(box["leading"]) is bool
             and dimension(box["width"]) and dimension(box["height"])
         ):
@@ -290,6 +303,8 @@ class Replay:
         self.seen = {}
         self.remaining = PAGE_LIMIT
         self.input_left = 512 * MIB
+        self.assets = {}
+        self.assets_left = ASSETS_LIMIT
 
     def account(self, size):
         self.remaining -= size
@@ -312,7 +327,24 @@ class Replay:
             images[key] = len(images), data
         return images[key][0]
 
-    def frames(self, case, data):
+    def collect_assets(self, root, scene):
+        """Keep each drawn image once. The page puts it into the drawings that name it."""
+        for node in scene:
+            name = node.get("symbol", {}).get("file")
+            if name is None or name in self.assets:
+                continue
+            kind = name.rpartition(".")[2]
+            try:
+                with directory("assets", root) as folder:
+                    data = read(folder, name, self.assets_left)
+            except (OSError, ValueError):
+                kind, data = "svg", TOO_LARGE
+            self.assets_left -= len(data)
+            text = f"data:{IMAGE_TYPES[kind]};base64,{base64.b64encode(data).decode()}"
+            self.account(len(name) + len(text) + 6)
+            self.assets[name] = text
+
+    def frames(self, case, data, root=None):
         trace = json.loads(data)
         if (
             type(trace["completed"]) is not int
@@ -353,6 +385,8 @@ class Replay:
                                 node.pop(key, None)
                         for key in invalid_border_and_height(node):
                             node.pop(key, None)
+                if root is not None:
+                    self.collect_assets(root, scene)
                 frames.append({"step": frame["step"], "image": self.image(tree), "wait": waited})
             except TRACE_ERRORS:
                 phone = False
@@ -390,7 +424,7 @@ class Replay:
                 case["log"] = data.decode(errors="replace")
             else:
                 try:
-                    case["frames"] = self.frames(case, data)
+                    case["frames"] = self.frames(case, data, root)
                 except TRACE_ERRORS:
                     case["warning"] = "Missing or invalid trace. Only the worker report is available."
             self.account(len(json_text(case)) + 1)
@@ -427,6 +461,8 @@ class Replay:
         payload["cases"] = self.cases
         payload["images"] = [value for _, value in self.images.values()]
         payload["phone"] = self.phone_payload()
+        if self.assets:
+            payload["assets"] = self.assets
         return template.replace("REPORT_JSON", json_text(payload))
 
 

@@ -7,10 +7,11 @@ dest=${1:?usage: tools/package-runner.sh [--linux-only] FILE.tar.gz}
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Already exists: $dest" >&2; exit 1; }
 if [[ $linux_only == 1 ]]; then
-    extra=(tools/{vphone_swift,xcode_sources}.py swift-host/{README.md,run,live_pool.py,render.py,preview_macro.py,Views.swift,Host.swift,Batch.c}
+    extra=(tools/{vphone_swift,xcode_sources,app_resources}.py swift-host/{resources,support}.py swift-host/support/{Assets.swift,Strings.swift,Offline.c}
+           swift-host/{README.md,run,live_pool.py,render.py,preview_macro.py,Views.swift,Host.swift,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
     extra+=(swift-host/{pack.py,LivePool.c,notices/Foundation.txt,notices/ICU.txt})
-    extra+=(swift-host/{preview,PREVIEW.md,recorder/index.html,recorder/preview.css,recorder/preview.js,replay,replay.html})
+    extra+=(swift-host/{preview,PREVIEW.md,RESOURCES.md,recorder/index.html,recorder/preview.css,recorder/preview.js,replay,replay.html})
 else
     qemu=${QEMU:-$root/qemu/build/qemu-system-aarch64}
     [[ -f "$qemu" && -x "$qemu" ]] || { echo "Missing QEMU executable: $qemu" >&2; exit 1; }

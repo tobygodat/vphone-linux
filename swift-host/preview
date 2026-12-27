@@ -5,6 +5,7 @@ import argparse
 import itertools
 import json
 import os
+import re
 import runpy
 import secrets
 import select
@@ -29,6 +30,8 @@ ASSETS = {
     "/preview.js": ("preview.js", "text/javascript"),
     "/preview.css": ("preview.css", "text/css"),
 }
+IMAGE_PATH = re.compile(r"/assets/([0-9a-f]{24}\.(png|jpg|svg))")
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}
 MAX_BYTES = 32 * 1024
 MAX_STEPS = 128
 LIVE_IDLE = 120
@@ -255,7 +258,7 @@ class Watch:
     def __init__(self, args, bundle):
         self.bundle = bundle
         self.sources = [path.resolve(strict=True) for path in args.sources]
-        self.view = args.view
+        self.args = args
         self.language = {"swift_version": args.swift_version, "default_isolation": args.default_isolation}
         self.session = secrets.token_hex(16)
         self.scan_lock = threading.Lock()
@@ -275,16 +278,19 @@ class Watch:
                 if path not in observed:
                     observed[path] = stamp(path)
 
-            sources, language = self.sources, self.language
+            sources, language, resources = self.sources, self.language, self.args.selection
             metadata = error = None
             if self.bundle:
+                from app_resources import Selection
                 from xcode_sources import resolve
 
                 bundle = self.bundle / "project.pbxproj"
                 observe(bundle)
                 metadata = observed[bundle]
                 try:
-                    sources, project = resolve(self.bundle, observe=observe)
+                    resources = Selection(self.args)
+                    sources, project = resolve(self.bundle, observe=observe, visit=resources.visit)
+                    resources.finish(sources)
                     language = {key: project[key] for key in language}
                 except (OSError, RuntimeError, ValueError) as problem:
                     sources = []
@@ -292,7 +298,11 @@ class Watch:
             else:
                 for path in sources:
                     observe(path)
-            inputs = metadata, [(path, observed[path]) for path in sources], error
+            extra = resources.files() if resources and not error else []
+            for path in extra:
+                observe(path)
+            inputs = metadata, [(path, observed[path]) for path in (*sources, *extra)], error
+            self.resources = resources
             if inputs != self.previous:
                 self.previous = inputs
                 self.generation += 1
@@ -304,6 +314,8 @@ class Watch:
         return self.scan()[0]
 
     def build_snapshot(self, sources, language):
+        from vphone_swift import build
+
         cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "vphone-swift-preview"
         with ExitStack() as cleanup:
             for slot in itertools.count():
@@ -324,7 +336,8 @@ class Watch:
                     snapshot.write(source.read_bytes())
                 os.utime(copy, (1, 1))
                 copies.append(copy)
-            return RUN["build"](argparse.Namespace(sources=copies, view=self.view, **language), eventual=True)[0]
+            args = argparse.Namespace(sources=copies, view=self.args.view, selection=self.resources, **language)
+            return build(args, RUN)
 
     def replay(self, revision, steps, timeout):
         current, sources, language, error = self.scan()
@@ -387,7 +400,7 @@ class Preview(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         )
         self.end_headers()
@@ -435,6 +448,11 @@ class Preview(BaseHTTPRequestHandler):
             return self.reply(200, self.server.initial)
         if self.path == "/changes" and self.server.watch:
             return self.changes(self.server.watch)
+        if image := IMAGE_PATH.fullmatch(self.path):
+            app = self.server.watch.app if self.server.watch else self.server.app
+            path = app.resolve().parent / "vphone-assets" / image[1]
+            if path.is_file():
+                return self.reply(200, path.read_bytes(), IMAGE_TYPES[image[2]])
         if self.path not in self.server.assets:
             return self.reply(404, {"error": "Not found."})
         self.reply(200, *self.server.assets[self.path])
@@ -487,7 +505,7 @@ def serve(app):
     parser = argparse.ArgumentParser(description=__doc__)
     if app is None:
         sys.path.insert(0, str(HERE.parent / "tools"))
-        from vphone_swift import resolve_sources, source_options
+        from vphone_swift import build, resolve_sources, source_options
 
         source_options(parser)
         parser.epilog = 'Defaults to Market. Example: ./swift-host/preview "My Store.xcodeproj" --watch'
@@ -540,7 +558,7 @@ def serve(app):
             }
             print("Watch mode reruns your Swift code on every save and refresh.", file=sys.stderr)
         else:
-            server.app = app if app is not None else RUN["build"](args, eventual=True)[0]
+            server.app = app if app is not None else build(args, RUN)
             if args.live:
                 server.initial = {"name": server.name}
                 server.live = Live(server)
