@@ -1,4 +1,4 @@
-@MainActor public protocol ToolbarContent {
+@preconcurrency @MainActor public protocol ToolbarContent {
     associatedtype Body: ToolbarContent
     @ToolbarContentBuilder var body: Body { get }
 }
@@ -44,7 +44,7 @@ public struct ToolbarItemGroup: ToolbarContent {
     }
 }
 
-@MainActor @resultBuilder public enum ToolbarContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
     public static func buildExpression(_ content: some ToolbarContent) -> ToolbarItems { content.resolved }
     @_disfavoredOverload public static func buildExpression(_ view: some View) -> ToolbarItems {
         ToolbarItems(items: [.init(placement: .automatic, content: view.group)])

@@ -42,6 +42,7 @@ private struct Outcome {
     var lenient: String?
 }
 
+@_silgen_name("vphone_reports") private func reports() -> [String]
 @_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
 
 /// How often each other thread has slept and woken, or nil while one can run. Two equal results in a row mean that none ran in between.
@@ -325,6 +326,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         var trace: [String: Any] = ["completed": completed, "drawn": true, "frames": frames]
         if !lenient.isEmpty { trace["lenient"] = lenient }
         if let failure { trace["failure"] = failure }
+        if !reports().isEmpty { trace["reached"] = reports() }
         let data = try JSONSerialization.data(withJSONObject: trace, options: [.sortedKeys, .withoutEscapingSlashes])
         try data.write(to: URL(fileURLWithPath: "trace.json"))
     } catch {
@@ -343,6 +345,7 @@ private struct Assets: Decodable {
 
 @MainActor private let painter: CairoPainter = {
     let painter = CairoPainter()
+    vphone_add_font("/engine/lib/Inter.woff2")
     painter.assetBase = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets")
     return painter
 }()

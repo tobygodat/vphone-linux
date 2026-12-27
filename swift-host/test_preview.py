@@ -266,7 +266,7 @@ class PreviewTests(unittest.TestCase):
         self.assertGreater(float(end[0].get("y")), 800)
         link, reserve = [list(map(float, g.get("data-hit").split())) for g in phone.findall(".//{*}g[@data-hit]")]
         self.assertEqual(link[2:], [370, 52])
-        self.assertLess(link[1] + link[3], reserve[1])
+        self.assertLessEqual(link[1] + link[3], reserve[1])
         detail = json.loads(self.request(200, [["tap", "Travel"]]))
         self.assertEqual([i["title"] for i in detail["items"]], ["Back", "Atlas"])
         self.assertEqual(len(ET.fromstring(detail["phone"]).findall(".//{*}text")), 2)

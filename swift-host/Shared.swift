@@ -81,7 +81,12 @@ public struct EnvironmentValues {
 
 /// Stays the same object for as long as the screen is open, so that the screen's views need not run again.
 @MainActor final class Close {
-    var action: () -> Void = {}
+    fileprivate(set) var action: () -> Void = {}
+
+    func callAsFunction() {
+        MainThread.require(for: "A screen was dismissed")
+        action()
+    }
 }
 
 /// What the environment holds for one property of one view on screen.

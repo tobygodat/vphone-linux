@@ -330,7 +330,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             if hot:
                 includes = [library / "include", *(cache / name for name in shared)]
                 objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
-            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
@@ -581,6 +581,8 @@ def capture(app, directory, result):
                 result.setdefault("ignored", []).append(effect["value"])
             else:
                 result.setdefault("effects", []).append(effect)
+    if "reached" in trace:
+        result["reached"] = trace["reached"]
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -648,6 +650,8 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
         report["ignored"] = ignored
+    if reached := sorted({call for result in results for call in result.get("reached", ())}):
+        report["reached"] = reached
     if lenient := sum(len(result.get("lenient", [])) for result in results):
         report["lenient_steps"] = lenient
     if notes := sum(len(result.get("notes", [])) for result in results):

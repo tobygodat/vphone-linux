@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,12 +13,14 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 FIXTURE = ROOT / "tests/fixtures/web"
-sys.path.insert(0, str(ROOT / "swift-host/web"))
+sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
 import patches  # noqa: E402
 import project  # noqa: E402
+import reports  # noqa: E402
 import source  # noqa: E402
+import text  # noqa: E402
 
 
 class WebEngine(unittest.TestCase):
@@ -100,6 +103,47 @@ class Delegate: UIResponder, UIApplicationDelegate {
         self.assertIn('var price: Decimal { get { _genValue("price")! } set { _genSetValue(newValue, "price") } }',
                       source.transform("@NSManaged public var price: Decimal\n"))
 
+    def test_stand_ins_keep_what_they_return(self):
+        text = """func a(_ done: @escaping (Bool) -> Void) { done(false) }
+func b(_ done: (Bool) -> Void) -> (any P)? { nil }
+var c: Bool {
+    let x = 1
+}
+func d() {}
+func e() -> [Int] {
+    []
+}
+"""
+        self.assertTrue(reports.insert(text, [(r"(?:func|var) [a-e][^{]*", "Call", "note")], "file").startswith(
+            """func a(_ done: @escaping (Bool) -> Void) { _vphoneReport("Call", "note"); done(false) }
+func b(_ done: (Bool) -> Void) -> (any P)? { _vphoneReport("Call", "note"); return nil }
+var c: Bool {
+_vphoneReport("Call", "note")
+    let x = 1
+}
+func d() { _vphoneReport("Call", "note") }
+func e() -> [Int] {
+_vphoneReport("Call", "note")
+    return []
+}
+"""))
+        with self.assertRaisesRegex(ValueError, "no longer has"):
+            reports.insert(text, [("func gone", "Call", "note")], "file")
+
+    def test_leaves_out_what_only_xcode_or_the_type_checker_needs(self):
+        text = '''let a = 1
+@available(iOS 17.0, *)
+#Preview("A }", traits: .sizeThatFitsLayout) {
+    Missing { "}" } // }
+}
+let b = 2
+'''
+        self.assertEqual(source.transform(text), "let a = 1\n\n\n\n\nlet b = 2\n")
+        self.assertEqual(source.transform("func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n"),
+                         "@_disfavoredOverload func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n")
+        self.assertEqual(source.transform("extension CGFloat { var size: CGFloat { abs(self) + x.abs(1) } }\n"),
+                         "extension CGFloat { var size: CGFloat { Swift.abs(self) + x.abs(1) } }\n")
+
     def test_says_why_a_package_is_left_out(self):
         cache, url = self.work / "cache", "https://example.com/Odd"
         wanted = {"remote": [{"url": "https://example.com/firebase-ios-sdk", "requirement": {}}, {"url": url, "requirement": {}}],
@@ -164,6 +208,40 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_state_read_in_the_app_body(self):
+        report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_calls_that_outside_apps_need(self):
+        report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_buttons_take_the_font_and_color_set_on_them(self):
+        checks = self.work / "buttons.json"
+        checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
+        folder = Path(self.report(FIXTURE / "Buttons.swift", "--checks", checks)["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        heights = {item["title"]: round(item["rect"][3]) for item in tree}
+        self.assertEqual({name: heights[name] for name in ("Unset", "Own", "Parent", "Tint", "Inside", "Bordered", "Prominent", "Menu", "All")},
+                         {"Unset": 20, "Own": 48, "Parent": 48, "Tint": 20, "Inside": 48, "Bordered": 30, "Prominent": 38, "Menu": 48, "All": 20})
+        colors = re.findall(r'<g fill="rgb\(([^)]*)\)" fill-opacity="([^"]*)">', (folder / "000.svg").read_text())
+        red, blue = ("100%, 21.960784%, 23.529412%", "1"), ("0%, 53.333333%, 100%", "1")
+        self.assertEqual([colors.count(red), colors.count(blue)], [5, 3])
+
+    def test_stand_ins_say_when_they_are_used(self):
+        report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")
+        self.assertEqual([len(result.get("reached", [])) for result in report["results"]], [0, 6])
+        for call in ("NWPathMonitor: the network always reads as offline", "SecItem functions: keychain items are kept only until the app exits",
+                     "HKHealthStore.isHealthDataAvailable: there is no health data", "LAContext.canEvaluatePolicy: it is always false",
+                     "SCError: it always says that nothing failed", "CLLocationManager: there is no location"):
+            self.assertIn(call, report["reached"])
+        checks = self.work / "mail.json"
+        checks.write_text(json.dumps({"a": [["expect", "Not asked"], ["tap", "Ask the network"], ["tap", "Write mail"]]}))
+        report = self.report(FIXTURE / "StandIns.swift", "--checks", checks, status=1)
+        log = Path(report["output"], "0001/app.log").read_text()
+        self.assertIn("vphone: NWPathMonitor", log)
+        self.assertIn("vphone: mail is not available", log)
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),
@@ -196,6 +274,40 @@ class RealEngine(WebEngine):
         checks = self.work / "birds.json"
         checks.write_text(json.dumps({"log": steps}))
         self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
+
+    def test_text_has_the_default_hosts_size(self):
+        apple = json.loads((ROOT / "tests/fixtures/text.json").read_text())
+        cases = [(text.Font(*font), None, string) for font, strings in apple["strings"] for string, _ in strings[:4]]
+        cases += [(text.Font(size, weight, style=style), room, string) for (size, weight, style), room, string, _ in apple["paragraphs"]]
+        strange = ("One two\n\nthree", "the state-of-the-art e-mail", "a—b/c?d and/or", "你好，世界。今天下午", "🎉👩\u200d👩\u200d👧🇫🇷 ❤️ 1️⃣ ☀", "e\u0301 Ελλάδα Привет",
+                   "안녕하세요 שלום नमस्ते", "Donaudampfschifffahrtsgesellschaft", "x² 12:34 – 5%", "a much longer line that ends with an I")
+        cases += [(text.Font(17, 400, design, italic), room, string) for string in strange for room in (None, 90, 200)
+                  for design, italic in (("default", False), ("default", True), ("serif", False), ("rounded", False), ("monospaced", False))]
+        rows = []
+        for font, room, string in cases:
+            made = f".{font.style}" if font.style else f".system(size: {font.size}, design: .{font.design})"
+            weight = {100: "ultraLight", 200: "thin", 300: "light", 400: "regular", 500: "medium", 600: "semibold", 700: "bold",
+                      800: "heavy", 900: "black"}[font.weight]
+            slant = ".italic()" if font.italic else ""
+            frame = f".fixedSize(horizontal: false, vertical: true).frame(width: {room}, alignment: .leading)" if room else ".fixedSize()"
+            rows.append(f"Text(verbatim: {json.dumps(string, ensure_ascii=False)}).font({made}.weight(.{weight})){slant}{frame}")
+        app = self.work / "Texts.swift"
+        groups = [rows[at : at + 8] for at in range(0, len(rows), 8)]
+        app.write_text("import SwiftUI\n" + "".join(
+            f"struct Part{n}: View {{ var body: some View {{ VStack(alignment: .leading) {{\n" + "\n".join(group) + "\n} } }\n"
+            for n, group in enumerate(groups)) + "struct Texts: View { var body: some View { ScrollView { VStack(alignment: .leading) {\n"
+            + "\n".join("Group { " + "; ".join(f"Part{n}()" for n in range(at, min(at + 8, len(groups)))) + " }" for at in range(0, len(groups), 8))
+            + "\n} } } }\n")
+        checks = self.work / "texts.json"
+        checks.write_text(json.dumps({"a": [["expect", cases[0][2]]]}))
+        self.report(app, "--view", "Texts", "--checks", checks)
+        tree = json.loads(next(self.work.rglob("trace.json")).read_text())["frames"][0]["tree"]
+        self.assertEqual([item["title"] for item in tree], [string for _, _, string in cases])
+        for item, (font, room, string) in zip(tree, cases):
+            expected = text.size(text.lines(string, room or float("inf"), font), room, font)
+            with self.subTest(string, font=font, room=room):
+                for ours, theirs in zip(item["rect"][2:], expected):
+                    self.assertAlmostEqual(ours, theirs, delta=0.02)
 
     def test_failed_step_and_build_error(self):
         checks = self.work / "wrong.json"
