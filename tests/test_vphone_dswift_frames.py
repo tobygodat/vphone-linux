@@ -97,7 +97,7 @@ class SwiftFrames(unittest.TestCase):
             Button("Invert") { night.toggle() }
         }
     }
-""", [["tap", "Invert"]])
+""", [["tap", "Invert"], ["expect", "Invert"]])
         for step, drawings in images.items():
             for svg in drawings:
                 gradient, = svg.findall(".//{*}linearGradient")
