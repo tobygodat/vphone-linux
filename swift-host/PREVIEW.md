@@ -40,6 +40,18 @@ A live check describes the running app, not a fresh test. The command above runs
 - A failed check ends the session. You can export the failed step. After a crash, timeout, or lost connection, only steps with a Swift response remain. An interrupted action may have run. The recorder never retries it or replays the prefix.
 - `--timeout` applies per live response. The same 128-step and 32 KiB limits apply to the recording. Use the default mode for **Undo** and **Replay**. Use `--watch` instead of `--live` to reload sources or import checks.
 
+### Edit while you record
+
+Add `--hot` to load your edits into the running app:
+
+```sh
+./swift-host/preview --live --hot swift-host/examples/Darkroom/*.swift
+```
+
+Save a change to the body of a function or computed property. **Patched** means that the running app has the new code and kept its state. Any other edit, such as a new `@State` property, [needs a restart](README.md#edit-the-app-while-it-runs). With no recorded steps, the app restarts by itself. Otherwise the session ends with **Restart needed** and the reason. Export the steps, then choose **New recording** to run the new code. If the code doesn't compile, the screen is locked until you fix it.
+
+Values that the old code computed stay in the app, so check the exported steps in a fresh app as above. With `--hot`, the session ends after 30 minutes without an action.
+
 ## Open a local Xcode app project
 
 Pass one [supported project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) with a trusted, deterministic app. Record a flow, select **Export JSON**, then replay the download unchanged:

@@ -393,13 +393,22 @@ extension Node {
             guard trace.failure == nil, let line else { throw POSIXError(.EIO) }
             let step = try JSONDecoder().decode([String].self, from: Data(bytes: line, count: size))
             guard let op = step.first else { throw POSIXError(.EINVAL) }
+            #if VPHONE_HOT
+            let isPatched = op == "redraw"
+            let current = isPatched ? root.redrawing { settled(root) } : settled(root)
+            #else
             let current = settled(root)
+            #endif
             trace.frames.removeAll(keepingCapacity: true)
             if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
+                #if VPHONE_HOT
+                try apply([isPatched ? ["absent", "\0"] : step], on: root, tree: &tree, trace: &trace)
+                #else
                 try apply([step], on: root, tree: &tree, trace: &trace)
+                #endif
             }
             if trace.frames.isEmpty {
                 trace.frames.append(try Frame(step: trace.completed, tree: current))

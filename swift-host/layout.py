@@ -1056,7 +1056,7 @@ class Canvas:
             color = "#3c3c434d"
         self.texts.append(box.x)
         self.mark(node, box)
-        centered = node["kind"] == "button"
+        centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         spans = []
         for index, line in enumerate(lines):
             line = line.rstrip()

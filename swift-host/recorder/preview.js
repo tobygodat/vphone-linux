@@ -16,6 +16,7 @@ let scenario;
 let watch;
 let revision;
 let live;
+let changed = false;
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -347,7 +348,7 @@ async function endLive(label, detail, stopped = false) {
 }
 
 function idle() {
-  live.timer = setTimeout(() => endLive("Session ended", "No actions for two minutes."), live.idle * 1000);
+  live.timer = setTimeout(() => endLive("Session ended", `No actions for ${live.idle / 60} minutes.`), live.idle * 1000);
 }
 
 function stillAvailable(before, after, [op, target]) {
@@ -396,9 +397,66 @@ async function advance() {
     running = false;
     disableTools();
     if (revision) idle();
+    if (changed) reload();
   } catch (error) {
     if (!signal.aborted) endLive("Session ended", error.message);
   }
+}
+
+async function reload() {
+  changed = true;
+  if (running || !revision) return;
+  changed = false;
+  running = true;
+  disableTools();
+  clearTimeout(live.timer);
+  const {signal} = live.controller;
+  try {
+    const begin = performance.now();
+    const response = await postLive("reload", revision, [], {signal});
+    const frame = await response.json();
+    if (signal.aborted) return;
+    if (!response.ok) throw new Error(frame.error);
+    if (frame.restart) {
+      live.owner = null;
+      endLive("Restart needed", frame.restart);
+      return;
+    }
+    revision = frame.revision;
+    const ms = Math.round(performance.now() - begin);
+    if (frame.buildError) {
+      $("#screen").inert = $("#inspect").inert = true;
+      setStatus("Build failed", `${frame.buildError}. Fix it and save. The app keeps its state.`, "error");
+    } else if (frame.unchanged) {
+      if (message.className === "error") show(lastFrame);
+    } else {
+      if (frame.restarted) {
+        live.owner = frame.owner;
+        steps = pending = [];
+      }
+      frame.waited = {...lastFrame.waited, ...frame.waited};
+      lastFrame = frame;
+      show(frame);
+      setStatus(`${frame.patched ? "Patched" : "Restarted"} · ${ms} ms`,
+        frame.patched ? "Your edit is in the running app. Its state is kept." : frame.restarted, "live");
+    }
+    running = false;
+    disableTools();
+    idle();
+    if (changed) reload();
+  } catch (error) {
+    if (!signal.aborted) endLive("Session ended", error.message);
+  }
+}
+
+function listen(session) {
+  const events = new EventSource("/changes");
+  let timer;
+  events.onmessage = ({data}) => {
+    clearTimeout(timer);
+    if (!data.startsWith(session + ":")) return events.close();
+    timer = setTimeout(reload, 45);
+  };
 }
 
 async function startLive(initial) {
@@ -409,7 +467,7 @@ async function startLive(initial) {
   $("#reset").onclick = start;
   $("#stop").onclick = () => endLive("Session ended", "Your recording is still here.", true);
   $("#start h2").textContent = "Record live";
-  $("#start p").textContent = "Each edit runs once. The app stops after two idle minutes.";
+  $("#start p").textContent = `Each edit runs once. The app stops after ${live.idle / 60} idle minutes.`;
   running = true;
   disableTools();
   try {
@@ -424,6 +482,7 @@ async function startLive(initial) {
     running = false;
     disableTools();
     idle();
+    if (changed) reload();
   } catch (error) {
     await endLive("Could not start", error.message);
   }
@@ -532,7 +591,10 @@ async function start() {
     scenario = initial.scenario ?? initial.name;
     $("#name").textContent = initial.name;
     document.title = `${initial.name} · Swift preview`;
-    if (initial.live) return startLive(initial);
+    if (initial.live) {
+      if (initial.hot && !live) listen(initial.hot);
+      return startLive(initial);
+    }
     if (live) throw new Error("Preview restarted. Reload to open the new session.");
     if (!initial.watch) {
       lastFrame = initial;
