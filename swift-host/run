@@ -25,9 +25,9 @@ MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
 
 def combine_sources(text):
-    """Files of the Combine module an app needs. Apps that never name Combine get only the core."""
+    """Files of the Combine module an app needs. Apps without Combine or onReceive get only the core."""
     core = HERE / "Combine/Core.swift"
-    if not re.search(rb"\bCombine\b", text):
+    if not re.search(rb"\b(Combine|onReceive)\b", text):
         return [core]
     unused = set() if b"dataTaskPublisher" in text or b"DataTaskPublisher" in text else {"Networking.swift"}
     return sorted(p for p in core.parent.glob("*.swift") if p.name not in unused)
@@ -219,6 +219,8 @@ def build(args, *, eventual=False, portable=False):
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
+        if any(re.search(rb"\bCombine\b", text) for text in texts):
+            host_flags.extend(["-D", "VPHONE_FOUNDATION"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
