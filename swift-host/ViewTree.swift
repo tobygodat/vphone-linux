@@ -374,8 +374,6 @@ private final class ViewRecord<V: View>: Record {
     var adjusting: Adjusting?
     /// Set once a view has a gesture.
     var touching: Touching?
-    /// Set once a view uses `preferredColorScheme`.
-    var settleScheme: (@MainActor (ViewTree) -> Bool)?
     var windowing: Windowing?
     /// Set once a view asks where it is.
     var geometry: Settling?
@@ -386,6 +384,8 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
+    /// Set once a view uses `preferredColorScheme`.
+    var settleScheme: (@MainActor (ViewTree) -> Bool)?
     weak var focus: FieldFocus? {
         didSet {
             guard oldValue !== focus else { return }
@@ -580,6 +580,12 @@ private final class ViewRecord<V: View>: Record {
         return content()
     }
 
+    func render(_ group: Group, id: some Hashable) -> [Node] {
+        var nodes = render(group, at: .id(AnyHashable(id)))
+        for index in nodes.indices { nodes[index].cell = Cell(AnyHashable(id), of: nil, in: nodes[index].cell) }
+        return nodes
+    }
+
     /// Light or dark for every view that does not choose for itself.
     func use(_ scheme: ColorScheme) {
         guard environment.colorScheme != scheme else { return }
@@ -587,11 +593,6 @@ private final class ViewRecord<V: View>: Record {
         root?.mark(.result)
     }
 
-    func render(_ group: Group, id: some Hashable) -> [Node] {
-        var nodes = render(group, at: .id(AnyHashable(id)))
-        for index in nodes.indices { nodes[index].cell = Cell(AnyHashable(id), of: nil, in: nodes[index].cell) }
-        return nodes
-    }
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
     private func build() {

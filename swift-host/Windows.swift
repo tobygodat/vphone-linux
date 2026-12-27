@@ -81,12 +81,12 @@ struct Extent {
     fileprivate(set) var length = 0.0
     /// The length of each of its cells in a grid.
     fileprivate(set) var cells: [Double] = []
-    /// Whether it starts and ends with a text, which decides the space around it in a stack.
-    fileprivate(set) var startsWithText = false, endsWithText = false
+    /// What it starts and ends with, which decides the space around it in a stack.
+    fileprivate(set) var first = EdgeKind.box, last = EdgeKind.box
 
     fileprivate func isNear(_ other: Extent) -> Bool {
         abs(length - other.length) < 0.001 && cells.count == other.cells.count && zip(cells, other.cells).allSatisfy { abs($0 - $1) < 0.001 }
-            && (startsWithText, endsWithText) == (other.startsWithText, other.endsWithText)
+            && (first, last) == (other.first, other.last)
     }
 }
 
@@ -128,8 +128,8 @@ struct Spot {
     var start, end: Double
     /// In a grid, the length of the cell alone.
     var own: Double?
-    /// Whether it starts and ends with a text.
-    var texts = (false, false)
+    /// What it shows to the views before and after it.
+    var edges = (EdgeKind.box, EdgeKind.box)
     /// The rows around one that is skipped.
     var outer: Cell?
 
@@ -289,8 +289,8 @@ struct Holding {
                     var extent = found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] ?? Extent()
                     extent.length = max(extent.length, spot.own ?? spot.end - (start ?? spot.start))
                     if let own = spot.own { extent.cells.append(own) }
-                    if start == nil { extent.startsWithText = spot.texts.0 }
-                    extent.endsWithText = spot.texts.1
+                    if start == nil { extent.first = spot.edges.0 }
+                    extent.last = spot.edges.1
                     found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] = extent
                     if holding.shows(spot) { found[ObjectIdentifier(rows)]!.wanted.insert(known.id) }
                 }

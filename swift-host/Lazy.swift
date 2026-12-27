@@ -144,8 +144,8 @@ final class LazyBox: Sized {
     }
 
     private let node: Node, note: LazyNote, isRow: Bool
-    /// `length` and `texts` are what a skipped row takes up, and whether it starts and ends with a text.
-    private typealias Item = (content: Spot.Content, view: Sized?, isWide: Bool, length: Double, texts: (Bool?, Bool?), outer: Cell?)
+    /// `length` and `edges` are what a skipped row takes up, and what it shows to the views before and after it.
+    private typealias Item = (content: Spot.Content, view: Sized?, isWide: Bool, length: Double, edges: (EdgeKind?, EdgeKind?), outer: Cell?)
     private let items: [Item]
     private var known: [Double?: (lines: [Line], length: Double, width: Double)] = [:]
 
@@ -155,7 +155,7 @@ final class LazyBox: Sized {
         func skip(_ id: AnyHashable, _ rows: Rows, in outer: Cell?) {
             let extent = rows.extent(of: id), length = rows.length(of: id)
             let cells = note.tracks == nil || extent?.cells.isEmpty != false ? [length] : extent!.cells
-            items += cells.map { (.skipped(rows, id), nil, false, $0, (extent?.startsWithText, extent?.endsWithText), outer) }
+            items += cells.map { (.skipped(rows, id), nil, false, $0, (extent?.first, extent?.last), outer) }
         }
         func add(_ nodes: [Node], isSection: Bool) {
             for child in nodes {
@@ -163,7 +163,7 @@ final class LazyBox: Sized {
                 else if let run = child.list as? SkipNote, let rows = run.rows { for id in run.ids { skip(id, rows, in: child.cell) } }
                 else {
                     let view = measurer.view(child, face, isRow: node.kind == "row")
-                    items.append((.node(child), view, isSection && child.rowTraits?.part != nil, 0, (view.isText, view.isText), nil))
+                    items.append((.node(child), view, isSection && child.rowTraits?.part != nil, 0, (view.edge, view.edge), nil))
                 }
             }
         }
@@ -180,7 +180,7 @@ final class LazyBox: Sized {
         if let known = known[room] { return known }
         let tracks = note.tracks.map { GridItem.solve($0, room ?? 10) }
         var (lines, at): ([Line], Double) = ([], 0)
-        var (index, before): (Int, Bool?) = (0, nil)
+        var (index, before): (Int, EdgeKind?) = (0, nil)
         while index < items.count {
             var line = Line(spots: index..<index + 1)
             if let tracks, !items[index].isWide {
@@ -195,14 +195,13 @@ final class LazyBox: Sized {
             let first = items[index]
             if index > 0 {
                 at += note.tracks != nil || node.isSpaced ? node.gap ?? 8
-                    : isRow || !(before == true || first.texts.0 == true) ? 8
-                    : before != false && first.texts.0 != false ? 2 : before == true ? 10.66 : 6.43
+                    : isRow ? 8 : EdgeKind.gap(before ?? first.edges.0 ?? .box, first.edges.0 ?? before ?? .box)
             }
             line.start = at
             for (view, _, width, _) in line.views { line.length = max(line.length, size(view, nil, width).along) }
             for item in items[line.spots] { line.length = max(line.length, item.length) }
             at += line.length
-            before = first.texts.1
+            before = first.edges.1
             lines.append(line)
             index = line.spots.upperBound
         }
@@ -234,7 +233,7 @@ final class LazyBox: Sized {
                 // By itself, because the rest of its line can be as long as other rows are expected to be.
                 let own = item.view.flatMap { _ in views.popFirst() }.map { size($0.view, nil, $0.width).along } ?? item.length
                 return Spot(content: item.content, start: line.start, end: line.start + line.length, own: note.tracks == nil ? nil : own,
-                            texts: (item.texts.0 == true, item.texts.1 == true), outer: item.outer)
+                            edges: (item.edges.0 ?? .box, item.edges.1 ?? .box), outer: item.outer)
             }
         }
         let holding = Holding(key: ObjectIdentifier(note.key), spots: spots, start: from - more, end: from + (isRow ? clip.width : clip.height) + more,

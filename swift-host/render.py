@@ -159,11 +159,11 @@ def linear_gradient(g, index, palette):
 
 
 def font_weight(node, default=400):
-    if "fontWeight" in node:
-        if "bold" in node:
-            return 700 if node["bold"] else 400
-        return node["fontWeight"]
-    return 700 if node.get("bold") or node.get("font") == "headline" else default
+    """The weight that the app chose, or that of the font. `.bold()` keeps a font that is heavier."""
+    if "weight" in node:
+        return node["weight"]
+    own = node.get("fontWeight", 700 if node.get("font") == "headline" else default)
+    return max(own, 700) if node.get("bold") else own
 
 
 def typeface(node):
