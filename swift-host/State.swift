@@ -15,7 +15,7 @@ extension StateProperty {
     func install() {}
 }
 
-@MainActor @propertyWrapper public final class State<Value>: StateProperty, Comparing {
+@preconcurrency @MainActor @propertyWrapper public final class State<Value>: StateProperty, Comparing {
     private final class Cell: Source {
         var value: Value
         private var owner: Reader?
@@ -28,12 +28,14 @@ extension StateProperty {
 
         /// Reads through the view that declares the state count for that view, whoever makes them, until it goes away.
         func readFromOwner() {
+            MainThread.require(for: "@State was read")
             guard let record = Reading.record else { return }
             if let owner { ownerReads = ownerReads || owner.record != nil }
             if owner?.record !== record { read() }
         }
 
         func set(_ new: Value) {
+            MainThread.require(for: "@State was set")
             guard !Inputs.isSame(value, new) else { return }
             value = new
             if ownerReads, let owner, Reading.part == .result || Reading.record == nil || Reading.record !== owner.record {
@@ -110,7 +112,7 @@ extension StateProperty {
     }
 }
 
-@MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: StateProperty {
     private final class Cell {
         let object: Object
         var watch: Watch?
@@ -142,9 +144,9 @@ extension StateProperty {
 }
 
 /// The parent view owns the model. This view reads the one it was given and redraws with it.
-@MainActor @propertyWrapper public struct ObservedObject<Object: ObservableObject>: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public struct ObservedObject<Object: ObservableObject>: StateProperty {
     /// `$model.name` is a binding to `model.name`.
-    @MainActor @dynamicMemberLookup public struct Wrapper {
+    @preconcurrency @MainActor @dynamicMemberLookup public struct Wrapper {
         let object: Object
 
         public subscript<Value>(dynamicMember path: ReferenceWritableKeyPath<Object, Value>) -> Binding<Value> {
@@ -166,7 +168,7 @@ extension StateProperty {
     public var projectedValue: Wrapper { Wrapper(object: wrappedValue) }
 }
 
-@MainActor @dynamicMemberLookup @propertyWrapper public struct Binding<Value>: Comparing {
+@preconcurrency @MainActor @dynamicMemberLookup @propertyWrapper public struct Binding<Value>: Comparing {
     private let getValue: () -> Value
     private let setValue: (Value) -> Void
     /// The state or model behind the binding and its value back then, for telling whether a view got the same binding.

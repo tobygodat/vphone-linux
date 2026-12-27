@@ -12,7 +12,7 @@ import Combine
 @_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
 @_silgen_name("swift_host_note") private func responsesNote(_ kind: Int32) -> UnsafePointer<CChar>?
 
-@MainActor public protocol App {
+@preconcurrency @MainActor public protocol App {
     associatedtype Body: Scene
     init()
     var body: Body { get }
@@ -28,7 +28,7 @@ extension App {
     }
 }
 
-@MainActor public protocol Scene {
+@preconcurrency @MainActor public protocol Scene {
     /// The views of the scene's window.
     var content: Group { get }
 }
@@ -222,7 +222,10 @@ extension Node {
     static var buildingRoot = false
     static var buildingBody = false
     static var unsupported: String?
-    static func start() { startResponses() }
+    static func start() {
+        MainThread.note()
+        startResponses()
+    }
 
     static var showsSheet: Bool { last?.level.showing != nil }
 
