@@ -28,7 +28,7 @@ private func isDrawnByInter(_ code: UInt32) -> Bool {
     }
 }
 
-/// Draws text with an open font, stretched to the width it was measured at.
+/// Draws text with an open font at the width it was measured at.
 @MainActor func showText(_ context: OpaquePointer, _ text: String, _ font: DisplayFont, _ origin: CGPoint) {
     let family = switch font.family {
     case "system-serif": "serif"
@@ -54,13 +54,24 @@ private func isDrawnByInter(_ code: UInt32) -> Bool {
             var extents = cairo_text_extents_t()
             cairo_text_extents(context, part, &extents)
             let room = width(part)
+            defer { x += room + spacing }
+            let stretch = extents.x_advance > 0 && room > 0 ? room / extents.x_advance : 1
+            var glyphs: UnsafeMutablePointer<cairo_glyph_t>?
+            var count: Int32 = 0
+            // Each stretch needs a font of its own, which makes screens larger and slower to draw, so close widths only move the letters.
+            if 0.9...1.1 ~= stretch, cairo_scaled_font_text_to_glyphs(
+                cairo_get_scaled_font(context), 0, Double(origin.y), part, -1, &glyphs, &count, nil, nil, nil) == CAIRO_STATUS_SUCCESS {
+                for index in 0..<Int(count) { glyphs![index].x = x + glyphs![index].x * stretch }
+                cairo_show_glyphs(context, glyphs, count)
+                cairo_glyph_free(glyphs)
+                continue
+            }
             cairo_save(context)
             cairo_translate(context, x, Double(origin.y))
-            if extents.x_advance > 0, room > 0 { cairo_scale(context, room / extents.x_advance, 1) }
+            cairo_scale(context, stretch, 1)
             cairo_move_to(context, 0, 0)
             cairo_show_text(context, part)
             cairo_restore(context)
-            x += room + spacing
         }
     }
 }

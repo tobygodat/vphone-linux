@@ -138,13 +138,15 @@ private func script(_ scalar: Unicode.Scalar) -> String {
     Fit.ranges.first { $0.1...$0.2 ~= scalar.value }?.0 ?? "other"
 }
 
-nonisolated(unsafe) private var faces: [String: Face] = [:]
+private struct FaceKey: Hashable { let family: String, size: CGFloat, weight: Int, italic: Bool }
+nonisolated(unsafe) private var faces: [FaceKey: Face] = [:]
 
 public enum VphoneText {
     /// The width of one line in points, before it is rounded up to a pixel.
     public static func width(_ text: String, family: String, size: CGFloat, weight: Int, italic: Bool, tabular: Bool) -> CGFloat {
-        let key = "\(family) \(size) \(weight) \(italic)"
-        let face = faces[key] ?? Face(family: family, size: Double(size), weight: Double(weight), italic: italic)
+        let key = FaceKey(family: family, size: size, weight: weight, italic: italic)
+        if let face = faces[key] { return CGFloat(face.width(text, tabular: tabular)) }
+        let face = Face(family: family, size: Double(size), weight: Double(weight), italic: italic)
         faces[key] = face
         return CGFloat(face.width(text, tabular: tabular))
     }
