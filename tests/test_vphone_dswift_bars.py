@@ -147,7 +147,10 @@ class Bars(unittest.TestCase):
                 @State private var tabs = false
                 var body: some View {
                     if tabs {
-                        TabView { Barred(name: "tab").tabItem { Text("One") }; Barred(name: "other").tabItem { Text("Two") } }
+                        TabView {
+                            Barred(name: "tab").tabItem { Text("One") }
+                            NavigationStack { Barred(name: "other") }.tabItem { Text("Two") }
+                        }
                     } else {
                         VStack { Button("Next") { tabs = true }; Barred(name: "plain") }
                     }

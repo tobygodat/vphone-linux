@@ -593,13 +593,14 @@ class Dock(View):
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
-        room = 48 if self.free else (49 if self.tabs else 52) if draw.bottom else 66
+        close = self.free or not self.tabs and draw.bottom > 34
+        room = 48 if close else (49 if self.tabs else 52) if draw.bottom else 66
         draw.bottom += room
         cw, ch = self.content.size(w, h - room)
         self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
         draw.bottom -= room
         bw, bh = self.bar.size(w - 32, None)
-        self.bar.place(x + (w - bw) / 2, y + h - room + (0 if self.tabs else 2 if self.free else 12), w - 32, None, draw)
+        self.bar.place(x + (w - bw) / 2, y + h - room + (0 if self.tabs else 2 if close else 12), w - 32, None, draw)
 
 
 class Glass(View):
