@@ -535,13 +535,54 @@ extension Publishers {
             self.count = count
         }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            var left = count
-            upstream.stage("Drop", subscriber) {
-                guard left > 0 else { return .send($0) }
-                left -= 1
-                return .skip
-            }
+            let skipper = Skipper(subscriber, count)
+            subscriber.receive(subscription: skipper)
+            upstream.subscribe(skipper)
         }
+    }
+
+    /// Asks for the values it drops on top of the ones its subscriber wants.
+    private final class Skipper<S: Subscriber>: Subscriber, Subscription, CustomStringConvertible, @unchecked Sendable {
+        let description = "Drop"
+        private let lock = Lock()
+        private var link = Link.idle
+        private let subscriber: S
+        private var left: Int
+        private var demand: Subscribers.Demand
+        init(_ subscriber: S, _ count: Int) {
+            self.subscriber = subscriber
+            left = count
+            demand = .max(count)
+        }
+        func receive(subscription: any Subscription) {
+            guard link.accept(subscription, lock) else { return }
+            let demand = lock {
+                defer { self.demand = .none }
+                return self.demand
+            }
+            if demand > 0 { subscription.request(demand) }
+        }
+        func receive(_ input: S.Input) -> Subscribers.Demand {
+            let sends: Bool = lock {
+                guard link.isLive else { return false }
+                guard left > 0 else { return true }
+                left -= 1
+                return false
+            }
+            return sends ? subscriber.receive(input) : .none
+        }
+        func receive(completion: Subscribers.Completion<S.Failure>) {
+            if lock({ link.take() }) != nil { subscriber.receive(completion: completion) }
+        }
+        func request(_ demand: Subscribers.Demand) {
+            guard demand > 0 else { return }
+            let subscription = lock {
+                if !link.isLive { self.demand += demand }
+                return link.subscription
+            }
+            subscription?.request(demand)
+        }
+        func cancel() { lock { link.take() }?.cancel() }
     }
 
     public struct DropWhile<Upstream: Publisher>: Publisher {
@@ -624,8 +665,19 @@ extension Publishers {
         public let upstream: Upstream
         public init(upstream: Upstream) { self.upstream = upstream }
         public func receive<S: Subscriber>(subscriber: S) where S.Input == Never, Failure == S.Failure {
-            upstream.reduction("IgnoreOutput", subscriber, { nil }) { _ in .skip }
+            upstream.subscribe(Ignoring<S, Upstream.Output>(subscriber: subscriber))
         }
+    }
+
+    private struct Ignoring<S: Subscriber, Input>: Subscriber {
+        let subscriber: S
+        var combineIdentifier: CombineIdentifier { subscriber.combineIdentifier }
+        func receive(subscription: any Subscription) {
+            subscriber.receive(subscription: subscription)
+            subscription.request(.unlimited)
+        }
+        func receive(_ input: Input) -> Subscribers.Demand { .none }
+        func receive(completion: Subscribers.Completion<S.Failure>) { subscriber.receive(completion: completion) }
     }
 }
 
@@ -979,27 +1031,19 @@ extension Publishers {
         public var receiveCancel: (() -> Void)?
         public var receiveRequest: ((Subscribers.Demand) -> Void)?
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            watch("HandleEvents", subscriber)
-        }
-        /// `answered` hears the demand a subscriber returns for a value, in place of `receiveRequest`.
-        fileprivate func watch<S: Subscriber>(_ name: String, _ subscriber: S,
-                                              answered: ((Subscribers.Demand) -> Void)? = nil) where Output == S.Input, Failure == S.Failure {
-            upstream.subscribe(Watcher(name, self, subscriber, answered))
+            upstream.subscribe(Watcher(self, subscriber))
         }
     }
 
     private final class Watcher<Upstream: Publisher, S: Subscriber>: Subscriber, Subscription, CustomStringConvertible,
                                                                      @unchecked Sendable
         where Upstream.Output == S.Input, Upstream.Failure == S.Failure {
-        let description: String
+        let description = "HandleEvents"
         private let lock = Lock()
         private var link = Link.idle
         private var events: HandleEvents<Upstream>?
-        private let answered: ((Subscribers.Demand) -> Void)?
         private let subscriber: S
-        init(_ name: String, _ events: HandleEvents<Upstream>, _ subscriber: S, _ answered: ((Subscribers.Demand) -> Void)?) {
-            self.answered = answered
-            description = name
+        init(_ events: HandleEvents<Upstream>, _ subscriber: S) {
             self.events = events
             self.subscriber = subscriber
         }
@@ -1011,7 +1055,7 @@ extension Publishers {
             let events = lock { self.events }
             events?.receiveOutput?(input)
             let demand = subscriber.receive(input)
-            if demand > 0 { (answered ?? events?.receiveRequest)?(demand) }
+            if demand > 0 { events?.receiveRequest?(demand) }
             return demand
         }
         func receive(completion: Subscribers.Completion<S.Failure>) {
@@ -1049,24 +1093,57 @@ extension Publishers {
             self.stream = stream
         }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            let (prefix, lock) = (prefix, Lock())
-            var stream = stream
-            func log(_ line: String) {
-                lock { stream == nil ? Swift.print(prefix + line) : stream!.write(prefix + line + "\n") }
+            upstream.subscribe(Printer(subscriber, prefix, stream))
+        }
+    }
+
+    /// Logs every event, even one that arrives after the end.
+    private final class Printer<S: Subscriber>: Subscriber, Subscription, CustomStringConvertible, @unchecked Sendable {
+        let description = "Print"
+        private let lock = Lock()
+        private var link = Link.idle
+        private let subscriber: S
+        private let prefix: String
+        private var stream: (any TextOutputStream)?
+        init(_ subscriber: S, _ prefix: String, _ stream: (any TextOutputStream)?) {
+            self.subscriber = subscriber
+            self.prefix = prefix
+            self.stream = stream
+        }
+        private func log(_ line: String) {
+            lock {
+                guard stream != nil else { return Swift.print(prefix + line) }
+                for part in ["", prefix + line, "\n"] { stream!.write(part) }
             }
-            func text(_ demand: Subscribers.Demand) -> String { demand.max.map { "max: (\($0))" } ?? "unlimited" }
-            upstream.handleEvents(
-                receiveSubscription: { log("receive subscription: (\($0))") },
-                receiveOutput: { log("receive value: (\($0))") },
-                receiveCompletion: {
-                    switch $0 {
-                    case .finished: log("receive finished")
-                    case .failure(let error): log("receive error: (\(error))")
-                    }
-                },
-                receiveCancel: { log("receive cancel") },
-                receiveRequest: { log("request \(text($0))") }
-            ).watch("Print", subscriber) { log("request \(text($0)) (synchronous)") }
+        }
+        private func log(_ demand: Subscribers.Demand, _ note: String = "") {
+            log("request \(demand.max.map { "max: (\($0))" } ?? "unlimited")\(note)")
+        }
+        func receive(subscription: any Subscription) {
+            log("receive subscription: (\(subscription))")
+            if link.accept(subscription, lock) { subscriber.receive(subscription: self) }
+        }
+        func receive(_ input: S.Input) -> Subscribers.Demand {
+            log("receive value: (\(input))")
+            let demand = subscriber.receive(input)
+            if demand > 0 { log(demand, " (synchronous)") }
+            return demand
+        }
+        func receive(completion: Subscribers.Completion<S.Failure>) {
+            switch completion {
+            case .finished: log("receive finished")
+            case .failure(let error): log("receive error: (\(error))")
+            }
+            lock { _ = link.take() }
+            subscriber.receive(completion: completion)
+        }
+        func request(_ demand: Subscribers.Demand) {
+            log(demand)
+            lock { link.subscription }?.request(demand)
+        }
+        func cancel() {
+            log("receive cancel")
+            lock { link.take() }?.cancel()
         }
     }
 }
