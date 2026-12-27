@@ -173,6 +173,7 @@ function add(parent, tag, text, type = "") {
 function describe(i) {
   if (!i) return "Launch";
   const [op, target, value] = current.steps[i - 1];
+  if (op === "maestro") return `${value} (${target})`;
   let label = `${verbs[op]} ${target}`;
   if (op === "eventually") label += ` within ${value} ms`;
   else if (value !== undefined) label += ` = ${JSON.stringify(value)}`;
