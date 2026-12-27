@@ -139,6 +139,8 @@ _vphoneReport("Call", "note")
 let b = 2
 '''
         self.assertEqual(source.transform(text), "let a = 1\n\n\n\n\nlet b = 2\n")
+        self.assertEqual(source.transform("pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE)\n"),
+                         "pthread_mutexattr_settype(&a, Int32(PTHREAD_MUTEX_RECURSIVE))\n")
         self.assertEqual(source.transform("func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n"),
                          "@_disfavoredOverload func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n")
         self.assertEqual(source.transform("extension CGFloat { var size: CGFloat { abs(self) + x.abs(1) } }\n"),
@@ -158,6 +160,104 @@ let b = 2
                 self.assertEqual(packages, {})
                 self.assertIn("binary", problems["firebase-ios-sdk"])
                 self.assertIn(reason, problems["odd"])
+
+    def test_reads_podfiles_and_cartfiles(self):
+        (self.work / "Podfile").write_text("""target 'App' do
+  pod 'Lottie', '~> 3.1'
+  pod "Exact/Core", '1.2.3'
+  # pod 'Off', '1.0'
+  pod 'Loose'
+end
+""")
+        self.assertEqual(project.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
+                                                   {"Loose": "has no version in the Podfile, and there is no Podfile.lock"}))
+        (self.work / "Podfile.lock").write_text("""PODS:
+  - Lottie (3.4.0)
+  - Own (1.0)
+  - "Plus+One/Core (2.0)":
+    - Under (0.1)
+  - Under (0.1)
+
+DEPENDENCIES:
+  - Lottie (~> 3.1)
+  - Own (from `../Own`)
+  - "Plus+One/Core"
+
+COCOAPODS: 1.16.2
+""")
+        self.assertEqual(project.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
+                                                   {"Own": "comes from outside the CocoaPods list"}))
+        (self.work / "Cartfile").write_text("""github "One/Two" ~> 1.2 # why
+github "One/Three" "main"
+git "https://example.com/Four.git" == 4.0
+binary "https://example.com/Five.json" ~> 5.0
+github "One/Six"
+""")
+        found, problems = project.carthage(self.work)
+        self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": {"version": "1.2"}},
+                                 {"url": "https://github.com/One/Three", "requirement": {"branch": "main"}},
+                                 {"url": "https://example.com/Four", "requirement": {"version": "4.0"}}])
+        self.assertEqual(sorted(problems), ["five", "six"])
+
+    def test_pods_come_from_their_repositories(self):
+        cache, folder = self.work / "cache", self.work / "small"
+        (folder / "Sources/Deep").mkdir(parents=True)
+        (folder / "LICENSE").write_text("Permission is hereby granted, free of charge")
+        for name in ("One.swift", "Deep/Two.swift", "Notes.txt"):
+            (folder / "Sources" / name).write_text("")
+        spec = {"name": "Small-Kit", "version": "1.4.0", "source": {"git": "https://example.com/Small.git", "tag": "1.4.0"},
+                "source_files": "Sources/**/*.{swift,h}"}
+        pages = {"all_pods_versions": "Small-Kit/1.2.0/1.4.0/1.10.0/2.0.0-beta\n", "Small-Kit/1.4.0/Small-Kit.podspec.json": json.dumps(spec)}
+        wanted = {"remote": [], "local": [], "pins": {}, "problems": {}, "pods": [("Small-Kit", "1.3", False), ("FirebaseAuth", "1.0", True)]}
+
+        def read(url):
+            return next(text for part, text in pages.items() if part in url)
+
+        def resolve(**changes):
+            for item in cache.glob("pod-*"):
+                item.unlink()
+            pages["Small-Kit/1.4.0/Small-Kit.podspec.json"] = json.dumps(spec | changes)
+            return fetch.resolve(wanted, cache, lambda path: self.fail("no manifest to run"))
+
+        with mock.patch.object(fetch, "read", read), mock.patch.object(fetch, "checkout", return_value=folder), \
+                mock.patch.object(fetch, "revision", return_value="1" * 40) as revision:
+            packages, problems = resolve()
+            self.assertEqual(revision.call_args.args[1], {"version": "1.4.0"})
+            target = packages["small"][1]["targets"][0]
+            self.assertEqual((target["name"], target["sources"]), ("Small_Kit", ["Sources/Deep/Two.swift", "Sources/One.swift"]))
+            self.assertIn("binary", problems["FirebaseAuth"])
+            for change, name, reason in ((({"vendored_frameworks": "A.xcframework"}), "small", "is a binary"),
+                                         ({"dependencies": {"Other": []}}, "small", "needs other pods: Other"),
+                                         ({"source": {"http": "https://example.com/a.zip"}}, "Small-Kit", "no source repository")):
+                packages, problems = resolve(**change)
+                self.assertEqual(packages, {})
+                self.assertIn(reason, problems[name])
+
+    def test_only_https_repositories_and_full_commits_are_fetched(self):
+        repository, marker = self.work / "Local", self.work / "ran"
+        subprocess.run(["git", "init", "-q", repository], check=True)
+        commit, good = "1" * 40, "https://example.com/Kit"
+        bad = [f"ext::sh -c touch% {marker}", f"file://{repository}", str(repository), "../Local", f"--upload-pack=touch {marker}",
+               "https://-oProxyCommand=x/y", "ssh://example.com/Kit", "git://example.com/Kit", "https://example.com/Kit --upload-pack=x"]
+        with mock.patch.object(fetch, "git", side_effect=AssertionError("git ran")):
+            for url in bad:
+                for action in (lambda: fetch.revision(url, {"version": "1.0"}), lambda: fetch.checkout(self.work, url, commit)):
+                    with self.subTest(url), self.assertRaisesRegex(fetch.Unusable, "isn't https"):
+                        action()
+            for wrong in ("--upload-pack=x", "../../Local", "main", commit + "\n", "1" * 12):
+                with self.subTest(wrong), self.assertRaisesRegex(fetch.Unusable, "full commit"):
+                    fetch.checkout(self.work, good, wrong)
+            for name, version in (("Kit", "../../1"), ("-Kit", "1.0"), ("../Kit", "1.0")):
+                with self.subTest(name), self.assertRaisesRegex(fetch.Unusable, "name or version"):
+                    fetch.pod(name, version, True, self.work)
+        for url in bad[:3]:  # Git itself refuses too, as it must after a redirect.
+            self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
+        self.assertFalse(marker.exists())
+        (self.work / "Cartfile").write_text(f'git "file://{repository}" "main"\ngit "{repository}" "main"\ngit "http://example.com/Old" == 1.0\n')
+        found, _ = project.carthage(self.work)
+        self.assertEqual(found[-1]["url"], "https://example.com/Old")
+        packages, problems = fetch.resolve({"remote": found[:2], "local": [], "pins": {}, "problems": {}}, self.work / "cache", None)
+        self.assertEqual((packages, set(problems.values())), ({}, {"has an address that isn't https"}))
 
     def test_reports_drawn_frames_and_lenient_steps(self):
         app, checks = self.work / "app", self.work / "checks.json"
