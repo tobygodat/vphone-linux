@@ -15,11 +15,12 @@ def main():
     parser.add_argument("sources", type=Path, nargs="+", help="Trusted .swift files")
     parser.add_argument("--checks", required=True, type=Path, help="Named JSON scenarios from swift-host")
     parser.add_argument("--view", help="Root View type if the sources have no @main")
-    parser.add_argument("--parallel", type=int, default=1, help="Independent copies per scenario (1–16)")
+    parser.add_argument(
+        "--parallel", type=int, default=1, help=f"Independent copies per scenario (1–{swift_lab.MAX_PARALLEL})"
+    )
     parser.add_argument("--output", type=Path, help="Also write the full report to a new JSON file")
     args = parser.parse_args()
-    if not 1 <= args.parallel <= 16:
-        raise ValueError("Use 1–16 parallel workers")
+    swift_lab.check_parallel(args.parallel)
     if args.output and args.output.exists():
         raise ValueError(f"Choose a new output file: {args.output} already exists")
     checks = args.checks.read_text()
