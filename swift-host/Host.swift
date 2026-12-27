@@ -195,8 +195,10 @@ extension Node {
     private static func settled(_ root: ViewTree) -> [Node] {
         var tree = root.nodes
         for _ in 0..<1000 {
-            if settleResponses(0) == 0 { return tree }
+            let state = settleResponses(0)
+            if state == 0 { return tree }
             tree = root.nodes
+            if state == 1 { return tree }
         }
         unsupported = "The app keeps loading or changing by itself, so its screen never settles."
         return tree
@@ -220,12 +222,12 @@ extension Node {
         defer { CombineClock.shared.stop(at: last) }
         #endif
         var now = 0.0
-        var answered = settleResponses(0) == 2
+        var answered = settleResponses(0) == 3
         while !visible.contains(target) {
             func turn(_ seconds: Double, until limit: Double) {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
                 now = min(limit, (clock.systemUptime - start) * 1000)
-                answered = settleResponses(Int32(now)) == 2
+                answered = settleResponses(Int32(now)) == 3
                 tree = root.nodes
             }
             #if VPHONE_COMBINE
@@ -234,7 +236,7 @@ extension Node {
             last = nil
             if due == 0, let next {
                 // An answer that is due before Combine's next work arrives before it.
-                answered = settleResponses(Int32(next)) == 2
+                answered = settleResponses(Int32(next)) == 3
                 if answered { tree = root.nodes } else { last = CombineClock.shared.fire { turn(0, until: next) } }
             } else {
                 turn(min(remaining, due ?? 0.05, 0.05), until: next ?? Double(milliseconds))

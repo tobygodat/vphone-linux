@@ -1,5 +1,6 @@
 """Answer an unedited app's URLSession requests from a file, offline."""
 
+import http.client
 import http.server
 import json
 import os
@@ -83,6 +84,8 @@ import SwiftUI
         }
         Task { task.cancel() }
     }
+    func later() { DispatchQueue.main.async { self.say("queued") } }
+    func timer() { Timer.scheduledTimer(withTimeInterval: 0, repeats: false) { _ in MainActor.assumeIsolated { self.say("timer") } } }
     func block() { say((try? String(decoding: Data(contentsOf: URL(string: "https://one.example/a")!), as: UTF8.self)) ?? "none") }
     func download() {
         URLSession.shared.downloadTask(with: URL(string: "https://one.example/a")!) { _, _, error in
@@ -117,6 +120,8 @@ struct Root: View {
             Button("Chain") { probe.chain() }
             Button("Forever") { probe.forever() }
             Button("Cancel") { probe.cancel() }
+            Button("Later") { probe.later() }
+            Button("Timer") { probe.timer() }
             Button("Block") { probe.block() }
             Button("Download") { probe.download() }
         }
@@ -298,6 +303,36 @@ class SwiftResponses(Case):
             app.stdin.close()
             self.assertIn("Stale input", json.loads(app.stdout.readline())["error"])
 
+    def test_xcode_project_with_resources(self):
+        project = shutil.copytree(ROOT / "tests/fixtures/ResourceApp", self.work / "birds")
+        (self.work / "answers.json").write_text('{"GET https://weather.invalid/marsh": {"text": "Fog"}}')
+        (self.work / "steps.json").write_text('{"fog": [["tap", "Check weather"], ["expect", "Fog"], ["expect", "Bird log"]]}')
+        summary = self.swift(project / "Bird Log.xcodeproj", "--responses", "answers.json", "--checks", "steps.json")
+        self.assertEqual((summary["resources"]["images"], summary["resources"]["responses"]), (3, 1))
+
+    def test_preview_rebuilds_when_a_body_changes(self):
+        app = shutil.copytree(EXAMPLE, self.work / "app")
+        with subprocess.Popen([ROOT / "swift-host/preview", app / "Ferries.swift", "--responses", app / "responses.json",
+                               "--watch"], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as server:
+            try:
+                origin = server.stdout.readline().strip().rstrip("/")
+
+                def tap():
+                    client = http.client.HTTPConnection(origin.removeprefix("http://"), timeout=90)
+                    client.request("GET", "/initial")
+                    revision = json.loads(client.getresponse().read())["revision"]
+                    client.request("POST", "/frame", '[["tap", "North"]]', {
+                        "Origin": origin, "Content-Type": "application/json", "X-Revision": revision})
+                    reply = json.loads(client.getresponse().read())
+                    client.close()
+                    return [item["title"] for item in reply["items"]]
+
+                self.assertIn("2 sailings", tap())
+                (app / "north.json").write_text("[]")
+                self.assertIn("No sailings today", tap())
+            finally:
+                server.terminate()
+
     def test_ways_to_load(self):
         summary = self.probe({
             "shared": [["enter", "URL", "https://one.example/a"], ["tap", "Get"], ["expect", "200 first A"]],
@@ -305,6 +340,7 @@ class SwiftResponses(Case):
             "status": [["enter", "URL", "https://one.example/missing"], ["tap", "Get"], ["expect", "404 - "]],
             "queues": [["tap", "Background"], ["expect", "hopped A"]],
             "delegate": [["tap", "Collect"], ["expect", "collected A"]],
+            "no request": [["tap", "Later"], ["expect", "queued"], ["tap", "Timer"], ["expect", "timer"]],
             "blocked main thread": [["tap", "Block"], ["expect", "A"]],
             "cancelled": [["tap", "Cancel"], ["expect", "error -999"]],
             "delays add up": [["tap", "Chain"], ["eventually", "three slow answers", "900"]],

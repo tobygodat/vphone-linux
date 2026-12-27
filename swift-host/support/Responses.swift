@@ -131,7 +131,7 @@ private final class Responses: @unchecked Sendable {
 
     /// Lets the app finish all it can do, delivers at most one answer and lets the app finish again. The clock for
     /// delayed answers moves only while the host waits in eventually, which passes the milliseconds since it began.
-    /// Returns 2 after an answer, 1 when the app did something else and 0 when it was idle.
+    /// Returns 3 after an answer, 2 when the app did something else and 1 when it was idle.
     func settle(_ elapsed: Int) -> Int32 {
         lock.withLock {
             if elapsed == 0 { origin = clock }
@@ -140,10 +140,10 @@ private final class Responses: @unchecked Sendable {
         let changed = rest()
         if deliver() {
             _ = rest()
-            return 2
+            return 3
         }
         lock.withLock { clock = horizon }
-        return changed ? 1 : 0
+        return changed ? 2 : 1
     }
 
     /// Runs the main queue until it is empty and every other thread sleeps.
@@ -151,9 +151,10 @@ private final class Responses: @unchecked Sendable {
         var changed = false
         while true {
             let first = threads(except: [String(getpid())])
-            _ = RunLoop.main.run(mode: .default, before: .distantPast)
             var main = pollfd(fd: mainQueue(), events: Int16(POLLIN), revents: 0)
-            if poll(&main, 1, 0) > 0 {
+            let queued = poll(&main, 1, 0) > 0
+            _ = RunLoop.main.run(mode: .default, before: .distantPast)
+            if queued || poll(&main, 1, 0) > 0 {
                 changed = true
                 continue
             }
