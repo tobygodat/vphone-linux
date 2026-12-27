@@ -36,8 +36,16 @@ public struct WindowGroup: Scene {
 
 private struct Frame {
     let step: Int
-    let tree: [Node]
-    var waitedMS: Int?
+    let treeJSON: String
+    let waitedMS: Int?
+
+    init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
+        var json = ""
+        try json.appendNodes(tree)
+        self.step = step
+        self.treeJSON = json
+        self.waitedMS = waitedMS
+    }
 }
 
 private struct Trace {
@@ -50,7 +58,7 @@ private struct Trace {
         for (index, frame) in frames.enumerated() {
             if index != 0 { json += "," }
             json += "{\"step\":\(frame.step),\"tree\":"
-            try json.appendNodes(frame.tree)
+            json += frame.treeJSON
             if let elapsed = frame.waitedMS { json += ",\"waited_ms\":\(elapsed)" }
             json += "}"
         }
@@ -144,7 +152,7 @@ extension Node {
     static var unsupported: String?
 
     #if VPHONE_EVENTUALLY
-    private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) {
+    private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
         guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
             trace.failure = "Invalid eventually timeout"
             return
@@ -167,18 +175,18 @@ extension Node {
             }
         }
         let elapsed = Int((clock.systemUptime - start) * 1000)
-        trace.frames.append(Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
+        trace.frames.append(try Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
     }
     #endif
 
-    private static func apply(_ steps: [[String]], on root: ViewTree, tree: inout [Node], trace: inout Trace) {
+    private static func apply(_ steps: [[String]], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
         for step in steps {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
             #if VPHONE_EVENTUALLY
             if op == "eventually" {
-                waitForText(step, on: root, tree: &tree, trace: &trace)
+                try waitForText(step, on: root, tree: &tree, trace: &trace)
                 if trace.failure != nil || unsupported != nil { break }
                 trace.completed += 1
                 continue
@@ -221,7 +229,7 @@ extension Node {
                         break
                     }
                     tree = root.nodes
-                    trace.frames.append(Frame(step: trace.completed + 1, tree: tree))
+                    trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
                 }
             }
@@ -245,7 +253,7 @@ extension Node {
         defer { free(line); fclose(input) }
         let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
         var tree = root.nodes
-        var trace = Trace(frames: [Frame(step: 0, tree: tree)], failure: unsupported)
+        var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
         while true {
             try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
             let size = getline(&line, &capacity, input)
@@ -263,10 +271,10 @@ extension Node {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
-                apply([step], on: root, tree: &tree, trace: &trace)
+                try apply([step], on: root, tree: &tree, trace: &trace)
             }
             if trace.frames.isEmpty {
-                trace.frames.append(Frame(step: trace.completed, tree: current))
+                trace.frames.append(try Frame(step: trace.completed, tree: current))
             }
         }
     }
@@ -285,8 +293,8 @@ extension Node {
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
         var tree = root.nodes
-        var trace = Trace(frames: [Frame(step: 0, tree: tree)])
-        apply(steps, on: root, tree: &tree, trace: &trace)
+        var trace = Trace(frames: [try Frame(step: 0, tree: tree)])
+        try apply(steps, on: root, tree: &tree, trace: &trace)
         let json = try trace.encoded()
         guard let file = fopen("trace.json", "w") else { throw POSIXError(.EIO) }
         let written = fputs(json, file)
