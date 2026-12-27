@@ -95,25 +95,17 @@ extension View {
     public func overlayPreferenceValue<Key: PreferenceKey>(
         _ key: Key.Type = Key.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (Key.Value) -> Group
     ) -> some View {
-        layered(key, alignment, content) { back, front in
-            [Node(kind: "layers", children: back + front, layerAlignment: alignment)]
-        }
+        layered(key, content) { .front($0, alignment) }
     }
 
     public func backgroundPreferenceValue<Key: PreferenceKey>(
         _ key: Key.Type = Key.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (Key.Value) -> Group
     ) -> some View {
-        layered(key, alignment, content) { nodes, back in
-            nodes.map { node in
-                var node = node
-                node.order(.behind(back, alignment))
-                return node
-            }
-        }
+        layered(key, content) { .behind($0, alignment) }
     }
 
     private func layered<Key: PreferenceKey>(
-        _ key: Key.Type, _ alignment: Alignment, _ content: @escaping (Key.Value) -> Group, _ join: @escaping ([Node], [Node]) -> [Node]
+        _ key: Key.Type, _ content: @escaping (Key.Value) -> Group, _ step: @escaping ([Node]) -> LayoutStep
     ) -> Group {
         let group = group
         return Group { tree in
@@ -122,7 +114,12 @@ extension View {
                 value = $0
                 return $0
             }
-            return join(nodes, tree.render(beside: PreferenceReader(value: value ?? key.defaultValue, content: content).group))
+            let layer = tree.render(beside: PreferenceReader(value: value ?? key.defaultValue, content: content).group)
+            return nodes.map { node in
+                var node = node
+                node.order(step(layer))
+                return node
+            }
         }
     }
 }

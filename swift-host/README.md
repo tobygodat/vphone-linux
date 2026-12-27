@@ -303,7 +303,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
 | [`ScrollView`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader`, lazy loading or `task`. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, rounded rectangle, circle, capsule and ellipse. No `Path`, `overlay`, `clipShape` or safe-area insets. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule and ellipse. No `Path`, own shapes or safe-area insets. |
+| [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `blur`, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
@@ -324,9 +325,9 @@ Unsupported APIs normally fail at compile time. No UIKit, animation, other lifec
 
 Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then **Moss +1**. The score goes from 0 : 0 to 0 : 1 to 1 : 1. The court and the serving team's button turn blue, then green.
 
-`ZStack` accepts a `Color` or `LinearGradient` followed by one foreground view, such as a `VStack`. The host centers the foreground over the background. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Partial edge sets fail the scenario.
+`ZStack` accepts a `Color` or `LinearGradient` followed by one foreground view, such as a `VStack`. The host centers the foreground over the background. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Other edges make the screen an ordered one.
 
-For a gradient, use `LinearGradient(gradient: Gradient(colors: [.indigo, .black]), startPoint: .top, endPoint: .bottom)`. Choose two distinct named points at the corners, edge midpoints or center. The host distributes 2–16 colors evenly. It does not support custom stops.
+For a gradient, use `LinearGradient(gradient: Gradient(colors: [.indigo, .black]), startPoint: .top, endPoint: .bottom)`. With two distinct named points at the corners, edge midpoints or center, the host distributes 2–16 colors evenly. A gradient with custom stops, other points or one color makes the screen an [ordered one](#layers-frames-and-shapes), which mixes the colors as Apple does. This simpler drawing mixes them in RGB.
 
 `trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG accepts `.background(color, in: RoundedRectangle(cornerRadius: 14))` and `.border(color, width: 1)`. It approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
 
@@ -358,6 +359,33 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 Other screens keep the simpler drawing described in the rest of this file.
 
 A background's controls and texts come before those of the view in front of it, in `trace.json` and in checks. A check can tap a control that another view covers. Materials are flat translucent colors without blur. `firstTextBaseline` aligns bottoms.
+
+### Effects and styles
+
+```swift
+Circle().trim(from: 0, to: 0.7)
+    .stroke(LinearGradient(colors: [.pink, .indigo], startPoint: .top, endPoint: .bottom),
+            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+    .rotationEffect(.degrees(-90))
+    .overlay(alignment: .bottomTrailing) { Text("70%").foregroundStyle(.secondary) }
+    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+```
+
+A screen with one of these is an [ordered screen](#layers-frames-and-shapes):
+
+- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
+- **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
+
+The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
+
+- `opacity` and `shadow` on a stack apply to each view in it. Where two views overlap, the lower one shows through, and each casts its own shadow on the one below. A clipped view counts as one.
+- Gradients mix colors by how they look, not by their RGB values.
+- `.foregroundStyle(.secondary)` in a red stack is a faint red. `Color.secondary` is always gray.
+- An effect never changes layout. An `offset` view leaves its old place empty.
+- Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
+
+An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple.
 
 ### Scrolling and appearing
 
@@ -552,7 +580,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
 
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
 

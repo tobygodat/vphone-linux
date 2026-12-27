@@ -1,73 +1,192 @@
 import FoundationEssentials
 
-/// The outline of a fill node. Its color, gradient or line width are on the node.
-struct Outline: Hashable {
-    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse }
-    var kind: Kind
-    var radius: Double = 0
-    var line: Double?
-    var isInset = false
-}
-
 protocol Outlined { var outline: Outline { get } }
 
 /// The host draws its own shapes. It has no Path, so apps cannot define new ones.
 public protocol Shape: View, Sendable {}
 
-extension Shape {
-    public var body: Group { drawn { _ in } }
+public protocol InsettableShape: Shape {}
 
-    fileprivate func drawn(_ change: (inout Node) -> Void) -> Group {
-        guard let outline = (self as? any Outlined)?.outline else {
+public struct StrokeStyle: Sendable {
+    public enum LineCap: String, Sendable { case butt, round, square }
+    public enum LineJoin: String, Sendable { case miter, round, bevel }
+    public var lineWidth: Double
+    public var lineCap: LineCap
+    public var lineJoin: LineJoin
+    public var miterLimit: Double
+    public var dash: [Double]
+    public var dashPhase: Double
+
+    public init(
+        lineWidth: Double = 1, lineCap: LineCap = .butt, lineJoin: LineJoin = .miter, miterLimit: Double = 10,
+        dash: [Double] = [], dashPhase: Double = 0
+    ) {
+        self.lineWidth = lineWidth
+        self.lineCap = lineCap
+        self.lineJoin = lineJoin
+        self.miterLimit = miterLimit
+        self.dash = dash
+        self.dashPhase = dashPhase
+    }
+
+    fileprivate var detail: String {
+        guard lineCap != .butt || lineJoin != .miter || miterLimit != 10 || !dash.isEmpty else { return "" }
+        return ",\"stroke\":[\"\(lineCap.rawValue)\",\"\(lineJoin.rawValue)\",\(miterLimit),\(dash),\(dashPhase)]"
+    }
+}
+
+extension Shape {
+    public var body: Group { drawn(nil) }
+
+    var outline: Outline {
+        guard let shape = self as? any Outlined else {
             Host.unsupported = "Custom shapes are not supported."
-            return Group([])
+            return Outline(kind: .rectangle)
         }
+        return shape.outline
+    }
+
+    /// The shape in this style. Without one it takes the style around it.
+    private func drawn(_ paint: _Paint?, _ change: (inout Outline) -> Void = { _ in }) -> Group {
         var node = Node(kind: "fill", shape: outline, ordered: true)
-        change(&node)
+        if let paint { node.style(paint) }
+        change(&node.shape!)
         return Group([node])
     }
 
-    private func line(_ color: Color, _ width: Double, inset: Bool) -> Group {
-        drawn {
-            $0.foreground = color
-            $0.shape?.line = width
-            $0.shape?.isInset = inset
+    fileprivate func lined(_ paint: _Paint?, _ style: StrokeStyle, inset: Bool = false) -> Group {
+        drawn(paint) {
+            $0.line = max(0, style.lineWidth)
+            $0.isInset = inset
+            $0.detail += style.detail
         }
     }
 
-    public func fill(_ color: Color) -> some View { drawn { $0.foreground = color } }
-    public func fill(_ material: Material) -> some View { drawn { $0.foreground = material.color } }
-    public func fill(_ gradient: LinearGradient) -> some View { drawn { $0.gradient = gradient } }
-    public func stroke(_ color: Color, lineWidth: Double = 1) -> some View { line(color, lineWidth, inset: false) }
-    public func strokeBorder(_ color: Color, lineWidth: Double = 1) -> some View { line(color, lineWidth, inset: true) }
+    public func fill(_ content: some ShapeStyle, style: FillStyle = FillStyle()) -> FilledShape<Self> {
+        FilledShape(shape: self, body: drawn(content._paint))
+    }
+    public func fill(style: FillStyle = FillStyle()) -> some View { drawn(nil) }
+
+    public func stroke(_ content: some ShapeStyle, lineWidth: Double = 1) -> some View {
+        lined(content._paint, StrokeStyle(lineWidth: lineWidth))
+    }
+    public func stroke(_ content: some ShapeStyle, style: StrokeStyle) -> some View { lined(content._paint, style) }
+    public func stroke(lineWidth: Double = 1) -> some View { lined(nil, StrokeStyle(lineWidth: lineWidth)) }
+    public func stroke(style: StrokeStyle) -> some View { lined(nil, style) }
+
+    public func trim(from start: Double = 0, to end: Double = 1) -> some Shape {
+        var outline = outline
+        outline.detail += ",\"trim\":[\(min(max(start, 0), 1)),\(min(max(end, 0), 1))]"
+        return EditedShape(outline: outline)
+    }
+}
+
+extension InsettableShape {
+    public func strokeBorder(_ content: some ShapeStyle, lineWidth: Double = 1) -> some View {
+        lined(content._paint, StrokeStyle(lineWidth: lineWidth), inset: true)
+    }
+    public func strokeBorder(_ content: some ShapeStyle, style: StrokeStyle) -> some View { lined(content._paint, style, inset: true) }
+    public func strokeBorder(lineWidth: Double = 1) -> some View { lined(nil, StrokeStyle(lineWidth: lineWidth), inset: true) }
+    public func strokeBorder(style: StrokeStyle) -> some View { lined(nil, style, inset: true) }
+
+    public func inset(by amount: Double) -> some InsettableShape {
+        var outline = outline
+        outline.detail += ",\"inset\":\(amount)"
+        return EditedShape(outline: outline)
+    }
+}
+
+public struct FillStyle: Sendable {
+    public init(eoFill: Bool = false, antialiased: Bool = true) {}
+}
+
+struct EditedShape: InsettableShape, Primitive, Outlined { let outline: Outline }
+
+/// A filled shape that can get more fills and strokes on top.
+public struct FilledShape<Content: Shape>: View, Primitive {
+    let shape: Content
+    public let body: Group
+
+    private func adding(_ top: some View) -> Self {
+        let top = top.group
+        return Self(shape: shape, body: ViewBuilder.pair(body, top) { nodes, top in
+            nodes.map { node in
+                var node = node
+                node.order(.front(top, .center))
+                return node
+            }
+        })
+    }
+    public func fill(_ content: some ShapeStyle) -> Self { adding(shape.fill(content)) }
+    public func stroke(_ content: some ShapeStyle, lineWidth: Double = 1) -> Self { adding(shape.stroke(content, lineWidth: lineWidth)) }
+    public func stroke(_ content: some ShapeStyle, style: StrokeStyle) -> Self { adding(shape.stroke(content, style: style)) }
+}
+
+extension FilledShape where Content: InsettableShape {
+    public func strokeBorder(_ content: some ShapeStyle, lineWidth: Double = 1) -> Self {
+        adding(shape.strokeBorder(content, lineWidth: lineWidth))
+    }
+    public func strokeBorder(_ content: some ShapeStyle, style: StrokeStyle) -> Self {
+        adding(shape.strokeBorder(content, style: style))
+    }
 }
 
 public enum RoundedCornerStyle: Sendable { case circular, continuous }
 
-public struct Rectangle: Shape, Primitive, Outlined {
+public struct Rectangle: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .rectangle) }
 }
 
-public struct RoundedRectangle: Shape, Primitive, Outlined {
+public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
     let radius: Double
+    private var detail = ""
     nonisolated public init(cornerRadius: Double, style: RoundedCornerStyle = .continuous) { radius = cornerRadius }
-    nonisolated var outline: Outline { Outline(kind: .rounded, radius: radius) }
+    nonisolated var outline: Outline { Outline(kind: .rounded, radius: radius, detail: detail) }
+
+    fileprivate nonisolated init(corners width: Double, _ height: Double) {
+        radius = width
+        if width != height { detail = ",\"cornerSize\":[\(width),\(height)]" }
+    }
+    @_alwaysEmitIntoClient public init(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) {
+        self.init(_width: Double(cornerSize.width), height: Double(cornerSize.height))
+    }
+    nonisolated public init(_width: Double, height: Double) { self.init(corners: _width, height) }
 }
 
-public struct Circle: Shape, Primitive, Outlined {
+extension View {
+    public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
+        background(color.cornerRadius(shape.radius))
+    }
+}
+
+public struct UnevenRoundedRectangle: InsettableShape, Primitive, Outlined {
+    let corners: [Double]
+    nonisolated public init(
+        topLeadingRadius: Double = 0, bottomLeadingRadius: Double = 0, bottomTrailingRadius: Double = 0,
+        topTrailingRadius: Double = 0, style: RoundedCornerStyle = .continuous
+    ) { corners = [topLeadingRadius, topTrailingRadius, bottomTrailingRadius, bottomLeadingRadius] }
+    nonisolated var outline: Outline { Outline(kind: .uneven, detail: ",\"corners\":\(corners)") }
+}
+
+public struct Circle: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .circle) }
 }
 
-public struct Capsule: Shape, Primitive, Outlined {
+public struct Capsule: InsettableShape, Primitive, Outlined {
     nonisolated public init(style: RoundedCornerStyle = .continuous) {}
     nonisolated var outline: Outline { Outline(kind: .capsule) }
 }
 
-public struct Ellipse: Shape, Primitive, Outlined {
+public struct Ellipse: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .ellipse) }
+}
+
+public struct AnyShape: Shape, Primitive, Outlined {
+    let outline: Outline
+    public init(_ shape: some Shape) { outline = shape.outline }
 }
 
 extension Shape where Self == Rectangle { public static var rect: Rectangle { Rectangle() } }
@@ -76,35 +195,25 @@ extension Shape where Self == RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: style)
     }
 }
+extension Shape where Self == UnevenRoundedRectangle {
+    public static func rect(
+        topLeadingRadius: Double = 0, bottomLeadingRadius: Double = 0, bottomTrailingRadius: Double = 0,
+        topTrailingRadius: Double = 0, style: RoundedCornerStyle = .continuous
+    ) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: topLeadingRadius, bottomLeadingRadius: bottomLeadingRadius,
+                               bottomTrailingRadius: bottomTrailingRadius, topTrailingRadius: topTrailingRadius)
+    }
+}
 extension Shape where Self == Circle { public static var circle: Circle { Circle() } }
 extension Shape where Self == Capsule { public static var capsule: Capsule { Capsule() } }
+extension Shape where Self == Ellipse { public static var ellipse: Ellipse { Ellipse() } }
 
 extension Color: View, Primitive {
     public var body: Group { Group([Node(kind: "fill", foreground: self, ordered: true)]) }
-
-    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View {
-        if edges != .all { Host.unsupported = "Color supports only edgesIgnoringSafeArea(.all)." }
-        return body.ignoresSafeArea()
-    }
 }
 
 extension RoundedColor: View, Primitive {
     public var body: Group {
         Group([Node(kind: "fill", foreground: color, shape: Outline(kind: .rounded, radius: radius), ordered: true)])
-    }
-}
-
-extension LinearGradient: View, Primitive {
-    public var body: Group {
-        guard (2...16).contains(colors.count), startPoint != endPoint else {
-            Host.unsupported = "Use 2 to 16 colors and distinct endpoints for a linear gradient."
-            return Group([])
-        }
-        return Group([Node(kind: "fill", gradient: self, ordered: true)])
-    }
-
-    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View {
-        if edges != .all { Host.unsupported = "LinearGradient supports only edgesIgnoringSafeArea(.all)." }
-        return body.ignoresSafeArea()
     }
 }

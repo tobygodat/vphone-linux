@@ -266,6 +266,22 @@ class Writer:
         # String(describing:) of a nested literal would need escapes, so values go through a helper.
         return "Text(show(" + ", ".join(part[2:-1] for part in parts) + "))"
 
+    def drawing(self, names, inside):
+        """A drawing modifier whose arguments come from what this body knows."""
+        rng = self.rng
+        flag, number = self.value(names, "Bool"), f"small({self.value(names, 'Int')})"
+        color = f"color({flag})"
+        gradient = f"LinearGradient(colors: [{color}, .green], startPoint: .top, endPoint: .bottom)"
+        return "." + rng.choice([
+            f"opacity({flag} ? 1 : 0.5)", f"opacity({number} / 8)", f"offset(x: {number}, y: 2)", f"position(x: {number}, y: 9)",
+            f"scaleEffect({number} / 4)", f"rotationEffect(.degrees({number}))", f"blur(radius: {number})", f"zIndex({number})",
+            f"shadow(color: {color}, radius: {number})", f"foregroundStyle({gradient})", f"clipShape(.rect(cornerRadius: {number}))",
+            f"clipShape(Circle().inset(by: {number}))", f"mask {{ Rectangle().opacity({number} / 8) }}",
+            f"background({gradient}, in: Capsule())", f"overlay({color}.opacity(0.2))", f"overlay {{ {inside()} }}",
+            f"background {{ {inside()} }}", f"overlay {{ Circle().trim(from: 0, to: {number} / 8).stroke({gradient}, lineWidth: {number}) }}",
+            f"overlay {{ RoundedRectangle(cornerRadius: {number}).strokeBorder({color}, style: StrokeStyle(lineWidth: 2, dash: [{number} + 1])) }}",
+        ])
+
     def content(self, names, below, depth, links=False):
         rng, n = self.rng, self.label()
         tag = f'tag + ".{n}"'
@@ -273,7 +289,7 @@ class Writer:
                                                               "write", "write", "change", "task"]
         if depth < 3:
             kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier"]
-            kinds += ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"]
+            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"]
         if links:
             kinds += ["link"] * 4
         kind = rng.choice(kinds)
@@ -345,6 +361,8 @@ class Writer:
         if kind == "stack":
             stack = rng.choice(["VStack", "HStack", "Group"])
             return f"{stack} {{ {inside()}\n{inside()} }}" + rng.choice(["", ".padding(4)", ".bold()"])
+        if kind == "drawing":
+            return f"VStack {{ {inside()} }}{self.drawing(names, inside)}"
         if kind == "card":
             return f"Card(tag: {tag}, number: {self.value(names, 'Int')}) {{ {inside()} }}"
         if kind == "link":
@@ -378,7 +396,8 @@ def source(seed):
     rng = random.Random(seed)
     views = [View(rng, i) for i in range(rng.randint(4, 8))]
     writer = Writer(rng, views)
-    parts = [MODELS, "func show(_ values: Any...) -> String { values.map { \"\\($0)\" }.joined(separator: \" | \") }\n",
+    parts = [MODELS, "func small(_ number: Int) -> Double { Double(number % 9) }\nfunc color(_ flag: Bool) -> Color { flag ? .red : .blue }\n",
+             "func show(_ values: Any...) -> String { values.map { \"\\($0)\" }.joined(separator: \" | \") }\n",
              "struct Card<Content: View>: View {\n    let tag: String\n    let number: Int\n    @ViewBuilder let content: Content\n"
              "    @State private var taps = 0\n    var body: some View {\n        VStack { Text(\"card \\(number)\"); content; "
              "Button(tag + \".card \\(taps)\") { taps += 1 } }\n    }\n}\n"]
@@ -443,6 +462,11 @@ class Live:
 
 def controls(nodes, disabled=False):
     for node in nodes:
+        if node.get("hidden"):
+            continue
+        for step in node.get("steps", []):
+            if step[0] in ("behind", "front"):
+                yield from controls(step[2], disabled)
         off = disabled or node.get("disabled", False)
         if "children" in node:
             yield from controls(node["children"], off)
