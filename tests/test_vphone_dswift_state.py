@@ -60,6 +60,22 @@ class SwiftState(unittest.TestCase):
         """, [["tap", "Add"], ["expect", "App 1"], ["tap", "Open"], ["expect", "Badge 1 false"], ["tap", "Gift"],
               ["expect", "Badge 1 true"], ["value", "Gift", "on"]])
 
+    def test_optional_environment_values_keep_their_defaults(self):
+        self.exercise("""
+            struct Limit: EnvironmentKey { static let defaultValue: Int? = 3 }
+            extension EnvironmentValues { var limit: Int? { get { self[Limit.self] } set { self[Limit.self] = newValue } } }
+            struct Reading: View {
+                let name: String
+                @Environment(\\.horizontalSizeClass) private var width
+                @Environment(\\.verticalSizeClass) private var height
+                @Environment(\\.limit) private var limit
+                var body: some View { Text("\\(name) \\(width == .compact) \\(height == .regular) \\(limit ?? -1)") }
+            }
+            struct Root: View {
+                var body: some View { VStack { Reading(name: "unset"); Reading(name: "nil").environment(\\.limit, nil) } }
+            }
+        """, [["expect", "unset true true 3"], ["expect", "nil true true -1"]])
+
     def test_nearest_environment_value_wins(self):
         self.exercise(MODEL + """
             private struct Level: EnvironmentKey { static let defaultValue = 0 }
