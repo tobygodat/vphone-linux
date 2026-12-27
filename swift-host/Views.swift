@@ -167,6 +167,8 @@ struct Node {
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
+    /// A button only for checks: it looks like the views that the gesture is on.
+    var isGesture = false
     var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
