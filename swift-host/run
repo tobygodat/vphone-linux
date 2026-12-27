@@ -89,12 +89,39 @@ def scenarios(pairs, *, compact=False):
     return suite
 
 
-def compile_source(command):
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+def compile_source(command, *, cwd=None):
+    result = subprocess.run(
+        command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+    )
     if result.returncode:
         raise ValueError(f"{Path(command[0]).name} exited {result.returncode}\n{result.stdout}")
     if result.stdout:
         print(result.stdout, file=sys.stderr)
+    return result.stdout
+
+
+def compile_incrementally(command, tmp, previous, files):
+    work = tmp / "objects"
+    if (previous / "sources.json").is_file():
+        shutil.copytree(previous, work)
+        prior = json.loads((work / "sources.json").read_bytes())
+    else:
+        work.mkdir()
+        prior = {}
+    outputs = {"": {"swift-dependencies": "objects/app.swiftdeps"}}
+    for i, (source, digest) in enumerate(files):
+        obj = f"objects/{i}.o"
+        if prior.get(source) != digest:
+            (tmp / obj).unlink(missing_ok=True)
+        outputs[source] = {"object": obj, "swift-dependencies": f"objects/{i}.swiftdeps"}
+    (tmp / "outputs.json").write_text(json.dumps(outputs))
+    diagnostics = compile_source([*command, "app"], cwd=tmp)
+    (tmp / "outputs.json").unlink()
+    if diagnostics:
+        shutil.rmtree(work)
+        return None
+    (work / "sources.json").write_text(json.dumps(dict(files)))
+    return work
 
 
 def toolchain(compiler, clang):
@@ -138,6 +165,12 @@ def build(args, *, eventual=False, portable=False):
     object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     app_flags = ["-O", "-wmo", "-Xlinker", "--wrap=main"]
+    incremental = not portable and not args.view and len(sources) > 1 and os.path.isabs(compiler)
+    if incremental:
+        app_flags = [
+            "-O", "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
+            "-output-file-map", "outputs.json", "-Xlinker", "--wrap=main",
+        ]
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
@@ -145,18 +178,25 @@ def build(args, *, eventual=False, portable=False):
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    def key(paths, config, version):
-        files = [(str(p), hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths]
+    def fingerprints(paths):
+        return [(str(p), hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths]
+
+    def key(files, config, version):
         return hashlib.sha256(json.dumps([flags, version, config, files]).encode()).hexdigest()
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch, plugin], ["SwiftUI", host_flags, object_flags, host_objects], version)
-        return cache / host, cache / key(sources, [host, args.view, app_flags], version)
+        host_inputs = [*module, batch, plugin]
+        stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
+        config = ["SwiftUI", host_flags, object_flags, host_objects]
+        host = key(fingerprints(host_inputs), config, version)
+        files = fingerprints(sources)
+        return cache / host, cache / key(files, [host, args.view, app_flags], version), files, stamps
 
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        library, target = entries()
+        initial = entries()
+        library, target, files, _ = initial
         if (target / "app").is_file():
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
@@ -175,7 +215,7 @@ def build(args, *, eventual=False, portable=False):
                     compile_source(flags + host_flags + ["-wmo"] + emit)
                 if not interface.is_file():
                     raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
-                if (library, target) != entries():
+                if initial != entries():
                     raise ValueError("Host changed during compilation; rerun")
                 staging.rename(library)
             inputs = sources.copy()
@@ -187,9 +227,20 @@ def build(args, *, eventual=False, portable=False):
                 )
                 inputs.append(entry)
             objects = [library / name for name in [*host_objects, "Batch.o"]]
-            compile_source(flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o", tmp / "app"])
-            if (library, target) != entries():
+            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o"]
+            work = None
+            if incremental:
+                previous = cache / ("objects-" + key([name for name, _ in files], app_flags, library.name))
+                work = compile_incrementally(command, tmp, previous, files)
+            else:
+                compile_source([*command, tmp / "app"])
+            if initial != entries():
                 raise ValueError("Source changed during compilation; rerun")
+            if work is not None:
+                if previous.exists():
+                    previous.rename(tmp / "old")
+                    shutil.rmtree(tmp / "old")
+                work.rename(previous)
             tmp.rename(target)
         return target / "app", "built"
 
