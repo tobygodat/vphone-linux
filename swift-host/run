@@ -215,6 +215,9 @@ def build(args, *, eventual=False, portable=False):
     else:
         app_flags.append("-wmo")
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
+    hot = getattr(args, "hot_build", None)
+    if hot:
+        app_flags.extend(hot.flags)
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if len(combine) > 1:
@@ -303,6 +306,9 @@ def build(args, *, eventual=False, portable=False):
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
                 support.build(compile_source, flags, clang, library, cache / shared[0], tmp / "support")
                 objects.extend(support.link(cache / shared[0]))
+            if hot:
+                includes = [library / "include", *(cache / name for name in shared)]
+                objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
             command = flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))

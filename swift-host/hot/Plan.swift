@@ -1,0 +1,368 @@
+// Decides whether a saved Swift edit can be patched into a running app, using the compiler's own parser.
+// One JSON request per line on stdin, one JSON reply per line on stdout.
+import Foundation
+import SwiftParser
+import SwiftSyntax
+
+struct Request: Decodable {
+    var op: String
+    var files: [String: String]?
+    var generation: Int?
+}
+
+struct Reply: Encodable {
+    var sources: [String: String]?
+    var rebuild: String?
+}
+
+/// A function or computed property whose body can be replaced.
+struct Unit {
+    var type: String?
+    var clause = ""
+    var name: String
+    var target: String
+    var header: String
+    var body: String
+    var tokens: String
+    var problem: String?
+    var opaque = false
+    var returns = false
+    var getter = false
+    var launches: String
+    var launchNames: Set<String>
+    var names: Set<String>
+    var mayCallItself: Bool
+    /// The declaration around the body: text before the new name, text after it.
+    var before: String
+    var after: String
+}
+
+struct File {
+    var units: [Unit] = []
+    var skeleton = ""
+    var names: Set<String> = []
+    var imports: [String] = []
+    var annotated = ""
+    var launchTypes: Set<String> = []
+    var broken = false
+    var conditional = false
+    var readsLine = false
+}
+
+/// What the standard library and Foundation can call by themselves while the first state is built.
+let implicit: Set<String> = [
+    "hash", "description", "debugDescription", "encode", "next", "makeIterator", "errorDescription",
+    "startIndex", "endIndex", "index", "rawValue", "count",
+]
+
+func compact(_ node: some SyntaxProtocol, skipping cuts: [Range<AbsolutePosition>] = []) -> String {
+    var text = ""
+    var gap = false, line = false
+    for token in node.tokens(viewMode: .sourceAccurate) {
+        if cuts.contains(where: { $0.contains(token.positionAfterSkippingLeadingTrivia) }) { continue }
+        for piece in token.leadingTrivia.pieces { gap = true; if piece.isNewline { line = true } }
+        text += line ? "\n" : gap ? " " : ""
+        text += token.text
+        gap = !token.trailingTrivia.isEmpty
+        line = false
+    }
+    return text
+}
+
+/// Names a piece of code refers to, and what in it could make a patch wrong.
+final class Contents: SyntaxVisitor {
+    var names: Set<String> = []
+    var inherited: Set<SyntaxIdentifier> = []
+    var own: Set<String> = []
+    var launches: [String] = []
+    var launchNames: Set<String> = []
+    var problem: String?
+    var returns = false
+    var readsLine = false
+    private var depth = 0
+    private let cuts: [Range<AbsolutePosition>]
+
+    init(_ node: some SyntaxProtocol, skipping cuts: [Range<AbsolutePosition>] = []) {
+        self.cuts = cuts
+        super.init(viewMode: .sourceAccurate)
+        walk(node)
+    }
+
+    private func enter(_ block: some SyntaxProtocol) -> SyntaxVisitorContinueKind {
+        cuts.contains { $0.lowerBound == block.positionAfterSkippingLeadingTrivia } ? .skipChildren : .visitChildren
+    }
+    override func visit(_ node: CodeBlockSyntax) -> SyntaxVisitorContinueKind { enter(node) }
+    override func visit(_ node: AccessorBlockSyntax) -> SyntaxVisitorContinueKind { enter(node) }
+    override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+        let name = node.baseName.identifier?.name ?? node.baseName.text
+        names.insert(name)
+        if !inherited.contains(node.id) { own.insert(name) }
+        return .visitChildren
+    }
+    override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
+        if node.base?.is(SuperExprSyntax.self) == true { inherited.insert(node.declName.id) }
+        return .visitChildren
+    }
+    override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+        if node.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text == "onReceive" {
+            for part in [Syntax(node.arguments), node.trailingClosure.map(Syntax.init), Syntax(node.additionalTrailingClosures)] {
+                guard let part else { continue }
+                launches.append(compact(part))
+                launchNames.formUnion(Contents(part).names)
+            }
+        }
+        return .visitChildren
+    }
+    override func visit(_ node: MacroExpansionExprSyntax) -> SyntaxVisitorContinueKind {
+        problem = problem ?? "uses #\(node.macroName.text)"
+        if ["line", "column"].contains(node.macroName.text) { readsLine = true }
+        return .visitChildren
+    }
+    override func visit(_ node: MacroExpansionDeclSyntax) -> SyntaxVisitorContinueKind {
+        problem = problem ?? "uses #\(node.macroName.text)"
+        return .visitChildren
+    }
+    override func visit(_ node: ReturnStmtSyntax) -> SyntaxVisitorContinueKind {
+        if depth == 0 { returns = true }
+        return .visitChildren
+    }
+    override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind { depth += 1; return .visitChildren }
+    override func visitPost(_ node: ClosureExprSyntax) { depth -= 1 }
+    override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind { depth += 1; return .visitChildren }
+    override func visitPost(_ node: FunctionDeclSyntax) { depth -= 1 }
+    private func local() -> SyntaxVisitorContinueKind {
+        problem = problem ?? "declares a type inside its body"
+        return .visitChildren
+    }
+    override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { local() }
+    override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind { local() }
+    override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind { local() }
+    override func visit(_ node: ActorDeclSyntax) -> SyntaxVisitorContinueKind { local() }
+}
+
+final class Scanner: SyntaxVisitor {
+    var file = File()
+    private var types: [(name: String, clause: String, problem: String?)] = []
+    private var cuts: [Range<AbsolutePosition>] = []
+    private var marks: [AbsolutePosition] = []
+
+    static func scan(_ source: String) -> File {
+        let tree = Parser.parse(source: source)
+        let scanner = Scanner(viewMode: .sourceAccurate)
+        scanner.walk(tree)
+        scanner.file.broken = tree.hasError
+        scanner.file.skeleton = compact(tree, skipping: scanner.cuts)
+        let rest = Contents(tree, skipping: scanner.cuts)
+        scanner.file.names = rest.names
+        scanner.file.readsLine = scanner.file.readsLine || rest.readsLine
+        var bytes = Array(source.utf8)
+        for mark in scanner.marks.sorted(by: >) { bytes.insert(contentsOf: "@ViewBuilder ".utf8, at: mark.utf8Offset) }
+        scanner.file.annotated = String(decoding: bytes, as: UTF8.self)
+        return scanner.file
+    }
+
+    private func enter(_ name: String, clause: String = "", _ attributes: AttributeListSyntax, _ inherited: InheritanceClauseSyntax?)
+        -> SyntaxVisitorContinueKind {
+        let outer = types.last
+        let odd = Self.unknown(attributes, allowed: ["MainActor", "Observable", "available", "main"])
+        types.append((outer.map { "\($0.name).\(name)" } ?? name, clause, outer?.problem ?? odd.map { "is in a type with \($0)" }))
+        let parents = inherited?.inheritedTypes.map { $0.type.trimmedDescription.split(separator: ".").last.map(String.init) ?? "" } ?? []
+        if !Set(parents).isDisjoint(with: ["App", "Scene"]) { file.launchTypes.insert(types.last!.name) }
+        return .visitChildren
+    }
+    private static func unknown(_ attributes: AttributeListSyntax, allowed: Set<String>) -> String? {
+        for element in attributes {
+            guard case .attribute(let attribute) = element else { return "#if around an attribute" }
+            let name = attribute.attributeName.trimmedDescription
+            if !allowed.contains(name) { return "@\(name)" }
+        }
+        return nil
+    }
+
+    override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
+        file.imports.append(node.trimmedDescription)
+        return .skipChildren
+    }
+    override func visit(_ node: IfConfigDeclSyntax) -> SyntaxVisitorContinueKind {
+        file.conditional = true
+        return .skipChildren
+    }
+    override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { enter(node.name.text, node.attributes, node.inheritanceClause) }
+    override func visitPost(_ node: StructDeclSyntax) { types.removeLast() }
+    override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind { enter(node.name.text, node.attributes, node.inheritanceClause) }
+    override func visitPost(_ node: ClassDeclSyntax) { types.removeLast() }
+    override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind { enter(node.name.text, node.attributes, node.inheritanceClause) }
+    override func visitPost(_ node: EnumDeclSyntax) { types.removeLast() }
+    override func visit(_ node: ActorDeclSyntax) -> SyntaxVisitorContinueKind { enter(node.name.text, node.attributes, node.inheritanceClause) }
+    override func visitPost(_ node: ActorDeclSyntax) { types.removeLast() }
+    override func visit(_ node: ExtensionDeclSyntax) -> SyntaxVisitorContinueKind {
+        enter(node.extendedType.trimmedDescription, clause: node.genericWhereClause?.trimmedDescription ?? "", node.attributes, node.inheritanceClause)
+    }
+    override func visitPost(_ node: ExtensionDeclSyntax) { types.removeLast() }
+    override func visit(_ node: ProtocolDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+    override func visit(_ node: InitializerDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+    override func visit(_ node: DeinitializerDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+    override func visit(_ node: SubscriptDeclSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+    override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+
+    override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+        guard node.bindings.count == 1, let binding = node.bindings.first, binding.initializer == nil,
+              let name = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier,
+              let type = binding.typeAnnotation?.type, let block = binding.accessorBlock else { return .skipChildren }
+        var getter = true
+        if case .accessors(let list) = block.accessors {
+            let kinds = Set(list.map(\.accessorSpecifier.text))
+            guard kinds.isSubset(of: ["get", "set"]), kinds.contains("get") else { return .skipChildren }
+            getter = false
+        }
+        add(node, attributes: node.attributes, modifiers: node.modifiers, name: name, target: name.text, keyword: "var",
+            after: binding.typeAnnotation!.trimmedDescription, result: type, block: Syntax(block), getter: getter)
+        return .skipChildren
+    }
+
+    override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
+        guard let body = node.body, case .identifier = node.name.tokenKind else { return .skipChildren }
+        var signature = node.signature
+        var labels = ""
+        signature.parameterClause.parameters = FunctionParameterListSyntax(signature.parameterClause.parameters.map {
+            labels += $0.firstName.text + ":"
+            var parameter = $0
+            parameter.defaultValue = nil
+            return parameter
+        })
+        let after = [node.genericParameterClause?.trimmedDescription ?? "", signature.trimmedDescription]
+            .joined() + " " + (node.genericWhereClause?.trimmedDescription ?? "")
+        add(node, attributes: node.attributes, modifiers: node.modifiers, name: node.name, target: "\(node.name.text)(\(labels))",
+            keyword: "func", after: after, result: node.signature.returnClause?.type, block: Syntax(body), getter: false)
+        return .skipChildren
+    }
+
+    private func add(_ node: some DeclSyntaxProtocol, attributes: AttributeListSyntax, modifiers: DeclModifierListSyntax,
+                     name: TokenSyntax, target: String, keyword: String, after: String, result: TypeSyntax?, block: Syntax, getter: Bool) {
+        let contents = Contents(block)
+        var problem = types.last?.problem ?? contents.problem
+        if let odd = Self.unknown(attributes, allowed: ["MainActor", "ViewBuilder", "discardableResult", "available"]) {
+            problem = problem ?? "has \(odd)"
+        }
+        var kept: [String] = []
+        for modifier in modifiers {
+            switch modifier.name.text {
+            case "private", "fileprivate", "internal", "public", "open", "package", "final", "override": break
+            case "static", "class", "mutating", "nonmutating", "nonisolated": kept.append(modifier.trimmedDescription)
+            default: problem = problem ?? "is \(modifier.name.text)"
+            }
+        }
+        let type = result?.trimmedDescription ?? ""
+        let opaque = type == "some View" || type == "some SwiftUI.View"
+        if !opaque, result?.tokens(viewMode: .sourceAccurate).contains(where: { $0.text == "some" }) == true {
+            problem = problem ?? "returns \(type)"
+        }
+        var marked = attributes.map(\.trimmedDescription)
+        // A view builder always returns the same type, so a later body can replace this one.
+        if opaque, !contents.returns, !marked.contains(where: { $0.hasSuffix("ViewBuilder") }), keyword == "func" || getter {
+            marks.append(node.positionAfterSkippingLeadingTrivia)
+            marked.append("@ViewBuilder")
+        }
+        if opaque, keyword == "var", !getter { problem = problem ?? "returns some View from an accessor" }
+        cuts.append(block.positionAfterSkippingLeadingTrivia..<block.endPositionBeforeTrailingTrivia)
+        file.readsLine = file.readsLine || contents.readsLine
+        file.units.append(Unit(
+            type: types.last?.name, clause: types.last?.clause ?? "", name: name.identifier?.name ?? name.text, target: target,
+            header: "\(keyword) \(target)", body: block.trimmedDescription, tokens: compact(block), problem: problem,
+            opaque: opaque, returns: contents.returns, getter: getter, launches: contents.launches.joined(separator: "\n"),
+            launchNames: contents.launchNames, names: contents.names,
+            mayCallItself: contents.own.contains(name.identifier?.name ?? name.text),
+            before: (marked + ["private"] + kept + [keyword]).joined(separator: " "), after: after))
+    }
+}
+
+struct Rebuild: Error { var reason: String }
+
+/// Names of functions that ran before this edit to make the first state, directly or through other functions.
+func launchNames(_ files: [String: File]) -> Set<String> {
+    let units = files.values.flatMap(\.units)
+    let launchTypes = files.values.reduce(into: Set<String>()) { $0.formUnion($1.launchTypes) }
+    var pending = files.values.reduce(into: implicit) { $0.formUnion($1.names) }
+    for unit in units {
+        pending.formUnion(unit.launchNames)
+        if let type = unit.type, launchTypes.contains(type) { pending.formUnion(unit.names) }
+    }
+    let bodies = Dictionary(grouping: units.filter { !($0.opaque && $0.name == "body") }, by: \.name)
+    var found: Set<String> = []
+    while let name = pending.popFirst() {
+        guard found.insert(name).inserted else { continue }
+        for unit in bodies[name] ?? [] { pending.formUnion(unit.names.subtracting(found)) }
+    }
+    return found
+}
+
+func plan(_ old: [String: File], _ new: [String: File], generation: Int) throws -> [String: String] {
+    guard old.keys == new.keys else { throw Rebuild(reason: "The app's files changed.") }
+    var sources: [String: String] = [:]
+    let launched = launchNames(new)
+    let launchTypes = new.values.reduce(into: Set<String>()) { $0.formUnion($1.launchTypes) }
+    let targets = Dictionary(grouping: new.values.flatMap(\.units)) { "\($0.type ?? "").\($0.target)" }
+    for (path, after) in new.sorted(by: { $0.key < $1.key }) {
+        let before = old[path]!
+        let file = path.split(separator: "/").last.map(String.init) ?? path
+        if after.broken { throw Rebuild(reason: "\(file) has a syntax error.") }
+        let changed = after.units.indices.filter { !before.units.indices.contains($0) || before.units[$0].tokens != after.units[$0].tokens }
+        if before.skeleton != after.skeleton || before.units.count != after.units.count {
+            throw Rebuild(reason: "\(file) changed outside a function or computed property body.")
+        }
+        if after.readsLine { throw Rebuild(reason: "\(file) reads its own line numbers.") }
+        if changed.isEmpty { continue }
+        if after.conditional { throw Rebuild(reason: "\(file) has declarations inside #if.") }
+        var text = "@_private(sourceFile: \"\(file)\") import app\n" + after.imports.joined(separator: "\n") + "\n"
+        for index in changed {
+            let was = before.units[index], unit = after.units[index]
+            let label = "\(file): \(unit.type.map { $0 + "." } ?? "")\(unit.target)"
+            func reject(_ reason: String) -> Rebuild { Rebuild(reason: "\(label) \(reason).") }
+            if let problem = unit.problem ?? was.problem { throw reject(problem) }
+            if unit.opaque && (unit.returns || was.returns) { throw reject("returns some View with an explicit return") }
+            if let type = unit.type, launchTypes.contains(type) { throw reject("runs only when the app starts") }
+            if unit.launches != was.launches { throw reject("changes an onReceive action, which may have run already") }
+            if launched.contains(unit.name), !(unit.opaque && unit.name == "body") {
+                throw reject("may have been used to create the app's first state")
+            }
+            if targets["\(unit.type ?? "").\(unit.target)"]!.count > 1 { throw reject("has overloads") }
+            let name = "__hot\(generation)_\(index)"
+            var thunk = "\(unit.before) \(name)\(unit.after) \(unit.body)"
+            if unit.mayCallItself {
+                // Inside a replacement, Swift sends a call to the replaced function to its old body.
+                guard unit.getter else { throw reject("may call itself") }
+                thunk = "\(unit.before) \(name)_new\(unit.after) \(unit.body)\n"
+                    + "@_dynamicReplacement(for: \(unit.target)) \(unit.before) \(name)\(unit.after) { \(name)_new }"
+            } else {
+                thunk = "@_dynamicReplacement(for: \(unit.target)) " + thunk
+            }
+            text += unit.type.map { "extension \($0) \(unit.clause) {\n\(thunk)\n}\n" } ?? thunk + "\n"
+        }
+        sources[path] = text
+    }
+    return sources
+}
+
+@main struct Planner {
+    static func main() throws {
+        var running: [String: File] = [:]
+        var saved: [String: File] = [:]
+        while let line = readLine() {
+            let request = try JSONDecoder().decode(Request.self, from: Data(line.utf8))
+            var reply = Reply()
+            switch request.op {
+            case "start":
+                saved = request.files!.mapValues(Scanner.scan)
+                reply.sources = saved.mapValues(\.annotated)
+            case "plan":
+                saved = running
+                for (path, text) in request.files! { saved[path] = Scanner.scan(text) }
+                do { reply.sources = try plan(running, saved, generation: request.generation!) }
+                catch let error as Rebuild { reply.rebuild = error.reason }
+            default:
+                running = saved
+            }
+            FileHandle.standardOutput.write(try JSONEncoder().encode(reply) + Data("\n".utf8))
+        }
+    }
+}

@@ -92,6 +92,33 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 
 `--verify` needs `--live`, `--record`, and a directory that does not exist. After EOF, the command stops the live app, saves the recording, then runs the saved steps **once** in a new process of the same build. The directory has the same files as an ordinary check, so `./swift-host/replay boxes` works. Without `--verify`, nothing runs again. To check later or more than once, pass the recording to `./vphone swift swift-host/examples/Market.swift --checks boxes.json`.
 
+### Edit the app while it runs
+
+Add `--hot` to `explore --live`. Edit the sources, then send `["reload"]`. When only the bodies of functions or computed properties changed, the running app loads the new code and keeps its state:
+
+```sh
+./vphone swift explore --live --hot MyApp/*.swift --record checks.json --verify results
+```
+
+```json
+["reload"]
+{"ok":true,"step":3,"items":[…],"reload":"patched","ms":130}
+```
+
+`reload` in the reply says what happened:
+
+- `patched`: the app runs the new code. The step number and `@State` stay.
+- `restarted`: the edit needed a normal rebuild. `reason` says why. The new app starts at step 0 and the recording starts again.
+- `unchanged`: only comments or spacing changed.
+- `failed`: the code does not compile, and `error` has the message. The old app keeps running, but takes no steps until you fix the code and reload.
+- `needed`: you sent a step after saving a file, without a `reload`. The step did not run.
+
+**A patched app keeps values that the old code computed.** Change `count += 1` to `count += 5` after one tap, and the count stays at 1 until the next tap. A value that your code caches while drawing also stays. `--record` and `--verify` use a fresh build of the saved files, so verify before you rely on a result.
+
+These edits rebuild: a stored property or its initial value, a type, a signature, an import, a new function or file, project settings, and resources. So do functions that may call themselves, have overloads, use a macro, contain a local type, return `some View` with an explicit `return`, or may have run to create the first state. The check goes by name, so it sometimes rebuilds an edit that was safe.
+
+Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
+
 ### JSON lines protocol
 
 `explore` emits one JSON object at startup (`step: 0`) and one per input line. Each input is a single [check step](#check-your-own-code), not a scenario or command wrapper. For example:

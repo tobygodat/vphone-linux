@@ -1,0 +1,280 @@
+"""Load edited function bodies into a running app, and compare its screens with a fresh build of the same source."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SWIFT = [ROOT / "vphone", "swift"]
+SHOP = '''import SwiftUI
+
+@main struct Shop: App {
+    var title: String { "Corner shop" }
+    var body: some Scene { WindowGroup { Counter(title: title) } }
+}
+
+func opening() -> Int { base() + 1 }
+private func base() -> Int { 2 }
+func size(_ tree: Tree) -> Int {
+    var total = 1
+    for child in tree.children { total += size(child) }
+    return total
+}
+
+struct Tree { var children: [Tree] = [] }
+
+struct Counter: View {
+    let title: String
+    @State private var count = opening()
+    @State private var note = ""
+    private var total: Int { count * 2 }
+    private var heading: some View { Text("Plain heading") }
+    private var explicit: some View { return Text("Explicit") }
+    private var place: String { "\\(#fileID)" }
+    private var item: Item { Item(name: "Tea") }
+    private var name: String { item.name + "s" }
+    private func label(_ value: Int) -> String { "Total \\(value)" }
+    private func label(_ value: String) -> String { "Note \\(value)" }
+    static func price<T: CustomStringConvertible>(_ value: T) -> String { "Price \\(value)" }
+
+    var body: some View {
+        VStack {
+            Text(title)
+            heading
+            explicit
+            Text(name)
+            Text(place)
+            Text(label(total))
+            Text(label(note))
+            Text(Self.price(4))
+            Text("Size \\(size(Tree(children: [Tree(), Tree(children: [Tree()])])))")
+            Button("Add") { count += 1 }
+            TextField("Note", text: $note)
+            Row(value: count) { Text("inner \\(count)") }
+            Details()
+        }
+    }
+}
+'''
+MODEL = '''import SwiftUI
+
+struct Item { var name: String }
+
+struct Row<Value: Equatable, Content: View>: View {
+    let value: Value
+    @State private var opened = false
+    private let content: Content
+    init(value: Value, @ViewBuilder content: () -> Content) { self.value = value; self.content = content() }
+    private var status: String { opened ? "open" : "closed" }
+    var body: some View {
+        content
+        Text("Row \\(value) \\(status)")
+        Button("Toggle row") { opened.toggle() }
+    }
+}
+
+class Animal { func sound() -> String { "noise" } }
+final class Dog: Animal { override func sound() -> String { "woof after " + super.sound() } }
+protocol Named { var name: String { get } }
+extension Named { func greeting() -> String { "Hello \\(name)" } }
+struct Person: Named { let name = "Ada" }
+
+struct Details: View {
+    var body: some View {
+        Text(Dog().sound())
+        Text(Person().greeting())
+    }
+}
+'''
+BEFORE = [["tap", "Add"], ["enter", "Note", "kept"], ["tap", "Toggle row"]]
+AFTER = [["tap", "Add"], ["tap", "Toggle row"], ["enter", "Note", "later"]]
+
+# Each edit must be patched. Every later screen must equal the screen of a fresh build.
+PATCHED = {
+    "text and layout": [("Shop.swift", 'Text(name)', 'HStack { Text(name).bold(); Text("new") }')],
+    "removed view": [("Shop.swift", "            Text(name)\n", "")],
+    "private property": [("Shop.swift", "count * 2", "count * 10")],
+    "opaque type changes": [("Shop.swift", 'Text("Plain heading")', 'VStack { Text("Big"); Text("heading") }.padding()')],
+    "same name elsewhere": [("Shop.swift", 'item.name + "s"', 'item.name + "!"')],
+    "generic static function": [("Shop.swift", '"Price \\(value)"', '"Cost \\(value)"')],
+    "generic view": [("Model.swift", '"Row \\(value) \\(status)"', '"\\(status) row \\(value)"')],
+    "private member of a generic view": [("Model.swift", '"open"', '"wide open"')],
+    "class method and super": [("Model.swift", '"noise"', '"sound"'), ("Model.swift", '"woof after "', '"bark after "')],
+    "protocol extension": [("Model.swift", '"Hello \\(name)"', '"Hi \\(name)"')],
+    "two files": [("Shop.swift", "count * 2", "count * 3"), ("Model.swift", '"Hello \\(name)"', '"Hey \\(name)"')],
+    "button action": [("Shop.swift", "count += 1", "count += 5")],
+}
+
+# A patch of these would show a wrong screen, crash, or miss the edit. Each must rebuild and say why.
+REBUILT = {
+    "stored property": ("    @State private var note", "    @State private var extra = 1\n    @State private var note",
+                        "changed outside a function"),
+    "initial value": ('note = ""', 'note = "x"', "changed outside a function"),
+    "changed type": ("private var heading: some View", "private var heading: Text", "changed outside a function"),
+    "signature": ("private func label(_ value: Int)", "private func label(_ value: Int, _ more: Int = 0)",
+                  "changed outside a function"),
+    "new function": ("struct Tree {", "func extra() {}\nstruct Tree {", "changed outside a function"),
+    "import": ("import SwiftUI\n", "import SwiftUI\nimport Foundation\n", "changed outside a function"),
+    "calls itself": ("var total = 1", "var total = 10", "Shop.swift: size(_:) may call itself"),
+    "explicit return": ('return Text("Explicit")', 'return Text("Explicit").bold()', "explicit return"),
+    "macro": ('"\\(#fileID)"', '"in \\(#fileID)"', "Shop.swift: Counter.place uses #fileID"),
+    "overload": ('"Total \\(value)"', '"Sum \\(value)"', "has overloads"),
+    "first state": ("base() + 1", "base() + 5", "opening() may have been used to create the app's first state"),
+    "first state, indirectly": ("Int { 2 }", "Int { 7 }", "base() may have been used"),
+    "app": ('"Corner shop"', '"Night shop"', "Shop.title runs only when the app starts"),
+    "local type": ('{ item.name + "s" }', '{ struct S { let t = "Milk" }; return S().t }', "declares a type inside"),
+    "needs a missing name": ("count * 2", "count * 2 + missing", None),
+}
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class HotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def setUp(self):
+        self.work = self.base / self._testMethodName
+        self.work.mkdir()
+
+    def write(self, edits=(), folder="app"):
+        app = self.work / folder
+        app.mkdir(exist_ok=True)
+        texts = {"Shop.swift": SHOP, "Model.swift": MODEL}
+        for file, old, new in edits:
+            self.assertEqual(texts[file].count(old), 1, old)
+            texts[file] = texts[file].replace(old, new)
+        for file, text in texts.items():
+            (app / file).write_text(text)
+        return sorted(app.glob("*.swift"))
+
+    def start(self, sources, *options):
+        process = subprocess.Popen([*SWIFT, "explore", "--live", *options, *sources], env=self.env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def finish():
+            process.kill()
+            process.communicate()
+
+        self.addCleanup(finish)
+        return process, json.loads(process.stdout.readline())
+
+    def send(self, process, *step):
+        process.stdin.write(json.dumps(step) + "\n")
+        process.stdin.flush()
+        return json.loads(process.stdout.readline())
+
+    def finish(self, process, status=0):
+        output, errors = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, status, output + errors)
+        return [json.loads(line) for line in output.splitlines()]
+
+    def fresh(self, edits, steps):
+        process, first = self.start(self.write(edits, "fresh"))
+        screens = [first["items"], *(self.send(process, *step)["items"] for step in steps)]
+        self.finish(process)
+        return screens
+
+    def test_patched_screens_match_a_fresh_build(self):
+        process, _ = self.start(self.write(), "--hot")
+        for name, edits in PATCHED.items():
+            with self.subTest(name):
+                self.write(edits)
+                reply = self.send(process, "reload")
+                self.assertEqual((reply["reload"], reply["step"]), ("patched", 0), reply)
+                self.assertEqual(reply["items"], self.fresh(edits, [])[0])
+        # The last of twelve patches over each other, then real use.
+        screens = [self.send(process, *step)["items"] for step in BEFORE + AFTER]
+        self.assertEqual(screens, self.fresh(edits, BEFORE + AFTER)[1:])
+        self.write()
+        self.send(process, "reload")
+        self.finish(process)
+
+    def test_state_survives_patches(self):
+        process, _ = self.start(self.write(), "--hot")
+        for step in BEFORE:
+            self.send(process, *step)
+        edits = PATCHED["two files"] + PATCHED["opaque type changes"] + PATCHED["private member of a generic view"]
+        for i in range(1, len(edits) + 1):
+            self.write(edits[:i])
+            reply = self.send(process, "reload")
+            self.assertEqual((reply["reload"], reply["step"]), ("patched", len(BEFORE)), reply)
+        expected = self.fresh(edits, BEFORE + AFTER)
+        self.assertEqual(reply["items"], expected[len(BEFORE)])
+        self.assertIn("Row 4 wide open", [item["title"] for item in reply["items"]])
+        screens = [self.send(process, *step)["items"] for step in AFTER]
+        self.assertEqual(screens, expected[len(BEFORE) + 1:])
+        self.finish(process)
+
+    def test_unsafe_edits_rebuild_with_a_reason(self):
+        for name, (old, new, reason) in REBUILT.items():
+            with self.subTest(name):
+                process, _ = self.start(self.write(), "--hot")
+                self.send(process, "tap", "Add")
+                self.write([("Shop.swift", old, new)])
+                reply = self.send(process, "reload")
+                if reason is None:
+                    self.assertEqual((reply["ok"], reply["reload"], reply["step"]), (False, "failed", 1))
+                    self.assertIn("Shop.swift", reply["error"])
+                    self.assertNotIn("vphone-swift-hot", reply["error"])
+                    self.assertEqual(self.send(process, "tap", "Add")["reload"], "needed")
+                    self.write()
+                    self.assertEqual(self.send(process, "reload")["reload"], "unchanged")
+                    self.assertEqual(self.send(process, "tap", "Add")["step"], 2)
+                    self.write(PATCHED["private property"])
+                    self.assertEqual(self.send(process, "reload")["reload"], "patched")
+                else:
+                    self.assertEqual((reply["ok"], reply["reload"], reply["step"]), (True, "restarted", 0), reply)
+                    self.assertIn(reason, reply["reason"])
+                    self.assertEqual(reply["items"], self.fresh([("Shop.swift", old, new)], [])[0])
+                self.finish(process)
+
+    def test_checks_of_a_patched_recording_use_a_fresh_build(self):
+        record = self.work / "checks.json"
+        process, _ = self.start(self.write(), "--hot", "--record", record, "--verify", self.work / "passed")
+        self.send(process, "tap", "Add")
+        self.write(PATCHED["private property"])
+        self.assertEqual(self.send(process, "reload")["reload"], "patched")
+        self.assertTrue(self.send(process, "expect", "Total 40")["ok"])
+        self.assertTrue(self.finish(process)[-1]["ok"])
+        self.assertEqual(json.loads(record.read_text()), {"Recording": [["tap", "Add"], ["expect", "Total 40"]]})
+
+        # The old action already added 1. A fresh build of the saved source adds 5, so its check must fail.
+        process, _ = self.start(self.write(), "--hot", "--record", self.work / "old.json", "--verify", self.work / "failed")
+        self.send(process, "tap", "Add")
+        self.write(PATCHED["button action"])
+        self.assertEqual(self.send(process, "reload")["reload"], "patched")
+        self.assertTrue(self.send(process, "expect", "Total 8")["ok"])
+        reply = self.finish(process, 1)[-1]
+        self.assertFalse(reply["ok"])
+        self.assertIn("Total 16", reply["error"])
+
+    def test_apps_without_the_option_are_built_as_before(self):
+        process, _ = self.start(self.write())
+        self.finish(process)
+        cache = Path(self.env["XDG_CACHE_HOME"]) / "vphone-swift-host"
+        plain = [app for app in cache.glob("*/app") if not (app.parent / "hot.json").exists()]
+        self.assertTrue(plain)
+        for app in plain:
+            self.assertFalse((app.parent / "app.swiftmodule").exists())
+            self.assertFalse(b'["reload",' in app.read_bytes())
+
+    def test_nothing_is_left_behind(self):
+        process, _ = self.start(self.write(), "--hot")
+        children = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
+        self.assertGreaterEqual(len(children), 3)
+        self.finish(process)
+        for child in children:
+            self.assertFalse(Path("/proc", child).exists())
+        self.assertFalse(list(Path(self.env["XDG_CACHE_HOME"], "vphone-swift-hot/sources").iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()
