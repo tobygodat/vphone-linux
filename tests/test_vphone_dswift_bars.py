@@ -163,6 +163,30 @@ class Bars(unittest.TestCase):
         """, [["tap", "Plus"], ["expect", "Count 1"], ["absent", "Finish"], ["enter", "Note", "a"], ["tap", "Finish"], ["absent", "Finish"],
               ["tap", "Open"], ["expect", "Inside"], ["absent", "Hidden"], ["absent", "Back"]])
 
+    def test_picker_tags_and_title_mode(self):
+        _, trees = self.exercise("""
+            enum Size: String { case small, large }
+            struct Scheme: View { @Environment(\\.colorScheme) private var scheme; var body: some View { Text(scheme == .dark ? "dark" : "light") } }
+            struct Root: View {
+                @State private var size = Size.small
+                @State private var page: Int? = 1
+                var body: some View {
+                    NavigationView {
+                        VStack {
+                            Picker("Size", selection: $size) { Text("S").tag(Size.small); Text("L").tag(Size.large) }.pickerStyle(.segmented)
+                            Picker(selection: $page, label: Text("Page")) {
+                                ForEach(1..<3) { Text("Page \\($0)").tag(Optional($0)) }
+                            }
+                            Text("\\(size.rawValue) \\(page ?? 0)")
+                            Scheme().preferredColorScheme(.dark)
+                        }.navigationBarTitle("Title", displayMode: .inline).navigationBarItems(trailing: Button("Go") { page = nil })
+                    }
+                }
+            }
+        """, [["expect", "small 1"], ["tap", "L"], ["tap", "Page"], ["tap", "Page 2"], ["expect", "large 2"], ["value", "Page", "Page 2"],
+              ["expect", "dark"], ["tap", "Go"], ["expect", "large 0"]])
+        self.assertAlmostEqual(self.places(trees[0])["Title"][1], 73.83, delta=0.1)
+
 
 if __name__ == "__main__":
     unittest.main()

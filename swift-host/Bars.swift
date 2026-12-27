@@ -179,3 +179,10 @@ extension View {
         toolbar { ToolbarItem(placement: .topBarTrailing) { trailing } }
     }
 }
+
+extension View {
+    /// Views inside read the scheme. The drawing stays light.
+    public func preferredColorScheme(_ scheme: ColorScheme?) -> some View {
+        group.environment { $0.colorScheme = scheme ?? $0.colorScheme }
+    }
+}

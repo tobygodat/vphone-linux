@@ -167,6 +167,8 @@ private struct Reporter {
     /// The `TabView` whose tabs are being built, and the tag of the view being built.
     var tabs: TabState?
     var tag: AnyHashable?
+    /// Whether a `ForEach` gives its rows their IDs as tags, for a `Picker`.
+    var namesRows = false
     private(set) var level = PresentationSlot()
     fileprivate private(set) var screen: NavigationScreen?
     weak var focus: FieldFocus? {
@@ -681,6 +683,12 @@ extension View {
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
+    public func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
+    }
+    @_disfavoredOverload public func navigationBarTitle(_ title: String, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
+    }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
     public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
         modify { $0.textFieldStyle = style }
@@ -950,7 +958,16 @@ public struct ForEach: View, Primitive {
 
     public var body: Group {
         return Group { tree in
-            rows.flatMap { key, row in tree.render(row, at: .item(key)) }
+            rows.enumerated().flatMap { offset, item in
+                let (key, row) = item
+                var nodes = tree.render(row, at: .item(key))
+                if tree.namesRows {
+                    if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
+                    let tag = tagsAreOffsets ? AnyHashable(offset) : key
+                    for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
+                }
+                return nodes
+            }
         }
     }
 
@@ -1320,23 +1337,31 @@ public struct Picker<Selection: Hashable>: View {
     @State private var expanded = false
     private let title: String
     private let selection: Binding<Selection>
-    private let options: [(Selection, Node)]
+    private let content: Group
     private var style = PickerStyle.automatic
 
-    @_disfavoredOverload public init(_ title: String, selection: Binding<Selection>, content: () -> ForEach) {
+    @_disfavoredOverload public init(_ title: String, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
         self.title = title
         self.selection = selection
-        let choices = content()
-        options = choices.rows.enumerated().compactMap { offset, row in
-            let (key, group) = row
-            let tag = choices.tagsAreOffsets ? AnyHashable(offset) : key
-            guard let id = tag.base as? Selection else {
-                Host.unsupported = "Picker selection must match the ForEach ID type."
+        self.content = content()
+    }
+    public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
+        self.init(label.title, selection: selection, content: content)
+    }
+    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
+        self.init(label().title, selection: selection, content: content)
+    }
+
+    private func options(in tree: ViewTree) -> [(Selection, Node)] {
+        tree.namesRows = true
+        defer { tree.namesRows = false }
+        return tree.render(content, id: "options").compactMap { node in
+            guard let label = node.controlLabel(for: "picker") else {
+                Host.unsupported = "Picker needs one Text per ForEach option."
                 return nil
             }
-            guard case .ready(let nodes) = group.content, nodes.count == 1,
-                  let label = nodes.first?.controlLabel(for: "picker") else {
-                Host.unsupported = "Picker needs one Text per ForEach option."
+            guard let tag = node.tag, let id = tag.base as? Selection else {
+                Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
                 return nil
             }
             return (id, label)
@@ -1349,7 +1374,7 @@ public struct Picker<Selection: Hashable>: View {
         return picker
     }
 
-    private func choices(_ selected: Selection, dismiss: @escaping () -> Void) -> Group {
+    private func choices(_ options: [(Selection, Node)], _ selected: Selection, dismiss: @escaping () -> Void) -> Group {
         Group(options.map { id, label in
             var option = label
             option.kind = "button"
@@ -1364,6 +1389,10 @@ public struct Picker<Selection: Hashable>: View {
     }
 
     public var body: Group {
+        return Group { tree in tree.render(beside: shown(options(in: tree))) }
+    }
+
+    private func shown(_ options: [(Selection, Node)]) -> Group {
         let selected = selection.wrappedValue
         let value = options.first { $0.0 == selected }?.1.title
         let label = Group([Node(kind: "text", title: title, value: value)])
@@ -1371,19 +1400,19 @@ public struct Picker<Selection: Hashable>: View {
         case .automatic:
             return VStack(alignment: .leading) {
                 Button { expanded.toggle() } label: { label }
-                if expanded { choices(selected) { expanded = false } }
+                if expanded { choices(options, selected) { expanded = false } }
             }.body
         case .segmented:
             return VStack(alignment: .leading) {
                 Text(title).font(.subheadline)
-                HStack(spacing: 4) { choices(selected) {} }
+                HStack(spacing: 4) { choices(options, selected) {} }
             }.body
         case .navigationLink:
             return Group { tree in
                 let path = tree.screen?.selections
                 return tree.link(label) {
                     VStack {
-                        choices(selected) { path?.wrappedValue.removeLast() }
+                        choices(options, selected) { path?.wrappedValue.removeLast() }
                     }.padding().navigationTitle(title).group
                 }
             }
