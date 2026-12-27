@@ -75,6 +75,7 @@ enum Link {
     case idle, live(any Subscription), done
 
     var isLive: Bool { if case .live = self { true } else { false } }
+    var isOver: Bool { if case .done = self { true } else { false } }
     var subscription: (any Subscription)? { if case .live(let value) = self { value } else { nil } }
 
     /// Takes the first subscription. Cancels any other, or one that arrives after the end.
@@ -534,4 +535,26 @@ public struct AnySubscriber<Input, Failure: Error>: Subscriber, CustomStringConv
     public func receive(subscription: any Subscription) { onSubscription(subscription) }
     public func receive(_ value: Input) -> Subscribers.Demand { onValue(value) }
     public func receive(completion: Subscribers.Completion<Failure>) { onCompletion(completion) }
+}
+
+extension Subscribers.Completion {
+    private enum Key: String, CodingKey { case success, error }
+}
+extension Subscribers.Completion: Encodable where Failure: Encodable {
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .finished: try container.encode(true, forKey: .success)
+        case .failure(let error):
+            try container.encode(false, forKey: .success)
+            try container.encode(error, forKey: .error)
+        }
+    }
+}
+extension Subscribers.Completion: Decodable where Failure: Decodable {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        let success = try container.decode(Bool.self, forKey: .success)
+        self = success ? .finished : .failure(try container.decode(Failure.self, forKey: .error))
+    }
 }
