@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -163,6 +164,15 @@ class Measured(unittest.TestCase):
             again = Path(temp) / "before.json"
             again.write_text(result.stdout)
             return json.loads(result.stdout), again.read_text()
+
+    def test_only_a_changed_drawing_counts_as_an_effect(self):
+        with patch.object(sys, "path", [str(COVERAGE), *sys.path]):
+            same = runpy.run_path(str(COVERAGE / "run"), run_name="coverage")["same_drawing"]
+        text, fill = {"kind": "text", "title": "a"}, {"kind": "fill", "foreground": "red"}
+        for ordered in (False, True):
+            self.assertTrue(same([text], [{**text, "identifier": "b"}], ordered))
+            self.assertFalse(same([text], [{**text, "title": "b"}], ordered))
+        self.assertFalse(same([text, fill], [text], True))
 
     def test_status_ranking_and_a_new_api(self):
         before, saved = self.measure(ROOT / "swift-host")

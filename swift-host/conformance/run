@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Say how many of Apple's recorded screens and printed lines this host reproduces, and where each other case first differs."""
+
+import argparse
+import functools
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOST = HERE.parent
+ROOT = HOST.parent
+URL = "https://github.com/tobygodat/swiftui-reference.git"
+COMMIT = "6227ceabc0743b94c7ed4b2e9a2daa58b6429431"
+TOLERANCE = 1.0
+MATCH, DIFFERS, MISSING, CRASHED, TIMED_OUT, UNKNOWN = (
+    "match", "differs", "does not compile", "crashed", "timed out", "not comparable")
+ORDER = (MATCH, DIFFERS, CRASHED, TIMED_OUT, MISSING, UNKNOWN)
+DIFFERENCE = re.compile(r"step (?P<step>\d+).*?, (?P<what>item|printed line) (?P<item>\d+)")
+ABSENT = re.compile(r"no such module '([^']+)'|cannot find (?:type )?'([^']+)' in scope|has no member '([^']+)'"
+                    r"|unknown attribute '([^']+)'|no exact matches in call to (?:\w+ )*'([^']+)'|extra argument '([^']+)'")
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(HOST / "web"), str(ROOT / "tools")]
+
+
+def git(folder, *arguments):
+    done = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise ValueError(f"git {arguments[0]} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def fetch():
+    """Return a clean checkout of the recordings at the pinned commit."""
+    base = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-conformance"
+    target = base / COMMIT
+    if not target.exists():
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as temp:
+            checkout = Path(temp) / "checkout"
+            checkout.mkdir()
+            git(checkout, "init", "-q")
+            git(checkout, "fetch", "-q", "--depth", "1", URL, COMMIT)
+            git(checkout, "checkout", "-q", "FETCH_HEAD")
+            checkout.rename(target)
+    if git(target, "rev-parse", "HEAD") != COMMIT or git(target, "status", "--porcelain", "--ignored"):
+        raise ValueError(f"{target} was changed. Delete it and run again")
+    return target
+
+
+def modules(reference):
+    """The reference's own rules for finding a case's view and comparing it."""
+    sys.path.insert(0, str(reference))
+    import compare
+    import record
+
+    return compare, record
+
+
+def load(reference, names):
+    """Read each scenario's recording, checking that it belongs to the case and steps beside it."""
+    recordings = {}
+    for path in sorted((reference / "recordings").glob("*.json")):
+        recording = json.loads(path.read_text())
+        name = recording["case"]
+        if names and name not in names:
+            continue
+        for suffix, key in ((".swift", "sourceSha256"), (".json", "stepsSha256")):
+            source = reference / "cases" / (name + suffix)
+            if hashlib.sha256(source.read_bytes()).hexdigest() != recording[key]:
+                raise ValueError(f"{path.name} was recorded from another version of {source.name}")
+        recordings[name, recording["scenario"]] = recording
+    if unknown := set(names) - {name for name, _ in recordings}:
+        raise ValueError("No recording of " + ", ".join(sorted(unknown)))
+    if not recordings:
+        raise ValueError(f"No recordings in {reference}")
+    return recordings
+
+
+def plan(reference, recordings, record):
+    cases = {}
+    for (name, scenario), recording in recordings.items():
+        text = (reference / "cases" / f"{name}.swift").read_text()
+        steps = json.loads((reference / "cases" / f"{name}.json").read_text())
+        own_main = re.search(r"^@main\b", text, re.M)
+        roots = re.findall(r"^struct (\w+)\s*:\s*View\b", text, re.M)
+        case = cases.setdefault(name, {
+            "source": text, "swift": str(recording["swiftMode"]), "module": f"Case{name}",
+            "script": not own_main and not record.is_view(text),
+            "view": None if own_main or not roots else roots[-1], "scenarios": {}})
+        case["scenarios"][scenario] = steps[scenario]
+    if "Studio" in cases:
+        (wrong,) = json.loads((reference / "checks/wrong/Studio.json").read_text()).values()
+        cases["Studio"]["scenarios"]["wrong"] = wrong
+    return cases
+
+
+def play(cases, folder, args):
+    """Build and run every case. Returns what happened to each, with its files in the folder."""
+    (folder / "plan.json").write_text(json.dumps(cases))
+    command = [HERE / "play.py", HOST, folder, str(args.timeout)]
+    if args.engine == "web":
+        import engine
+        from vphone_swift import mount
+
+        image, root = engine.prepare()
+        prefix = [*engine.container(root), "--tmpfs", "/cache:exec,mode=1777", *mount(HOST, readonly=True), *mount(folder),
+                  "-e", "VPHONE_WINDOW=402x874,62,34", image, "python3", "-B"]
+        command.append("web")
+    elif args.docker:
+        from vphone_swift import docker
+
+        prefix = [*docker([], folder), "python3", "-B"]
+    else:
+        prefix = [sys.executable, "-B"]
+    done = subprocess.run([str(part) for part in [*prefix, *command]], check=False, stdout=sys.stderr)
+    if done.returncode:
+        raise ValueError(f"The runner exited {done.returncode}")
+    return json.loads((folder / "results.json").read_text())
+
+
+def convert(trace):
+    """Give each node the kind, and each element with a position the place, that the reference's recorder would give it."""
+    for frame in trace["frames"]:
+        for node in walk(frame["tree"]):
+            bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
+            for item in bar.get("children", ()):
+                if item["kind"] == "text":
+                    item["kind"] = "title"
+        if trace.get("drawn"):
+            frame["tree"] = [node for node in frame["tree"] if node.get("role") != "drawn"]
+            for node in frame["tree"]:
+                if node["kind"] == "text" and node.get("role") not in (None, "text", "heading"):
+                    node["kind"] = "element"
+            frame["tree"].sort(key=functools.cmp_to_key(place))
+    return trace
+
+
+def walk(nodes):
+    for node in nodes:
+        yield node
+        yield from walk(node.get("children", ()))
+
+
+def place(a, b):
+    """The recorder's order: by vertical centre, then by left edge."""
+    (ax, ay, _, ah), (bx, by, _, bh) = a["rect"], b["rect"]
+    down = ay + ah / 2 - by - bh / 2
+    return down if abs(down) > 2 else ax - bx
+
+
+def frames(trace, recording):
+    """Count Apple's elements whose size, and whose position and size, agree within the tolerance."""
+    if not trace.get("drawn"):
+        return None
+    steps = {step["step"]: step["nodes"] for step in recording["steps"]}
+    score = Counter()
+    for frame in trace["frames"]:
+        ours = defaultdict(list)
+        for node in frame["tree"]:
+            ours[node["title"]].append(node["rect"])
+        for node in steps.get(frame["step"], ()):
+            score["of"] += 1
+            if ours[node["label"]]:
+                near = [abs(a - b) <= TOLERANCE + 1e-9 for a, b in zip(ours[node["label"]].pop(0), node["frame"])]
+                score["size"] += all(near[2:])
+                score["frame"] += all(near)
+    return {key: score[key] for key in ("frame", "size", "of")}
+
+
+def explain(text):
+    result = {"text": text}
+    if found := DIFFERENCE.match(text):
+        result.update(step=int(found["step"]), part="screen" if found["what"] == "item" else "printed", item=int(found["item"]))
+    elif found := re.match(r"Linux stopped after step (\d+)", text):
+        result.update(step=int(found[1]) + 1, part="stopped")
+    if found := re.search(r": Linux ('.*'|\".*\"|None|True|False), Apple ('.*'|\".*\"|None|True|False)$", text):
+        result.update(ours=found[1], apple=found[2])
+    return result
+
+
+def judge(outcome, folder, recording, compare):
+    result = {"seconds": outcome["seconds"]}
+    if outcome["status"] == "build":
+        errors = re.findall(r"error: (.*)", outcome["error"])
+        absent = [next(filter(None, found.groups())) for error in errors if (found := ABSENT.search(error))]
+        return dict(result, status=MISSING, missing=list(dict.fromkeys(absent)), error=(errors or [outcome["error"].strip()])[0])
+    if outcome["status"] != "ok":
+        return dict(result, status=CRASHED if outcome["status"] == "crashed" else TIMED_OUT, error=outcome["error"])
+    printed = (folder / "printed.txt").read_text(errors="replace").splitlines()
+    differences, compared = [], len(printed)
+    if recording["window"]:
+        if not (folder / "trace.json").is_file():
+            return dict(result, status=CRASHED, error="The app wrote no trace")
+        trace = convert(json.loads((folder / "trace.json").read_text()))
+        result["frames"] = frames(trace, recording)
+        difference, _ = compare.compare_trace(trace, recording)
+        if difference:
+            differences.append(explain(difference))
+    difference, _ = compare.compare_lines(printed, recording)
+    if difference:
+        differences.append(explain(difference))
+    if differences:
+        differences.sort(key=lambda item: item.get("step", len(recording["steps"])))
+        return dict(result, status=DIFFERS, difference=differences[0], also=differences[1:])
+    nodes = [node["kind"] in compare.KINDS for step in recording["steps"] for node in step["nodes"]]
+    compared = sum(nodes) + len(printed)
+    result.update(compared=compared, recorded=len(nodes) + len(printed))
+    if 2 * compared < result["recorded"]:
+        return dict(result, status=UNKNOWN, error=f"only {compared} of {result['recorded']} recorded items are text, "
+                    "controls or printed lines, and those agree")
+    return dict(result, status=MATCH)
+
+
+def check_wrong_step(played, folder):
+    """Studio's wrong scenario expects 3 prints after two. An engine that passes it can't be scored."""
+    outcome = played["Studio.wrong"]
+    if outcome["status"] == "build":
+        return "not run, because Studio does not compile"
+    trace = folder / "Studio.wrong/trace.json"
+    failure = json.loads(trace.read_text()) if outcome["status"] == "ok" and trace.is_file() else {}
+    if failure.get("completed") != 3 or "3 prints" not in failure.get("failure", ""):
+        raise ValueError("The deliberately wrong step did not fail, so no result can be trusted")
+    return "rejected at step 4"
+
+
+def measure(args):
+    reference = args.reference.resolve(strict=True) if args.reference else fetch()
+    compare, record = modules(reference)
+    recordings = load(reference, args.cases)
+    with tempfile.TemporaryDirectory(prefix="swift-conformance-") as temp:
+        folder = Path(temp).resolve()
+        played = play(plan(reference, recordings, record), folder, args)
+        results = {}
+        for (name, scenario), recording in recordings.items():
+            key = f"{name}.{scenario}"
+            results[key] = judge(played[key], folder / key, recording, compare)
+        wrong = check_wrong_step(played, folder) if "Studio.wrong" in played else "not run"
+        if args.keep:
+            shutil.copytree(folder, args.keep)
+        compiler = played["compiler"]
+    totals = Counter(result["status"] for result in results.values())
+    score = Counter()
+    for result in results.values():
+        score.update(result.get("frames") or {})
+    return {
+        "host": git(ROOT, "rev-parse", "HEAD") + (" with local changes" if git(ROOT, "status", "--porcelain") else ""),
+        "engine": args.engine, "compiler": compiler,
+        "reference": str(args.reference) if args.reference else COMMIT,
+        "scenarios": len(results), "totals": {status: totals[status] for status in ORDER},
+        "frames": {"tolerance": TOLERANCE, **score} if score["of"] else None,
+        "wrong step": wrong, "results": results,
+    }
+
+
+def reason(result):
+    if result["status"] == MISSING:
+        return (result["missing"][0] + ": " if result["missing"] else "") + result["error"]
+    if result["status"] == DIFFERS:
+        return result["difference"]["text"]
+    return result.get("error") or f"{result['compared']} items agree"
+
+
+def show(summary):
+    print(f"Host {summary['host']} · {summary['engine']} engine · {summary['compiler']}\n"
+          f"Apple recordings {summary['reference']}\n")
+    for status in ORDER:
+        for name, result in summary["results"].items():
+            if result["status"] == status:
+                print(f"{name:26}{status:18}{reason(result)[:200]}")
+                for other in result.get("also", ()):
+                    print(f"{'':26}{'and':18}{other['text'][:200]}")
+    totals = summary["totals"]
+    print(f"\nBehaviour: {totals[MATCH]} of {summary['scenarios']} recordings match · "
+          + " · ".join(f"{totals[status]} {status}" for status in ORDER[1:]))
+    if score := summary["frames"]:
+        print(f"Frames, scored apart: {score['frame']} of {score['of']} elements have Apple's position and size within "
+              f"{score['tolerance']:g} point, {score['size']} its size. Only cases that ran count")
+    else:
+        print("Frames: not scored, because this engine's traces have no positions")
+    print(f"Deliberately wrong step: {summary['wrong step']}")
+
+
+def changes(before, after):
+    """Print what moved since an earlier result. Returns whether a match was lost."""
+    if before["engine"] != after["engine"] or before["reference"] != after["reference"]:
+        raise ValueError("Compare results of the same engine and recordings")
+    old, new = before["results"], after["results"]
+    moved = [name for name in new if name in old and (old[name]["status"], reason(old[name])) != (new[name]["status"], reason(new[name]))]
+    print(f"\nChanged since {before['host'][:7]}: {len(moved)} of {len(new.keys() & old.keys())}")
+    for name in moved:
+        print(f"  {name}: {old[name]['status']} -> {new[name]['status']}\n    was {reason(old[name])[:200]}\n    now {reason(new[name])[:200]}")
+    if before["frames"] and after["frames"] and old.keys() == new.keys():
+        print("  Frames: {frame} of {of}".format(**before["frames"]) + " -> {frame} of {of}".format(**after["frames"]))
+    lost = [name for name in moved if old[name]["status"] == MATCH]
+    if lost:
+        print("Lost: " + ", ".join(lost))
+    return bool(lost)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Exits 0 when every chosen case matches, 1 when one does not, "
+                                     "2 when it could not measure. With --compare, 1 means that a match was lost.")
+    parser.add_argument("cases", nargs="*", metavar="CASE", help="case names, such as StateID (default: all)")
+    parser.add_argument("--engine", choices=("default", "web"), default="default")
+    parser.add_argument("--docker", action="store_true", help="use the pinned Swift image instead of swiftc on PATH")
+    parser.add_argument("--json", action="store_true", help="print the full result")
+    parser.add_argument("--compare", type=Path, metavar="JSON", help="list cases that changed since an earlier --json result")
+    parser.add_argument("--timeout", type=int, default=120, help="seconds for one scenario (default 120)")
+    parser.add_argument("--keep", type=Path, help="save every trace and printed line in a new directory")
+    parser.add_argument("--reference", type=Path, help="use this copy of swiftui-reference instead of the pinned commit")
+    args = parser.parse_args()
+    if args.docker and args.engine == "web":
+        parser.error("--engine web has its own Docker image")
+    if args.engine == "default" and not args.docker and not shutil.which("swiftc"):
+        parser.error("put Swift 6 on PATH or pass --docker")
+    if args.json and args.compare:
+        parser.error("use --json or --compare")
+    if args.keep and args.keep.exists():
+        parser.error(f"{args.keep} exists")
+    before = json.loads(args.compare.read_text()) if args.compare else None
+    summary = measure(args)
+    if args.json:
+        print(json.dumps(summary, indent=1, ensure_ascii=False))
+    else:
+        show(summary)
+    if before:
+        return int(changes(before, summary))
+    return int(summary["totals"][MATCH] != summary["scenarios"])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f"Could not measure: {error}", file=sys.stderr)
+        sys.exit(2)

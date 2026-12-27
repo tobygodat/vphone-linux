@@ -239,6 +239,16 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 
 **Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error, and so does `--docker`, which uses Swift 6.4.4. A local Swift 6.2.3 or 6.3.3 accepts that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
+## Run Maestro flows
+
+If you already have [Maestro](https://github.com/mobile-dev-inc/Maestro) flows, pass the YAML file to `--checks`:
+
+```sh
+./vphone swift swift-host/examples/Market.swift --checks swift-host/examples/market.yaml
+```
+
+The report, screens and exit codes are the same as for JSON checks. A command this host can't run stops the flow before the app is built. See [Run Maestro flows](MAESTRO.md) for the supported commands and the differences from an iPhone.
+
 ## Check a delayed update
 
 If a button starts a main-actor task, add `eventually` to the JSON you pass to `./vphone swift`. For example, check a message that starts as a draft:
@@ -542,6 +552,8 @@ Use the same steps for more controls:
 App and engine code run without a network, as your user, on a read-only root. No engine source is in this repository. Read the engine's `LICENSE` and `NOTICE` before you share a binary built with it.
 
 ## Verify the host
+
+Run `./swift-host/conformance/run` to [compare the host with recordings of Apple's simulator](conformance/README.md).
 
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
 
