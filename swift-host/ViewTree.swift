@@ -398,11 +398,14 @@ private final class ViewRecord<V: View>: Record {
     /// Leaves out the rows out of view, and builds those that came into view.
     private func settleRows() {
         defer { geometry?.rest() }
+        var unsettled = 0
         for _ in 0..<50 {
             if windowing == nil { screenNodes = root.nodes }
             let settled = windowing?.settle(root.nodes)
             if let settled { (screenNodes, hidden) = settled }
-            if windowing == nil || settled != nil, geometry?.settle(root.nodes) != true { return }
+            // Rows inside a reader that still waits are not built, so after a while the reader goes first.
+            unsettled = windowing == nil || settled != nil ? 0 : unsettled + 1
+            if unsettled == 0 || unsettled > 2, geometry?.settle(root.nodes) != true, unsettled == 0 { return }
             mark()
             build()
         }
