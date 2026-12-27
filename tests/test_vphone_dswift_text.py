@@ -5,6 +5,7 @@ tests/fixtures/text.json has whole strings and paragraphs that were not used to 
 
 import json
 import re
+import subprocess
 import sys
 import unittest
 import xml.etree.ElementTree as ET
@@ -33,8 +34,10 @@ class SwiftText(unittest.TestCase):
         return sum(found) / len(found)
 
     def test_most_widths_are_within_a_point_of_apples(self):
-        self.assertGreater(self.share(lambda font: font.design == "default" and font.size <= 22), 0.87)
-        self.assertGreater(self.share(lambda font: font.design == "default" and font.size > 22), 0.54)
+        self.assertGreater(self.share(lambda font: font.design == "default" and font.size <= 22), 0.89)
+        self.assertGreater(self.share(lambda font: font.design == "default" and font.size > 22), 0.69)
+        self.assertGreater(self.share(lambda font: font.design == "rounded"), 0.7)
+        self.assertGreater(self.share(lambda font: font.design == "serif"), 0.5)
         self.assertEqual(self.share(lambda font: font.design == "monospaced"), 1)
 
     def test_paragraphs_break_like_apples(self):
@@ -53,7 +56,7 @@ class SwiftText(unittest.TestCase):
 
         self.assertEqual(broken("One two\n\nthree", 300), ["One two", "", "three"])
         self.assertEqual(broken("", 300), [""])
-        self.assertEqual(broken("the state-of-the-art e-mail", 141), ["the", "state-of-the-art e-", "mail"])
+        self.assertEqual(broken("the state-of-the-art e-mail", 145), ["the", "state-of-the-art e-", "mail"])
         self.assertEqual(broken("你好，世界", 60), ["你好，", "世界"])
         for string in ("word " * 40, "x" * 300, "字" * 100, "🎉👩‍👩‍👧🇫🇷" * 20, "e\u0301" * 90, "a\nb " * 9):
             for room in (0, 1, 50, 333):
@@ -98,8 +101,21 @@ class SwiftText(unittest.TestCase):
             for span in spans:
                 self.assertAlmostEqual(float(span.get("textLength")), text.width(span.text, BODY), 2)
 
-    def test_the_font_has_its_licence(self):
-        self.assertIn("SIL Open Font License, Version 1.1", (HOST / "font/OFL.txt").read_text())
+    def test_text_that_the_serif_font_lacks(self):
+        serif = text.Font(17, design="serif")
+        for string in ("Привет", "Ελλάδα", "早上好", "A🎉"):
+            self.assertGreater(text.width(string, serif), 15, string)
+
+    def test_only_serif_text_reads_the_serif_font(self):
+        program = ("import sys; sys.path.insert(0, sys.argv[1]); import text; opened = []; read = text.Path.read_text\n"
+                   "text.Path.read_text = lambda path: opened.append(path.name) or read(path)\n"
+                   "text.width('Hello', text.Font(34)); print(sorted(opened)); text.width('Hello', text.Font(17, design='serif')); print(opened[2:])")
+        found = subprocess.run([sys.executable, "-B", "-c", program, HOST], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(found.splitlines(), ["['fitted.json', 'metrics.json']", "['serif.json']"])
+
+    def test_the_fonts_have_their_licences(self):
+        for name in ("OFL.txt", "OFL-SourceSerif.txt"):
+            self.assertIn("SIL Open Font License, Version 1.1", (HOST / "font" / name).read_text())
         self.assertEqual((HOST / "font/Inter.woff2").read_bytes()[:4], b"wOF2")
         face = re.search(r"@font-face \{[^}]*\}", (HOST / "recorder/preview.css").read_text())[0]
         self.assertIn("/Inter.woff2", face)
