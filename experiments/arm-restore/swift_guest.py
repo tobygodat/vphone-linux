@@ -103,7 +103,12 @@ def replay(guest, sequence, steps, reference):
 
 def snapshot(start):
     build()
-    with vm.machine(boot=True, ram=f"{restore.BASE},share=on", virtio_serial=True) as guest:
+    with vm.machine(
+        boot=True,
+        ram=f"{restore.BASE},share=on",
+        window=f"{restore.WINDOW},share=on",
+        virtio_serial=True,
+    ) as guest:
         bench.expect(guest.receive("READY"), ())
         if start:
             status, reference = native(start)
@@ -113,14 +118,14 @@ def snapshot(start):
         restore.save_devices(guest)
     for file in ("root.cpio", "init", "app"):
         Path(file).unlink()
-    return bench.digests(restore.seal())
+    return bench.digests(restore.seal(private_window=True))
 
 
 def worker(case, sequence):
     steps = case["steps"]
     status, reference = native(steps)
     result = dict(case, ok=False, native_match=False, native_exit=status, sequence=sequence)
-    with restore.worker("cow", virtio_serial=True) as (guest, *_):
+    with restore.worker("cow", virtio_serial=True, private_window=True) as (guest, *_):
         result["qemu_pid"] = guest.proc.pid
         try:
             trace = replay(guest, sequence, steps, reference)

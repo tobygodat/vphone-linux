@@ -52,7 +52,8 @@ The executable includes the Swift runtime and Foundation. See notices/.
 ./run --repeat 64 --jobs 2 --output results --json
 ./replay results
 
-Open results/replay.html offline. The replay contains private test data.
+Open results/replay.html offline. Clear Phone layout to see the original
+semantic drawing. Switching never runs the app. Keep this file private.
 
 To record a new test, run ./preview and open the printed loopback URL on
 this machine. Use only deterministic apps without external side effects.

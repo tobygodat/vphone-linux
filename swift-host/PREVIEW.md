@@ -14,7 +14,7 @@ This is the [Linux Swift subset](README.md#compatibility), not an iOS runtime. B
 
 Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview uses local fonts and estimated text widths, not device fonts, assets or a native layout engine.
 
-Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default view, CLI captures, packed runs and offline HTML replay keep the 390-wide semantic drawing.
+Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.
 
 ## Open a local Xcode app project
 
