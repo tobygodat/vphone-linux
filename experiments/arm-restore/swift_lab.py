@@ -42,8 +42,10 @@ def stage(context, sources, view):
             raise ValueError(f"Expected a regular .swift file: {path}")
     inputs = [
         (path, context / path.name)
-        for path in (HOST / "Host.swift", HOST / "Views.swift", HOST / "preview_macro.py", HERE / "compile")
+        for path in (*HOST.glob("*.swift"), HOST / "preview_macro.py", HERE / "compile", HERE / "no_responses.c")
     ]
+    (context / "Combine").mkdir()
+    inputs.append((HOST / "Combine/Core.swift", context / "Combine/Core.swift"))
     app = context / "app"
     for i, path in enumerate(sources):
         folder = app / f"{i:04d}"
