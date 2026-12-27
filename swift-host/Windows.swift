@@ -128,7 +128,10 @@ struct Spot {
     var start, end: Double
     /// In a grid, the length of the cell alone.
     var own: Double?
-    var isText = false
+    /// Whether it starts and ends with a text.
+    var texts = (false, false)
+    /// The rows around one that is skipped.
+    var outer: Cell?
 
     func has(_ id: AnyHashable) -> Bool {
         switch content {
@@ -156,17 +159,20 @@ struct Mark: Hashable {
 }
 
 extension Spot {
+    private static func marks(_ cell: Cell?) -> [Mark] {
+        var (cell, found) = (cell, [Mark]())
+        while let known = cell {
+            if let rows = known.rows as? Rows { found.append(Mark(rows, known.id)) }
+            cell = known.outer
+        }
+        return found
+    }
+
     /// The rows it belongs to, the innermost first.
     var marks: [Mark] {
         switch content {
-        case .skipped(let rows, let id): return [Mark(rows, id)]
-        case .node(let node):
-            var (cell, found): (Cell?, [Mark]) = (node.cell, [])
-            while let known = cell {
-                if let rows = known.rows as? Rows { found.append(Mark(rows, known.id)) }
-                cell = known.outer
-            }
-            return found
+        case .skipped(let rows, let id): return [Mark(rows, id)] + Self.marks(outer)
+        case .node(let node): return Self.marks(node.cell)
         }
     }
 }
@@ -271,25 +277,28 @@ struct Holding {
             marks[holding.key] = holding.spots.first { $0.end > holding.top + 0.01 }?.marks.first.map { mark in
                 (mark, holding.spots.first { $0.marks.contains(mark) }!.start)
             }
+            /// Adds a spot to what the rows around it take up, whether or not it is built.
+            func take(_ cell: Cell?, _ spot: Spot) {
+                var cell = cell
+                while let known = cell {
+                    cell = known.outer
+                    guard let rows = known.rows as? Rows else { continue }
+                    rows.average.isList = holding.isList
+                    let start = starts[Mark(rows, known.id)]
+                    if start == nil { starts[Mark(rows, known.id)] = spot.start }
+                    var extent = found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] ?? Extent()
+                    extent.length = max(extent.length, spot.own ?? spot.end - (start ?? spot.start))
+                    if let own = spot.own { extent.cells.append(own) }
+                    if start == nil { extent.startsWithText = spot.texts.0 }
+                    extent.endsWithText = spot.texts.1
+                    found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] = extent
+                    if holding.shows(spot) { found[ObjectIdentifier(rows)]!.wanted.insert(known.id) }
+                }
+            }
             for spot in holding.spots {
                 let isShown = holding.shows(spot)
                 switch spot.content {
-                case .node(let node):
-                    var cell = node.cell
-                    while let known = cell {
-                        cell = known.outer
-                        guard let rows = known.rows as? Rows else { continue }
-                        rows.average.isList = holding.isList
-                        let start = starts[Mark(rows, known.id)]
-                        if start == nil { starts[Mark(rows, known.id)] = spot.start }
-                        var extent = found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] ?? Extent()
-                        extent.length = max(extent.length, spot.own ?? spot.end - (start ?? spot.start))
-                        if let own = spot.own { extent.cells.append(own) }
-                        if start == nil { extent.startsWithText = spot.isText }
-                        extent.endsWithText = spot.isText
-                        found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] = extent
-                        if isShown { found[ObjectIdentifier(rows)]!.wanted.insert(known.id) }
-                    }
+                case .node(let node): take(node.cell, spot)
                 case .skipped(let rows, let id):
                     rows.average.isList = holding.isList
                     // Before any row is known, build one to learn how long they are.
@@ -301,6 +310,7 @@ struct Holding {
                     }
                     if found[ObjectIdentifier(rows)] == nil { found[ObjectIdentifier(rows)] = (rows, [], [:]) }
                     if isWanted { found[ObjectIdentifier(rows)]!.wanted.insert(id) }
+                    take(spot.outer, spot)
                 }
             }
         }
