@@ -160,8 +160,8 @@ private struct Pattern {
                 return elements(children, disabled: disabled, group: node.identifier ?? group)
             }
             return node.leaves(disabled: disabled).compactMap { leaf in
-                guard let title = leaf.title else { return nil }
-                var texts = [title]
+                guard leaf.title != nil || leaf.label != nil else { return nil }
+                var texts = [leaf.label, leaf.title].compactMap { $0 }
                 if leaf.kind == "field", let value = leaf.value, !value.isEmpty { texts.insert(value, at: 0) }
                 return Element(node: leaf, identifier: leaf.identifier ?? group, texts: texts)
             }

@@ -54,7 +54,7 @@ class View:
 class Spacer(View):
     """Takes what the other views leave, and only along its stack."""
 
-    priority = -1
+    priority = -math.inf
 
     def __init__(self, axis=None):
         super().__init__()
@@ -702,6 +702,9 @@ class Builder:
                 view = Behind(view, Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0]), values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "priority":
+                view = Wrapper(view)
+                view.priority = values[0]
             else:
                 view = Paint(view, step)
         return view
@@ -717,6 +720,7 @@ class Canvas:
         self.top, self.bottom = (62, 34) if phone else (0, 0)
         self.lists = []
         self.covers = False
+        self.boxes = {}
         self.start()
 
     def start(self):
@@ -724,6 +728,10 @@ class Canvas:
         self.names = 0
         self.edge = self.top
         self.under = None
+
+    def mark(self, node, box):
+        if "place" in node:
+            self.boxes.setdefault(node["place"], box)
 
     @property
     def safe(self):
@@ -782,6 +790,7 @@ class Canvas:
 
     @contextmanager
     def control(self, node, env, box, chrome):
+        self.mark(node, box)
         dim = ' opacity=".5"' if env.get("disabled") else ""
         self.lines.append(f'<g data-hit="{box.x:g} {box.y:g} {box.w:g} {box.h:g}"{dim}>')
         if chrome:
@@ -804,6 +813,7 @@ class Canvas:
             )
 
     def fill(self, node, env, box):
+        self.mark(node, box)
         shape = node.get("shape")
         half = min(box.w, box.h) / 2
         radius = min(half, node.get("radius", 0)) if shape == "rounded" else half if shape in ("circle", "capsule") else 0
@@ -831,6 +841,7 @@ class Canvas:
             self.rect(box, color, radius)
 
     def symbol(self, node, env, box):
+        self.mark(node, box)
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         size, _ = self.typeface(env)
         drawn = {"kind": "text", "title": node["title"], "symbol": look, "size": size,
@@ -847,6 +858,7 @@ class Canvas:
         color = self.color(env.get("foreground", "primary"))
         if node["kind"] == "field" and not node.get("value"):
             color = "#3c3c434d"
+        self.mark(node, box)
         centered = node["kind"] == "button"
         spans = []
         for index, line in enumerate(lines):
@@ -910,6 +922,34 @@ def draw(tree, *, phone=False):
     return canvas.svg()
 
 
+def positions(tree):
+    """The named elements of an ordered screen in an iPhone 17 Pro's window, each with its `rect`. Nothing scrolls."""
+    found = []
+
+    def number(nodes, disabled=False):
+        result = []
+        for node in nodes:
+            blocked = disabled or node.get("disabled", False)
+            node = dict(node)
+            node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] == "behind" else s for s in node.get("steps", [])]
+            if "children" in node:
+                node["children"] = number(node["children"], blocked)
+            elif "title" in node or "label" in node:
+                node["place"] = len(found)
+                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol") if key in node},
+                              "disabled": blocked})
+            result.append(node)
+        return result
+
+    canvas = Canvas(True)
+    views = Builder(canvas).views(number(tree), {}, 1)
+    root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    x, y, w, h = canvas.safe
+    cw, ch = root.size(w, h)
+    root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
+    return [{**found[place], "rect": [round(v, 2) for v in box]} for place, box in sorted(canvas.boxes.items())]
+
+
 NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol"}
 SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse"}
@@ -965,6 +1005,8 @@ def valid_step(step):
         return len(values) == 2 and all(type(v) is bool for v in values)
     if kind == "behind":
         return len(values) == 2 and valid_places(values[0]) and isinstance(values[1], list)
+    if kind == "priority":
+        return len(values) == 1 and real(values[0], -100_000)
     return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
 
 
@@ -972,7 +1014,7 @@ def valid_node(node):
     for key, value in node.items():
         if key in CHOICES:
             good = isinstance(value, str) and value in CHOICES[key]
-        elif key in ("title", "value", "identifier", "navigationTitle", "keyboardType", "autocapitalization"):
+        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization"):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True

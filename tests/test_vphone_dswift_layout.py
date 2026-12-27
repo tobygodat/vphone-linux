@@ -20,23 +20,13 @@ with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
     import layout
     from render import leaves, render
 
-# The host has no accessibility labels or onDisappear, so the recorded apps get them as identifiers.
-LABELS = """
-extension View {
-    func accessibilityElement() -> Self { self }
-    func onDisappear(_ action: () -> Void) -> Self { self }
-    func accessibilityLabel(_ name: String) -> some View { accessibilityIdentifier(name) }
-}
-"""
-
-
 class Recorder(layout.Canvas):
     def start(self):
         super().start()
         self.boxes = []
 
     def note(self, node, box):
-        self.boxes.append((node.get("identifier", node.get("title")), box))
+        self.boxes.append((node.get("label", node.get("identifier", node.get("title"))), box))
 
     def fill(self, node, env, box):
         self.note(node, box)
@@ -90,7 +80,7 @@ class SwiftLayout(unittest.TestCase):
         source = (CASES / f"{case}.swift").read_text()
         recorded = json.loads((CASES / "apple.json").read_text())[case]
         text = next(label for label, _ in recorded if f'Text("{label}")' in source)
-        tree = self.run_app(source + LABELS, case, [["expect", text], *steps])[0]
+        tree = self.run_app(source, case, [["expect", text], *steps])[0]
         list(layout.checked(tree))
         ours = placed(tree)
         for label, apple in recorded:
@@ -125,10 +115,12 @@ class SwiftLayout(unittest.TestCase):
         lines = (self.work / "out/swift-host/0001/app.log").read_text().splitlines()
         lines = [line for line in lines if not line.startswith("body")]
         order = [line for _, group in printed for line in group]
-        back = len(printed[-1][1])
-        self.assertEqual(printed[-1][0], ["tap", "Back"])
-        self.assertEqual(lines[:-back], order[:-back])
-        self.assertEqual(sorted(lines[-back:]), sorted(order[-back:]))
+        self.assertEqual(len(lines), len(order))
+        for command, apple in printed:
+            ours, lines = lines[: len(apple)], lines[len(apple) :]
+            # iOS opens and closes screens in an order of its own.
+            same = sorted if command in (["tap", "Open"], ["tap", "Back"]) else list
+            self.assertEqual(same(ours), same(apple), command)
 
     def test_appear_runs_once_and_may_change_the_screen(self):
         trees = self.exercise("""
@@ -245,6 +237,60 @@ class SwiftLayout(unittest.TestCase):
             self.assertEqual([round(gap, 1) for gap in gaps], [22.3, 22.3])
             self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.66)
             self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
+
+    def test_disappear_runs_once_and_may_change_the_screen(self):
+        tree = self.exercise("""
+            VStack {
+                Button("Next") { count += 1 }
+                if count % 2 == 0 { Text("even").onDisappear { count += 10 }.onDisappear(perform: nil) }
+                Text("count \\(count)")
+            }
+            """, [["expect", "count 0"], ["tap", "Next"], ["expect", "count 11"], ["tap", "Next"], ["expect", "count 12"],
+                  ["tap", "Next"], ["expect", "count 23"]])[-1]
+        self.assertNotIn("ordered", tree[0])
+        self.exercise("""
+            VStack { if count % 2 == 0 { Text("even").onDisappear { count += 1 } } else { Text("odd").onDisappear { count += 1 } }
+                     Button("Flip") { count += 1 } }
+            """, [["expect", "even"], ["tap", "Flip"]], error="never settles")
+
+    def test_layout_priority_shares_space_in_order(self):
+        tree = self.exercise("""
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    Color.red.frame(minWidth: 50).accessibilityLabel("last")
+                    Color.blue.frame(maxWidth: 60).layoutPriority(2).accessibilityLabel("first")
+                    Color.green.layoutPriority(1).accessibilityLabel("second")
+                }.frame(width: 200, height: 20)
+                HStack(spacing: 0) {
+                    Spacer()
+                    Color.red.frame(width: 30).layoutPriority(-5).accessibilityLabel("over a spacer")
+                }.frame(width: 200, height: 20)
+                Text("end")
+            }
+            """, [["expect", "end"]])[0]
+        list(layout.checked(tree))
+        self.assertEqual({item["label"]: item["rect"][2] for item in layout.positions(tree) if "label" in item},
+                         {"last": 50, "first": 60, "second": 90, "over a spacer": 30})
+        self.exercise('Color.red.layoutPriority(.infinity)', [["expect", "x"]], error="Use a layout priority")
+
+    def test_labels_name_controls_and_shapes(self):
+        tree = self.exercise("""
+            HStack {
+                Button { count += 1 } label: { Image(systemName: "plus") }.accessibilityLabel("Add one")
+                Button { count += 10 } label: { Image(systemName: "plus.square").accessibilityLabel(Text("Add ten")) }
+                Color.red.frame(width: 20, height: 10).accessibilityElement().accessibilityLabel("Total \\(count)")
+                Text("plain").accessibilityElement(children: .combine).disabled(true)
+            }
+            """, [["tap", "Add one"], ["tap", "Add ten"], ["expect", "Total 11"], ["absent", "Total 0"], ["tap", "plus"],
+                  ["expect", "Total 12"], ["expect", "plain"]])[-1]
+        list(layout.checked(tree))
+        self.assertEqual([(item["kind"], item.get("label"), item.get("title"), item["disabled"]) for item in layout.positions(tree)], [
+            ("button", "Add one", "plus", False), ("button", "Add ten", "plus.square", False), ("fill", "Total 12", None, False),
+            ("text", None, "plain", True)])
+        self.exercise('Color.red.accessibilityLabel("Dot")', [["expect", "Spot"]], error='visible: ["Dot"]')
+        tree = self.exercise('VStack { Text("7").accessibilityLabel("Seven left"); Text("end") }', [["expect", "7"], ["expect", "Seven left"]])[0]
+        self.assertNotIn("ordered", tree[0])
+        self.assertEqual(tree[0]["children"][0]["label"], "Seven left")
 
     def test_older_screens_keep_their_drawing(self):
         (tree,) = self.exercise("""

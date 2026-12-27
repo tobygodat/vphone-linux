@@ -11,6 +11,7 @@ extension String {
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
+            if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
             if let children = node.children {
                 self += ",\"children\":"
                 try appendOrdered(children)
@@ -73,6 +74,7 @@ extension String {
         case .corners(let radius): self += "[\"corners\",\(radius)]"
         case .aspect(let ratio, let mode): self += "[\"aspect\",\(list([ratio])),\"\(mode == .fit ? "fit" : "fill")\"]"
         case .fixed(let width, let height): self += "[\"fixed\",\(width),\(height)]"
+        case .priority(let value): self += "[\"priority\",\(value)]"
         case .behind(let nodes, let alignment):
             self += "[\"behind\",\(names(alignment)),"
             try appendOrdered(nodes)
