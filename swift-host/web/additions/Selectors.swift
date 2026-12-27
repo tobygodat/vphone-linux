@@ -182,3 +182,61 @@ extension _VphoneObservable {
         return observation
     }
 }
+
+// MARK: - Key-value observing by name
+
+public struct NSKeyValueChangeKey: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let kindKey = Self(rawValue: "kind"), newKey = Self(rawValue: "new"), oldKey = Self(rawValue: "old")
+}
+
+private func value(_ name: String, of object: AnyObject) -> Any {
+    var mirror: Mirror? = Mirror(reflecting: object)
+    while let now = mirror {
+        // An observable class keeps a property under a name with an underscore.
+        if let found = now.children.first(where: { $0.label == name || $0.label == "_" + name }) { return found.value }
+        mirror = now.superclassMirror
+    }
+    fatalError("vphone: cannot observe \(name) of \(type(of: object))")
+}
+
+@MainActor private var named: [(object: Weak, observer: Weak, name: String, observation: NSKeyValueObservation)] = []
+
+extension _VphoneObservable {
+    @MainActor public func addObserver(_ observer: UIResponderBase, forKeyPath keyPath: String,
+                                       options: NSKeyValueObservingOptions = [], context: UnsafeMutableRawPointer?) {
+        var last = value(keyPath, of: self)
+        let object = Weak(self), target = Weak(observer)
+        func send(_ now: Any, _ old: Any?) {
+            var change: [NSKeyValueChangeKey: Any] = [.kindKey: 1]
+            if options.contains(.new) { change[.newKey] = now }
+            if options.contains(.old), let old { change[.oldKey] = old }
+            (target.object as? UIResponderBase)?.observeValue(forKeyPath: keyPath, of: object.object, change: change, context: context)
+        }
+        if options.contains(.initial) { send(last, nil) }
+        let observation = NSKeyValueObservation {
+            guard let object = object.object else { return }
+            let now = value(keyPath, of: object)
+            guard !same(now, last) else { return }
+            let old = last
+            last = now
+            send(now, old)
+        }
+        watched.append(WeakObservation(observation))
+        named.removeAll { $0.object.object == nil || $0.observer.object == nil }
+        named.append((object, target, keyPath, observation))
+    }
+
+    @MainActor public func removeObserver(_ observer: UIResponderBase, forKeyPath keyPath: String, context: UnsafeMutableRawPointer? = nil) {
+        named.removeAll { $0.object.object === self && $0.observer.object === observer && $0.name == keyPath }
+    }
+}
+
+extension UIScreen {
+    /// The names apps ask for are private to iOS.
+    public func value(forKey key: String) -> Any? {
+        _vphoneReport("UIScreen.value(forKey:)", "it is always nil")
+        return nil
+    }
+}
