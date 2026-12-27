@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
 <title>Linux Swift replay</title>
 <style>
 * { box-sizing: border-box; min-width: 0; }
@@ -149,7 +149,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
 <script id="report" type="application/json">REPORT_JSON</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {cases, images, runs, failed, phone, selection, assets} = JSON.parse($("#report").textContent);
+const {cases, images, runs, failed, phone, selection, assets, font} = JSON.parse($("#report").textContent);
 $("#report").remove();
 const run = $("#run");
 const list = $("ol");
@@ -204,6 +204,10 @@ function showScreen(before) {
   let svg = usePhone ? layouts.images[variants[current.frames.indexOf(frame)]] : images[frame.image];
   if (assets) {
     svg = btoa(atob(svg).replace(/href="\.\.\/assets\/([0-9a-f]{24}\.\w+)"/g, (tag, name) => `href="${assets[name]}"`));
+  }
+  if (font) {
+    const face = `@font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,${font})}`;
+    svg = btoa(atob(svg).replace(">", `><style>${face}</style>`));
   }
   image.src = `data:image/svg+xml;base64,${svg}`;
 }

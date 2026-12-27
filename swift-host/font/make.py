@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Make metrics.json and Inter.woff2 from the official Inter release. Needs fonttools, brotli and uharfbuzz.
+
+    python3 make.py Inter-4.1.zip
+
+Only Inter's own numbers go in. The correction toward iOS comes from fit.py.
+"""
+
+import hashlib
+import io
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import uharfbuzz as hb
+from fontTools.subset import Options, Subsetter
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
+
+HERE = Path(__file__).resolve().parent
+RELEASE = "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+OPTICAL_SIZE = 22
+WEIGHTS = (100, 400, 700, 900)
+RANGES = ((0x20, 0x7E), (0xA0, 0x17F), (0x192, 0x192), (0x1CD, 0x1DC), (0x218, 0x21B), (0x2C6, 0x2DD), (0x384, 0x3CE), (0x400, 0x45F),
+          (0x490, 0x491), (0x1E80, 0x1E85), (0x1EA0, 0x1EF9), (0x2010, 0x2027), (0x202F, 0x203A), (0x2070, 0x208E), (0x20A0, 0x20BF),
+          (0x2113, 0x2122), (0x2150, 0x215E), (0x2190, 0x2199), (0x2200, 0x2265), (0x25A0, 0x25CF), (0x2605, 0x2606), (0x2713, 0x2717))
+
+# What Inter.woff2 draws. Every saved replay holds a copy, so the rest of the text above is only measured with Inter.
+DRAWN = ((0x20, 0x7E), (0xA0, 0x17F), (0x218, 0x21B), (0x2010, 0x203A), (0x20A0, 0x20BF), (0x2122, 0x2122), (0x2190, 0x2193),
+         (0x2212, 0x2212), (0x25A0, 0x25CF), (0x2605, 0x2606), (0x2713, 0x2717))
+
+
+def reduce(font, ranges, flavor=None):
+    options = Options()
+    options.layout_features = ["kern", "ccmp", "locl", "mark", "mkmk"]
+    options.flavor, options.name_IDs = flavor, [0, 1, 2, 3, 4, 5, 6, 13, 14]
+    subset = Subsetter(options)
+    subset.populate(unicodes=[code for low, high in ranges for code in range(low, high + 1)])
+    subset.subset(font)
+    font.flavor = flavor
+
+
+def classes(rows):
+    """Number each distinct row, so that characters with equal rows share one."""
+    found = {}
+    return [found.setdefault(tuple(row), len(found)) for row in rows], list(found)
+
+
+def main(release):
+    data = Path(release).read_bytes()
+    if hashlib.sha256(data).hexdigest() != RELEASE:
+        raise SystemExit("Not the pinned Inter 4.1 release")
+    files = zipfile.ZipFile(io.BytesIO(data))
+    font = instantiateVariableFont(TTFont(io.BytesIO(files.read("InterVariable.ttf")), recalcTimestamp=False), {"opsz": OPTICAL_SIZE})
+    reduce(font, RANGES)
+    plain = io.BytesIO()
+    font.save(plain)
+    drawn = TTFont(io.BytesIO(plain.getvalue()), recalcTimestamp=False)
+    reduce(drawn, DRAWN, "woff2")
+    drawn.save(HERE / "Inter.woff2")
+
+    face = hb.Face(plain.getvalue())
+    shaper = hb.Font(face)
+    chars = "".join(map(chr, sorted(font.getBestCmap())))
+
+    def width(text):
+        buffer = hb.Buffer()
+        buffer.add_str(text)
+        buffer.guess_segment_properties()
+        hb.shape(shaper, buffer, {"liga": False, "calt": False})
+        return sum(position.x_advance for position in buffer.glyph_positions)
+
+    advances = {}
+    for weight in WEIGHTS:
+        shaper.set_variations({"wght": weight})
+        advances[weight] = [width(char) for char in chars]
+    shaper.set_variations({"wght": 400})
+    own = advances[400]
+    pairs = [[width(a + b) - own[i] - own[j] for j, b in enumerate(chars)] for i, a in enumerate(chars)]
+    first, rows = classes(pairs)
+    second, columns = classes(zip(*rows))
+    json_file = {"em": face.upem, "chars": chars, "advances": advances, "first": first, "second": second,
+                 "pairs": [list(row) for row in zip(*columns)]}
+    (HERE / "metrics.json").write_text(json.dumps(json_file, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(len(chars), "characters,", len(rows), "by", len(columns), "pair classes")
+    (HERE / "OFL.txt").write_bytes(files.read("LICENSE.txt"))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

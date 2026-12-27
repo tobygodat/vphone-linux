@@ -1,7 +1,7 @@
 """Place and draw a screen whose modifiers keep their order, by the layout rules Apple's recordings show.
 
 Each view gets a proposed size, answers with its own size and is placed by its parent. None in a proposal asks for the
-ideal size. Recorded frames are in tests/fixtures/apple-layout.json. Text widths are estimates.
+ideal size. Recorded frames are in tests/fixtures/layout. text.py measures the text.
 """
 
 import math
@@ -10,9 +10,10 @@ from collections import namedtuple
 from contextlib import contextmanager
 
 import paint
+import text as fonts
 from render import (
-    COLORS, FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, POINTS, SIZES, advance, font_weight, printable, rect,
-    sized_symbol, typeface, valid_gradient, wrap,
+    COLORS, FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, POINTS, SIZES, font_weight, printable, rect, sized_symbol,
+    typeface, valid_gradient,
 )
 
 INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "foreground", "paint", "tint", "style", "disabled")
@@ -24,10 +25,6 @@ Rect = namedtuple("Rect", "x y w h")
 
 def number(value):
     return math.inf if value == "infinity" else value
-
-
-def line_height(size):
-    return math.ceil(size * 1.19336 * 3 - 1e-6) / 3
 
 
 class View:
@@ -100,30 +97,23 @@ class Label(View):
     def __init__(self, node, env, draw, *, color=None, lines=None):
         super().__init__()
         self.node, self.env, self.color, self.limit = node, env, color, lines
-        size, weight = draw.typeface(env)
-        self.font, self.weight, self.line = size, weight, line_height(size)
-        self.em = size * (1.04 if weight >= 600 else 1)
+        self.type = draw.type(env)
+        self.font, self.weight, self.line = self.type.size, self.type.weight, fonts.height(1, self.type)
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
         self.text = not node.get("isSymbol")
 
     def lines(self, width, height):
-        if width is None:
-            return [self.title]
-        lines = list(wrap(self.title, max(0, width + 0.5) / self.em, False))
-        most = self.limit or len(lines)
-        if height is not None and height < most * self.line:
-            most = max(1, int((height + 0.5) / self.line))
-        if len(lines) > most:
-            lines = [*lines[: most - 1], lines[most - 1].rstrip()[:-1] + "…"]
-        return lines
+        most = self.limit
+        if height is not None and (most is None or height < fonts.height(most, self.type)):
+            most = max(1, int((height + 0.5 - self.line) / fonts.pitch(self.type)) + 1) if height < MAX_HEIGHT else most
+        return fonts.lines(self.title, math.inf if width is None else max(0, width), self.type, most)
 
     def measure(self, width, height):
         if self.node.get("isSymbol") and self.node["kind"] == "text":
             box = self.node.get("symbol")
             return (box["width"], box["height"]) if box else (self.font * 1.2, self.line)
-        lines = self.lines(width, height)
-        widest = max(sum(map(advance, line)) for line in lines) * self.em
-        return widest if width is None else min(widest, max(width, self.em * 0.2)), len(lines) * self.line
+        room = None if width is None else max(width, self.font * 0.2)
+        return fonts.size(self.lines(width, height), room, self.type)
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
@@ -978,6 +968,12 @@ class Canvas:
         size = env.get("fontSize") or (PHONE_TYPE[env.get("font", "body")][0] if self.phone else SIZES[env.get("font", "body")])
         return size, font_weight(env)
 
+    def type(self, env):
+        size, weight = self.typeface(env)
+        style = env.get("font", "body")
+        return fonts.Font(size, weight, env.get("fontDesign", "default"), bool(env.get("italic")),
+                          style if self.phone and size == PHONE_TYPE[style][0] else None)
+
     def bleed(self, box, edges=("top", "bottom")):
         """The box, continued to the edge of the screen where it touches the safe area."""
         top = 0 if "top" in edges and abs(box.y - self.edge) < 0.5 else box.y
@@ -1119,9 +1115,9 @@ class Canvas:
         spans = []
         for index, line in enumerate(lines):
             line = line.rstrip()
-            width = min(box.w, sum(map(advance, line)) * view.em)
+            width = min(box.w, fonts.width(line, view.type))
             x = box.x + (box.w - width) / 2 if centered else box.x
-            y = box.y + (index + 0.5) * view.line + view.font * 0.35
+            y = box.y + index * fonts.pitch(view.type) + fonts.ascent(view.type)
             fit = f' textLength="{width:g}" lengthAdjust="spacingAndGlyphs"' if len(line) > 1 and width > 0 else ""
             spans.append(f'<tspan x="{x:g}" y="{y:g}"{fit}>{printable(line)}</tspan>')
         self.lines.append(
@@ -1152,7 +1148,7 @@ class Canvas:
             self.rect(Rect(box.x + 16, box.y + box.h - 0.5, box.w - 32, 0.5), "#d8d8dc")
 
     def svg(self):
-        family = "Liberation Sans, sans-serif" if self.phone else "Inter, DejaVu Sans, sans-serif"
+        family = "Inter, Liberation Sans, sans-serif" if self.phone else "Inter, DejaVu Sans, sans-serif"
         return "\n".join([
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
             f'viewBox="0 0 {self.width} {self.height}" font-family="{family}">',

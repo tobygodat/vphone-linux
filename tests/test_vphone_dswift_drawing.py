@@ -145,8 +145,8 @@ class SwiftDrawing(unittest.TestCase):
             self.assertEqual(sorted(node.get("label", node.get("title")) for node in ours), sorted(label for label, _ in nodes))
             for label, frame in nodes:
                 node = next(n for n in ours if n.get("label", n.get("title")) == label)
-                # Text widths are estimates.
-                wide = 4 if "title" in node else 0.7
+                # Text widths are close, not exact.
+                wide = 1.5 if "title" in node else 0.7
                 for value, other, allowed in zip(node["rect"], frame, (wide, 0.7, wide, 0.7)):
                     self.assertAlmostEqual(value, other, delta=allowed, msg=f"{command} {label}: {node['rect']}, Apple {frame}")
 
