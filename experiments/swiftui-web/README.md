@@ -21,8 +21,8 @@ Each scenario writes `trace.json`, `screen.png` (the last screen) and `app.log`.
 - Traces are flat lists with rectangles, not the nested tree our host records. `render.py` accepts them but ignores the rectangles, so use `screen.png`.
 - One app needs about 48 MiB, compared with 15 MiB on our host.
 
-- The adapter handles buttons, links, toggles and text fields. It has no step for sliders, steppers or picker menus yet, so our `Mixer` example stops at its first slider.
-- An icon-only button is named by the engine's label, not by the symbol name our host uses.
+- The adapter handles buttons, links, toggles and text fields. It has no step for sliders, steppers or picker menus yet.
+- Icons take part in names, under the engine's labels. In our `Mixer` example the button is `Speaker Vocals`, so its recorded steps stop at once. A button that holds only `arrow.right` is `Forward`. Read the names in `trace.json` before you write steps.
 
 ## Safety and licenses
 
