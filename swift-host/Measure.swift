@@ -52,10 +52,11 @@ struct Typeface {
     }
 
     var size: Double { (font?.exact?.size ?? style(of: font).size) * scale }
+    /// Bold text keeps a font that is heavier.
     var weight: Double {
         if let exactWeight { return Double(exactWeight.rawValue) }
-        if let exact = font?.exact { return isBold.map { $0 ? 700 : 400 } ?? Double(exact.weight.rawValue) }
-        return isBold == true || font?.rawValue == "headline" ? 700 : 400
+        let own = font?.exact.map { Double($0.weight.rawValue) } ?? (font?.rawValue == "headline" ? 700 : 400)
+        return isBold == true ? max(own, 700) : own
     }
     /// The distance between baselines. Text styles keep lines further apart than other fonts of the same size.
     var pitch: Double {
@@ -180,10 +181,31 @@ final class Ruler {
     }
 }
 
+/// What a view shows to the one above or below it, which decides the usual gap between them.
+enum EdgeKind {
+    /// `glyph` is a symbol without a frame of its own.
+    case text, glyph, box
+
+    static func gap(_ first: EdgeKind, _ second: EdgeKind) -> Double {
+        switch (first, second) {
+        case (.glyph, .box): 3
+        case (.box, .glyph): 2
+        case (.glyph, _), (_, .glyph): 0
+        case (.text, .text): 2
+        case (.text, .box): 10.66
+        case (.box, .text): 6.43
+        case (.box, .box): 8
+        }
+    }
+    @MainActor static func all(_ children: [Sized]) -> EdgeKind {
+        children.isEmpty || children.contains { $0.edge == .box } ? .box : children.contains { $0.edge == .text } ? .text : .glyph
+    }
+}
+
 /// A view with a size for each proposal. nil in a proposal asks for the ideal size.
 @MainActor class Sized {
     var priority = 0.0
-    var isText = false
+    var edge = EdgeKind.box
     private var known: [[Double?]: Size] = [:]
 
     func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 10, height: height ?? 10) }
@@ -292,7 +314,11 @@ private final class CircleBox: Sized {
 
 private final class ImageBox: Sized {
     let own: Size, stretches: Bool, base: Double?
-    init(_ own: Size, stretches: Bool, base: Double? = nil) { (self.own, self.stretches, self.base) = (own, stretches, base) }
+    init(_ own: Size, stretches: Bool, base: Double? = nil, edge: EdgeKind = .box) {
+        (self.own, self.stretches, self.base) = (own, stretches, base)
+        super.init()
+        self.edge = edge
+    }
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? { base }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         stretches ? Size(width: width ?? own.width, height: height ?? own.height) : own
@@ -316,7 +342,7 @@ final class TextBox: Sized {
         largest.settings["lineSpacing"] = face.settings["lineSpacing"]
         self.face = largest
         super.init()
-        isText = true
+        edge = .text
     }
 
     private func height(_ lines: Int, _ face: Typeface) -> Double { face.height(lines) + lift + drop }
@@ -369,7 +395,11 @@ private final class BarBox: Sized {
 /// A symbol and a title in a button.
 private final class PairBox: Sized {
     let label: Sized, icon: Size
-    init(_ label: Sized, _ icon: Size) { (self.label, self.icon) = (label, icon) }
+    init(_ label: Sized, _ icon: Size) {
+        (self.label, self.icon) = (label, icon)
+        super.init()
+        edge = .text
+    }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = label.size(width.map { max(0, $0 - icon.width - 8) }, height)
         return Size(width: own.width + icon.width + 8, height: max(own.height, icon.height))
@@ -411,7 +441,7 @@ private class Around: Sized {
     init(_ child: Sized) {
         self.child = child
         super.init()
-        (priority, isText) = (child.priority, child.isText)
+        (priority, edge) = (child.priority, child.edge)
     }
     func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (width, height) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -459,7 +489,7 @@ private final class FrameBox: Around {
         (self.width, self.height) = (width, height)
         super.init(child)
         self.alignment = alignment.part
-        isText = isText && height == nil
+        if height != nil { edge = .box }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (self.width ?? width, self.height ?? height) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -543,10 +573,10 @@ final class StackBox: Sized {
     init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil) {
         (self.isRow, self.children, self.alignment, self.last) = (isRow, children, alignment, last)
         gaps = zip(children, children.dropFirst()).map { first, second in
-            gap ?? (isRow || !(first.isText || second.isText) ? 8 : first.isText && second.isText ? 2 : first.isText ? 10.66 : 6.43)
+            gap ?? (isRow ? 8 : EdgeKind.gap(first.edge, second.edge))
         }
         super.init()
-        isText = !children.isEmpty && children.allSatisfy(\.isText)
+        edge = EdgeKind.all(children)
     }
 
     private func ask(_ child: Sized, _ along: Double?, _ across: Double?) -> (Double, Double) {
@@ -633,7 +663,7 @@ private final class LayersBox: Sized {
     init(_ children: [Sized], _ alignment: Alignment) {
         (self.children, self.alignment) = (children, alignment.part)
         super.init()
-        isText = !children.isEmpty && children.allSatisfy(\.isText)
+        edge = EdgeKind.all(children)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         children.reduce(Size(width: 0, height: 0)) {
@@ -818,7 +848,7 @@ extension Alignment {
             return ImageBox(isFile ? Size(width: width, height: height) : SymbolSizes.size(node.title ?? "", face, isResizable: true), stretches: true)
         }
         let own = icon(node, node.title, face)
-        return ImageBox(own, stretches: false, base: isFile ? own.height : own.height / 2 + 0.352 * face.size)
+        return ImageBox(own, stretches: false, base: isFile ? own.height : own.height / 2 + 0.352 * face.size, edge: isFile ? .box : .glyph)
     }
 
     private func icon(_ node: Node, _ name: String?, _ face: Typeface) -> Size {

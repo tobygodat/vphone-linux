@@ -74,8 +74,8 @@ STYLED = """import SwiftUI
 let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
 struct Root: View {
     var body: some View {
-        List(0..<66, id: \\.self) { n in
-            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 22) }
+        List(0..<75, id: \\.self) { n in
+            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 25) }
         }
     }
     @ViewBuilder func sample(_ n: Int) -> some View {
@@ -97,6 +97,9 @@ struct Root: View {
             case 18: Label("Wide", systemImage: "airplane").font(.title).bold()
             case 19: HStack(alignment: .firstTextBaseline) { Image(systemName: "battery.100").font(.title); Text(long).font(.caption) }
             case 20: Button {} label: { Label("Send", systemImage: "paperplane.fill") }.buttonStyle(.bordered)
+            case 21: VStack { Image(systemName: "star"); Text("a"); Image(systemName: "star"); Color.red.frame(height: 9); Image(systemName: "star") }
+            case 22: VStack { Color.red.frame(height: 9); Image(systemName: "star"); HStack { Image(systemName: "star"); Text("b") }; Text("c") }
+            case 23: Text("Heavy " + long).font(.system(size: 20, weight: .heavy)).bold()
             default: Image(systemName: "no.such.symbol").font(.system(size: 60, weight: .light))
             }
         } else {
@@ -297,7 +300,7 @@ struct Root: View {
         self.places_match(STYLED)
 
     def places_match(self, source):
-        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 16]})["all"]
+        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 18]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
         known = {}
         for tree in run["trees"]:

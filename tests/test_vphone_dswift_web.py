@@ -16,6 +16,7 @@ FIXTURE = ROOT / "tests/fixtures/web"
 sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
+import packages  # noqa: E402
 import patches  # noqa: E402
 import project  # noqa: E402
 import reports  # noqa: E402
@@ -221,17 +222,30 @@ github "One/Six"
 
         with mock.patch.object(fetch, "read", read), mock.patch.object(fetch, "checkout", return_value=folder), \
                 mock.patch.object(fetch, "revision", return_value="1" * 40) as revision:
-            packages, problems = resolve()
+            found, problems = resolve()
             self.assertEqual(revision.call_args.args[1], {"version": "1.4.0"})
-            target = packages["small"][1]["targets"][0]
+            target = found["small"][1]["targets"][0]
             self.assertEqual((target["name"], target["sources"]), ("Small_Kit", ["Sources/Deep/Two.swift", "Sources/One.swift"]))
             self.assertIn("binary", problems["FirebaseAuth"])
             for change, name, reason in ((({"vendored_frameworks": "A.xcframework"}), "small", "is a binary"),
                                          ({"dependencies": {"Other": []}}, "small", "needs other pods: Other"),
                                          ({"source": {"http": "https://example.com/a.zip"}}, "Small-Kit", "no source repository")):
-                packages, problems = resolve(**change)
-                self.assertEqual(packages, {})
+                found, problems = resolve(**change)
+                self.assertEqual(found, {})
                 self.assertIn(reason, problems[name])
+
+    def test_packages_are_built_again_for_other_modules(self):
+        folder, made = self.work / "Small", []
+        (folder / "Sources/Small").mkdir(parents=True)
+        (folder / "Sources/Small/One.swift").write_text("import CoreData\n")
+        manifest = {"name": "Small", "products": [], "targets": [{"name": "Small", "type": "regular"}]}
+        for library in (["old"], ["old"], ["new"]):
+            builder = packages.Builder({"small": (folder, manifest)}, {}, self.work, [], library)
+            with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
+                builder.build(("small", "Small"))
+        self.assertEqual((made[0] == made[1], made[1] == made[2]), (True, False))
+        copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
+        self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
 
     def test_only_https_repositories_and_full_commits_are_fetched(self):
         repository, marker = self.work / "Local", self.work / "ran"
@@ -319,6 +333,33 @@ class RealEngine(WebEngine):
     def test_layers_draw_themselves_and_animate_their_own_properties(self):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_silent_speech_and_link_cards(self):
+        report = self.report(FIXTURE / "Speech.swift", "--checks", FIXTURE / "speech.json")
+        self.assertNotIn("lenient_steps", report)
+        self.assertEqual(sorted(line.split(":")[0] for line in report["reached"]), ["AVSpeechSynthesizer", "LPLinkView"])
+
+    def test_fetch_requests_follow_only_their_own_results(self):
+        report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_forms_space_sections_wrap_footers_and_align_fields(self):
+        checks = self.work / "forms.json"
+        checks.write_text(json.dumps({"a": [["expect", "One"]]}))
+        folder = Path(self.report(FIXTURE / "Forms.swift", "--checks", checks)["output"], "0001")
+        rects = {item["title"]: item["rect"] for item in json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]}
+        self.assertAlmostEqual(rects["Two"][1] - rects["One"][1], 91, delta=0.5)
+        footer = next(rect for title, rect in rects.items() if title.startswith("This footer"))
+        self.assertGreater(footer[3], 30)
+        self.assertLessEqual(footer[0] + footer[2], 354)
+        self.assertGreater(rects["Four"][1], footer[1] + footer[3] + 30)
+        starts = {}
+        for x, y in re.findall(r'<use xlink:href="[^"]*" x="([^"]*)" y="([^"]*)"/>', (folder / "000.svg").read_text()):
+            starts.setdefault(round(float(y)), []).append(float(x))
+        trailing, middle, leading = (min(starts[y]) for y in sorted(starts)[-3:])
+        self.assertGreater(trailing, 280)
+        self.assertAlmostEqual(middle, 178, delta=2)
+        self.assertAlmostEqual(leading, 36, delta=1)
 
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
