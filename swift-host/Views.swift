@@ -98,7 +98,7 @@ private enum Identity: Hashable {
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
     fileprivate private(set) var screen: NavigationScreen?
-    fileprivate weak var focus: FieldFocus? {
+    weak var focus: FieldFocus? {
         didSet { if oldValue !== focus { oldValue?.draft = nil } }
     }
 
@@ -107,10 +107,23 @@ private enum Identity: Hashable {
     var nodes: [Node] {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
+        var nodes = rebuild()
+        if let focus, !Self.contains(focus, in: nodes) {
+            self.focus = nil
+            nodes = rebuild()
+        }
+        return nodes
+    }
+
+    private func rebuild() -> [Node] {
         let nodes = render(root.body.group)
         previous = current
         current = [:]
         return nodes
+    }
+
+    private static func contains(_ field: FieldFocus, in nodes: [Node]) -> Bool {
+        nodes.contains { $0.focus === field || contains(field, in: $0.children ?? []) }
     }
 
     fileprivate func render(_ group: Group, at identity: Identity? = nil) -> [Node] {
@@ -366,6 +379,7 @@ struct Node {
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
     var number: (() -> Double)?
+    var focus: FieldFocus?
 }
 
 extension View {
@@ -906,7 +920,7 @@ extension TextField {
     }
 }
 
-@MainActor private final class FieldFocus {
+@MainActor final class FieldFocus {
     weak var tree: ViewTree?
     var draft: (text: String, value: Double)?
 
@@ -956,6 +970,7 @@ extension View {
                 if draft.value == number?() { node.value = draft.text }
                 else { field.draft = nil }
             }
+            node.focus = field
             node.tap = { field.active = true }
             node.enter = { input in
                 field.active = true

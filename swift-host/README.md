@@ -273,6 +273,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state). No Combine publishers, projected model bindings or automatic redraws. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -318,7 +319,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. The host draws a static column. There is no virtualization, scrolling model, selection, or swipe action.
 
-`.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. The buttons run their Swift callbacks.
+`.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. A plain `Button`, or either one inside `if`, also works. Plain buttons go on the trailing side. The buttons run their Swift callbacks.
 
 The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
@@ -333,6 +334,40 @@ The host matches children by view type, builder position and conditional branch.
 `@StateObject private var ledger = Ledger()` creates the `ObservableObject` on first access and keeps it for the same lifetime as `@State`. Later initializers for the same view identity do not replace it. `@Published` properties participate in Swift Observation. The host reads the new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+
+### Forms
+
+This view edits an amount and a percentage, then recalculates the total:
+
+```swift
+struct Bill: View {
+    @State private var amount = 0.0
+    @State private var tip = 10
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        Form {
+            Section("Amount") {
+                TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
+                Picker("Tip", selection: $tip) {
+                    ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
+                }.pickerStyle(.segmented)
+            }
+            Section("Total") {
+                Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
+            }
+        }.toolbar {
+            if editing { Button("Done") { editing = false } }
+        }
+    }
+}
+```
+
+`["enter", "Bill", "80"]` focuses the field, updates `amount` and shows **Done**. `["tap", "Bill"]` only focuses it. The field keeps the text you entered until focus moves or `amount` changes elsewhere, then shows the formatted value. Input that isn't one complete number or currency amount, such as `80x`, stays visible as a draft and leaves `amount` alone. Without `.focused`, the field reformats after each `enter`, so paste the whole amount in the recorder. Pushing a screen or removing the field clears its focus. Clicking a field in the recorder does not run a focus action until you type. The recorder joins consecutive edits into one `enter`, so typing `80` and then `80x` replays only `80x` against the earlier amount. `--live` keeps both edits.
+
+A picker matches its selection to the `ForEach` ID, not the row's position. Each option needs one `Text`. The default style expands in place, `.segmented` shows every option, and `.navigationLink` pushes a screen and returns after a choice. Use the option's text with `tap`. Check a default or link picker with `["value", "Tip", "20%"]`. A segmented picker has no `value`; the selected option has `"style":"borderedProminent"` in the trace. If two visible options share a title, neither can be tapped.
+
+Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 
 ### Control labels and form metadata
 

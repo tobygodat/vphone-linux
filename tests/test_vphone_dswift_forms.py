@@ -116,6 +116,32 @@ struct Root: View {
         self.assertIn("$33.10", frames[3]["paint"])
         self.assertNotIn("9.x", frames[4]["paint"])
 
+    def test_leaving_the_field_ends_editing(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var cost = 4.0
+    @State private var plan = 1
+    @State private var locked = false
+    @FocusState private var editing: Bool
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !locked {
+                    TextField("Cost", value: $cost, format: .currency(code: "USD")).focused($editing)
+                }
+                Toggle("Lock", isOn: $locked)
+                Picker("Plan", selection: $plan) { ForEach(1..<4) { Text("Plan \($0)") } }
+                    .pickerStyle(.navigationLink)
+            }.toolbar { if editing { Button("Done") { editing = false } } }
+        }
+    }
+}
+""", [
+            ["enter", "Cost", "7.x"], ["expect", "Done"], ["tap", "Plan"], ["tap", "Plan 3"],
+            ["absent", "Done"], ["value", "Cost", "$4.00"], ["enter", "Cost", "6"], ["expect", "Done"],
+            ["tap", "Lock"], ["absent", "Done"], ["tap", "Lock"], ["absent", "Done"], ["value", "Cost", "$6.00"],
+        ])
+
     def test_picker_ids_and_navigation(self):
         frames = self.run_form(r"""
 struct Root: View {
