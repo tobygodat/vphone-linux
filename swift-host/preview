@@ -322,6 +322,7 @@ class Watch:
                 with copy.open("xb") as snapshot:
                     cleanup.callback(copy.unlink)
                     snapshot.write(source.read_bytes())
+                os.utime(copy, (1, 1))
                 copies.append(copy)
             return RUN["build"](argparse.Namespace(sources=copies, view=self.view, **language), eventual=True)[0]
 

@@ -227,7 +227,11 @@ The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` me
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
 
-When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses whole-module optimization (`-O -wmo`).
+When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses optimized Swift (`-O`).
+
+After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
+
+Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
 
 ### Language mode
 
@@ -432,4 +436,4 @@ Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `
 
 Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` for framed controls, gradients, bindings and replay.
 
-Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.
+Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 tests/test_vphone_dswift_edits.py -v` to check edits, errors and warnings across files. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.
