@@ -19,7 +19,7 @@ INFO = {
 
 def normal(url):
     """One spelling for a repository address."""
-    url = re.sub(r"^git@([^:]+):", r"https://\1/", url.strip())
+    url = re.sub(r"^git@([^:]+):|^http://", lambda match: f"https://{match[1]}/" if match[1] else "https://", url.strip())
     return url.rstrip("/").removesuffix(".git")
 
 
