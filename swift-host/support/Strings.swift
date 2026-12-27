@@ -301,4 +301,5 @@ extension Picker {
 extension View {
     public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.resolved()) }
     public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.resolved()) }
+    public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.resolved()) }
 }

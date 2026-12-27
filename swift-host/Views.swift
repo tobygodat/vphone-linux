@@ -390,6 +390,8 @@ struct Node {
     var value: String?
     var children: [Node]?
     var identifier: String?
+    /// The accessibility label, if the app gave one.
+    var label: String?
     var gap: Double?
     var alignment: HorizontalAlignment?
     var disabled: Bool?
@@ -460,6 +462,10 @@ extension View {
     }
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
+    @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
+    public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    /// Every view is in the trace either way, so this changes nothing there.
+    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
     public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
     public func font(_ font: Font) -> some View {
         modify {
@@ -553,6 +559,8 @@ public struct Text: View, Primitive {
 }
 
 public enum ContentMode: Sendable { case fit, fill }
+
+public enum AccessibilityChildBehavior: Hashable, Sendable { case ignore, contain, combine }
 
 public struct Image: View, Primitive {
     public enum TemplateRenderingMode: Sendable { case template, original }
@@ -687,6 +695,7 @@ private extension Node {
                 guard label.identifier == nil else { return nil }
                 label.identifier = id
             }
+            label.label = label.label ?? child.label
         }
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
