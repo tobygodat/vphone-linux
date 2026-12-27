@@ -60,7 +60,6 @@ extension EnvironmentValues {
         set { self[.editMode, default: nil] = newValue }
     }
 
-    var hidesLabels: Bool { get { self[.hidesLabels, default: false] } set { self[.hidesLabels, default: false] = newValue } }
     public var isPresented: Bool { close != nil }
     @preconcurrency @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
     @preconcurrency @MainActor public var presentationMode: Binding<PresentationMode> {
