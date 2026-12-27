@@ -36,7 +36,7 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "render.py", "preview", "recorder/index.html", "recorder/preview.css",
+    "run", "live_pool.py", "render.py", "preview", "recorder/index.html", "recorder/preview.css",
     "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
