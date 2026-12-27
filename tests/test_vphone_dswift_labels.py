@@ -107,6 +107,8 @@ class Labels(unittest.TestCase):
         """, [["tap", "Card"], ["expect", "Log card"], ["tap", "Inner"], ["expect", "Log inner"], ["tap", "Deep"], ["expect", "Log deep"],
               ["tap", "Over"], ["expect", "Log card"], ["tap", "bar"], ["expect", "Log shape"],
               ["tap", "Both"], ["expect", "Log button"], ["tap", "Twice"], ["expect", "Log first"]])
+        # A text that can be tapped keeps the look of text.
+        self.assertEqual(render(trees[0]).count('fill="#14634a"'), 2)
         found = self.named(trees[0])
         self.assertEqual({title: node["kind"] for title, node in found.items() if title != "Log none"},
                          {"Card": "button", "Inner": "button", "Deep": "button", "Over": "button", "After": "text", "Both": "button", "Twice": "button"})

@@ -280,7 +280,7 @@ class Control(Wrapper):
     def __init__(self, child, node, env):
         super().__init__(child)
         self.node, self.env = node, env
-        self.chrome = (12, 7) if node["kind"] == "button" and env.get("style") in CHROME else (0, 0)
+        self.chrome = (12, 7) if node["kind"] == "button" and not node.get("gesture") and env.get("style") in CHROME else (0, 0)
         self.full = node.get("navigationLink") and env.get("row") and not self.chrome[0]
 
     def inner(self, width, height):
@@ -1046,7 +1046,7 @@ class Builder:
         return {**own, "paint": {**around, "opacity": opacity}}
 
     def label(self, node, env):
-        if node["kind"] == "button":
+        if node["kind"] == "button" and not node.get("gesture"):
             level = (env.get("paint") or {}).get("level")
             tint = env.get("tint", "accentColor")
             if env.get("style") == "borderedProminent":
@@ -1058,7 +1058,7 @@ class Builder:
             else:
                 env = {"foreground": tint, **env}
         if "content" in node:
-            if node["kind"] == "button" and not (env.get("row") and node.get("navigationLink")):
+            if node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
                 env = {"textAlignment": "center", **env}
             views = self.views(node["content"], env, 0)
             return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
@@ -1618,7 +1618,7 @@ class Canvas:
         node, env, (text, lines) = view.node, view.env, placed
         self.texts.append(box.x)
         self.mark(node, box)
-        centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
+        centered = node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         side = typeset.SIDES[view.setting.side or ("center" if centered else "leading")]
         looks = []
         for run in text.runs:
@@ -1782,7 +1782,7 @@ def positions(tree):
             if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
                 found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm") if key in node},
-                              "disabled": blocked})
+                              "disabled": blocked, **({"kind": "text"} if node.get("gesture") else {})})
             result.append(node)
         return result
 
@@ -1792,7 +1792,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "link", "submenu"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "gesture", "link", "submenu"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},

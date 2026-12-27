@@ -51,9 +51,12 @@ extension Group {
     func tapped(_ action: @escaping () -> Void) -> Group {
         map { nodes in
             if nodes.count == 1 {
-                if let button = nodes[0].shortControl("button", tap: action) { return [button] }
+                if var button = nodes[0].shortControl("button", tap: action) {
+                    (button.isGesture, button.ordered) = (true, true)
+                    return [button]
+                }
                 if nodes[0].isIconRow, var button = Node.control("button", holding: nodes) {
-                    (button.tap, button.labelSteps) = (action, 0)
+                    (button.tap, button.labelSteps, button.isGesture) = (action, 0, true)
                     return [button]
                 }
             }
