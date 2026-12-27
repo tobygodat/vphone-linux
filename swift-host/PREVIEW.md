@@ -12,7 +12,7 @@ Have a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker
 
 This is the [Linux Swift subset](README.md#compatibility), not an iOS runtime. By default, the preview compiles the selected app once. The screen comes from the same approximate SVG renderer as `swift-host/run`. Swift executes the actions and verifies the checks. The browser positions controls over the drawing and records the steps.
 
-Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview uses local fonts and estimated text widths, not device fonts, assets or a native layout engine.
+Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview uses local fonts and estimated text widths, not device fonts or a native layout engine.
 
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.
 
@@ -49,7 +49,7 @@ Pass one [supported project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-pr
 ./vphone swift "My Store.xcodeproj" --checks ~/Downloads/checks.json
 ```
 
-The preview reads the app target's Swift sources. It doesn't build with Xcode, run project scripts, resolve dependencies, apply build settings or load resources. With `--watch`, editing `project.pbxproj` or changing membership in the app's synchronized folder rechecks the recording. If the project becomes invalid, fix it and save again. Use `--view` only with explicit Swift files.
+The preview reads the app target's Swift sources. It doesn't build with Xcode, run project scripts, resolve dependencies, or apply build settings. It [loads images, colors, strings and data files](RESOURCES.md). With `--watch`, editing one of those files, editing `project.pbxproj` or changing membership in the app's synchronized folder rechecks the recording. If the project becomes invalid, fix it and save again. Use `--view` only with explicit Swift files.
 
 ## Recheck on save
 
@@ -137,7 +137,7 @@ Type a new note, choose **Save note**, then select its text. Use those same sour
 ## Limits and privacy
 
 - Use deterministic, side-effect-free samples. Without `--live`, each update replays the entire recording in a new process, including previous button actions. File writes or network calls can repeat. **This is not a sandbox.**
-- With explicit files, watch mode follows only those paths, not directories or imports. It detects replacements and waits briefly for rapid saves to settle. It compiles private copies of the files, so `#filePath` differs. The [build cache](README.md#check-your-own-code) reuses the host and unchanged app builds. A change to any selected source rebuilds the app as one module.
+- With explicit files, watch mode follows only those paths, not directories or imports. It detects replacements and waits briefly for rapid saves to settle. It compiles private copies of the files, so `#filePath` differs. The [build cache](README.md#check-your-own-code) reuses the host and unchanged app builds. After an edit, it recompiles [only the affected files](README.md#check-your-own-code) of an app with several files.
 - The server binds only to `127.0.0.1`. `--port NUMBER` picks a port instead of requesting a free one. The browser cannot change the app, supply paths, or upload code. Host and origin checks guard against unrelated websites, not other local programs. Don't expose or proxy the server.
 - A recording supports 128 steps and a 32 KiB request body. `--timeout SECONDS` changes the five-second limit per replay. Use unique control titles or accessibility identifiers. **Inspect** lists the visible text and controls, not arbitrary Swift variables.
 - Downloaded checks contain the recorded inputs and expected text. Use test data and keep the files private.

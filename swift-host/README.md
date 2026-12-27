@@ -227,7 +227,11 @@ The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` me
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
 
-When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses whole-module optimization (`-O -wmo`).
+When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses optimized Swift (`-O`).
+
+After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
+
+Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
 
 ### Language mode
 
@@ -290,13 +294,17 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color or linear gradient behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. No Combine publishers, projected model bindings or automatic redraws. |
+| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. No projected model bindings or automatic redraws. |
+| [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
+| [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline. No PDF images or custom fonts. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
-Unsupported APIs normally fail at compile time. No UIKit, image assets, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
+
+Unsupported APIs normally fail at compile time. No UIKit, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -358,13 +366,31 @@ Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
-`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not redraw because of `objectWillChange`.
 
 **The host redraws more than Apple does.** Every action rebuilds every visible view. SwiftUI reevaluates a view when something it depends on changes. If a parent's text reads a global, a static counter or a plain class, Apple can keep showing the old value until that parent updates. Linux shows the new value at once, so a check on such text can pass here and fail on Apple. Keep values you check in `@State`, `@StateObject` or `@Observable`.
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+
+### Combine
+
+Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.
+
+`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A view whose publisher sends something new after every rebuild fails the scenario.
+
+**Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. The wait still takes real time. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
+
+```json
+[["tap", "Search"], ["eventually", "Results Oslo", "2000"]]
+```
+
+`Date()`, `Task.sleep` and `asyncAfter` keep using the real clock.
+
+As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject` and `@Published`. Every other Combine name needs `import Combine`. Apps that never name Combine compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`.
+
+The order of values, completions and cancellations matches [a recording from an iPhone simulator](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CombineOrder.main.json) for subjects, `@Published`, `combineLatest`, `zip`, `merge`, `tryMap`, `catch`, `prefix` and `receive(on:)`. The rest, including every timing operator and `.onReceive`, follows Apple's documentation and [OpenCombine's](https://github.com/OpenCombine/OpenCombine) tests. The module sends nothing for requests of zero values, where Apple stops the app.
 
 ### Forms
 
@@ -426,10 +452,46 @@ Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView(
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 
+## Run apps the default host can't compile
+
+`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI than this host. It is opt-in and needs Docker:
+
+```sh
+./vphone swift --demo --engine web
+```
+
+The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+
+Use the same steps for more controls:
+
+| Control | Steps |
+|---|---|
+| Slider | `["enter", "Speed", "7"]`, then `["value", "Speed", "7"]` |
+| Stepper | `["tap", "Guests, Increment"]` or `["tap", "Guests, Decrement"]` |
+| Menu picker | `["tap", "Size"]`, then `["tap", "Large"]`. Check it with `["value", "Size", "Large"]` |
+| Segmented picker | `["tap", "Two"]` |
+
+**Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
+
+### Differences between the engines
+
+| | Default host | `--engine web` |
+|---|---|---|
+| `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
+| `Darkroom` example | Passes | Passes, with 6 lenient steps: list titles and rows are drawn but not exposed as controls |
+| Picker over a bare range, such as `ForEach(2..<100)` | A selection of `2` picks the option at position 2 | A selection of `2` picks the option `2` |
+| Trace | Nested tree | Flat list with a `rect` for each element |
+| [Images, colors, strings and data files](RESOURCES.md) | Loaded | Not loaded yet. The command says so |
+| Fonts | SVG text, measured approximately | DejaVu Sans outlines, so line breaks differ from an iPhone |
+
+`--pack`, `--docker`, `explore` and the recorder use the default host only.
+
+App and engine code run without a network, as your user, on a read-only root. No engine source is in this repository. Read the engine's `LICENSE` and `NOTICE` before you share a binary built with it.
+
 ## Verify the host
 
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
 
 Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` for framed controls, gradients, bindings and replay.
 
-Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.
+Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 tests/test_vphone_dswift_edits.py -v` to check edits, errors and warnings across files. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.

@@ -43,7 +43,7 @@ README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
 strings and results may contain private data. Hashes are not signatures.
 
-Requires Python 3.10+, glibc {glibc}+, libstdc++6 and libgcc-s1.
+Requires Python 3.10+, glibc {glibc}+, libstdc++6 and libgcc-s1{curl}.
 See manifest.json for the exact ELF dependencies, symbol versions and hashes.
 The executable includes the Swift runtime and Foundation. See notices/.
 
@@ -80,8 +80,14 @@ def digest(path):
 
 
 def fingerprint(args):
-    host = ("Batch.c", "LivePool.c", "Host.swift", "Views.swift", "preview_macro.py", "run", "pack.py")
+    host = ("Batch.c", "LivePool.c", "Host.swift", "Receive.swift", "Views.swift", "preview_macro.py", "run", "pack.py",
+            "support.py", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
+            *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()))
+    resources = {}
+    if folder := args.resources:
+        resources["resources"] = {str(p.relative_to(folder)): digest(p) for p in sorted(folder.rglob("*")) if p.is_file()}
     return {
+        **resources,
         "sources": [digest(path) for path in args.sources],
         "checks": digest(args.checks),
         "host": {name: digest(HERE / name) for name in host},
@@ -92,7 +98,7 @@ def requirements(app):
     elf = subprocess.check_output(["readelf", "-WdV", app], text=True, env=dict(os.environ, LC_ALL="C"))
     libraries = sorted(re.findall(r"\(NEEDED\).*?\[(.+?)\]", elf))
     allowed = {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2"}
-    if extra := set(libraries) - allowed:
+    if extra := set(libraries) - allowed - {"libcurl.so.4"}:
         raise ValueError(f"Unbundled dependencies: {', '.join(sorted(extra))}")
     if "(RUNPATH)" in elf or "(RPATH)" in elf:
         raise ValueError("Unexpected library search path in executable")
@@ -125,7 +131,10 @@ def write_bundle(app, args, inputs):
             "run": WORKER,
             "preview": VIEWER + b'runpy.run_path(str(host / "preview"))["main"](root / "app")\n',
             "replay": VIEWER + b'runpy.run_path(str(host / "replay"))["main"]()\n',
-            "README.txt": README.format(glibc=manifest["minimum_versions"]["GLIBC"]).encode(),
+            "README.txt": README.format(
+                glibc=manifest["minimum_versions"]["GLIBC"],
+                curl=", plus libcurl4" if "libcurl.so.4" in manifest["libraries"] else "",
+            ).encode(),
             "app": binary,
             "checks.json": args.checks,
             **{f"swift-host/{name}": HERE / name for name in HOST_FILES},
@@ -135,17 +144,31 @@ def write_bundle(app, args, inputs):
             "notices/Foundation.txt": HERE / "notices/Foundation.txt",
             "notices/ICU.txt": HERE / "notices/ICU.txt",
         }
+        folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/notices"]
+        if app.is_symlink():
+            contents = app.resolve().parent
+            files["App.app/app"] = files.pop("app")
+            files["swift-host/support.py"] = HERE / "support.py"
+            folders.append("vphone-check/App.app")
+            for path in sorted(contents.rglob("*")):
+                name = f"App.app/{path.relative_to(contents)}"
+                if path.is_dir():
+                    folders.append(f"vphone-check/{name}")
+                elif name != "App.app/app":
+                    files[name] = path
         with tarfile.open(args.prepare, "x:xz", preset=2) as archive:
-            for directory in (
-                "vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/notices"
-            ):
+            for directory in folders:
                 entry = tarfile.TarInfo(directory)
                 entry.type, entry.mode = tarfile.DIRTYPE, 0o700
+                archive.addfile(entry)
+            if app.is_symlink():
+                entry = tarfile.TarInfo("vphone-check/app")
+                entry.type, entry.linkname = tarfile.SYMTYPE, "App.app/app"
                 archive.addfile(entry)
             for name, source in files.items():
                 data = source.read_bytes() if isinstance(source, Path) else source
                 entry = tarfile.TarInfo(f"vphone-check/{name}")
-                entry.mode = 0o700 if name in ("run", "app", "preview", "replay") else 0o600
+                entry.mode = 0o700 if name in ("run", "app", "App.app/app", "preview", "replay") else 0o600
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
                 manifest["files_sha256"][name] = hashlib.sha256(data).hexdigest()
