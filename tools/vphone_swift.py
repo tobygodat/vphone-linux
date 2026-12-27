@@ -93,7 +93,7 @@ def explore_options(worker):
     parser = argparse.ArgumentParser(
         prog="./run explore" if worker else "vphone swift explore",
         description="Read the initial screen, then send one JSON check step per line. "
-                    "Each step replays all previous steps. Use trusted, deterministic apps only: "
+                    "By default each step replays all previous steps. Use trusted, deterministic apps only: "
                     "external effects can repeat.",
         epilog='Example input: ["tap","Add"] then ["expect","Added"] on the next line. '
                'Close stdin to finish. The first failure stops recording.',
@@ -102,7 +102,10 @@ def explore_options(worker):
     if not worker:
         source_options(parser)
         parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
-    parser.add_argument("--timeout", type=int, default=10, help="seconds per full replay (default 10)")
+    parser.add_argument("--live", action="store_true", help="run each action once in one app until EOF; "
+                        "replay recorded checks separately to verify them")
+    parser.add_argument("--timeout", type=int, default=10,
+                        help="seconds per replay or live response, including startup and exit (default 10)")
     parser.add_argument("--record", type=Path, metavar="JSON", help="save a new checks file on clean EOF; "
                         "requires an expect, value or eventually assertion")
     return parser.parse_args(sys.argv[2:])
@@ -140,7 +143,7 @@ def explore(worker):
                 os.dup2(sink.fileno(), sys.stdout.fileno())
             raise SystemExit(2) from None
 
-    steps, previous = [], []
+    steps = []
     index = 0
     try:
         if not 1 <= args.timeout <= 86400:
@@ -158,24 +161,26 @@ def explore(worker):
 
         initial = revision()
         app = inputs[0] if worker else runner["build"](args, eventual=True)[0]
-        while True:
-            check_revision()
-            reply, previous = runner["inspect_prefix"](app, steps, args.timeout, previous)
-            check_revision()
-            emit(reply)
-            if not reply["ok"]:
-                return 1
-            line = sys.stdin.buffer.readline(max_bytes + 1)
-            if not line:
-                break
-            index += 1
-            if index > 128 or len(line) > max_bytes:
-                raise ValueError("Record up to 128 steps and 32 KiB per line")
-            step = json.loads(line.decode("utf-8"))
-            runner["validate_step"]("Recording", index, step)
-            steps.append(step)
-            if len(json.dumps(steps, separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
-                raise ValueError("Recording exceeds 32 KiB")
+        check_revision()
+        with runner["exploration"](app, args.timeout, args.live) as inspect:
+            while True:
+                reply = inspect(steps)
+                check_revision()
+                emit(reply)
+                if not reply["ok"]:
+                    return 1
+                line = sys.stdin.buffer.readline(max_bytes + 1)
+                if not line:
+                    break
+                index += 1
+                if index > 128 or len(line) > max_bytes:
+                    raise ValueError("Record up to 128 steps and 32 KiB per line")
+                step = json.loads(line.decode("utf-8"))
+                runner["validate_step"]("Recording", index, step)
+                steps.append(step)
+                if len(json.dumps(steps, separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
+                    raise ValueError("Recording exceeds 32 KiB")
+                check_revision()
         if args.record:
             suite = runner["scenarios"]([("Recording", steps)])
             check_revision()

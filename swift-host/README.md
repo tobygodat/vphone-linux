@@ -36,7 +36,7 @@ Open `runs/market/0001/000.svg` and `008.svg` to compare the initial screen with
 
 ## Explore a screen without a browser
 
-Use a trusted, deterministic app without external side effects. **Each new step starts the app again and replays every prior step.** Writes, requests, and waits can repeat. This is Linux source testing, not a sandbox.
+Use a trusted, deterministic app without external side effects. **By default, each new step starts the app again and replays every prior step.** Writes, requests, and waits can repeat. This is Linux source testing, not a sandbox.
 
 Inspect the first screen with local Swift, or use an [extracted worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) without a compiler:
 
@@ -77,6 +77,19 @@ PY
 
 For a packed Market worker, replace the command in `Popen` with `["./vphone-check/run", "explore", "--record", "order.json"]`. Replay with `./vphone-check/run --checks order.json`. Use a new recording path each time.
 
+### Run each action once
+
+Add `--live` after `explore` to keep one Swift process for this session. For example, send two lines, close stdin, then verify the recording in a fresh process:
+
+```sh
+printf '%s\n' '["tap","more"]' '["expect","$48"]' | ./vphone swift explore --live --demo --record boxes.json
+./vphone swift swift-host/examples/Market.swift --checks boxes.json
+```
+
+With a newly packed Market worker, use `./vphone-check/run explore --live --record boxes.json` and `./vphone-check/run --checks boxes.json`. Neither mode starts a server. Each session has its own temporary directory. The shell discards app logs and exchanges steps and screens over private pipes.
+
+Live mode keeps app state, **including globals**, until EOF or the first error. The host evaluates the view again before each step. If the visible content or controls changed independently, the host rejects a stale action and returns the current items. Only `eventually` services the main run loop. Clocks and background work can still advance between lines. A live recording captures your steps, not the timing or proof of reproducibility. Run the ordinary checks before relying on it.
+
 ### JSON lines protocol
 
 `explore` emits one JSON object at startup (`step: 0`) and one per input line. Each input is a single [check step](#check-your-own-code), not a scenario or command wrapper. For example:
@@ -87,10 +100,10 @@ For a packed Market worker, replace the command in `Popen` with `["./vphone-chec
 
 - `ok` reports whether the current prefix ran, **not** whether you have a test. `items` lists semantic leaves in screen order. Each has a `kind` and `title`. For a nonempty field, `expect` sees its `value` rather than its placeholder. A switch's `value` is `"on"` or `"off"`. A text-and-image button's `value` is its symbol name.
 - Controls have `disabled` (including disabled ancestors) and `target`. The host matches both identifiers and titles across all controls. The reply prefers a unique identifier, then a unique title. A `null` target means no unambiguous selector. Only actionable controls have `action`. Send `[action,target]` for `tap`, or append a string for `enter` or `enterEnabled`. The latter target is unique **only among enabled controls**, so `value` and plain `enter` remain ambiguous.
-- The most recent screen replaces the previous one. `expect`, `value`, and `absent` never wait. Only `eventually` runs the main loop and reports `waited_ms`. Time spent between lines does not advance the app.
+- The most recent screen replaces the previous one. `expect`, `value`, and `absent` never wait. Only `eventually` runs the main loop and reports `waited_ms`.
 - On clean EOF, `--record FILE` saves the exact steps as one scenario named `Recording`, then emits a `recorded` reply. It requires at least one `expect`, `value`, or `eventually`. Without `--record`, EOF ends inspection without saving a test.
 - The first failure stops the session without an export. A failed action or assertion exits `1` with `ok: false`, `step`, `error`, and the last items. Invalid input, a changed source or replay prefix, a build error, or a process timeout exits `2`. Restart after errors. Successful inspection or recording exits `0`.
-- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). No server, shared session, or SVG output. Keep replies and recordings private.
+- Limits: 128 steps, 32 KiB per UTF-8 line, and 32 KiB for the compact step list. `--timeout` allows 1–86400 seconds per complete replay (default 10). With `--live`, the limit applies separately to app startup, each response, and shutdown, not to time waiting for your input. No server, shared session, or SVG output. Keep replies and recordings private.
 
 ## Inspect a finished run offline
 

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from render import render
@@ -271,7 +272,7 @@ def screen(tree):
     return items
 
 
-def inspect_prefix(app, steps, timeout, previous):
+def inspect_prefix(app, steps, timeout):
     with tempfile.TemporaryDirectory(prefix="swift-explore-") as temp:
         directory = Path(temp)
         _, error = launch(app, directory, steps, timeout, save_log=False)
@@ -280,12 +281,15 @@ def inspect_prefix(app, steps, timeout, previous):
         path = directory / "trace.json"
         if not path.is_file():
             raise ValueError("No Swift trace. Check the app entry point or use --view.")
-        trace = json.loads(path.read_bytes())
+        return json.loads(path.read_bytes())
+
+
+def describe(trace, count, previous):
     frames = trace["frames"]
     failed = "failure" in trace
-    if failed and trace["completed"] >= len(steps):
+    if failed and trace["completed"] >= count:
         raise ValueError(trace["failure"])
-    if not frames or (not failed and trace["completed"] != len(steps)):
+    if not frames or (not failed and trace["completed"] != count):
         raise ValueError("Incomplete Swift trace")
     trees = [frame["tree"] for frame in frames]
     if not failed and trees[: len(previous)] != previous:
@@ -297,6 +301,80 @@ def inspect_prefix(app, steps, timeout, previous):
     if failed:
         reply["error"] = trace["failure"]
     return reply, trees
+
+
+@contextmanager
+def exploration(app, timeout, live):
+    if not live:
+        previous = []
+
+        def replay(steps):
+            nonlocal previous
+            trace = inspect_prefix(app, steps, timeout)
+            reply, previous = describe(trace, len(steps), previous)
+            return reply
+
+        yield replay
+        return
+
+    def cancel(signum, frame):
+        if signum == signal.SIGALRM:
+            raise ValueError(f"Timed out after {timeout}s")
+        raise SystemExit(128 + signum)
+
+    with ExitStack() as stack:
+        def pipe():
+            read, write = os.pipe()
+            return stack.enter_context(os.fdopen(read, "rb")), stack.enter_context(os.fdopen(write, "wb"))
+
+        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="swift-explore-"))
+        requests, send = pipe()
+        receive, replies = pipe()
+        for sig in (signal.SIGALRM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            stack.callback(signal.signal, sig, signal.signal(sig, cancel))
+        fds = requests.fileno(), replies.fileno()
+        process = subprocess.Popen(
+            [app, "--swift-host-live", *map(str, fds), str(os.getpid())], pass_fds=fds, cwd=directory,
+            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            requests.close()
+            replies.close()
+            failed = False
+
+            def inspect(steps):
+                nonlocal failed
+                signal.alarm(timeout)
+                try:
+                    if steps:
+                        send.write(json.dumps(steps[-1]).encode() + b"\n")
+                        send.flush()
+                    line = receive.readline()
+                    if not line.endswith(b"\n"):
+                        raise ValueError(f"App exited {process.wait()} without a complete Swift screen")
+                    reply, _ = describe(json.loads(line), len(steps), [])
+                    failed = not reply["ok"]
+                    return reply
+                finally:
+                    signal.alarm(0)
+
+            yield inspect
+            if failed:
+                return
+            signal.alarm(timeout)
+            send.close()
+            done = receive.readline()
+            if process.wait():
+                raise ValueError(f"App exited {process.returncode}")
+            if done != b"done\n":
+                raise ValueError("App exited without finishing the live session")
+        finally:
+            signal.alarm(0)
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
 
 
 def capture(directory, result):
