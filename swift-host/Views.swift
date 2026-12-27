@@ -191,6 +191,8 @@ struct Node {
     var hasCase = false
     /// The label and the value label of a progress view, or one list with the parts of a joined text.
     var parts: [[Node]]?
+    /// The views in a control's label, unless its title and symbol say it all.
+    var content: [Node]?
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
@@ -316,7 +318,7 @@ extension View {
     }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.control("button", tap: action)
+        group.tapped(action)
     }
 }
 
@@ -446,12 +448,12 @@ public struct Label: View, Primitive {
 private extension Node {
     func controlLabel(for control: String) -> Node? {
         if kind == "text" { return isSymbol && control != "button" ? nil : self }
-        guard control == "button", kind == "row", let children else { return nil }
+        guard control == "button", kind == "row", !isSpaced, let children else { return nil }
         var label = self
         var symbol: String?
         var text: Node?
         for child in children where child.kind != "spacer" {
-            guard child.kind == "text" else { return nil }
+            guard child.kind == "text", child.steps.isEmpty, child.tap == nil else { return nil }
             if child.isSymbol {
                 guard symbol == nil else { return nil }
                 symbol = child.title
@@ -488,25 +490,30 @@ private extension Node {
     }
 }
 
+extension Node {
+    /// A control with this node's title and symbol, if those are all that its label shows.
+    func shortControl(_ kind: String, tap: @escaping () -> Void) -> Node? {
+        guard self.tap == nil, var label = controlLabel(for: kind) else { return nil }
+        label.kind = kind
+        if kind == "button" {
+            label.labelBackground = label.background
+            label.background = nil
+        }
+        label.labelSteps = label.steps.count
+        label.tap = tap
+        return label
+    }
+}
+
 extension Group {
     func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
-            guard children.count == 1, var label = children.first?.controlLabel(for: kind) else {
-                Host.unsupported = kind == "button"
-                    ? "Use Text, Image or a simple HStack of those as the button or tap label."
-                    : "Use a single Text as the \(kind) label."
-                return []
-            }
-            label.kind = kind
-            label.isNavigationLink = navigationLink
-            if kind == "button" {
-                label.labelBackground = label.background
-                label.background = nil
-            }
-            if let value { label.value = value }
-            label.labelSteps = label.steps.count
-            label.tap = tap
-            return [label]
+            let short = children.count == 1 ? children[0].shortControl(kind, tap: tap) : nil
+            guard var control = short ?? Node.control(kind, holding: children) else { return [] }
+            control.isNavigationLink = navigationLink
+            if let value { control.value = value }
+            control.tap = tap
+            return [control]
         }
     }
 }

@@ -34,6 +34,11 @@ extension String {
                 }
                 self += "]"
             }
+            if let content = node.content {
+                self += ",\"content\":"
+                try appendOrdered(content)
+            }
+            if node.tap != nil, !node.isControl { self += ",\"taps\":true" }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
             if let paint = node.paint { self += ",\"paint\":" + paint }

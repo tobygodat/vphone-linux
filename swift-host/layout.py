@@ -263,6 +263,7 @@ class Control(Wrapper):
 
     def inner(self, width, height):
         pad = [2 * p for p in self.chrome]
+        pad[0] += 20 if self.full else 0
         return [None if v is None else max(0, v - p) for v, p in zip((width, height), pad)]
 
     def above(self, width, height):
@@ -276,7 +277,8 @@ class Control(Wrapper):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         with draw.control(self.node, self.env, box, bool(self.chrome[0])):
-            self.child.place(x + self.chrome[0], y + self.chrome[1], *self.inner(width, height), draw)
+            with draw.untitled() if "content" in self.node else nullcontext():
+                self.child.place(x + self.chrome[0], y + self.chrome[1], *self.inner(width, height), draw)
             if self.full:
                 draw.chevron(box)
 
@@ -890,6 +892,14 @@ class Message(View):
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
 
 
+class Tapped(Wrapper):
+    """A text in a view with a tap gesture."""
+
+    def place(self, x, y, width, height, draw):
+        with draw.tapped(Rect(x, y, *self.size(width, height))):
+            super().place(x, y, width, height, draw)
+
+
 class Builder:
     def __init__(self, draw):
         self.draw = draw
@@ -919,14 +929,24 @@ class Builder:
         if node.get("anchor"):
             return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
+        outer = env.get("taps")
         env = self.surroundings(node, env)
         steps = node.get("steps", [])
+        if node.get("taps") and not outer:
+            count = node.get("labelSteps", 0)
+            inside = {**env, "taps": True}
+            return self.steps(self.steps(self.tappable(node, inside, axis), steps[:count], inside), steps[count:], env)
         if kind in ("button", "toggle", "field"):
+            env = {key: value for key, value in env.items() if key != "taps"}
             count = node.get("labelSteps", 0)
             view = self.steps(self.label(node, env), steps[:count], env)
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env), steps[count:], env)
-        return self.steps(self.plain(node, env, axis), steps, env)
+        return self.steps(self.tappable(node, env, axis), steps, env)
+
+    def tappable(self, node, env, axis):
+        view = self.plain(node, env, axis)
+        return Tapped(view) if env.get("taps") and node["kind"] == "text" else view
 
     @staticmethod
     def style(own, env):
@@ -956,6 +976,11 @@ class Builder:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
             else:
                 env = {"foreground": tint, **env}
+        if "content" in node:
+            if node["kind"] == "button":
+                env = {"textAlignment": "center", **env}
+            views = self.views(node["content"], env, 0)
+            return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
         if node.get("isSymbol"):
             return Picture(node, env, self.draw) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
         label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" else None)
@@ -1468,6 +1493,20 @@ class Canvas:
         self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
 
     @contextmanager
+    def untitled(self):
+        """Draws a label of many views as one element."""
+        with self.aside():
+            yield
+        self.lines.append("<text />")
+
+    @contextmanager
+    def tapped(self, box):
+        hit = self.seen(box)
+        with self.aside():
+            yield
+        self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"><text /></g>')
+
+    @contextmanager
     def single(self, titled):
         """Counts everything drawn inside as one element with a title, or as none."""
         start = len(self.lines)
@@ -1653,7 +1692,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
@@ -1773,6 +1812,8 @@ def valid_node(node):
             good = lists.valid_row(value)
         elif key == "children":
             good = node["kind"] in ("row", "column", "layers", "scroll", "presentation") and isinstance(value, list)
+        elif key == "content":
+            good = node["kind"] in ("button", "toggle") and isinstance(value, list)
         elif key == "backdrop":
             good = node["kind"] == "presentation" and isinstance(value, list)
         else:
@@ -1801,7 +1842,7 @@ def checked(tree):
         for step in node.get("steps", ()):
             if step[0] in ("behind", "front", "mask"):
                 yield from checked(step[2])
-        for part in (node.get("backdrop", ()), node.get("row", {}).get("background", ()), node.get("children", ()), *node.get("parts", ())):
+        for part in (node.get("backdrop", ()), node.get("row", {}).get("background", ()), node.get("children", ()), node.get("content", ()), *node.get("parts", ())):
             yield from checked(part)
         yield node
 

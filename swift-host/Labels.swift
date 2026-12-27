@@ -1,0 +1,60 @@
+extension Node {
+    /// A control whose label shows any views. Checks find it by the joined texts, or by a symbol's name without any.
+    @MainActor static func control(_ kind: String, holding nodes: [Node]) -> Node? {
+        guard !nodes.contains(where: { $0.holdsControl }) else {
+            Host.unsupported = "A \(kind) label can't hold another control. Put the two next to each other."
+            return nil
+        }
+        let shown = nodes.flatMap { $0.leaves() }
+        let texts = shown.filter { !$0.isSymbol && ($0.title ?? $0.label) != nil }
+        let symbols = shown.filter(\.isSymbol)
+        var control = Node(kind: kind, title: symbols.first?.title ?? "", ordered: true)
+        if !texts.isEmpty {
+            control.title = texts.compactMap { $0.title ?? $0.label }.joined(separator: ", ")
+            if texts.count == 1, symbols.count == 1 { control.value = symbols[0].title }
+        }
+        let named = texts.isEmpty ? shown : texts
+        if named.contains(where: { $0.label != nil }) {
+            control.label = named.compactMap { $0.label ?? $0.title }.joined(separator: ", ")
+        }
+        let names = nodes.flatMap(\.identifiers)
+        if names.count == 1 { control.identifier = names[0] }
+        control.isSymbol = false
+        control.content = nodes
+        return control
+    }
+
+    var isControl: Bool { ["button", "toggle", "field"].contains(kind) }
+
+    private var inside: [Node] {
+        steps.reduce(into: children ?? []) { all, step in
+            switch step {
+            case .behind(let nodes, _), .front(let nodes, _): all += nodes
+            default: break
+            }
+        }
+    }
+    private var holdsControl: Bool { isControl || tap != nil || inside.contains { $0.holdsControl } }
+    private var identifiers: [String] { (identifier.map { [$0] } ?? []) + inside.flatMap(\.identifiers) }
+}
+
+extension Group {
+    /// A tap on anything inside runs the action, unless a control there takes it. The views stay elements of their own.
+    func tapped(_ action: @escaping () -> Void) -> Group {
+        map { nodes in
+            if nodes.count == 1, let button = nodes[0].shortControl("button", tap: action) { return [button] }
+            return nodes.map { node in
+                guard !node.isControl else {
+                    Host.unsupported = "onTapGesture on a \(node.kind) is unsupported. Use the control's own action."
+                    return node
+                }
+                var node = node
+                guard node.tap == nil else { return node }
+                node.tap = action
+                node.labelSteps = node.steps.count
+                node.ordered = true
+                return node
+            }
+        }
+    }
+}
