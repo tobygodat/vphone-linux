@@ -157,6 +157,15 @@ nonisolated(unsafe) public var _vphoneSceneHost: (@MainActor (Bool) -> Void)?
 
 /// The launch sequence shared by the hosts.
 """),
+    ("@/UIKitWebCore/App/UIKitScene.swift", "    public func configureScreen(size: CGSize, scale: CGFloat) {\n",
+     """\
+    /// Sets the part of the screen that the status bar and the home indicator cover.
+    public func _vphoneSafeArea(top: CGFloat, bottom: CGFloat) {
+        UIScreen.main.safeAreaInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+    }
+
+    public func configureScreen(size: CGSize, scale: CGFloat) {
+"""),
     ("Sources/SwiftUIWebUIKit/UIApplicationDelegateAdaptor.swift", "        let delegate = D()\n",
      "        let delegate = _vphoneMake(type) as! D\n"),
     ("@/UIKitWebCore/App/UIWindow.swift", """\
