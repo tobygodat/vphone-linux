@@ -254,6 +254,8 @@ In **Phone layout**, a top-level stack reserves space above the body for its tit
 
 New captures mark the stack with `navigationBar` (`large` or `inline`) and its lists with `navigationList` (`true`). Without those hints, older recordings keep the original row layout. The 390-wide drawing and selectors stay the same in both cases.
 
+In Phone layout, a plain text `NavigationLink` in a `List` takes the available row width, with a trailing disclosure mark when it fits. The label and mark share one target. Other controls keep their own targets. A list under a navigation bar groups these rows and separates them with fine lines. Explicit button styles and custom backgrounds keep their own presentation. New traces distinguish links inside lists with `navigationLink: true` on the existing button; older traces never infer links from button names.
+
 The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, path or value routing, deep links, programmatic dismissal and system gestures are unsupported.
 
 ### List rows and taps

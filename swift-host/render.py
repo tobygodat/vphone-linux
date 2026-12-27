@@ -49,6 +49,7 @@ PHONE_TYPE = {
     "largeTitle": (34, 41),
 }
 DISCLOSURE_WIDTH = 24
+DARK_SURFACES = {"primary", "secondary", "indigo", "black"}
 
 
 def advance(c):
@@ -97,9 +98,11 @@ def phone_width(node):
         inset = 8
     node["inset"] = inset
     width = sum(map(advance, node["label"])) * node["em"]
-    if kind == "button" and node.get("navigationLink") and not node.keys() & {
-        "style", "background", "labelBackground", "value", "border"
-    }:
+    if (
+        kind == "button"
+        and node.get("navigationLink")
+        and not node.keys() & {"style", "background", "labelBackground", "value", "border"}
+    ):
         node["disclosure"] = True
         width += DISCLOSURE_WIDTH
     if kind == "toggle":
@@ -176,6 +179,8 @@ def text_width(label):
 def measure(node, parent, phone=False):
     kind = node["kind"]
     pad = node.get("padding", 0)
+    if phone and not node.get("navigationList"):
+        node["surface"] = parent.get("background", parent.get("surface"))
     for key in ("font", "bold", "foreground", "tint", "style"):
         if key in parent:
             node.setdefault(key, parent[key])
@@ -258,7 +263,12 @@ def fit(node, width):
         node["springs"] = [child] if child.get("springs") else []
     elif kind in ("column", "row"):
         children = node["children"]
-        if node.get("navigationList") and node.get("flex") and "background" not in node and has_disclosure(node):
+        if (
+            node.get("navigationList")
+            and node.get("flex")
+            and "background" not in node
+            and has_disclosure(node)
+        ):
             node["grouped"] = True
             children[0]["gap"] = 26
         gap = max(0, len(children) - 1) * node["gap"]
@@ -281,7 +291,8 @@ def fit(node, width):
         h = 0.5
     else:
         room = width - 2 * node["inset"] - (70 if kind == "toggle" else 0)
-        if node.get("disclosure") and width >= 44:
+        if node.get("disclosure") and width >= 46:
+            node["gutter"] = DISCLOSURE_WIDTH
             room -= DISCLOSURE_WIDTH
         node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
         h = len(node["lines"]) * node["line"]
@@ -357,25 +368,26 @@ def phone_label(node, x, y, width, h, margin, emit):
     color = PHONE_COLORS[node.get("foreground", "primary")]
     center = y + h / 2
     anchor = "start"
-    disclosure = node.get("disclosure") and width >= 44
-    if disclosure:
-        width -= 2
+    dim = ""
     if kind != "text":
         hit = max(h, min(44, h + 2 * margin))
-        dim = (
-            ' opacity=".5"'
-            if (kind == "toggle" or "labelBackground" in node) and node.get("disabled")
-            else ""
-        )
-        emit(f'<g data-hit="{x:g} {center - hit / 2:g} {width:g} {hit:g}"{dim}>')
+        hit_width = width - 2 if node.get("gutter") else width
+        if node.get("disabled"):
+            if node.get("disclosure"):
+                dim = ' opacity=".55"'
+            elif kind == "toggle" or "labelBackground" in node:
+                dim = ' opacity=".5"'
+        emit(f'<g data-hit="{x:g} {center - hit / 2:g} {hit_width:g} {hit:g}"{dim}>')
     if node.get("disclosure"):
-        color = PHONE_COLORS[node.get("foreground", node.get("tint", "primary"))]
-        if disclosure:
+        ink = "white" if node.get("surface") in DARK_SURFACES else "primary"
+        color = PHONE_COLORS[node.get("foreground", node.get("tint", ink))]
+        if node.get("gutter"):
             emit(
-                f'<path d="M{x + width - 6:g} {center - 5:g}l5 5 -5 5" fill="none" '
-                'stroke="#30303870" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+                f'<path d="M{x + hit_width - 6:g} {center - 5:g}l5 5 -5 5" fill="none" '
+                f'stroke="{PHONE_COLORS[ink]}" stroke-opacity=".36" stroke-width="2" '
+                'stroke-linecap="round" stroke-linejoin="round"/>'
             )
-            width -= DISCLOSURE_WIDTH - 2
+            width -= node["gutter"]
     elif kind == "button":
         if "labelBackground" in node:
             emit(background(node, "labelBackground", PHONE_COLORS, x, y, width, h))
@@ -410,8 +422,8 @@ def phone_label(node, x, y, width, h, margin, emit):
         width -= 70
     elif node.get("maxWidth") == "infinity":
         anchor, x = "middle", x + width / 2
-    if node.get("disabled") and kind != "toggle" and "labelBackground" not in node:
-        color = "#0000008c" if "disclosure" in node else "#30303870"
+    if node.get("disabled") and not dim:
+        color = "#30303870"
     width = max(1, width - 2 * node["inset"])
     line = node["line"]
     baseline = center - (len(node["lines"]) - 1) * line / 2 + size * 0.35
@@ -433,7 +445,7 @@ def phone_label(node, x, y, width, h, margin, emit):
 def draw_list(rows, x, y, width, height, emit):
     pad = min(width / 2, rows["padding"])
     inset = min(16, pad)
-    top = pad - rows["gap"] / 2
+    top = max(0, pad - rows["gap"] / 2)
     emit(rect(x, y, width, height, "#f2f2f7"))
     emit(rect(x + inset, y + top, width - inset * 2, rows["h"] - top * 2, "#fff", 24))
     y += top
