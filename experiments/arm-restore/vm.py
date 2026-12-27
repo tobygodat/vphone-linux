@@ -10,6 +10,7 @@ from pathlib import Path
 RAM_MB = 256
 WINDOW_MB = 16
 BASE = 0x40000000
+MEMFD = "memory-backend-memfd,share=on,seal=on"
 
 
 def build():
@@ -87,7 +88,7 @@ class Guest:
 
 
 @contextlib.contextmanager
-def machine(*, boot=False, ram="memory-backend-memfd,share=on,seal=on", virtio_serial=False):
+def machine(*, boot=False, ram=MEMFD, window=MEMFD, virtio_serial=False):
     with contextlib.ExitStack() as stack:
         monitor, child = map(stack.enter_context, socket.socketpair())
         serial, channel = map(stack.enter_context, socket.socketpair())
@@ -95,7 +96,7 @@ def machine(*, boot=False, ram="memory-backend-memfd,share=on,seal=on", virtio_s
             "qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
             "-accel", "tcg,tb-size=32", "-smp", "1", "-m", str(RAM_MB + WINDOW_MB),
             "-object", f"{ram},id=main,size={RAM_MB}M",
-            "-object", f"memory-backend-memfd,id=box,size={WINDOW_MB}M,share=on,seal=on",
+            "-object", f"{window},id=box,size={WINDOW_MB}M",
             "-numa", "node,nodeid=0,cpus=0,memdev=main", "-numa", "node,nodeid=1,memdev=box",
             "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none",
             "-chardev", f"socket,id=qmp,fd={child.fileno()}", "-mon", "chardev=qmp,mode=control",
