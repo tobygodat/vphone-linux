@@ -24,10 +24,12 @@ FILES = {
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
+    "Links.swift": "Sources/LinkPresentation",
     "Map.swift": "Sources/MapKit",
     "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
+    "Speech.swift": "Sources/AVFAudio",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Text.swift": TEXT,
 }
@@ -360,6 +362,8 @@ struct _IOSBorderlessButtonBody: View {
     open func action(forKey event: String) -> (any CAAction)? { actions?[event] as? any CAAction }
     open func draw(in ctx: UIGraphicsRecordingContext) {}
     open var isGeometryFlipped = false
+    /// Every change of bounds draws a layer again here.
+    open var needsDisplayOnBoundsChange = false
     open func contentsAreFlipped() -> Bool { isGeometryFlipped != (superlayer?.contentsAreFlipped() ?? false) }
     open func presentation() -> CALayer? { _vphonePresentation() }
 """),
@@ -405,6 +409,157 @@ options: CFDictionary?) -> CGColor? {
 options: Any?) -> CGColor? {
         if space.numberOfComponents != 1, space.name != CGColorSpace.sRGB { _vphoneReport("CGColor.converted", "colors stay in sRGB") }
 """),
+    # A navigation bar takes the space above the first section only, headers and footers wrap,
+    # and a field's text follows the alignment set on it.
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", "                        default: y += profile.topInset\n",
+     "                        default: y += profile.cards ? PlatformMetrics.listGroupedTopInset : 0\n"),
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+                element.contentFrame""", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
+                element.contentFrame"""),
+    ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+                let followedByHeader""", """\
+                let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
+                let followedByHeader"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
+        return CGRect(x: insets.leading + shift, y: textTop(height: frame.height, lines: lines), width: width, height: height)
+""", """\
+        let share: CGFloat = environment.multilineTextAlignment == .leading ? 0 : environment.multilineTextAlignment == .center ? 0.5 : 1
+        var x = insets.leading + shift, shown = width
+        if share > 0, !isVertical || lines == 1 {
+            let text = displayText
+            let used = text.isEmpty ? textWidth(view.placeholder)
+                : view.isSecure ? position(of: text.utf16.count, in: text, width: width).x + PlatformMetrics.secureBulletInset
+                : textWidth(text)
+            let free = max(0, width - used)
+            x += free * share
+            shown = width - free
+        }
+        return CGRect(x: x, y: textTop(height: frame.height, lines: lines), width: shown, height: height)
+"""),
+    # A fetch request updates its view for changes to its own results. Updating for every change in
+    # the context never ends when a row's initial state makes another kind of object.
+    ("Sources/WebCoreData/Context.swift", """\
+        for observer in Array(_objectObservers.values) { observer(object) }
+        _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
+    }
+""", """\
+        for observer in Array(_objectObservers.values) { observer(object) }
+        let outer = _changing
+        _changing = object
+        defer { _changing = outer }
+        _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
+    }
+
+    var _changing: NSManagedObject?
+"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "            guard let self else { return }\n            if onMain {", """\
+            guard let self else { return }
+            if onMain, let object = self.watched?._changing, self.ignores?(object) == true { return }
+            if onMain {"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "    private var snapshot: Any?\n", """\
+    private var snapshot: Any?
+    /// Whether a changed object is neither in the results nor matched by the request.
+    private var ignores: ((NSManagedObject) -> Bool)?
+"""),
+    ("Sources/WebCoreData/SwiftUI.swift", "        snapshot = fetch(request, in: context)\n", """\
+        let results = fetch(request, in: context)
+        snapshot = results
+        let entity = request.entity, name = request.entity?.name ?? request.entityName
+        let shown = Set(results.compactMap { ($0 as? NSManagedObject).map(ObjectIdentifier.init) })
+        ignores = { [weak self] object in
+            guard let self, !shown.contains(ObjectIdentifier(object)) else { return false }
+            var kind: NSEntityDescription? = object.entity
+            while let now = kind, now !== entity, now.name != name { kind = now.superentity }
+            if kind == nil { return true }
+            if object.isDeleted { return true }
+            guard let predicate = self.predicate(request) else { return false }
+            return !predicate.evaluate(with: object)
+        }
+"""),
+    ("Sources/WebCoreData/Model.swift", "open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {\n", """\
+/// An index only makes Core Data's fetches faster, so it is kept and not used.
+public enum NSFetchIndexElementType: UInt, Sendable { case binary, rTree }
+
+open class NSFetchIndexElementDescription: @unchecked Sendable {
+    public let property: NSPropertyDescription?
+    public var collationType: NSFetchIndexElementType
+    public var isAscending = true
+    public init(property: NSPropertyDescription, collationType: NSFetchIndexElementType) { (self.property, self.collationType) = (property, collationType) }
+}
+
+open class NSFetchIndexDescription: @unchecked Sendable {
+    public var name: String
+    public var elements: [NSFetchIndexElementDescription]
+    public var partialIndexPredicate: NSPredicate?
+    public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []) }
+}
+
+open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {
+    public var indexes: [NSFetchIndexDescription] = []
+"""),
+    ("Package.swift", '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics")],',
+     '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKit", package: "UIKitWeb")],'),
+    ("Sources/LinkPresentation/LinkPresentation.swift", "    var _summary: String?\n    public override init() { super.init() }\n",
+     "    var _summary: String?\n    public override init() { super.init() }\n    public required init?(coder: NSCoder) {\n        super.init()\n        _read(coder)\n    }\n"),
+    # Nothing plays, but a graph of audio nodes knows its connections.
+    ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
+     "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
+     "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n"),
+    ("Sources/AVFAudio/AVAudio.swift", "public class AVAudioNode {\n", """\
+public class AVAudioConnectionPoint {
+    public private(set) weak var node: AVAudioNode?
+    public let bus: AVAudioNodeBus
+    public init(node: AVAudioNode, bus: AVAudioNodeBus) { (self.node, self.bus) = (node, bus) }
+}
+
+public class AVAudioNode: Hashable {
+    public static func == (a: AVAudioNode, b: AVAudioNode) -> Bool { a === b }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public override init() { super.init() }\n}\n", """\
+    public override init() { super.init() }
+    public var nextAvailableInputBus: AVAudioNodeBus {
+        (0...).first { engine?.inputConnectionPoint(for: self, inputBus: $0) == nil }!
+    }
+}
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func detach(_ node: AVAudioNode) { node.engine = nil }\n", """\
+    public func detach(_ node: AVAudioNode) {
+        disconnectNodeInput(node)
+        disconnectNodeOutput(node)
+        node.engine = nil
+    }
+
+    private var connections: [(from: AVAudioConnectionPoint, to: AVAudioConnectionPoint)] = []
+    public func connect(_ sourceNode: AVAudioNode, to destNodes: [AVAudioConnectionPoint], fromBus sourceBus: AVAudioNodeBus, format: AVAudioFormat?) {
+        connections.removeAll { $0.from.node === sourceNode && $0.from.bus == sourceBus }
+        for place in destNodes {
+            connections.removeAll { $0.to.node === place.node && $0.to.bus == place.bus }
+            connections.append((AVAudioConnectionPoint(node: sourceNode, bus: sourceBus), place))
+        }
+    }
+    public func outputConnectionPoints(for node: AVAudioNode, outputBus bus: AVAudioNodeBus) -> [AVAudioConnectionPoint] {
+        connections.filter { $0.from.node === node && $0.from.bus == bus && $0.to.node != nil }.map(\\.to)
+    }
+    public func inputConnectionPoint(for node: AVAudioNode, inputBus bus: AVAudioNodeBus) -> AVAudioConnectionPoint? {
+        connections.first { $0.to.node === node && $0.to.bus == bus && $0.from.node != nil }?.from
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "to node2: AVAudioNode, format: AVAudioFormat?) {}\n", """\
+to node2: AVAudioNode, format: AVAudioFormat?) {
+        connect(node1, to: node2, fromBus: 0, toBus: (node2 as? AVAudioMixerNode)?.nextAvailableInputBus ?? 0, format: format)
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {}\n", """\
+toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {
+        connect(node1, to: [AVAudioConnectionPoint(node: node2, bus: bus2)], fromBus: bus1, format: format)
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func disconnectNodeInput(_ node: AVAudioNode) {}\n", "    public func disconnectNodeInput(_ node: AVAudioNode) { connections.removeAll { $0.to.node === node } }\n"),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func disconnectNodeOutput(_ node: AVAudioNode) {}\n", "    public func disconnectNodeOutput(_ node: AVAudioNode) { connections.removeAll { $0.from.node === node } }\n"),
     # The views of a label stand side by side.
     ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
      """\
