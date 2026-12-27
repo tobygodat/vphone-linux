@@ -1,0 +1,172 @@
+"""Check that skipping unchanged views never leaves an old screen, and that it does skip them."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+
+import random_views  # noqa: E402
+
+BODIES = """import SwiftUI
+import Observation
+
+@MainActor var total = 0
+@Observable final class Model { var a = 0; var b = 0 }
+struct Tag: Equatable { var name: String }
+
+struct Leaf: View {
+    let name: String
+    var body: some View { let _ = print("Leaf"); Text("\\(name) \\(total)") }
+}
+struct Tagged: View { let tag: Tag; var body: some View { let _ = print("Tagged"); Text(tag.name) } }
+struct Reads: View { let model: Model; var body: some View { let _ = print("Reads"); Text("a \\(model.a)") } }
+struct Edits: View {
+    @Binding var on: Bool
+    var body: some View { let _ = print("Edits"); Toggle("Switch", isOn: $on) }
+}
+struct Bodies: View {
+    @State private var redraws = 0
+    @State private var on = false
+    @State private var model = Model()
+    var body: some View {
+        let _ = print("Bodies")
+        Leaf(name: "a name that is longer than fifteen bytes \\(redraws / 10)")
+        Tagged(tag: Tag(name: "another name that is longer than that \\(redraws / 2)"))
+        Reads(model: model)
+        Edits(on: $on)
+        Button("Redraw") { redraws += 1; total += 1 }
+        Button("Change a") { model.a += 1 }
+        Button("Change b") { model.b += 1 }
+        Button("Global only") { total += 1 }
+        Text("Total \\(total), \\(redraws)")
+    }
+}
+"""
+
+# From StateReads in swiftui-reference.
+OWNERS = """import SwiftUI
+
+@MainActor var taps = 0
+struct Named: Equatable {
+    var id = 1
+    var name = "first"
+    static func == (a: Named, b: Named) -> Bool { a.id == b.id }
+}
+struct Custom: View {
+    let value: Binding<Int>
+    var body: some View { let _ = print("Custom"); Text("Custom \\(value.wrappedValue)") }
+}
+struct Once: View {
+    @State private var reads = true
+    @State private var value = 0
+    @State private var named = Named()
+    var body: some View {
+        let _ = print("Once")
+        Text(reads ? "Value \\(value)" : "None")
+        Text(named.name)
+        Button("Value") { value += 1 }
+        Button("Stop") { reads = false }
+        Button("Rename") { named.name = "second" }
+    }
+}
+struct Owner: View {
+    @State private var number = 0
+    var body: some View {
+        let _ = print("Owner")
+        Custom(value: Binding(get: { number }, set: { number = $0 }))
+        Once()
+        Text("Taps \\(taps)")
+        Button("Number") { taps += 1; number += 1 }
+    }
+}
+"""
+
+THREADS = """import Combine
+import Foundation
+import Observation
+import SwiftUI
+
+@Observable final class Model: @unchecked Sendable { var count = 0 }
+final class Store: ObservableObject, @unchecked Sendable { @Published var count = 0 }
+
+struct Threads: View {
+    @State private var model = Model()
+    @StateObject private var store = Store()
+    var body: some View {
+        Text("Model \\(model.count)")
+        Text("Store \\(store.count)")
+        Button("Start") {
+            let (model, store) = (model, store)
+            Thread.detachNewThread { for _ in 0..<3000 { model.count += 1; usleep(3) } }
+            Thread.detachNewThread { for _ in 0..<3000 { store.count += 1; usleep(3) } }
+        }
+    }
+}
+"""
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class Redraws(unittest.TestCase):
+    def run_app(self, source, view, suite):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        work = Path(temp.name)
+        (work / f"{view}.swift").write_text(source)
+        (work / "checks.json").write_text(json.dumps(suite))
+        run = subprocess.run(
+            [ROOT / "vphone", "swift", f"{view}.swift", "--view", view, "--checks", "checks.json", "--jobs", "1",
+             "--output", "out"], cwd=work, capture_output=True, text=True, check=False)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        report = json.loads((work / "out/swift-host/report.json").read_text())
+        return [(work / "out/swift-host" / result["directory"] / "app.log").read_text().split() for result in report["results"]]
+
+    def test_random_apps_match_a_full_rebuild(self):
+        for seed in range(int(os.environ.get("VPHONE_RANDOM_APPS", "4"))):
+            with self.subTest(seed=seed):
+                screens, _ = random_views.check(seed)
+                self.assertGreater(screens, 20)
+
+    def test_only_bodies_with_changed_inputs_run(self):
+        first = ["Bodies", "Leaf", "Tagged", "Reads", "Edits"]
+        steps = {
+            "global": ([["tap", "Global only"], ["expect", "Total 0, 0"]], []),
+            "unread": ([["tap", "Change b"], ["expect", "a 0"]], []),
+            "read": ([["tap", "Change a"], ["expect", "a 1"]], ["Reads"]),
+            "binding": ([["tap", "Switch"], ["value", "Switch", "on"]], []),
+            # Apple compares the first pair of values of each type by their bytes only, so both run once more.
+            "parent": ([["tap", "Redraw"], ["expect", "Total 1, 1"]], ["Bodies", "Leaf", "Tagged"]),
+            # From then on the leaf gets equal text, so it keeps showing the old total.
+            "input": ([["tap", "Redraw"], ["tap", "Redraw"], ["expect", "Total 2, 2"],
+                       ["expect", "a name that is longer than fifteen bytes 0 1"]],
+                      ["Bodies", "Leaf", "Tagged", "Bodies", "Tagged"]),
+        }
+        logs = self.run_app(BODIES, "Bodies", {name: check for name, (check, _) in steps.items()})
+        for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
+            self.assertEqual(log, first + bodies, name)
+
+    def test_state_runs_the_view_that_declares_it_as_apple_recorded(self):
+        first = ["Owner", "Custom", "Once"]
+        steps = {
+            "read through a closure": ([["tap", "Number"], ["expect", "Custom 1"], ["expect", "Taps 1"]],
+                                       ["Owner", "Custom", "Once"]),
+            "no longer read": ([["tap", "Stop"], ["tap", "Value"], ["tap", "Value"], ["expect", "None"]], ["Once"] * 3),
+            "first equal value": ([["tap", "Rename"], ["expect", "second"]], ["Once"]),
+        }
+        logs = self.run_app(OWNERS, "Owner", {name: check for name, (check, _) in steps.items()})
+        for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
+            self.assertEqual(log, first + bodies, name)
+
+    def test_changes_on_other_threads_reach_the_screen(self):
+        check = [["tap", "Start"], ["eventually", "Model 3000", "20000"], ["eventually", "Store 3000", "20000"]]
+        self.run_app(THREADS, "Threads", {str(i): check for i in range(10)})
+
+
+if __name__ == "__main__":
+    unittest.main()

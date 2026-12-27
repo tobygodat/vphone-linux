@@ -33,8 +33,9 @@ public struct WindowGroup: Scene {
     private let root: any View
     public init<Root: View>(content: () -> Root) {
         Host.buildingRoot = true
-        root = content()
-        installRootModels(root)
+        let view = content()
+        Inputs.forEachProperty(of: view) { _, property, address in property.install(address) }
+        root = view
         Host.buildingRoot = false
         if root is any Primitive {
             Host.unsupported = "WindowGroup needs a custom root View, not an eagerly built control or stack"
@@ -336,6 +337,11 @@ extension Node {
                         tap()
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
+                        // Leaving the field writes its text once more, as on Apple. A focused field is not left.
+                        if control.focus == nil {
+                            tree = root.nodes
+                            enter(step[2])
+                        }
                     } else {
                         trace.failure = "\(target) does not support \(op)"
                         break
