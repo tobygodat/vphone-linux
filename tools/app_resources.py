@@ -13,7 +13,6 @@ HOST = Path(__file__).resolve().parents[1] / "swift-host"
 if str(HOST) not in sys.path:
     sys.path.insert(0, str(HOST))
 
-import responses  # noqa: E402
 from resources import CODE, collect, compile_resources, folder, read, watched  # noqa: E402
 
 INFO = re.compile(r"\binfoDictionary\b|\bforInfoDictionaryKey\b|\bbundleIdentifier\b")
@@ -162,8 +161,12 @@ class Selection:
             self.info = None
 
     def files(self):
-        answers = responses.files(self.responses) if self.responses else ()
-        return [*self.folders, *watched(self.entries), *answers]
+        found = [*self.folders, *watched(self.entries)]
+        if self.responses:
+            from responses import files
+
+            found += files(self.responses)
+        return found
 
     @contextmanager
     def compiled(self, sources):
@@ -179,7 +182,9 @@ class Selection:
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:
-                report["responses"] = responses.compile_responses(self.responses, out / "bundle")
+                from responses import compile_responses
+
+                report["responses"] = compile_responses(self.responses, out / "bundle")
             yield out if any((out / "bundle").iterdir()) else None, report
 
 
