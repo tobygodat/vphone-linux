@@ -136,6 +136,10 @@ class SwiftDrawing(unittest.TestCase):
     def test_paths_match_apple(self):
         self.compare_pixels("PathPixels")
 
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_canvases_match_apple(self):
+        self.compare_pixels("CanvasPixels")
+
     def test_scaling_the_outline_of_a_stroke_is_reported(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "App.swift").write_text("""import SwiftUI
