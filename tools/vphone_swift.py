@@ -96,7 +96,9 @@ def explore_options(worker):
                     "By default each step replays all previous steps. Use trusted, deterministic apps only: "
                     "external effects can repeat.",
         epilog='Example input: ["tap","Add"] then ["expect","Added"] on the next line. '
-               'Close stdin to finish. The first failure stops recording.',
+               'With --sessions, wait for step 0 from the chosen session, then send [1,1,["tap","Add"]]. '
+               'Read the reply before the next step in that session. Close stdin to finish. '
+               'The first failure prevents recording.',
         allow_abbrev=False,
     )
     if not worker:
@@ -104,6 +106,8 @@ def explore_options(worker):
         parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
     parser.add_argument("--live", action="store_true", help="run each action once in one app until EOF; "
                         "replay recorded checks separately to verify them")
+    parser.add_argument("--sessions", type=int, metavar="N", help="with --live, start 1–64 independent apps; "
+                        "after each screen send [session, next_step, [operation, ...]] (both numbers start at 1)")
     parser.add_argument("--timeout", type=int, default=10,
                         help="seconds per replay or live response, including startup and exit (default 10)")
     parser.add_argument("--record", type=Path, metavar="JSON", help="save a new checks file on clean EOF; "
@@ -143,11 +147,40 @@ def explore(worker):
                 os.dup2(sink.fileno(), sys.stdout.fileno())
             raise SystemExit(2) from None
 
+    def append(history, step):
+        number = len(history) + 1
+        if number > 128:
+            raise ValueError("Record up to 128 steps and 32 KiB per line")
+        runner["validate_step"]("Recording", number, step)
+        if len(json.dumps([*history, step], separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
+            raise ValueError("Recording exceeds 32 KiB")
+        history.append(step)
+        check_revision()
+
+    def single():
+        nonlocal index
+        with runner["exploration"](app, args.timeout, args.live) as inspect:
+            while True:
+                reply = inspect(steps)
+                check_revision()
+                emit(reply)
+                if not reply["ok"]:
+                    return 1
+                line = sys.stdin.buffer.readline(max_bytes + 1)
+                if not line:
+                    return 0
+                index += 1
+                if index > 128 or len(line) > max_bytes:
+                    raise ValueError("Record up to 128 steps and 32 KiB per line")
+                append(steps, json.loads(line.decode("utf-8")))
+
     steps = []
     index = 0
     try:
         if not 1 <= args.timeout <= 86400:
             raise ValueError("Use a --timeout from 1 to 86400 seconds")
+        if args.sessions is not None and (not args.live or not 1 <= args.sessions <= 64):
+            raise ValueError("Use --sessions with --live and 1 to 64 sessions")
         if args.record and (args.record.exists() or args.record.is_symlink()):
             raise ValueError(f"Already exists: {args.record}")
         bundle = None
@@ -162,37 +195,32 @@ def explore(worker):
         initial = revision()
         app = inputs[0] if worker else runner["build"](args, eventual=True)[0]
         check_revision()
-        with runner["exploration"](app, args.timeout, args.live) as inspect:
-            while True:
-                reply = inspect(steps)
-                check_revision()
-                emit(reply)
-                if not reply["ok"]:
-                    return 1
-                line = sys.stdin.buffer.readline(max_bytes + 1)
-                if not line:
-                    break
-                index += 1
-                if index > 128 or len(line) > max_bytes:
-                    raise ValueError("Record up to 128 steps and 32 KiB per line")
-                step = json.loads(line.decode("utf-8"))
-                runner["validate_step"]("Recording", index, step)
-                steps.append(step)
-                if len(json.dumps(steps, separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
-                    raise ValueError("Recording exceeds 32 KiB")
-                check_revision()
+        if args.sessions is None:
+            status = single()
+            cases = [("Recording", steps)]
+            counts = {"step": len(steps)}
+        else:
+            from live_pool import multiplex
+
+            histories = {i: [] for i in range(1, args.sessions + 1)}
+            status = multiplex(app, args.timeout, runner, histories, append, check_revision, max_bytes)
+            cases = [(f"Session {i}", history) for i, history in histories.items()]
+            counts = {"sessions": args.sessions}
+        if status:
+            return status
         if args.record:
-            suite = runner["scenarios"]([("Recording", steps)])
+            suite = runner["scenarios"](cases)
             check_revision()
             args.record.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=args.record.parent) as temp:
                 checks = Path(temp) / "checks.json"
                 checks.write_text(json.dumps(suite, indent=2) + "\n")
                 os.link(checks, args.record)
-            emit({"ok": True, "recorded": str(args.record), "step": len(steps)})
+            emit({"ok": True, "recorded": str(args.record), **counts})
         return 0
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
-        emit({"ok": False, "step": index, "error": str(error)})
+        location = {"step": index} if args.sessions is None else {"session": None}
+        emit({"ok": False, **location, "error": str(error)})
         return 2
 
 

@@ -7,7 +7,7 @@ dest=${1:?usage: tools/package-runner.sh [--linux-only] FILE.tar.gz}
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Already exists: $dest" >&2; exit 1; }
 if [[ $linux_only == 1 ]]; then
-    extra=(tools/{vphone_swift,xcode_sources}.py swift-host/{README.md,run,render.py,preview_macro.py,Views.swift,Host.swift,Batch.c}
+    extra=(tools/{vphone_swift,xcode_sources}.py swift-host/{README.md,run,live_pool.py,render.py,preview_macro.py,Views.swift,Host.swift,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
     extra+=(swift-host/{pack.py,notices/Foundation.txt,notices/ICU.txt})
     extra+=(swift-host/{preview,PREVIEW.md,recorder/index.html,recorder/preview.css,recorder/preview.js,replay,replay.html})
