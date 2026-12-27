@@ -132,11 +132,11 @@
   "AppearOrder printed": [
     [null, ["appear root", "appear far", "appear scrolled", "appear group", "inner", "outer", "appear one", "load", "appear no", "appear item 3", "appear item 2", "appear item 1", "appear front", "appear back", "appear b", "appear a", "appear row"]],
     [["tap", "Redraw"], []],
-    [["tap", "Show"], ["appear yes"]],
+    [["tap", "Show"], ["appear yes", "disappear no"]],
     [["tap", "Append"], ["appear item 4"]],
     [["tap", "Reorder"], []],
     [["tap", "Relabel"], []],
-    [["tap", "Open"], ["appear detail", "appear detail screen"]],
-    [["tap", "Back"], ["appear root", "appear item 4", "appear yes", "appear item 3", "appear item 2", "appear item 1", "appear front", "appear back", "appear b", "appear a", "appear row", "appear far", "appear scrolled", "appear group", "inner", "outer", "appear two", "load"]]
+    [["tap", "Open"], ["appear detail", "appear detail screen", "disappear root", "disappear item 4", "disappear yes", "disappear item 3", "disappear item 2", "disappear item 1", "disappear front", "disappear back", "disappear b", "disappear a", "disappear far", "disappear scrolled", "disappear two"]],
+    [["tap", "Back"], ["appear root", "appear item 4", "appear yes", "appear item 3", "appear item 2", "appear item 1", "appear front", "appear back", "appear b", "appear a", "appear row", "appear far", "appear scrolled", "appear group", "inner", "outer", "appear two", "load", "disappear detail", "disappear detail screen"]]
   ]
 }

@@ -35,6 +35,7 @@ enum LayoutStep {
     case fixed(width: Bool, height: Bool)
     case behind([Node], Alignment)
     case safeArea(Edge.Set)
+    case priority(Double)
 }
 
 extension Node {
@@ -64,6 +65,17 @@ extension Node {
 }
 
 extension View {
+    /// Views with a higher priority choose their size in a stack first. The others keep their minimum.
+    public func layoutPriority(_ value: Double) -> some View {
+        modify {
+            guard abs(value) <= 100_000 else {
+                Host.unsupported = "Use a layout priority from -100000 to 100000."
+                return
+            }
+            $0.order(.priority(value))
+        }
+    }
+
     public func frame(width: Double? = nil, height: Double? = nil, alignment: Alignment = .center) -> some View {
         modify {
             guard width != nil || height != nil else { return }
