@@ -105,6 +105,9 @@ private extension String {
             if node.shadowRadius > 0 { try appendNumber("shadowRadius", node.shadowRadius) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
+            if let symbol = node.symbol {
+                self += ",\"symbol\":" + String(decoding: try JSONEncoder().encode(symbol), as: UTF8.self)
+            }
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
             if let font = node.font {
                 self += ",\"font\":\"\(font.rawValue)\""

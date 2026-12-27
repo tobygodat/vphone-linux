@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from html import escape
+from math import ceil, sqrt
 
 COLORS = {
     "primary": "#182e28",
@@ -133,6 +134,9 @@ def phone_width(node):
     width = sum(map(advance, node["label"])) * node["em"]
     if kind == "toggle":
         width += 70
+    if "symbol" in node:
+        box = node["symbol"]
+        return box["width"] + (8 + width if "value" in node else 0)
     if kind == "button" and "value" in node:
         width += 16 + 14 * text_width(node["value"])
     return max(44 if kind != "text" else 0, width + 2 * inset)
@@ -186,7 +190,11 @@ def measure(node, parent, phone, gradients):
             size = node.get("fontSize", SIZES[node.get("font", "body")])
             w = size * text_width(node["label"])
             h = size * 1.3
-            if kind == "button" and "value" in node:
+            if "symbol" in node:
+                box = node["symbol"]
+                w = box["width"] + (8 + w if "value" in node else 0)
+                h = max(h, box["height"])
+            elif kind == "button" and "value" in node:
                 w += 16 + 14 * text_width(node["value"])
             if "labelBackground" in node:
                 w, h = max(w, 44 - 2 * pad), max(h, 44 - 2 * pad)
@@ -259,7 +267,9 @@ def fit(node, width):
         else:
             node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
         h = len(node["lines"]) * node["line"]
-        if "labelBackground" in node:
+        if "symbol" in node:
+            h = max(h, node["symbol"]["height"])
+        elif "labelBackground" in node:
             h = max(h, 44 - 2 * pad)
         elif kind == "button" and "value" in node:
             h = max(44, node["line"] + 12)
@@ -319,6 +329,45 @@ def symbol_label(title, symbol, x, y, width, size, color):
         + span(symbol, x + width - 14, "end", 400, 14, value_width)
         + "</text>"
     )
+
+
+def sized_symbol(node, x, y, width, h, emit, phone):
+    palette = PHONE_COLORS if phone else COLORS
+    box = node["symbol"]
+    size = node["size"] if phone else node.get("fontSize", SIZES[node.get("font", "body")])
+    color = palette[node.get("foreground", "primary")]
+    if node["kind"] == "button":
+        dim = ' opacity=".5"' if node.get("disabled") else ""
+        emit(f'<g data-hit="{x:g} {y:g} {width:g} {h:g}"{dim}>')
+        if "labelBackground" in node:
+            emit(background(node, "labelBackground", palette, x, y, width, h))
+    center = y + h / 2
+    w, height = min(width, box["width"]), min(h, box["height"])
+    label = node["title"] if "value" in node else ""
+    title_width = min(max(0, width - w - 8), size * text_width(label))
+    left = x + (width - w - (8 + title_width if label else 0)) / 2
+    sx = left + (title_width + 8 if label and not box["leading"] else 0)
+    multi = box["mode"] == "multicolor"
+    emit(rect(sx, center - height / 2, w, height, palette["yellow"] if multi else "#edf1ef", min(w, height) / 5))
+    name = node.get("value", node["title"])
+    count = max(1, len(name))
+    columns = max(1, min(count, ceil(sqrt(count * w / max(0.01, height) / 0.62))))
+    rows = ceil(count / columns)
+    em = min(w / columns / 0.62, height / rows) * 0.9
+    xs = " ".join(f"{sx + w / 2 + (i % columns - (columns - 1) / 2) * em * 0.62:g}" for i in range(count))
+    ys = " ".join(f"{center + (i // columns - (rows - 1) / 2 + 0.35) * em:g}" for i in range(count))
+    ink = COLORS["indigo"] if multi else COLORS["primary"]
+    symbol = f'x="{xs}" y="{ys}" fill="{ink}" font-size="{em:g}" font-family="monospace" text-anchor="middle"'
+    if label:
+        tx = left + (w + 8 if box["leading"] else 0)
+        title = f'<tspan x="{tx:g}" y="{center + size * 0.35:g}">{printable(label)}</tspan>'
+        tag = f'<tspan {symbol}>{printable(name)}</tspan>'
+        parts = tag + title if box["leading"] else title + tag
+        emit(f'<text fill="{color}" font-size="{size}" font-weight="{font_weight(node)}">{parts}</text>')
+    else:
+        emit(f'<text {symbol}>{printable(name)}</text>')
+    if node["kind"] == "button":
+        emit("</g>")
 
 
 def phone_label(node, x, y, width, h, margin, emit, frame):
@@ -447,6 +496,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             x += w + node["gap"]
     elif kind == "divider":
         emit(rect(x, y, width, 0.5, "#c6c6c8") if phone else rect(x, y, width, 1, "#becac4"))
+    elif "symbol" in node:
+        sized_symbol(node, x, y, width, h, emit, phone)
     elif phone and kind != "spacer":
         phone_label(node, x, y, width, h, margin, emit, frame)
     elif kind != "spacer":

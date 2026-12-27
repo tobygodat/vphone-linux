@@ -30,6 +30,7 @@ NODE_KEYS = {
     "shadowRadius",
     "disabled",
     "bold",
+    "symbol",
     "alignment",
     "font",
     "fontSize",
@@ -129,6 +130,14 @@ def nodes(tree):
             if type(number) not in (int, float) or not -100000 <= number <= 100000:
                 raise ValueError("Invalid layout")
         kind = node["kind"]
+        if "symbol" in node:
+            symbol = node["symbol"]
+            if (kind not in ("text", "button") or not isinstance(symbol, dict)
+                    or symbol.keys() != {"width", "height", "mode", "leading"}
+                    or symbol["mode"] not in ("monochrome", "multicolor")
+                    or type(symbol["leading"]) is not bool
+                    or any(type(symbol[k]) not in (int, float) or not 0 < symbol[k] <= 100000 for k in ("width", "height"))):
+                raise ValueError("Invalid symbol frame")
         for key in ("frameWidth", "frameHeight"):
             if key in node and (type(node[key]) not in (int, float) or not 0 < node[key] <= 100000):
                 raise ValueError("Invalid fixed frame")

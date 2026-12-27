@@ -395,6 +395,7 @@ struct Node {
     var font: Font?
     var bold: Bool?
     var isSymbol = false
+    var symbol: SymbolBox?
     var foreground: Color?
     var background: Color?
     var gradient: LinearGradient?
@@ -526,7 +527,45 @@ public struct Text: View, Primitive {
 public struct Image: View, Primitive {
     private let name: String
     public init(systemName: String) { name = systemName }
+    public func resizable() -> ResizableImage { ResizableImage(name: name) }
     public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true)]) }
+}
+
+public enum SymbolRenderingMode: String, Sendable, Encodable { case monochrome, multicolor }
+
+struct SymbolBox: Encodable {
+    let width: Double
+    let height: Double
+    var mode: SymbolRenderingMode = .monochrome
+    var leading = true
+}
+
+public struct ResizableImage {
+    fileprivate let name: String
+
+    @MainActor public func frame(width: Double, height: Double) -> SizedImage {
+        SizedImage(name: name, box: SymbolBox(width: width, height: height))
+    }
+}
+
+public struct SizedImage: View, Primitive {
+    fileprivate let name: String
+    fileprivate var box: SymbolBox
+
+    public func symbolRenderingMode(_ mode: SymbolRenderingMode) -> Self {
+        var image = self
+        image.box.mode = mode
+        return image
+    }
+
+    public var body: Group {
+        guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
+            Host.unsupported = "Use a positive symbol frame up to 100000."
+            return Group([])
+        }
+        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
+                           frameWidth: box.width, frameHeight: box.height)])
+    }
 }
 
 public struct Label: View, Primitive {
@@ -545,20 +584,29 @@ private extension Node {
         guard control == "button", kind == "row", let children else { return nil }
         var label = self
         var symbol: String?
+        var text: Node?
         for child in children where child.kind != "spacer" {
             guard child.kind == "text" else { return nil }
             if child.isSymbol {
                 guard symbol == nil else { return nil }
                 symbol = child.title
+                label.symbol = child.symbol
+                label.symbol?.leading = label.title == nil
             } else {
                 guard label.title == nil else { return nil }
                 label.title = child.title
+                text = child
             }
             if child.disabled == true { label.disabled = true }
             if identifier == nil, let id = child.identifier {
                 guard label.identifier == nil else { return nil }
                 label.identifier = id
             }
+        }
+        if label.symbol != nil, let text {
+            label.font = text.font ?? label.font
+            label.bold = text.bold ?? label.bold
+            label.foreground = text.foreground ?? label.foreground
         }
         if label.title == nil { label.title = symbol }
         else { label.value = symbol }
