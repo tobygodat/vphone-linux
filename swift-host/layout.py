@@ -378,7 +378,9 @@ class Paint(Wrapper):
         kind, *values = self.step
         if kind == "fill":
             color, radius, shadow = values
-            draw.rect(box if radius or shadow else draw.bleed(box), draw.color(color), radius, shadow)
+            draw.rect(box, draw.color(color), radius, shadow)
+            if not (radius or shadow):
+                draw.spill(box, draw.color(color))
         if kind == "corners":
             with draw.clip(box, values[0]):
                 self.child.place(x, y, width, height, draw)
@@ -398,6 +400,7 @@ class SafeArea(Wrapper):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         grown = draw.bleed(box, self.edges)
+        draw.covers = draw.covers or grown.y < box.y
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
 
 
@@ -496,10 +499,9 @@ class Screen(View):
             y, h = y + tall, h - tall
         h = max(0, h)
         cw, ch = self.content.size(w, h)
-        with draw.below(y):
+        with draw.below(y) as put_bars:
             self.content.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, draw)
-        for bar, top in bars:
-            bar.place(x, top, w, None, draw)
+            put_bars(lambda: [bar.place(x, top, w, None, draw) for bar, top in bars])
 
 
 class Rows(View):
@@ -542,7 +544,8 @@ class Rows(View):
         self.shown = box
         room = max(0, box.w - 2 * (self.MARGIN + self.INSET))
         left = x + self.MARGIN
-        draw.rect(draw.bleed(box), "#f2f2f7")
+        draw.rect(box, "#f2f2f7")
+        draw.spill(box, "#f2f2f7")
         with draw.clip(draw.bleed(box, ("bottom",)), 0):
             for view, top, tall, card in self.layout(box.w):
                 if view is None:
@@ -686,12 +689,14 @@ class Canvas:
         self.width, self.height = (402, 874) if phone else (390, 680)
         self.top, self.bottom = (62, 34) if phone else (0, 0)
         self.lists = []
+        self.covers = False
         self.start()
 
     def start(self):
         self.lines = []
         self.names = 0
         self.edge = self.top
+        self.under = None
 
     @property
     def safe(self):
@@ -717,11 +722,29 @@ class Canvas:
         end = self.height if "bottom" in edges and self.ends(box) else box.y + box.h
         return Rect(box.x, top, box.w, end - top)
 
+    def spill(self, box, color):
+        """Continues a background to the edge of the screen."""
+        full = self.bleed(box)
+        for y, end in ((full.y, box.y), (box.y + box.h, full.y + full.h)):
+            if end > y:
+                piece = f'<path d="M{box.x:g} {y:g}h{box.w:g}V{end:g}h-{box.w:g}z" fill="{color}"/>'
+                (self.lines if self.under is None or y >= box.y else self.under).append(piece)
+
     @contextmanager
     def below(self, y):
-        self.edge, before = y, self.edge
-        yield
-        self.edge = before
+        """Draws bars before the content, unless the content reaches under them."""
+        (self.edge, before), start = (y, self.edge), len(self.lines)
+        self.under, self.covers = [], False
+
+        def put_bars(draw):
+            content = self.lines[start:]
+            del self.lines[start:]
+            draw()
+            bars = self.lines[start:]
+            self.lines[start:] = [*self.under, *(content + bars if self.covers else bars + content)]
+
+        yield put_bars
+        self.edge, self.under = before, None
 
     @contextmanager
     def clip(self, box, radius):

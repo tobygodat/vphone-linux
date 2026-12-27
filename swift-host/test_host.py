@@ -96,7 +96,7 @@ class HostTests(unittest.TestCase):
                              ["#182e28" if c == "mint" else "#fff" for c in fills])
             self.assertLess(list(svg).index(background), list(svg).index(labels[0]))
 
-    def test_overlay_rejects_extra_controls_and_partial_safe_area(self):
+    def test_overlay_takes_extra_controls_and_rejects_partial_safe_area(self):
         self.source.write_text("""import SwiftUI
 struct Example: View {
     @State private var more = false
@@ -118,7 +118,10 @@ struct Locked: View {
 }
 """)
         self.checks.write_text('{"check":[["expect","More"],["tap","More"]]}')
-        for name, step, reason in [("Example", 2, "ZStack"), ("Partial", 1, ".all"), ("Locked", 2, "disabled")]:
+        more = self.work / "more.json"
+        more.write_text('{"check":[["absent","Other"],["tap","More"],["expect","Other"]]}')
+        self.invoke(self.source, "--checks", more, "--view", "Example")
+        for name, step, reason in [("Partial", 1, ".all"), ("Locked", 2, "disabled")]:
             self.output = self.work / name
             case, = self.invoke(self.source, "--checks", self.checks, "--view", name, status=1)
             self.assertEqual(case["failed_step"], step)
