@@ -1,3 +1,5 @@
+import Observation
+
 @MainActor public protocol View {
     associatedtype Body: View
     @ViewBuilder var body: Body { get }
@@ -172,6 +174,42 @@ private enum Identity: Hashable {
 
     public var projectedValue: Binding<Value> {
         Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 })
+    }
+}
+
+public protocol ObservableObject: AnyObject {}
+
+@Observable @propertyWrapper public final class Published<Value> {
+    public var wrappedValue: Value
+
+    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+}
+
+@MainActor @propertyWrapper public struct StateObject<Object: ObservableObject>: StateProperty {
+    private enum Storage {
+        case initial(@MainActor () -> Object)
+        case resolved(Object)
+    }
+
+    private let state: State<Storage>
+
+    public init(wrappedValue make: @autoclosure @escaping @MainActor () -> Object) {
+        state = State(wrappedValue: .initial(make))
+    }
+
+    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
+        state.attach(to: previous)
+    }
+
+    public var wrappedValue: Object {
+        switch state.wrappedValue {
+        case .initial(let make):
+            let object = make()
+            state.wrappedValue = .resolved(object)
+            return object
+        case .resolved(let object):
+            return object
+        }
     }
 }
 
