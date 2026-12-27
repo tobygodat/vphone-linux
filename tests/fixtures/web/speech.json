@@ -1,0 +1,7 @@
+{
+  "speaks": [
+    ["expect", "A saved page"], ["expect", "example.com"],
+    ["tap", "Say"], ["eventually", "start one, end one, start two, end two", "3000"],
+    ["tap", "Stop"], ["expect", "cancel long, silent"]
+  ]
+}
