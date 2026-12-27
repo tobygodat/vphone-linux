@@ -568,6 +568,8 @@ class Stack(View):
 
     def spacing(self, first, second):
         """The default gap. The three for text were recorded with the body font, and used for others."""
+        if isinstance(first, Spacer) or isinstance(second, Spacer):
+            return 0
         if self.axis == 0 or not (first.text or second.text):
             return 8
         return 2 if first.text and second.text else 10.66 if first.text else 6.43
@@ -1135,7 +1137,8 @@ class Builder:
             if node["kind"] == "button" and not (env.get("row") and node.get("navigationLink")):
                 env = {"textAlignment": "center", **env}
             views = self.views(node["content"], env, 0)
-            return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
+            view = views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
+            return Padding(view, 4, 0, 4, 0) if node.get("disclosure") and not env.get("row") else view
         if node.get("isSymbol"):
             return Picture(node, env, self.draw) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
         label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" and node.get("fieldForm") not in ("tall", "editor") else None)

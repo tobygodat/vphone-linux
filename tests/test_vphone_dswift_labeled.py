@@ -92,6 +92,35 @@ class Labeled(unittest.TestCase):
         self.assertEqual(self.named(trees[3])["Alerts"]["value"], "off")
         self.assertIn("Size", {node.get("label") for node, _ in leaves(trees[3])})
 
+    def test_places_outside_a_list(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var on = true
+                @State private var open = false
+                var body: some View {
+                    VStack(spacing: 12) {
+                        HStack { Text("Ab"); Spacer(); Text("Cd") }.fixedSize()
+                        HStack { Text("10").font(.system(size: 30)).bold(); Spacer() }.frame(width: 44)
+                        HStack { Text("Wifi"); Toggle("Wireless", isOn: $on).labelsHidden(); Text("after") }
+                        LabeledContent("Plain", value: "7")
+                        DisclosureGroup("More", isExpanded: $open) { Text("Inside") }
+                        Text("End")
+                    }
+                }
+            }
+        """, [["tap", "More"]] + [["expect", "Inside"]])
+        self.named(trees[1])
+        places = self.places(trees[1])
+        self.assertAlmostEqual(places["Cd"][0] - places["Ab"][0] - places["Ab"][2], 8, delta=0.02)
+        self.assertEqual(places["10"][2:], [34, 36])
+        self.assertAlmostEqual(places["Wireless"][0] - places["Wifi"][0] - places["Wifi"][2], 8, delta=0.02)
+        self.assertEqual(places["Wireless"][2:], [62, 28])
+        self.assertEqual([places["Plain, 7"][i] for i in (0, 2, 3)], [0, 402, 20.33])
+        more, inside, end = (places[name] for name in ("More", "Inside", "End"))
+        self.assertEqual([more[0], more[2], more[3]], [0, 402, 28.33])
+        self.assertAlmostEqual(inside[1] - more[1] - more[3], 0, delta=0.02)
+        self.assertAlmostEqual(end[1] - inside[1] - inside[3], 12, delta=0.02)
+
     def test_old_navigation_view_shows_its_title_without_links(self):
         _, trees = self.exercise("""
             struct Root: View {

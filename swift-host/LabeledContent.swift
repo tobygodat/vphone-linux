@@ -57,9 +57,14 @@ public struct DisclosureGroup: View {
             button.tap = { isExpanded.wrappedValue.toggle() }
             return [button]
         }
-        return Group {
+        let views = Group {
             button
             if isOpen { content() }
+        }
+        return views.group.map { nodes in
+            var column = Node(kind: "column", children: nodes, gap: 0, isSpaced: true, ordered: true)
+            column.isDisclosure = true
+            return [column]
         }
     }
 }
