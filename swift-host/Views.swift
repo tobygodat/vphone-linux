@@ -338,6 +338,7 @@ struct Node {
     var font: Font?
     var bold: Bool?
     var isSymbol = false
+    var isList = false
     var foreground: Color?
     var background: Color?
     var padding: Double?
@@ -349,6 +350,7 @@ struct Node {
     var shadowRadius: Double = 0
     var navigationTitle: String?
     var titleDisplayMode: NavigationBarItem.TitleDisplayMode?
+    var navigationBar: NavigationBarItem.TitleDisplayMode?
     var keyboardType: UIKeyboardType?
     var textFieldStyle: RoundedBorderTextFieldStyle?
     var autocapitalization: UITextAutocapitalizationType?
@@ -618,7 +620,7 @@ public struct List: View, Primitive {
     public let body: Group
 
     public init(@ViewBuilder content: () -> Group) {
-        body = VStack(alignment: .leading, content: content).body
+        body = content().map { [Node(kind: "column", children: $0, gap: 8, alignment: .leading, isList: true)] }
     }
 
     public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
@@ -688,8 +690,7 @@ private extension ViewTree {
             }
             if selection == nil {
                 if legacy && depth == 0 && screen?.hasLinks == false { return nodes }
-                let bar = navigationBar(for: nodes, selections: selections)
-                return [Node(kind: "column", children: bar + nodes, gap: 18, alignment: .leading)]
+                return [navigationColumn(for: nodes, selections: selections)]
             }
             guard let destination = screen?.destination else {
                 Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
@@ -700,7 +701,7 @@ private extension ViewTree {
         }
     }
 
-    func navigationBar(for nodes: [Node], selections: Binding<[[Identity]]>) -> [Node] {
+    func navigationColumn(for nodes: [Node], selections: Binding<[[Identity]]>) -> Node {
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
         func readTitles(_ nodes: [Node]) {
@@ -736,9 +737,13 @@ private extension ViewTree {
             }
             header.append(Node(kind: "text", title: title, font: font, bold: true))
         }
-        if header.isEmpty { return [] }
-        header.append(Node(kind: "spacer"))
-        return [Node(kind: "row", children: header, gap: 14)]
+        var column = Node(kind: "column", children: nodes, gap: 18, alignment: .leading)
+        if !header.isEmpty {
+            header.append(Node(kind: "spacer"))
+            column.children = [Node(kind: "row", children: header, gap: 14)] + nodes
+            column.navigationBar = mode ?? .automatic
+        }
+        return column
     }
 }
 
