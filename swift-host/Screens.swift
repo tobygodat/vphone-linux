@@ -134,7 +134,7 @@ extension ViewTree {
         guard !bar.isEmpty else { return nodes }
         var column = Node(kind: "column", children: nodes + [Node(kind: "row", children: bar)])
         column.isDocked = true
-        column.isBare = true
+        column.isFree = true
         column.ordered = true
         return [column]
     }

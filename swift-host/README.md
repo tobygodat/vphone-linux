@@ -250,6 +250,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
+- `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
@@ -341,6 +342,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
@@ -380,10 +382,11 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 - `.resizable()` without a width and height
 - `.layoutPriority`
 - `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
-- a `List` with a height
+- a `List`, `Form` or `Section`
+- `Spacer(minLength:)`
 - a `ScrollView`
 
-[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. Navigation bars, controls and list styles were not compared.
+[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. `tests/fixtures/lists` has those for [lists](#lists-and-forms). Navigation bars and controls were not compared.
 
 Other screens keep the simpler drawing described in the rest of this file.
 
@@ -450,17 +453,51 @@ Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack.
 
 In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height unless `.frame(height:)` sets its own. This approximates the initial layout, not scrolling or title collapse.
 
-New captures mark the stack with `navigationBar` (`large` or `inline`) and its lists with `navigationList` (`true`). Without those hints, older recordings keep the original row layout. The 390-wide drawing and selectors stay the same in both cases.
+New captures mark the stack with `navigationBar` (`large` or `inline`). Recordings made before lists had [styles](#lists-and-forms) mark their lists with `navigationList` or not at all, and replay with the row layout of their time.
 
 In Phone layout, a plain text `NavigationLink` in a `List` takes the available row width, with a trailing disclosure mark when it fits. The label and mark share one target. Other controls keep their own targets. A list under a navigation bar groups these rows and separates them with fine lines. Links with explicit button styles, backgrounds, frames or symbols keep their own presentation. New traces distinguish links inside lists with `navigationLink: true` on the existing button; older traces never infer links from button names.
 
 The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, path or value routing, deep links, programmatic dismissal and system gestures are unsupported.
 
+### Lists and forms
+
+```swift
+List {
+    Section("People") {
+        ForEach(names, id: \.self) { Text($0) }
+            .onDelete { names.remove(atOffsets: $0) }
+            .onMove { names.move(fromOffsets: $0, toOffset: $1) }
+    }
+    Section {
+        Text("Mail").swipeActions { Button("Flag") { flagged = true } }
+    } footer: {
+        Text("Swipe to flag")
+    }
+}
+.listStyle(.plain)
+```
+
+A check deletes, moves and swipes these rows by any text or identifier in them:
+
+```json
+[["swipe", "Bo", "left"], ["tap", "Delete"], ["absent", "Bo"],
+ ["move", "Ada", "Cy"],
+ ["swipe", "Mail", "left"], ["tap", "Flag"]]
+```
+
+- A swipe shows the row's actions as buttons until the next tap, text entry, swipe or move. It never runs one by itself. A row without actions on that side fails the step.
+- `onDelete` adds **Delete**, unless the row has trailing `swipeActions` or `deleteDisabled`.
+- `move` needs two rows of one `ForEach` with `onMove`. The first row takes the place of the second. A row with `moveDisabled` can't be moved.
+
+Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
+
+A list makes its whole screen an [ordered one](#layers-frames-and-shapes), so modifiers count in the order you wrote them.
+
 ### List rows and taps
 
 Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then **Reverse**. In **Inspect**, choose `channel-0 = "speaker.slash"`. Tap **Vocals** again and check `channel-0 = "speaker.wave.2"`. Checking the channel title alone would miss a broken tap.
 
-`List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. The host draws a static column. There is no virtualization, scrolling model, selection, or swipe action.
+`List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. See [Lists and forms](#lists-and-forms) for sections, styles and editing.
 
 `.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). Without one, `.bottomBar` items stand at the bottom of the screen or tab, as on iOS. The other items go above the content here, but iOS doesn't show them. The buttons run their Swift callbacks.
 

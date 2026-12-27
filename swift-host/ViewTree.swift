@@ -341,6 +341,7 @@ private final class ViewRecord<V: View>: Record {
     var namesRows = false
     let focusChange = Source()
     var screen: NavigationScreen?
+    var rowActions: RowActing?
     weak var focus: FieldFocus? {
         didSet {
             guard oldValue !== focus else { return }

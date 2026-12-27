@@ -573,6 +573,50 @@ class HotTests(unittest.TestCase):
         self.assertEqual([item["title"].replace("Total", "Count") for item in reply["items"]], [item["title"] for item in before["items"]])
         self.finish(process)
 
+    def test_edits_in_lists(self):
+        """State in a section's header, rows and footer is apart, although their closures belong to one call."""
+        source = """import SwiftUI
+            struct Count: View { @State private var n = 0; var body: some View { Button("Count \\(n)") { n += 1 } } }
+            struct Desk: View {
+                @State private var log = "none"
+                @State private var names = ["Ada", "Bo"]
+                var body: some View {
+                    List {
+                        Section { Count() } header: { Text("Head") } footer: { Text("Foot") }
+                        ForEach(names, id: \\.self) { Text($0).swipeActions { Button("Pin") { log = "pin" } } }.onDelete { _ in names.removeLast() }
+                        Text("Log \\(log)")
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            @main struct Main: App { var body: some Scene { WindowGroup { Desk() } } }
+            """
+        app = self.work / "Desk.swift"
+        steps = [["tap", "Count 0"], ["swipe", "Ada", "left"]]
+        for name, old, new, after, expected in (
+            ("text", '"Log ', '"Note ', [["tap", "Pin"]], "Note pin"),
+            ("swipe action", 'log = "pin"', 'log = "pinned"', [["tap", "Pin"]], "Log pinned"),
+            ("into the header", '{ Count() } header: { Text("Head") }', '{ Text("Head") } header: { Count() }', [], None),
+            ("into the footer", '{ Count() } header: { Text("Head") } footer: { Text("Foot") }',
+             '{ Text("Foot") } header: { Text("Head") } footer: { Count() }', [], None),
+        ):
+            with self.subTest(name):
+                self.assertEqual(source.count(old), 1)
+                app.write_text(source)
+                process, _ = self.start([app], "--hot")
+                for step in steps:
+                    self.send(process, *step)
+                app.write_text(source.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "patched" if expected else "restarted", reply)
+                titles = [item["title"] for item in reply["items"]]
+                self.assertIn("Count 1" if expected else "Count 0", titles)
+                for step in after:
+                    titles = [item["title"] for item in self.send(process, *step)["items"]]
+                if expected:
+                    self.assertIn(expected, titles)
+                self.finish(process)
+
     def test_views_with_unchanged_inputs_show_the_new_code(self):
         app = self.work / "Redraws.swift"
         app.write_text(base := REDRAWS.replace("MADE", ""))

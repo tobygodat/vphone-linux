@@ -50,7 +50,7 @@ class SwiftNavigation(unittest.TestCase):
         steps = [0, 2, 3, 6, 7, 8, 10, 15, 18, 19, 20, 24, 28]
         self.assertEqual([f["step"] for f in trace["frames"]], steps)
         for step in steps:
-            labels = [t.text for t in ET.parse(path / f"{step:03}.svg").findall(".//{*}text")]
+            labels = ["".join(t.itertext()) for t in ET.parse(path / f"{step:03}.svg").findall(".//{*}text")]
             if step in (0, 2, 10, 20, 28):
                 self.assertEqual(labels[0], "Contact sheet")
                 self.assertNotIn("Back", labels)

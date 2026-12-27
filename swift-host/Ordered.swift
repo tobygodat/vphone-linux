@@ -33,7 +33,7 @@ extension String {
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection), ("toolbar", node.isToolbar),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
-                ("tabs", node.isTabs), ("docked", node.isDocked), ("bare", node.isBare), ("selected", node.isSelected), ("prominent", node.isProminent),
+                ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
@@ -62,6 +62,8 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            if let list = node.list { self += try list.json() }
+            if let row = node.row { self += try row.json() }
             if !node.steps.isEmpty {
                 self += ",\"steps\":["
                 for (index, step) in node.steps.enumerated() {

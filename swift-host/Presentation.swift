@@ -185,8 +185,6 @@ extension View {
     }
 }
 
-public enum Visibility: Hashable, Sendable, CaseIterable { case automatic, visible, hidden }
-
 public enum PopoverAttachmentAnchor: Sendable {
     public enum Source: Sendable { case bounds }
     case rect(Source)
