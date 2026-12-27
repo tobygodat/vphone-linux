@@ -55,12 +55,12 @@ class Spacer(View):
 
     priority = -math.inf
 
-    def __init__(self, axis=None):
+    def __init__(self, axis=None, least=8):
         super().__init__()
-        self.axis = axis
+        self.axis, self.least = axis, least
 
     def measure(self, width, height):
-        along = [8 if v is None else max(8, v) for v in (width, height)]
+        along = [max(self.least, v or 0) for v in (width, height)]
         return (along[0], 0) if self.axis == 0 else (0, along[1]) if self.axis == 1 else tuple(along)
 
 
@@ -213,7 +213,7 @@ class Control(Wrapper):
         super().__init__(child)
         self.node, self.env = node, env
         self.chrome = (12, 7) if node["kind"] == "button" and "style" in env else (0, 0)
-        self.full = node.get("navigationLink") and env.get("row")
+        self.full = node.get("navigationLink") and env.get("row") and not self.chrome[0]
 
     def inner(self, width, height):
         pad = [2 * p for p in self.chrome]
@@ -547,69 +547,16 @@ class Screen(View):
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
-        bars = []
+        start, bars = y, []
         for bar in self.bars:
             bars.append((bar, y))
             tall = bar.size(w, None)[1]
             y, h = y + tall, h - tall
         h = max(0, h)
         cw, ch = self.content.size(w, h)
-        with draw.below(y) as put_bars:
+        with draw.below(y, start) as put_bars:
             self.content.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, draw)
             put_bars(lambda: [bar.place(x, top, w, None, draw) for bar, top in bars])
-
-
-class Rows(View):
-    """A List or Form: rows from the top, in white cards on gray. It does not scroll."""
-
-    MARGIN, INSET, ROW = 16, 16, 52
-
-    def __init__(self, sections, draw):
-        super().__init__()
-        self.sections = sections
-        draw.lists.append(self)
-
-    def height(self, child, width):
-        return max(self.ROW, child.size(width, None)[1] + 22)
-
-    def layout(self, width):
-        room = max(0, width - 2 * (self.MARGIN + self.INSET))
-        y = 35
-        for title, rows in self.sections:
-            if title:
-                yield title, y, title.size(room, None)[1], None
-                y += title.size(room, None)[1] + 8
-            for index, row in enumerate(rows):
-                tall = self.height(row, room)
-                yield row, y, tall, (index, len(rows))
-                y += tall
-            y += 35
-        yield None, y - 35, 0, None
-
-    def content(self, width):
-        *_, (_, end, _, _) = self.layout(width)
-        return end + 35
-
-    def measure(self, width, height):
-        width = 320 if width is None else width
-        return width, self.content(width) if height is None else height
-
-    def place(self, x, y, width, height, draw):
-        box = Rect(x, y, *self.size(width, height))
-        self.shown = box
-        room = max(0, box.w - 2 * (self.MARGIN + self.INSET))
-        left = x + self.MARGIN
-        draw.rect(box, "#f2f2f7")
-        draw.spill(box, "#f2f2f7")
-        with draw.clip(draw.bleed(box, ("bottom",)), 0):
-            for view, top, tall, card in self.layout(box.w):
-                if view is None:
-                    continue
-                if card:
-                    index, count = card
-                    draw.card(Rect(left, y + top, box.w - 2 * self.MARGIN, tall), index == 0, index == count - 1)
-                wide, high = view.size(room, None)
-                view.place(left + self.INSET, y + top + (tall - high) / 2, room, None, draw)
 
 
 class Scroll(View):
@@ -712,7 +659,9 @@ class Builder:
         self.draw = draw
 
     def views(self, nodes, env, axis=None):
-        return [self.view(node, env, axis) for node in nodes]
+        """Outside of a list, a section is only the views in it."""
+        return [view for node in nodes for view in
+                (self.views(node["children"], env, axis) if node.get("section") else [self.view(node, env, axis)])]
 
     def view(self, node, env, axis=None):
         if node.get("anchor"):
@@ -774,7 +723,7 @@ class Builder:
         if kind == "fill":
             return Fill(node, env)
         if kind == "spacer":
-            return Spacer(axis)
+            return Spacer(axis, node.get("gap", 8))
         if kind == "divider":
             return Divider(axis)
         nodes = node["children"]
@@ -784,7 +733,7 @@ class Builder:
         if kind == "scroll":
             return Scroll(node["axes"], self.views(nodes, env, 1), self.draw)
         if node.get("list"):
-            return Rows(self.sections(nodes, {**env, "row": True}), self.draw)
+            return lists.Rows(node, self, env)
         if "navigationBar" in node or node.get("toolbar"):
             bar, *content = nodes
             content = self.views(content, env, 1)
@@ -817,25 +766,6 @@ class Builder:
             name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 5, 16, 8, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         return bars
-
-    def sections(self, nodes, env):
-        loose = []
-        sections = []
-        for node in nodes:
-            if not node.get("section"):
-                loose.append(node)
-                continue
-            if loose:
-                sections.append((None, self.views(loose, env)))
-                loose = []
-            rows = [n for n in node["children"] if n["kind"] != "divider"]
-            title = None
-            if rows and rows[0].get("font") == "subheadline" and rows[0].get("foreground") == "secondary" and rows[0]["kind"] == "text":
-                title = self.view(rows.pop(0), env)
-            sections.append((title, self.views(rows, env)))
-        if loose:
-            sections.append((None, self.views(loose, env)))
-        return sections
 
     def steps(self, view, steps, env):
         for step in steps:
@@ -891,6 +821,7 @@ class Canvas:
         self.top, self.bottom = (62, 34) if phone else (0, 0)
         self.screen = self.height
         self.roof = 0
+        self.cell = None
         self.boxes = {}
         self.shrink = None
         self.start()
@@ -906,6 +837,7 @@ class Canvas:
         self.lists = []
         self.covers = False
         self.edge = self.top
+        self.texts = []
         self.under = None
         self.anchor = None
 
@@ -939,6 +871,7 @@ class Canvas:
         return Rect(x + box.x * scale, y + box.y * scale, box.w * scale, box.h * scale)
 
     def mark(self, node, box):
+        box, self.cell = self.cell or box, None
         if "place" in node:
             self.boxes.setdefault(node["place"], self.shrunk(self.seen(box)) if self.shrink else self.seen(box))
 
@@ -1097,9 +1030,10 @@ class Canvas:
                 (self.lines if self.under is None or y >= box.y else self.under).append(piece)
 
     @contextmanager
-    def below(self, y):
+    def below(self, y, top):
         """Draws bars before the content, unless the content reaches under them."""
-        (self.edge, before), start = (y, self.edge), len(self.lines)
+        before, start = (self.edge, self.roof), len(self.lines)
+        self.edge, self.roof = y, self.roof if abs(top - self.edge) < 0.5 else top
         self.under, self.covers = [], False
 
         def put_bars(draw):
@@ -1110,7 +1044,7 @@ class Canvas:
             self.lines[start:] = [*self.under, *(content + bars if self.covers else bars + content)]
 
         yield put_bars
-        self.edge, self.under = before, None
+        (self.edge, self.roof), self.under = before, None
 
     @contextmanager
     def clip(self, box, radius):
@@ -1122,6 +1056,8 @@ class Canvas:
 
     @contextmanager
     def control(self, node, env, box, chrome):
+        self.cell = None if chrome else self.cell
+        box = self.cell or box
         self.mark(node, box)
         dim = ' opacity=".5"' if env.get("disabled") else ""
         hit = self.seen(box)
@@ -1207,9 +1143,17 @@ class Canvas:
         if box.w > 0 and box.h > 0:
             sized_symbol(drawn, *box, self.lines.append, self.phone)
 
+    @contextmanager
+    def aside(self):
+        """Marks text that is no element of its own. The preview page expects one other `<text>` for each element."""
+        start = len(self.lines)
+        yield
+        self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
+
     @alone
     def pair(self, label, node, env, icon, text):
-        self.symbol({**node, "title": node["value"]}, env, icon)
+        with self.aside():
+            self.symbol({**node, "title": node["value"]}, env, icon)
         self.label(label, label.lines(text.w, None), text)
 
     @alone
@@ -1218,8 +1162,9 @@ class Canvas:
         color = self.ink(env, box, spill=view.font / 2)
         if node["kind"] == "field" and not node.get("value"):
             color = "#3c3c434d"
+        self.texts.append(box.x)
         self.mark(node, box)
-        centered = node["kind"] == "button"
+        centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         spans = []
         for index, line in enumerate(lines):
             line = line.rstrip()
@@ -1245,15 +1190,6 @@ class Canvas:
             f'<path d="M{box.x + box.w - 6:g} {box.y + box.h / 2 - 5:g}l5 5 -5 5" fill="none" stroke="#000" '
             'stroke-opacity=".36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
         )
-
-    @alone
-    def card(self, box, first, last):
-        self.rect(box, "#fff", 24 if first or last else 0)
-        half = box.h / 2
-        if first != last:
-            self.rect(Rect(box.x, box.y + half if first else box.y, box.w, half), "#fff")
-        if not last:
-            self.rect(Rect(box.x + 16, box.y + box.h - 0.5, box.w - 32, 0.5), "#d8d8dc")
 
     def svg(self):
         family = "Inter, Liberation Sans, sans-serif" if self.phone else "Inter, DejaVu Sans, sans-serif"
@@ -1336,7 +1272,9 @@ def positions(tree):
             node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
             if "children" in node:
                 node["children"] = number(node["children"], blocked)
-            elif "title" in node or "label" in node:
+            if "background" in node.get("row", {}):
+                node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
+            if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
                 found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol") if key in node},
                               "disabled": blocked})
@@ -1448,6 +1386,12 @@ def valid_node(node):
             good = valid_symbol(value)
         elif key == "axes":
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
+        elif key == "listStyle":
+            good = lists.valid_list(node)
+        elif key in ("form", "bare", "rowSpacing", "sectionSpacing"):
+            good = "listStyle" in node
+        elif key == "row":
+            good = lists.valid_row(value)
         elif key == "children":
             good = node["kind"] in ("row", "column", "layers", "scroll", "presentation") and isinstance(value, list)
         elif key == "backdrop":
@@ -1476,5 +1420,9 @@ def checked(tree):
             if step[0] in ("behind", "front", "mask"):
                 yield from checked(step[2])
         yield from checked(node.get("backdrop", ()))
+        yield from checked(node.get("row", {}).get("background", ()))
         yield from checked(node.get("children", ()))
         yield node
+
+
+import lists  # noqa: E402  (it builds on the views above)

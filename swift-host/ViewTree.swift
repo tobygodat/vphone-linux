@@ -324,6 +324,7 @@ private final class ViewRecord<V: View>: Record {
     let tasks = RunningTasks()
     private(set) var level = PresentationSlot()
     var screen: NavigationScreen?
+    var rowActions: RowActing?
     weak var focus: FieldFocus? {
         didSet {
             guard oldValue !== focus else { return }

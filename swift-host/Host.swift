@@ -128,7 +128,7 @@ extension String {
         }
     }
 
-    fileprivate mutating func appendNodes(_ nodes: [Node], inNavigation: Bool = false, inList: Bool = false) throws {
+    fileprivate mutating func appendNodes(_ nodes: [Node]) throws {
         self += "["
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
@@ -140,8 +140,7 @@ extension String {
             if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
             if let children = node.children {
                 self += ",\"children\":"
-                try appendNodes(back == nil ? children : Array(children.dropFirst()), inNavigation: inNavigation || node.navigationBar != nil,
-                                inList: inList || node.isList)
+                try appendNodes(back == nil ? children : Array(children.dropFirst()))
             }
             if let gap = node.gap { try appendNumber("gap", gap) }
             if let padding = node.padding { try appendNumber("padding", padding) }
@@ -166,8 +165,6 @@ extension String {
             if let mode = node.navigationBar {
                 self += mode == .inline ? ",\"navigationBar\":\"inline\"" : ",\"navigationBar\":\"large\""
             }
-            if inNavigation && node.isList { self += ",\"navigationList\":true" }
-            if inList && node.isNavigationLink { self += ",\"navigationLink\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
@@ -196,7 +193,7 @@ func loadCodecs() {
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
 
-    fileprivate func shows(_ text: String) -> Bool { visibleText == text || label == text }
+    func shows(_ text: String) -> Bool { visibleText == text || label == text }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
         if isHidden { return [] }
@@ -316,6 +313,14 @@ extension Node {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
                     break
                 }
+            } else if op == "swipe" || op == "move" {
+                if let failure = root.rowActions.map({ $0.perform(step, in: tree) }) ?? "Nothing to \(op): this screen has no list with actions" {
+                    trace.failure = failure
+                    break
+                }
+                tree = settled(root)
+                trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                if unsupported != nil { break }
             } else {
                 if op == "tap", target == "vphone.dismiss" {
                     guard let dismiss = tree.first?.presentation?.dismiss else {
@@ -323,6 +328,7 @@ extension Node {
                         break
                     }
                     dismiss()
+                    root.rowActions?.close()
                     tree = settled(root)
                     trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
@@ -362,6 +368,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
+                    root.rowActions?.close()
                     tree = settled(root)
                     trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
@@ -406,7 +413,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
