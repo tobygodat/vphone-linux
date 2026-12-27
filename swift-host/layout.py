@@ -1156,6 +1156,8 @@ class Builder:
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
                 view = Control(view, item, {"disabled": own.get("disabled")})
+            if item.get("anchor"):
+                view = Anchor(view)
             view.titled = not is_symbol
             items.append(view)
         return Glass(items, node.get("prominent"))
@@ -1704,7 +1706,8 @@ def scene(canvas, nodes):
     if style == "cover":
         return content(canvas, top["children"])
     start = len(canvas.lines)
-    scene(canvas, top["backdrop"])
+    with canvas.aside():
+        scene(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
