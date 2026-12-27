@@ -1,0 +1,84 @@
+@_spi(Resources) import SwiftUI
+
+open class UIResponder: NSObject {
+    /// The host shows no keyboard, so an app that waits for one never hears of it. The report says so.
+    private static func keyboard(_ name: String) -> Notification.Name {
+        onMain { SideEffects.ignore("Observing \(name): the host shows no keyboard and never sends it.") }
+        return Notification.Name(name)
+    }
+
+    public nonisolated static var keyboardWillShowNotification: Notification.Name { keyboard("UIKeyboardWillShowNotification") }
+    public nonisolated static var keyboardDidShowNotification: Notification.Name { keyboard("UIKeyboardDidShowNotification") }
+    public nonisolated static var keyboardWillHideNotification: Notification.Name { keyboard("UIKeyboardWillHideNotification") }
+    public nonisolated static var keyboardDidHideNotification: Notification.Name { keyboard("UIKeyboardDidHideNotification") }
+    public nonisolated static var keyboardWillChangeFrameNotification: Notification.Name { keyboard("UIKeyboardWillChangeFrameNotification") }
+    public nonisolated static var keyboardDidChangeFrameNotification: Notification.Name { keyboard("UIKeyboardDidChangeFrameNotification") }
+    public nonisolated static let keyboardFrameBeginUserInfoKey = "UIKeyboardFrameBeginUserInfoKey"
+    public nonisolated static let keyboardFrameEndUserInfoKey = "UIKeyboardFrameEndUserInfoKey"
+    public nonisolated static let keyboardAnimationDurationUserInfoKey = "UIKeyboardAnimationDurationUserInfoKey"
+    public nonisolated static let keyboardAnimationCurveUserInfoKey = "UIKeyboardAnimationCurveUserInfoKey"
+}
+
+public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let invalid = UIBackgroundTaskIdentifier(rawValue: 0)
+}
+
+@preconcurrency @MainActor open class UIApplication: UIResponder {
+    public enum State: Int, Sendable { case active, inactive, background }
+    public struct OpenExternalURLOptionsKey: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly")
+    }
+
+    public static let shared = UIApplication()
+    public nonisolated static let openSettingsURLString = "app-settings:"
+
+    public nonisolated static let didBecomeActiveNotification = Notification.Name("UIApplicationDidBecomeActiveNotification")
+    public nonisolated static let willResignActiveNotification = Notification.Name("UIApplicationWillResignActiveNotification")
+    public nonisolated static let didEnterBackgroundNotification = Notification.Name("UIApplicationDidEnterBackgroundNotification")
+    public nonisolated static let willEnterForegroundNotification = Notification.Name("UIApplicationWillEnterForegroundNotification")
+    public nonisolated static let willTerminateNotification = Notification.Name("UIApplicationWillTerminateNotification")
+    public nonisolated static let didFinishLaunchingNotification = Notification.Name("UIApplicationDidFinishLaunchingNotification")
+    public nonisolated static let didReceiveMemoryWarningNotification = Notification.Name("UIApplicationDidReceiveMemoryWarningNotification")
+    public nonisolated static let significantTimeChangeNotification = Notification.Name("UIApplicationSignificantTimeChangeNotification")
+    public nonisolated static let userDidTakeScreenshotNotification = Notification.Name("UIApplicationUserDidTakeScreenshotNotification")
+
+    private var lastTask = 0
+
+    private override init() {}
+    /// The app stays in front for the whole run.
+    public let applicationState = State.active
+    public var isIdleTimerDisabled = false
+    public var applicationIconBadgeNumber = 0
+    public let backgroundTimeRemaining = TimeInterval.greatestFiniteMagnitude
+
+    /// A phone with no other apps installed: web pages and the app's settings open, other schemes don't.
+    open func canOpenURL(_ url: URL) -> Bool { ["http", "https", "app-settings"].contains(url.scheme?.lowercased()) }
+
+    /// The app stays on screen. A check sees ["did", "open", "https://example.com"].
+    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        let opens = canOpenURL(url)
+        if opens { SideEffects.record("open", url.absoluteString) }
+        if let completionHandler { DispatchQueue.main.async { completionHandler(opens) } }
+    }
+
+    @discardableResult
+    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool {
+        let opens = canOpenURL(url)
+        if opens { SideEffects.record("open", url.absoluteString) }
+        return opens
+    }
+
+    /// The app never goes to the background, so the handler never runs.
+    open func beginBackgroundTask(expirationHandler: (@MainActor @Sendable () -> Void)? = nil) -> UIBackgroundTaskIdentifier {
+        lastTask += 1
+        return UIBackgroundTaskIdentifier(rawValue: lastTask)
+    }
+    open func beginBackgroundTask(withName name: String?, expirationHandler: (@MainActor @Sendable () -> Void)? = nil) -> UIBackgroundTaskIdentifier {
+        beginBackgroundTask(expirationHandler: expirationHandler)
+    }
+    open func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier) {}
+}

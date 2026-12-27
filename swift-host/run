@@ -18,7 +18,7 @@ from pathlib import Path
 from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "did": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -105,7 +105,7 @@ def scenarios(pairs, *, compact=False):
             raise ValueError(f"{name}: expected a list of steps")
         for i, step in enumerate(steps, 1):
             validate_step(name, i, step)
-        if not any(s[0] in ("expect", "value", "eventually") for s in steps):
+        if not any(s[0] in ("expect", "value", "eventually", "did") for s in steps):
             raise ValueError(f"{name}: include an expect, value or eventually assertion")
         suite[name] = Script(steps) if compact else steps
     return suite
@@ -322,15 +322,15 @@ def build(args, *, eventual=False, portable=False, flow=False):
             archive = library / "SwiftUI.a"
             host = [archive] if archive.exists() and not hot else [library / name for name in host_objects]
             objects = [library / source.with_suffix(".o").name for source in native]
-            shared = []
+            shared, modules = [], []
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
                 support.build(compile_source, flags, clang, library, cache / shared[0], tmp / "support")
-                objects.extend(support.link(cache / shared[0]))
+                modules = support.link(cache / shared[0], whole=bool(hot))
             if hot:
                 includes = [library / "include", *(cache / name for name in shared)]
                 objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
-            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, *host, library / "Combine.o", "-o"]
+            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
@@ -457,6 +457,8 @@ def describe(trace, count, previous):
         reply["waited_ms"] = frames[-1]["waited_ms"]
     if "unanswered" in trace:
         reply["unanswered"] = trace["unanswered"].splitlines()
+    if effects := [[effect["kind"], effect["value"]] for effect in trace.get("effects", ()) if effect["step"] == step]:
+        reply["effects"] = effects
     if failed:
         reply["error"] = trace["failure"]
     return reply, trees
@@ -558,7 +560,7 @@ def capture(app, directory, result):
     if b'"file":"' in data:
         from support import copy_images
 
-        copy_images(app, data, directory.parent)
+        copy_images(app, data, directory)
     trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []
@@ -573,6 +575,12 @@ def capture(app, directory, result):
         result["frames"].append(svg)
     if "unanswered" in trace:
         result["unanswered"] = trace["unanswered"].splitlines()
+    if "effects" in trace:
+        for effect in trace["effects"]:
+            if effect["kind"] == "ignored":
+                result.setdefault("ignored", []).append(effect["value"])
+            else:
+                result.setdefault("effects", []).append(effect)
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -638,6 +646,8 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
     )
     if unanswered := sorted({request for result in results for request in result.get("unanswered", ())}):
         report["unanswered"] = unanswered
+    if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
+        report["ignored"] = ignored
     if lenient := sum(len(result.get("lenient", [])) for result in results):
         report["lenient_steps"] = lenient
     if notes := sum(len(result.get("notes", [])) for result in results):

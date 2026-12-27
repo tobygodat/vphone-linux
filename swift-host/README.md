@@ -232,7 +232,7 @@ Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGro
 
 To select files from a [single-app Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project), use `./vphone swift App.xcodeproj --checks checks.json` or [record in the browser](PREVIEW.md#open-a-local-xcode-app-project) with `./swift-host/preview App.xcodeproj --watch`. The host runs Swift source without rewriting files, resolving packages, or invoking Xcode.
 
-Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, or `eventually` assertion.
+Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, `eventually` or [`did`](UIKIT.md#see-what-the-app-did) assertion.
 
 ```json
 {
@@ -344,11 +344,12 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
+| [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values and services only. No `UIView`, view controllers, delegates or representables. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No UIKit, animation, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No animation, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -609,7 +610,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other [`UIColor`s](UIKIT.md) are drawn with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
 
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
 

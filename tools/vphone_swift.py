@@ -414,6 +414,8 @@ def host_command(args, output, resources, project=None):
         sys.path.insert(0, str(HOST / "web"))
         import engine as web
 
+        if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
+            raise ValueError("--engine web has no \"did\" step yet")
         image, root = web.prepare()
         apps = root.with_name(root.name + "-apps")
         apps.mkdir(mode=0o700, exist_ok=True)
@@ -544,6 +546,8 @@ def show(summary):
         return
     for request in summary.get("unanswered", ()):
         print("Not in the responses file:", request)
+    for call in summary.get("ignored", ()):
+        print("Ignored:", call)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]
