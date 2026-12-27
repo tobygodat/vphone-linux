@@ -24,6 +24,8 @@ let names = [
     "radial gradient",
     "style shading",
     "foreground shading",
+    "symbol",
+    "symbol at a corner",
     "shadow",
     "blur",
     "blend",
@@ -73,6 +75,10 @@ struct Sample: View {
             Canvas { context, size in context.fill(Path(CGRect(x: 20, y: 20, width: 60, height: 40)), with: .style(red.opacity(0.5))) }
         case "foreground shading":
             Canvas { context, size in context.fill(Path(CGRect(x: 20, y: 20, width: 60, height: 40)), with: .foreground) }.foregroundStyle(red)
+        case "symbol":
+            Canvas { context, size in if let s = context.resolveSymbol(id: 1) { context.draw(s, at: CGPoint(x: 50, y: 50)); context.draw(s, in: CGRect(x: 0, y: 0, width: 40, height: 20)) } } symbols: { red.frame(width: 20, height: 20).tag(1) }
+        case "symbol at a corner":
+            Canvas { context, size in if let s = context.resolveSymbol(id: 1) { context.draw(s, at: .zero, anchor: .topLeading) } } symbols: { red.frame(width: 40, height: 20).tag(1) }
         case "shadow":
             Canvas { context, size in context.addFilter(.shadow(color: blue, radius: 0, x: 10, y: 10)); context.fill(Path(CGRect(x: 20, y: 20, width: 60, height: 40)), with: .color(red)) }
         case "blur":

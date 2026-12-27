@@ -420,7 +420,7 @@ A screen with one of these is an [ordered screen](#layers-frames-and-shapes):
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
 - **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
 
-The Phone layout agrees with 188 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
+The Phone layout agrees with 190 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
 
 - `opacity` and `shadow` on a stack apply to each view in it. Where two views overlap, the lower one shows through, and each casts its own shadow on the one below. A clipped view counts as one.
 - Gradients mix colors by how they look, not by their RGB values.
@@ -459,7 +459,7 @@ Canvas { context, size in
 }
 ```
 
-`Canvas` fills and strokes paths and draws texts and images, with transforms, opacity, blend modes, clips, layers, blurs and shadows. As on Apple, it does not cut off what is drawn outside it, its gradients mix colors by RGB values, and checks can't find the texts in it. `symbols:` is missing. Texts in a canvas and conic gradients were not compared with Apple.
+`Canvas` fills and strokes paths and draws texts, images and `symbols`, with transforms, opacity, blend modes, clips, layers, blurs and shadows. As on Apple, it does not cut off what is drawn outside it, its gradients mix colors by RGB values, and checks can't find the texts in it. Texts in a canvas and conic gradients were not compared with Apple.
 
 Closures of shapes and canvases can run more often than on Apple when the view around them changes, which only shows if they print or count.
 
