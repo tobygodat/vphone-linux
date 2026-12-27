@@ -137,38 +137,6 @@ def linear_gradient(g, index, palette):
     )
 
 
-def advance(c):
-    if c in "il'":
-        return 0.22
-    if c in " I.,:;!|ft/":
-        return 0.28
-    if c in "r-()[]":
-        return 0.35
-    if c in "mwMW@%":
-        return 0.86
-    if ord(c) >= 0x2E80:
-        return 1.0
-    return 0.66 if c.isupper() else 0.54
-
-
-def wrap(label, ems, field):
-    start = last_space = 0
-    used = 0
-    for i, char in enumerate(label):
-        if used + advance(char) > ems + 0.001 and i > start:
-            if field:
-                yield label[: max(0, i - 2)] + "…"
-                return
-            end = last_space if last_space > start else i
-            yield label[start:end]
-            start = end
-            used = sum(map(advance, label[start:i]))
-        used += advance(char)
-        if char.isspace():
-            last_space = i + 1
-    yield label[start:]
-
-
 def font_weight(node, default=400):
     if "fontWeight" in node:
         if "bold" in node:
@@ -183,6 +151,8 @@ def typeface(node):
 
 
 def phone_width(node):
+    import text
+
     kind = node["kind"]
     if kind == "back":
         return 44
@@ -191,14 +161,15 @@ def phone_width(node):
         size = node["fontSize"]
         line = size * 1.3
     weight = font_weight(node)
-    node.update(size=size, line=line, em=size * (1.04 if weight >= 600 else 1), weight=weight)
+    font = text.Font(size, weight, node.get("fontDesign", "default"), node.get("italic", False))
+    node.update(size=size, line=line, type=font, weight=weight)
     inset = 0
     if kind == "button" and "labelBackground" not in node and ("style" in node or "value" in node):
         inset = 12
     if kind == "field" and "textFieldStyle" in node:
         inset = 8
     node["inset"] = inset
-    width = sum(map(advance, node["label"])) * node["em"]
+    width = text.up(text.width(node["label"], font))
     if (
         kind == "button"
         and node.get("navigationLink")
@@ -424,7 +395,9 @@ def fit(node, width):
         if "frameHeight" in node and kind != "field":
             node["lines"] = [node["label"]]
         else:
-            node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
+            from text import lines
+
+            node["lines"] = lines(node["label"], max(node["size"], room), node["type"], 1 if kind == "field" else None)
         h = len(node["lines"]) * node["line"]
         if "symbol" in node:
             h = max(h if "value" in node else 0, node["symbol"]["height"])
@@ -569,6 +542,8 @@ def sized_symbol(node, x, y, width, h, emit, phone):
 
 
 def phone_label(node, x, y, width, h, margin, emit, frame):
+    from text import width as measured
+
     if node["kind"] == "back":
         cx, cy = x + width / 2, y + h / 2
         opacity = ".45" if node.get("disabled") else "1"
@@ -647,10 +622,8 @@ def phone_label(node, x, y, width, h, margin, emit, frame):
     baseline = center - (len(node["lines"]) - 1) * line / 2 + size * 0.35
     spans = []
     for i, text in enumerate(node["lines"]):
-        length = sum(map(advance, text)) * node["em"]
-        fit = ""
-        if length > width * 0.9:
-            fit = f' textLength="{min(length, width):g}" lengthAdjust="spacingAndGlyphs"'
+        length = min(width, measured(text, node["type"]))
+        fit = f' textLength="{length:g}" lengthAdjust="spacingAndGlyphs"'
         spans.append(f'<tspan x="{x:g}" y="{baseline + i * line:g}"{fit}>{printable(text)}</tspan>')
     emit(
         f'<text fill="{color}" font-size="{size}" font-weight="{node["weight"]}" '
@@ -817,7 +790,7 @@ def render(tree, *, phone=False):
     gradients = []
     measure(root, {}, phone, gradients)
     if phone:
-        width, font, paper = 402, "Liberation Sans, sans-serif", "#fff"
+        width, font, paper = 402, "Inter, Liberation Sans, sans-serif", "#fff"
         fit(root, width if root["fill"] else min(width, root["w"]))
         top, bottom = 52, 24
         height = max(874, round(root["h"]) + top + bottom + 1)

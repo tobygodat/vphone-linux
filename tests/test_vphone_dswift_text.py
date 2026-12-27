@@ -1,0 +1,109 @@
+"""Check measured text against sizes recorded on Apple's iOS, and the drawing against the measurements.
+
+tests/fixtures/text.json has whole strings and paragraphs that were not used to fit the correction in swift-host/font/fitted.json.
+"""
+
+import json
+import re
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = ROOT / "swift-host"
+APPLE = json.loads((ROOT / "tests/fixtures/text.json").read_text())
+with patch.object(sys, "path", [str(HOST), *sys.path]):
+    import layout
+    import text
+    from render import render
+
+BODY = text.Font(17, style="body")
+
+
+def near(ours, apple):
+    return abs(ours - apple) <= 1 + 1e-9
+
+
+class SwiftText(unittest.TestCase):
+    def share(self, chosen):
+        found = [near(text.up(text.width(string, text.Font(*font))), wide)
+                 for font, strings in APPLE["strings"] if chosen(text.Font(*font)) for string, wide in strings]
+        return sum(found) / len(found)
+
+    def test_most_widths_are_within_a_point_of_apples(self):
+        self.assertGreater(self.share(lambda font: font.design == "default" and font.size <= 22), 0.87)
+        self.assertGreater(self.share(lambda font: font.design == "default" and font.size > 22), 0.54)
+        self.assertEqual(self.share(lambda font: font.design == "monospaced"), 1)
+
+    def test_paragraphs_break_like_apples(self):
+        widths = heights = 0
+        for (size, weight, style), room, string, (wide, high) in APPLE["paragraphs"]:
+            font = text.Font(size, weight, style=style)
+            ours = text.size(text.lines(string, room, font), room, font)
+            widths += near(ours[0], wide)
+            heights += abs(ours[1] - high) < 0.02
+        self.assertGreaterEqual(heights, 79, f"of {len(APPLE['paragraphs'])}")
+        self.assertGreaterEqual(widths, 65)
+
+    def test_breaks(self):
+        def broken(string, room):
+            return [line.rstrip() for line in text.lines(string, room, BODY)]
+
+        self.assertEqual(broken("One two\n\nthree", 300), ["One two", "", "three"])
+        self.assertEqual(broken("", 300), [""])
+        self.assertEqual(broken("the state-of-the-art e-mail", 141), ["the", "state-of-the-art e-", "mail"])
+        self.assertEqual(broken("你好，世界", 60), ["你好，", "世界"])
+        for string in ("word " * 40, "x" * 300, "字" * 100, "🎉👩‍👩‍👧🇫🇷" * 20, "e\u0301" * 90, "a\nb " * 9):
+            for room in (0, 1, 50, 333):
+                self.assertEqual("".join(text.lines(string, room, BODY)), string.replace("\n", ""))
+
+    def test_an_ellipsis_ends_the_last_allowed_line(self):
+        string = "Cut off after a couple of lines, because this frame has no room for a third one"
+        lines = text.lines(string, 200, BODY, 2)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].endswith("…"))
+        self.assertLessEqual(text.width(lines[1], BODY), 200.1)
+        self.assertEqual(text.lines("Fits", 200, BODY, 1), ("Fits",))
+        self.assertEqual(text.lines("A\nB", 200, BODY, 1), ("A…",))
+
+    def test_text_that_inter_lacks_still_takes_room(self):
+        for string in ("早上好", "안녕하세요", "صباح الخير", "שלום", "नमस्ते", "สวัสดี", "🎉", "Ⓐ", "\U0001F9FF", "\U00012000"):
+            wide = text.width(string, BODY)
+            self.assertGreater(wide, 5, string)
+            self.assertLess(wide, 27 * len(string), string)
+        family = text.width("👩‍👩‍👧", BODY)
+        self.assertEqual(family, text.width("🎉", BODY))
+        self.assertEqual(family, text.width("🇫🇷", BODY))
+        self.assertAlmostEqual(text.width("e\u0301", BODY), text.width("e", BODY))
+
+    def test_any_size_and_weight_has_a_width(self):
+        widths = [text.width("Hello", text.Font(size / 4)) for size in range(4, 400)]
+        self.assertEqual(widths, sorted(widths))
+        for weight in range(100, 901, 100):
+            self.assertGreater(text.width("Hello", text.Font(17, weight)), 30)
+
+    def test_lines_in_a_style_are_further_apart(self):
+        self.assertAlmostEqual(text.height(4, BODY), 86.33, 2)
+        self.assertAlmostEqual(text.height(2, text.Font(17)), 40.67, 2)
+
+    def test_the_drawing_uses_the_measured_lines_and_font(self):
+        string = "The ferry leaves the harbor at a quarter past seven"
+        for node in ({"kind": "text", "title": string}, {"kind": "text", "title": string, "ordered": True, "steps": []}):
+            svg = ET.fromstring(render([node], phone=True))
+            self.assertTrue(svg.get("font-family").startswith("Inter,"))
+            spans = list(svg.iter("{http://www.w3.org/2000/svg}tspan"))
+            self.assertGreaterEqual(len(spans), 1)
+            for span in spans:
+                self.assertAlmostEqual(float(span.get("textLength")), text.width(span.text, BODY), 2)
+
+    def test_the_font_has_its_licence(self):
+        self.assertIn("SIL Open Font License, Version 1.1", (HOST / "font/OFL.txt").read_text())
+        self.assertEqual((HOST / "font/Inter.woff2").read_bytes()[:4], b"wOF2")
+        face = re.search(r"@font-face \{[^}]*\}", (HOST / "recorder/preview.css").read_text())[0]
+        self.assertIn("/Inter.woff2", face)
+
+
+if __name__ == "__main__":
+    unittest.main()
