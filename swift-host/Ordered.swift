@@ -23,6 +23,17 @@ extension String {
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
             else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
             try appendFont(node)
+            if node.font?.hasEqualDigits == true { self += ",\"monospacedDigit\":true" }
+            if let weight = node.weight { self += ",\"weight\":\(weight.rawValue)" }
+            for setting in node.text { self += ",\"\(setting.key)\":\(setting.value)" }
+            if let parts = node.parts {
+                self += ",\"parts\":["
+                for (index, part) in parts.enumerated() {
+                    if index != 0 { self += "," }
+                    try appendOrdered(part)
+                }
+                self += "]"
+            }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
             if let paint = node.paint { self += ",\"paint\":" + paint }
