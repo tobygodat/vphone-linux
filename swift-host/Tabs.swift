@@ -45,7 +45,7 @@
     }
 }
 
-@MainActor @resultBuilder public enum TabContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum TabContentBuilder {
     public static func buildExpression(_ view: some View) -> [Group] { [view.group] }
     public static func buildBlock(_ parts: [Group]...) -> [Group] { parts.flatMap { $0 } }
     public static func buildOptional(_ part: [Group]?) -> [Group] { [ViewBuilder.buildOptional(part.map(join))] }
