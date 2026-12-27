@@ -48,6 +48,7 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
+DISCLOSURE_WIDTH = 24
 
 
 def advance(c):
@@ -96,11 +97,11 @@ def phone_width(node):
         inset = 8
     node["inset"] = inset
     width = sum(map(advance, node["label"])) * node["em"]
-    if kind == "button" and node.get("navigationLink") and not (
-        "style" in node or "background" in node or "labelBackground" in node or "value" in node
-    ):
-        node["disclosure"] = 24
-        width += node["disclosure"]
+    if kind == "button" and node.get("navigationLink") and not node.keys() & {
+        "style", "background", "labelBackground", "value", "border"
+    }:
+        node["disclosure"] = True
+        width += DISCLOSURE_WIDTH
     if kind == "toggle":
         width += 70
     if kind == "button" and "value" in node:
@@ -272,7 +273,9 @@ def fit(node, width):
     elif kind == "divider":
         h = 0.5
     else:
-        room = width - 2 * node["inset"] - (70 if kind == "toggle" else node.get("disclosure", 0))
+        room = width - 2 * node["inset"] - (70 if kind == "toggle" else 0)
+        if node.get("disclosure") and width >= 44:
+            room -= DISCLOSURE_WIDTH
         node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
         h = len(node["lines"]) * node["line"]
         if "labelBackground" in node:
@@ -347,6 +350,9 @@ def phone_label(node, x, y, width, h, margin, emit):
     color = PHONE_COLORS[node.get("foreground", "primary")]
     center = y + h / 2
     anchor = "start"
+    disclosure = node.get("disclosure") and width >= 44
+    if disclosure:
+        width -= 2
     if kind != "text":
         hit = max(h, min(44, h + 2 * margin))
         dim = (
@@ -355,14 +361,14 @@ def phone_label(node, x, y, width, h, margin, emit):
             else ""
         )
         emit(f'<g data-hit="{x:g} {center - hit / 2:g} {width:g} {hit:g}"{dim}>')
-    if "disclosure" in node:
+    if node.get("disclosure"):
         color = PHONE_COLORS[node.get("foreground", node.get("tint", "primary"))]
-        if width >= node["disclosure"]:
+        if disclosure:
             emit(
-                f'<path d="M{x + width - 9:g} {center - 5:g}l5 5 -5 5" fill="none" '
+                f'<path d="M{x + width - 6:g} {center - 5:g}l5 5 -5 5" fill="none" '
                 'stroke="#30303870" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
             )
-            width -= node["disclosure"]
+            width -= DISCLOSURE_WIDTH - 2
     elif kind == "button":
         if "labelBackground" in node:
             emit(background(node, "labelBackground", PHONE_COLORS, x, y, width, h))
