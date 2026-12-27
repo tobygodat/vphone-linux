@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from support import Support
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WORKER = b"""#!/usr/bin/env python3
@@ -36,8 +38,7 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "text.py", "support.py",
-    "font/metrics.json", "font/serif.json",
+    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "text.py", "font/metrics.json", "font/serif.json",
     "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
@@ -150,6 +151,8 @@ def write_bundle(app, args, inputs):
         }
         folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/swift-host/font",
                    "vphone-check/notices"]
+        if app.is_symlink() or "UIKit" in Support(args.sources).modules:
+            files["swift-host/support.py"] = HERE / "support.py"
         if app.is_symlink():
             contents = app.resolve().parent
             files["App.app/app"] = files.pop("app")
