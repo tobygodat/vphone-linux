@@ -262,10 +262,13 @@ BEHAVIOR = {
         'struct P: View { var body: some View { ForEach([5, 6], id: \\.self) { Text("row \\($0)") } } }', [["expect", "row 6"]]),
 }
 # Forms that pass their probe but differ from Apple's documented behavior in a way the probe can't see.
-MODEL_NOTE = "works, but redraws every visible view after each action instead of following changes"
 SCHEME_NOTE = "views can read it, but the drawing stays light"
+# Four APIs were here because every view was redrawn. These show that only the views observing a model run now:
+#   @StateObject, @ObservedObject, $ObservedObject.member, @Published =, : ObservableObject
+#       ObservedModels in swiftui-reference, and test_objects_run_only_the_views_that_observe_them
+#   $StateObject.member, $StateObject, $ObservedObject, @Published without a value or with an optional one
+#       test_objects_run_only_the_views_that_observe_them in tests/test_vphone_dswift_redraws.py
 NOTES = {
-    "@StateObject": MODEL_NOTE, "@ObservedObject": MODEL_NOTE, "@Published": MODEL_NOTE, "ObservableObject": MODEL_NOTE,
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
     "NavigationView": "one column, no split view or deep links",
     "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",

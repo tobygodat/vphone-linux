@@ -25,7 +25,7 @@ def execute(command, **more):
 
 
 class Host:
-    """The default host. Programs without a view get its Combine module and a clock that runs all the time."""
+    """The default host. Programs without a view get the Combine module and a clock that runs all the time."""
 
     def __init__(self, host, folder):
         sys.path.insert(0, str(host))
@@ -57,13 +57,17 @@ class Web:
         import build
 
         self.engine = build
+        self.clock = folder / "Clock.o"
 
     def app(self, args):
         return self.engine.app(args)[0]
 
     def script(self, main, mode, module):
+        if not self.clock.exists():
+            execute(["clang", "-c", HERE / "Clock.c", "-o", self.clock])
         app = main.with_name("app")
-        execute(["swiftc", "-O", "-wmo", "-swift-version", mode, "-module-name", module, main, *self.engine.flags(), "-o", app])
+        execute(["swiftc", "-O", "-wmo", "-swift-version", mode, "-module-name", module, main, HERE / "Clock.swift", self.clock,
+                 *self.engine.flags(), *self.engine.link("VphoneShims", "VphoneFrameworks"), "-o", app])
         return app
 
 
@@ -99,7 +103,7 @@ def main(host, folder, timeout, engine=None):
                 app = builder.script(source, case["swift"], case["module"])
             else:
                 app = builder.app(argparse.Namespace(sources=[source], view=case["view"], swift_version=case["swift"],
-                                                     default_isolation="nonisolated", resources=None))
+                                                     default_isolation="nonisolated", resources=None, web_project=None))
             error = None
         except ValueError as failure:
             error = str(failure)

@@ -24,14 +24,15 @@ extension String {
             else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
             try appendFont(node)
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
-            if let gradient = node.gradient { try appendObject("gradient", gradient) }
+            if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
+            if let paint = node.paint { self += ",\"paint\":" + paint }
             if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
             if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
             if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
             if let mode = node.navigationBar { self += ",\"navigationBar\":\"\(mode == .inline ? "inline" : "large")\"" }
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection), ("toolbar", node.isToolbar),
-                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol),
+                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
@@ -57,6 +58,7 @@ extension String {
                 self += ",\"shape\":\"\(shape.kind.rawValue)\""
                 if shape.radius > 0 { try appendNumber("radius", shape.radius) }
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
+                self += shape.detail
             }
             if !node.steps.isEmpty {
                 self += ",\"steps\":["
@@ -91,6 +93,12 @@ extension String {
             self += "[\"behind\",\(names(alignment)),"
             try appendOrdered(nodes)
             self += "]"
+        case .front(let nodes, let alignment), .mask(let nodes, let alignment):
+            if case .mask = step { self += "[\"mask\"," } else { self += "[\"front\"," }
+            self += "\(names(alignment)),"
+            try appendOrdered(nodes)
+            self += "]"
+        case .effect(let json): self += json
         case .safeArea(let edges):
             self += "[\"safeArea\"" + edges.map(\.rawValue).sorted().map { ",\"\($0)\"" }.joined() + "]"
         }

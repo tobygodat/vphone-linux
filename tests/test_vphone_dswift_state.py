@@ -60,6 +60,104 @@ class SwiftState(unittest.TestCase):
         """, [["tap", "Add"], ["expect", "App 1"], ["tap", "Open"], ["expect", "Badge 1 false"], ["tap", "Gift"],
               ["expect", "Badge 1 true"], ["value", "Gift", "on"]])
 
+    def test_only_views_that_declare_an_environment_value_run_with_it(self):
+        # EnvironmentReads in swiftui-reference.
+        steps = [["tap", "Other 0"], ["expect", "Other 1"], ["tap", "Level up"], ["expect", "Level 2"],
+                 ["tap", "Sign in"], ["expect", "User Ann"]]
+        log = self.exercise("""
+            struct LevelKey: EnvironmentKey { static let defaultValue = 0 }
+            extension EnvironmentValues { var level: Int { get { self[LevelKey.self] } set { self[LevelKey.self] = newValue } } }
+            @MainActor final class Session: ObservableObject { @Published var user = "none" }
+            struct Reads: View {
+                @Environment(\\.level) private var level
+                var body: some View { let _ = print("Reads"); Text("Level \\(level)") }
+            }
+            struct Ignores: View {
+                @Environment(\\.level) private var level
+                var body: some View { let _ = print("Ignores"); Text("Ignores") }
+            }
+            struct User: View {
+                @EnvironmentObject private var session: Session
+                var body: some View { let _ = print("User"); Text("User \\(session.user)") }
+            }
+            struct Between: View { var body: some View { let _ = print("Between"); Reads(); Ignores(); User() } }
+            struct Root: View {
+                @State private var level = 1
+                @State private var other = 0
+                @StateObject private var session = Session()
+                var body: some View {
+                    let _ = print("Root")
+                    VStack {
+                        Between().environment(\\.level, level)
+                        Button("Level up") { level += 1 }
+                        Button("Other \\(other)") { other += 1 }
+                        Button("Sign in") { session.user = "Ann" }
+                    }.environmentObject(session)
+                }
+            }
+        """, steps)
+        self.assertEqual(log, ["Root", "Between", "Reads", "Ignores", "User", "Root", "Root", "Reads", "Ignores", "Root", "User"])
+
+    def test_skipped_views_still_report(self):
+        # Nothing in Writer changes, but its preference has to be there for each new sum, and it appears only once.
+        log = self.exercise("""
+            struct Sum: PreferenceKey {
+                static let defaultValue = 0
+                static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+            }
+            struct Writer: View {
+                var body: some View {
+                    let _ = print("Writer")
+                    Text("ten").preference(key: Sum.self, value: 10).onAppear { print("appear") }.task { print("task") }
+                }
+            }
+            struct Root: View {
+                @State private var more = 1
+                @State private var sum = 0
+                var body: some View {
+                    VStack {
+                        VStack { Writer(); Text("more").preference(key: Sum.self, value: more) }.onPreferenceChange(Sum.self) { sum = $0 }
+                        Text("Sum \\(sum)")
+                        Button("More") { more += 1 }
+                    }
+                }
+            }
+        """, [["expect", "Sum 11"], ["tap", "More"], ["expect", "Sum 12"], ["tap", "More"], ["expect", "Sum 13"]])
+        self.assertEqual(log, ["Writer", "appear", "task"])
+
+    def test_modifiers_joined_ahead_of_use_keep_their_state(self):
+        self.exercise("""
+            struct Counts: ViewModifier {
+                let name: String
+                @State private var taps = 0
+                func body(content: Content) -> some View { content; Button("\\(name) \\(taps)") { taps += 1 } }
+            }
+            struct Root: View {
+                @State private var passes = 0
+                var body: some View {
+                    VStack {
+                        Text("Passes \\(passes)").modifier(Counts(name: "a").concat(Counts(name: "b")))
+                        Button("Pass") { passes += 1 }
+                    }
+                }
+            }
+        """, [["tap", "a 0"], ["tap", "b 0"], ["tap", "b 1"], ["tap", "Pass"], ["expect", "Passes 1"], ["expect", "a 1"], ["expect", "b 2"]])
+
+    def test_saved_values_follow_code_that_knows_no_views(self):
+        # AppStorageDefaults in swiftui-reference.
+        self.exercise("""
+            struct Reader: View { @AppStorage("score") private var score = 99; var body: some View { Text("Reader \\(score)") } }
+            struct Root: View {
+                var body: some View {
+                    VStack {
+                        Reader()
+                        Button("Set") { UserDefaults.standard.set(50, forKey: "score") }
+                        Button("Remove") { UserDefaults.standard.removeObject(forKey: "score") }
+                    }
+                }
+            }
+        """, [["expect", "Reader 99"], ["tap", "Set"], ["expect", "Reader 50"], ["tap", "Remove"], ["expect", "Reader 99"]])
+
     def test_optional_environment_values_keep_their_defaults(self):
         self.exercise("""
             struct Limit: EnvironmentKey { static let defaultValue: Int? = 3 }

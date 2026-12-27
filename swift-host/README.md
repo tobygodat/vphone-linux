@@ -270,7 +270,7 @@ If a button starts a main-actor task, add `eventually` to the JSON you pass to `
 
 Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. With [`--responses`](RESOURCES.md#answer-requests-from-a-file), the host also finishes started work after each action. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
 
-The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
+The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Apps with `@Observable` also get their own variant, so that others don't load the Observation library. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
 
 The assertion's frame includes `waited_ms` in `trace.json`. On an assertion timeout, the command exits `1` and reports the last visible strings and SVG. Set `--timeout` in **seconds** above the total time needed for the scenario. That independent process limit can stop a blocked app before it writes a trace.
 
@@ -303,10 +303,11 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
 | [`ScrollView`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader`, lazy loading or `task`. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, rounded rectangle, circle, capsule and ellipse. No `Path`, `overlay`, `clipShape` or safe-area insets. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule and ellipse. No `Path`, own shapes or safe-area insets. |
+| [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `blur`, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. No automatic redraws. |
+| `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
@@ -318,15 +319,15 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No UIKit, animation, other lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No UIKit, animation, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
 Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then **Moss +1**. The score goes from 0 : 0 to 0 : 1 to 1 : 1. The court and the serving team's button turn blue, then green.
 
-`ZStack` accepts a `Color` or `LinearGradient` followed by one foreground view, such as a `VStack`. The host centers the foreground over the background. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Partial edge sets fail the scenario.
+`ZStack` accepts a `Color` or `LinearGradient` followed by one foreground view, such as a `VStack`. The host centers the foreground over the background. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Other edges make the screen an ordered one.
 
-For a gradient, use `LinearGradient(gradient: Gradient(colors: [.indigo, .black]), startPoint: .top, endPoint: .bottom)`. Choose two distinct named points at the corners, edge midpoints or center. The host distributes 2–16 colors evenly. It does not support custom stops.
+For a gradient, use `LinearGradient(gradient: Gradient(colors: [.indigo, .black]), startPoint: .top, endPoint: .bottom)`. With two distinct named points at the corners, edge midpoints or center, the host distributes 2–16 colors evenly. A gradient with custom stops, other points or one color makes the screen an [ordered one](#layers-frames-and-shapes), which mixes the colors as Apple does. This simpler drawing mixes them in RGB.
 
 `trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG accepts `.background(color, in: RoundedRectangle(cornerRadius: 14))` and `.border(color, width: 1)`. It approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
 
@@ -358,6 +359,33 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 Other screens keep the simpler drawing described in the rest of this file.
 
 A background's controls and texts come before those of the view in front of it, in `trace.json` and in checks. A check can tap a control that another view covers. Materials are flat translucent colors without blur. `firstTextBaseline` aligns bottoms.
+
+### Effects and styles
+
+```swift
+Circle().trim(from: 0, to: 0.7)
+    .stroke(LinearGradient(colors: [.pink, .indigo], startPoint: .top, endPoint: .bottom),
+            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+    .rotationEffect(.degrees(-90))
+    .overlay(alignment: .bottomTrailing) { Text("70%").foregroundStyle(.secondary) }
+    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+```
+
+A screen with one of these is an [ordered screen](#layers-frames-and-shapes):
+
+- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
+- **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
+
+The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
+
+- `opacity` and `shadow` on a stack apply to each view in it. Where two views overlap, the lower one shows through, and each casts its own shadow on the one below. A clipped view counts as one.
+- Gradients mix colors by how they look, not by their RGB values.
+- `.foregroundStyle(.secondary)` in a red stack is a faint red. `Color.secondary` is always gray.
+- An effect never changes layout. An `offset` view leaves its old place empty.
+- Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
+
+An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple.
 
 ### Scrolling and appearing
 
@@ -421,9 +449,30 @@ Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
-`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not redraw because of `objectWillChange`.
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does.
 
-**The host redraws more than Apple does.** Every action rebuilds every visible view. SwiftUI reevaluates a view when something it depends on changes. If a parent's text reads a global, a static counter or a plain class, Apple can keep showing the old value until that parent updates. Linux shows the new value at once, so a check on such text can pass here and fail on Apple. Keep values you check in `@State`, `@StateObject` or `@Observable`.
+### What redraws
+
+As in SwiftUI, a view's `body` runs again only when something it depends on changes:
+
+| The body | Runs again when |
+| --- | --- |
+| declares `@State` that it has read at least once, also through a closure it passed on | the value changes. Passing on `$value` is not a read, and setting an equal value changes nothing |
+| reads `@FocusState` or a `@Binding` | the value changes |
+| reads a property of an `@Observable` model | that property changes |
+| belongs to a view with `@StateObject` or `@ObservedObject` | the object sends `objectWillChange`, whichever property changed |
+| belongs to a view with `@Environment` | that value changes, also if the body doesn't use it |
+| belongs to a view with `@EnvironmentObject` | the object sends `objectWillChange`, or a view further out passes another object |
+| belongs to a view with `@AppStorage` or `@SceneStorage` | its parent ran again, or the stored value changes, also through `UserDefaults` itself |
+| belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one. Another first value for its `@State` also counts, although the state keeps its value |
+
+The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
+
+**Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
+
+The host runs every body when you set `VPHONE_REBUILD=1`. If a check passes only that way, the screen depends on a value SwiftUI doesn't track.
+
+Unlike Apple, the host builds every row of a list, not only the visible ones.
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
@@ -542,7 +591,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
 
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
 
@@ -556,24 +605,41 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 
 ## Run apps the default host can't compile
 
-`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI than this host. It is opt-in and needs Docker:
+`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI and UIKit than this host. It is opt-in and needs Docker:
 
 ```sh
 ./vphone swift --demo --engine web
+./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
-Use the same steps for more controls:
+### Xcode projects
+
+With this engine an `.xcodeproj` may have several targets, linked frameworks, Swift packages and Core Data models. The app target with the most Swift files is used, or name one with `--target`. The command copies the sources, makes these changes to the copy, and leaves yours alone:
+
+- `os(iOS)` and `targetEnvironment(simulator)` are true, and `@UIApplicationMain` becomes `@main`.
+- `#selector`, `@objc`, `@NSManaged` and delegate classes work through generated Swift, because Linux has no Objective-C runtime. A selector that no generated code can call stops the app and says so.
+- Core Data classes are generated from the model.
+
+[Images, colors, strings and data files](RESOURCES.md) load as they do for the default host.
+
+**Swift packages** are fetched once, at the commits in `Package.resolved`, or at the lowest version the project allows. They are then built offline and never copied into your project. Only packages with a permissive license are used. Packages with binaries, macros or Objective-C sources are not, nor are CocoaPods and Carthage. If the app imports one, the build error gives the reason.
+
+**Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. Mail and message composers report that they can't send, and stop the app if it opens one anyway. Requests stay offline, and `--responses` isn't supported yet.
+
+### More controls
 
 | Control | Steps |
 |---|---|
 | Slider | `["enter", "Speed", "7"]`, then `["value", "Speed", "7"]` |
 | Stepper | `["tap", "Guests, Increment"]` or `["tap", "Guests, Decrement"]` |
 | Menu picker | `["tap", "Size"]`, then `["tap", "Large"]`. Check it with `["value", "Size", "Large"]` |
-| Segmented picker | `["tap", "Two"]` |
+| Segmented picker, tab bar | `["tap", "Two"]` |
 
 **Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
+
+Before each check, the engine finishes work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
 
 ### Differences between the engines
 
@@ -582,13 +648,15 @@ Use the same steps for more controls:
 | `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
 | `Darkroom` example | Passes | Passes, with 6 lenient steps: list titles and rows are drawn but not exposed as controls |
 | Picker over a bare range, such as `ForEach(2..<100)` | A selection of `2` picks the option at position 2 | A selection of `2` picks the option `2` |
+| A button with a picture and text | Named by its text. The picture is its value | Named by both, such as `Icons/feather Add one` |
 | Trace | Nested tree | Flat list with a `rect` for each element |
-| [Images, colors, strings and data files](RESOURCES.md) | Loaded | Not loaded yet. The command says so |
-| Fonts | SVG text, measured approximately | DejaVu Sans outlines, so line breaks differ from an iPhone |
+| An asset that is missing or damaged | Fails the scenario | Draws nothing |
+| Fonts | SVG text, measured approximately | DejaVu Sans outlines, with fallbacks for Chinese, Japanese, Korean and emoji. Line breaks differ from an iPhone |
+| Optimization | `-O` | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.
 
-App and engine code run without a network, as your user, on a read-only root. No engine source is in this repository. Read the engine's `LICENSE` and `NOTICE` before you share a binary built with it.
+App, package and engine code run without a network, as your user, on a read-only root. No engine or package source is in this repository. `web/patches.py` lists every change to the engine. It uses this host's own [Combine](Combine) module. Read the engine's `LICENSE` and `NOTICE`, and each package's license, before you share a binary built with them.
 
 ## Verify the host
 

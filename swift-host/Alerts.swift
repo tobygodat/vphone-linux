@@ -66,7 +66,9 @@ private extension View {
     func shows(_ style: Presentation.Style, id: @escaping () -> AnyHashable?, close: @escaping @MainActor () -> Void, _ message: @escaping () -> Message) -> Group {
         let group = group
         return Group { tree in
-            tree.present(over: group, style, id: id(), close: close) { message().nodes(style, close: close) }
+            tree.present(over: group, style, id: id(), close: close, content: Group { tree in
+                tree.render(Reading.track(message).nodes(style, close: close))
+            })
         }
     }
 
