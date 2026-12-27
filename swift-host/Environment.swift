@@ -123,7 +123,7 @@ public struct EnvironmentValues {
     public var accessibilityReduceTransparency: Bool { self[.reduceTransparency, default: false] }
     public var accessibilityVoiceOverEnabled: Bool { self[.voiceOver, default: false] }
     public var accessibilityDifferentiateWithoutColor: Bool { self[.differentiateWithoutColor, default: false] }
-    @MainActor public var editMode: Binding<EditMode>? {
+    @preconcurrency @MainActor public var editMode: Binding<EditMode>? {
         get { self[.editMode, default: nil] }
         set { self[.editMode, default: nil] = newValue }
     }
@@ -143,8 +143,8 @@ public struct EnvironmentValues {
         set { self[.buttonMaker, default: nil] = newValue }
     }
     public var isPresented: Bool { close != nil }
-    @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
-    @MainActor public var presentationMode: Binding<PresentationMode> {
+    @preconcurrency @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
+    @preconcurrency @MainActor public var presentationMode: Binding<PresentationMode> {
         let mode = PresentationMode(close: close)
         return Binding(get: { mode }, set: { _ in }, source: close, path: nil, seen: mode)
     }
@@ -168,21 +168,26 @@ public enum EditMode: Hashable, Sendable {
 /// Stays the same object for as long as the screen is open, so that the screen's views need not run again.
 @MainActor final class Close {
     fileprivate(set) var action: () -> Void = {}
+
+    func callAsFunction() {
+        MainThread.require(for: "A screen was dismissed")
+        action()
+    }
 }
 
-@MainActor public struct DismissAction {
+@preconcurrency @MainActor public struct DismissAction {
     fileprivate let close: Close?
-    public func callAsFunction() { close?.action() }
+    public func callAsFunction() { close?() }
 }
 
 public struct PresentationMode {
     fileprivate let close: Close?
     public var isPresented: Bool { close != nil }
-    @MainActor public mutating func dismiss() { close?.action() }
+    @preconcurrency @MainActor public mutating func dismiss() { close?() }
 }
 
 /// Without a handler, opening a URL would leave the app, so nothing happens on its screen.
-@MainActor public struct OpenURLAction: Sendable {
+@preconcurrency @MainActor public struct OpenURLAction: Sendable {
     public struct Result: Sendable {
         let isAccepted: Bool
         public static let handled = Result(isAccepted: true)
@@ -193,8 +198,13 @@ public struct PresentationMode {
 
     private let handler: @MainActor (URL) -> Result
     public nonisolated init(handler: @escaping @MainActor (URL) -> Result) { self.handler = handler }
-    public func callAsFunction(_ url: URL) { _ = handler(url) }
-    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { completion(handler(url).isAccepted) }
+    public func callAsFunction(_ url: URL) { _ = open(url) }
+    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { completion(open(url).isAccepted) }
+
+    private func open(_ url: URL) -> Result {
+        MainThread.require(for: "A URL was opened")
+        return handler(url)
+    }
 }
 
 /// What the environment holds for one property of one view on screen.
@@ -205,7 +215,7 @@ public struct PresentationMode {
 
 /// Reads a value that a view further out passed down. The view runs again when that value changes, also if its
 /// body does not use it, as on Apple.
-@MainActor @propertyWrapper public final class Environment<Value>: StateProperty, Comparing {
+@preconcurrency @MainActor @propertyWrapper public final class Environment<Value>: StateProperty, Comparing {
     private final class Reader: EnvironmentReader {
         let isSame: (EnvironmentValues, EnvironmentValues) -> Bool
         var values: EnvironmentValues
@@ -262,7 +272,7 @@ public struct PresentationMode {
     public var wrappedValue: Value { read(reader?.values ?? EnvironmentValues()) }
 }
 
-@MainActor @propertyWrapper public final class EnvironmentObject<Object: ObservableObject>: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public final class EnvironmentObject<Object: ObservableObject>: StateProperty {
     private final class Reader: EnvironmentReader {
         private(set) var object: Object?
         private var watch: Watch?
