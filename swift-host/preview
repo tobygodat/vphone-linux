@@ -33,6 +33,8 @@ ASSETS = {
 }
 IMAGE_PATH = re.compile(r"/assets/([0-9a-f]{24}\.(png|jpg|svg))")
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}
+MADE = {}
+MADE_LIMIT = 64 * 1024 * 1024
 MAX_BYTES = 32 * 1024
 MAX_STEPS = 128
 LIVE_IDLE = 120
@@ -63,6 +65,15 @@ def item(node, disabled):
     }
 
 
+def collect_images(folder):
+    """Keep the pictures that the app made itself, for the browser."""
+    for path in (folder / "vphone-assets").glob("*"):
+        if path.name not in MADE and IMAGE_PATH.fullmatch(f"/assets/{path.name}") and path.is_file():
+            MADE[path.name] = path.read_bytes()
+    while sum(map(len, MADE.values())) > MADE_LIMIT:
+        del MADE[next(iter(MADE))]
+
+
 def frame(app, steps, timeout):
     with tempfile.TemporaryDirectory(prefix="swift-preview-") as temp:
         env = dict(os.environ, HOME=temp, TMPDIR=temp, XDG_CACHE_HOME=temp)
@@ -86,6 +97,7 @@ def frame(app, steps, timeout):
         if not path.is_file():
             raise ValueError("No Swift trace. Check the app entry point or use --view.")
         trace = json.loads(path.read_text())
+        collect_images(Path(temp))
     if not trace["frames"] or ("failure" not in trace and trace["completed"] != len(steps)):
         raise ValueError("Incomplete Swift trace.")
     if "failure" in trace and trace["completed"] >= len(steps):
@@ -238,6 +250,7 @@ class Live:
         reply, _ = RUN["describe"](trace, self.count, [])
         if reply["step"] != self.count:
             raise ValueError("Unexpected live step.")
+        collect_images(Path(f"/proc/{self.app.pid}/cwd"))
         return screen(trace)
 
     def request(self, handler, steps):
@@ -509,8 +522,9 @@ class Preview(BaseHTTPRequestHandler):
         if image := IMAGE_PATH.fullmatch(self.path):
             app = self.server.watch.app if self.server.watch else self.server.app
             path = app.resolve().parent / "vphone-assets" / image[1]
-            if path.is_file():
-                return self.reply(200, path.read_bytes(), IMAGE_TYPES[image[2]])
+            data = path.read_bytes() if path.is_file() else MADE.get(image[1])
+            if data:
+                return self.reply(200, data, IMAGE_TYPES[image[2]])
         if self.path not in self.server.assets:
             return self.reply(404, {"error": "Not found."})
         self.reply(200, *self.server.assets[self.path])
