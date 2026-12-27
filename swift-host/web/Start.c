@@ -1,8 +1,11 @@
 #include "Start.h"
 #include <cairo-svg.h>
+#include <fontconfig/fontconfig.h>
 
 extern void vphone_install(void);
 __attribute__((constructor)) static void start(void) { vphone_install(); }
+
+void vphone_add_font(const char *path) { FcConfigAppFontAddFile(0, (const FcChar8 *)path); }
 
 void *vphone_svg_begin(const char *path, double width, double height) {
     cairo_surface_t *surface = cairo_svg_surface_create(path, width, height);
