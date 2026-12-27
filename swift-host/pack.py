@@ -80,7 +80,7 @@ def digest(path):
 
 
 def fingerprint(args):
-    host = ("Batch.c", "LivePool.c", "Host.swift", "Receive.swift", "Views.swift", "preview_macro.py", "run", "pack.py",
+    host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()))
     resources = {}

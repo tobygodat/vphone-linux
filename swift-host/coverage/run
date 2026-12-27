@@ -59,8 +59,12 @@ def scenarios(passing, forms, variant):
     for index, form in passing.items():
         if form in probes.BEHAVIOR:
             code, steps = probes.BEHAVIOR[form]
-            views[f"b{index}"] = code.replace("P: View", f"B{index}: View").replace("class M:", f"class M{index}:").replace(
-                "= M()", f"= M{index}()").replace("struct C:", f"struct C{index}:").replace(" C(v:", f" C{index}(v:"), steps
+            code = re.sub(r"\bP: View", f"B{index}: View", code)
+            views[f"b{index}"] = re.sub(r"\b([MC])\b", rf"\g<1>{index}", code), steps
+            continue
+        if value := probes.shown(form, forms):
+            views[f"v{index}"], views[f"c{index}"] = (
+                (f"struct {kind}{index}: View {{ var body: some View {{ {code} }} }}", None) for kind, code in zip(("V", "C_"), value))
             continue
         if form[0] in ":@$#" or form.startswith(("type ", "WindowGroup", "Foundation", "Binding")) or re.match(r"[\w.]+$", form):
             continue
@@ -147,7 +151,7 @@ def judge(forms, variant, errors, screens):
                     verdict = PARTIAL, "recorded in the trace, not drawn"
             elif not nodes:
                 verdict = PARTIAL, "compiles with no effect"
-        note = probes.NOTES.get(unit)
+        note = probes.NOTES.get(form) or probes.NOTES.get(unit)
         if verdict[0] == WORKS and note:
             verdict = PARTIAL, note
         status[form] = verdict
