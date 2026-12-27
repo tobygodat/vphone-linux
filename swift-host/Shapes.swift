@@ -110,7 +110,7 @@ public struct FillStyle: Equatable, Sendable {
 
 struct EditedShape: InsettableShape, Primitive, Outlined {
     let outline: Outline
-    func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 /// A filled shape that can get more fills and strokes on top.
@@ -147,7 +147,7 @@ public enum RoundedCornerStyle: Sendable { case circular, continuous }
 public struct Rectangle: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .rectangle) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
@@ -164,7 +164,7 @@ public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
         self.init(_width: Double(cornerSize.width), height: Double(cornerSize.height))
     }
     nonisolated public init(_width: Double, height: Double) { self.init(corners: _width, height) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 extension View {
@@ -180,31 +180,31 @@ public struct UnevenRoundedRectangle: InsettableShape, Primitive, Outlined {
         topTrailingRadius: Double = 0, style: RoundedCornerStyle = .continuous
     ) { corners = [topLeadingRadius, topTrailingRadius, bottomTrailingRadius, bottomLeadingRadius] }
     nonisolated var outline: Outline { Outline(kind: .uneven, detail: ",\"corners\":\(corners)") }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct Circle: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .circle) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct Capsule: InsettableShape, Primitive, Outlined {
     nonisolated public init(style: RoundedCornerStyle = .continuous) {}
     nonisolated var outline: Outline { Outline(kind: .capsule) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct Ellipse: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .ellipse) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct AnyShape: Shape, Primitive, Outlined {
     let outline: Outline
     public init(_ shape: some Shape) { outline = shape.outline }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.path(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 extension Shape where Self == Rectangle { public static var rect: Rectangle { Rectangle() } }

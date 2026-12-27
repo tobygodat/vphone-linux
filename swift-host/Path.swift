@@ -3,8 +3,7 @@ import struct Foundation.CGPoint
 import struct Foundation.CGRect
 import struct Foundation.CGSize
 
-/// Lines and curves in the coordinates of the view that draws them.
-public struct Path: Equatable, Sendable, LosslessStringConvertible {
+extension Path: Equatable, LosslessStringConvertible {
     public enum Element: Equatable, Sendable {
         case move(to: CGPoint)
         case line(to: CGPoint)
@@ -13,15 +12,43 @@ public struct Path: Equatable, Sendable, LosslessStringConvertible {
         case closeSubpath
     }
 
-    var elements: [Element] = []
-    private var start: CGPoint?
-    /// Where a line went that had nothing to start from. It is not drawn, but the path is not empty.
-    private var stray: CGPoint?
-    /// Set on the outline of a stroke. The path is the line in the middle of it.
-    private(set) var stroke: StrokeStyle?
-    public private(set) var currentPoint: CGPoint?
+    private struct Content: Equatable {
+        var elements: [Element] = []
+        var start: CGPoint?
+        /// Where a line went that had nothing to start from. It is not drawn, but the path is not empty.
+        var stray: CGPoint?
+        /// Set on the outline of a stroke. The path is the line in the middle of it.
+        var stroke: StrokeStyle?
+        var currentPoint: CGPoint?
+    }
+    private final class Kept: Lines {
+        var content: Content
+        init(_ content: Content) { self.content = content }
+    }
 
-    public init() {}
+    private var content: Content {
+        get {
+            if let later {
+                return later.outline.path(in: CGRect(x: later.x, y: later.y, width: later.width, height: later.height)).content
+            }
+            return (made as! Kept?)?.content ?? Content()
+        }
+        _modify {
+            if later != nil || !isKnownUniquelyReferenced(&made) { (made, later) = (Kept(content), nil) }
+            yield &(made as! Kept).content
+        }
+    }
+    private(set) var elements: [Element] {
+        get { content.elements }
+        _modify { yield &content.elements }
+    }
+    private var start: CGPoint? { get { content.start } set { content.start = newValue } }
+    private var stray: CGPoint? { get { content.stray } set { content.stray = newValue } }
+    private(set) var stroke: StrokeStyle? { get { content.stroke } set { content.stroke = newValue } }
+    public private(set) var currentPoint: CGPoint? { get { content.currentPoint } set { content.currentPoint = newValue } }
+
+    public static func == (a: Path, b: Path) -> Bool { a.content == b.content }
+
     public init(_ build: (inout Path) -> Void) { build(&self) }
     public init(_ rect: CGRect) { addRect(rect) }
     public init(ellipseIn rect: CGRect) { addEllipse(in: rect) }
