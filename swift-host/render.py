@@ -103,35 +103,49 @@ def phone_width(node):
     return max(44 if kind != "text" else 0, width + 2 * inset)
 
 
+def has_navigation_bar(node):
+    if node.get("navigationBar") not in ("inline", "large") or node["kind"] != "column":
+        return False
+    children = node["children"]
+    if not children or children[0]["kind"] != "row":
+        return False
+    kinds = [item["kind"] for item in children[0]["children"]]
+    return kinds in (["button", "spacer"], ["text", "spacer"], ["button", "text", "spacer"])
+
+
 def navigation_content(node):
     if "children" not in node:
         return node
     children = [navigation_content(child) for child in node["children"]]
-    if node.get("navigationList"):
-        column = {"kind": "column", "gap": 0, "alignment": "leading", "maxWidth": "infinity"}
-        rows = [{**column, "padding": 16, "children": [child]} for child in children]
-        children = [{**column, "padding": 20, "children": rows}]
-        return {**node, "children": children, "flex": True}
-    return {**node, "children": children}
+    if not node.get("navigationList"):
+        return {**node, "children": children}
+    rows = {
+        "kind": "column",
+        "alignment": "leading",
+        "maxWidth": "infinity",
+        "padding": 36,
+        "gap": 32,
+        "children": children,
+    }
+    return {**node, "children": [rows], "flex": True}
 
 
 def phone_navigation(stack):
     bar, *content = stack["children"]
-    inline = stack["navigationBar"] == "inline"
-    toolbar = {"kind": "row", "children": [], "gap": 0, "maxWidth": "infinity", "minHeight": 52}
+    items = bar["children"][:-1]
+    controls = []
+    if items[0]["kind"] == "button":
+        controls.append({**items.pop(0), "kind": "back"})
+    toolbar = {"kind": "row", "children": controls, "gap": 0, "maxWidth": "infinity", "minHeight": 52}
     header = [toolbar]
-    for item in bar["children"]:
-        if item["kind"] == "button":
-            toolbar["children"].append({**item, "kind": "back"})
-        elif item["kind"] == "text":
-            if inline:
-                toolbar["children"].append({**item, "maxWidth": "infinity"})
-            else:
-                header.append({**item, "font": "largeTitle"})
-    if len(toolbar["children"]) == 2:
-        toolbar["children"].append({"kind": "spacer", "padding": 22})
-    elif not inline or len(toolbar["children"]) == 1 and toolbar["children"][0]["kind"] == "back":
-        toolbar["children"].append({"kind": "spacer"})
+    if items and stack["navigationBar"] == "inline":
+        controls.append({**items[0], "maxWidth": "infinity"})
+        if len(controls) == 2:
+            controls.append({"kind": "spacer", "padding": 22})
+    else:
+        controls.append({"kind": "spacer"})
+        if items:
+            header.append({**items[0], "font": "largeTitle"})
     body = {
         "kind": "column",
         "children": [navigation_content(node) for node in content],
@@ -471,7 +485,7 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
 
 
 def render(tree, *, phone=False):
-    if phone and len(tree) == 1 and tree[0].get("navigationBar") in ("large", "inline"):
+    if phone and len(tree) == 1 and has_navigation_bar(tree[0]):
         tree = [phone_navigation(tree[0])]
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
     measure(root, {}, phone)
