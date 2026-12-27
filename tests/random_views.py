@@ -287,6 +287,10 @@ class Writer:
         color = f"color({flag})"
         gradient = f"LinearGradient(colors: [{color}, .green], startPoint: .top, endPoint: .bottom)"
         return "." + rng.choice([
+            f"lineLimit(1 + {self.value(names, 'Int')} % 3)", f"multilineTextAlignment({flag} ? .center : .trailing)",
+            f"textCase({flag} ? .uppercase : nil)", f"lineSpacing({number})", f"underline({flag}, color: {color})", f"tracking({number})",
+            f"minimumScaleFactor({number} / 9)", f"italic({flag})", f"tint({color})",
+            f"overlay {{ ProgressView(\"p\", value: {number}, total: 8) }}", f"overlay {{ Text(\"a\").bold({flag}) + Text(\"b\").foregroundColor({color}) }}",
             f"opacity({flag} ? 1 : 0.5)", f"opacity({number} / 8)", f"offset(x: {number}, y: 2)", f"position(x: {number}, y: 9)",
             f"scaleEffect({number} / 4)", f"rotationEffect(.degrees({number}))", f"blur(radius: {number})", f"zIndex({number})",
             f"shadow(color: {color}, radius: {number})", f"foregroundStyle({gradient})", f"clipShape(.rect(cornerRadius: {number}))",
@@ -558,7 +562,7 @@ def play(app, folder, seed, steps):
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
                 return count, None
-            if rng.random() < 0.1 and '"skip"' in a:
+            if rng.random() < 0.1 and any(node["kind"] == "skip" for node in in_front(trace["frames"][-1]["tree"])):
                 step = ["scroll", str(rng.choice([-900, -150, 60, 300, 2000]))]
                 done.append(step)
                 a, b = ours.send(step), full.send(step)
@@ -589,6 +593,13 @@ def play(app, folder, seed, steps):
     finally:
         ours.close()
         full.close()
+
+
+def in_front(nodes):
+    """The nodes of the screen in front, without those behind it."""
+    for node in nodes:
+        yield node
+        yield from in_front(node.get("children", ()))
 
 
 def check(seed, steps=60, plays=5):
