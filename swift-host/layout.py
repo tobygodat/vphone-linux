@@ -1233,15 +1233,16 @@ class Canvas:
         self.mark(node, box)
         disabled = env.get("disabled")
         hit = self.seen(box)
-        self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}">')
+        dim = ' opacity=".5"' if disabled and not chrome else ""
+        self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"{dim}>')
         if chrome:
             prominent = env["style"] == "borderedProminent" and not disabled
             fill = self.color(env.get("tint", "accentColor")) if prominent else self.shade("#76768029")
             self.rect(box, fill, box.h / 2)
-        if disabled:
+        if disabled and chrome:
             self.lines.append('<g opacity=".5">')
         yield
-        self.lines.append("</g></g>" if disabled else "</g>")
+        self.lines.append("</g></g>" if disabled and chrome else "</g>")
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
