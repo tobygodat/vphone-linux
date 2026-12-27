@@ -172,3 +172,23 @@ class SwiftFrames(unittest.TestCase):
         ):
             with self.subTest(view=view):
                 self.exercise("var body: some View { " + view + " }", [["expect", "Stop"]], error)
+        gradient = {"startPoint": "top", "endPoint": "bottom", "colors": ["mint", "green"]}
+        symbol = {"width": 12, "height": 15, "mode": "monochrome", "leading": True}
+        for invalid in (
+            {"frameWidth": True}, {"frameHeight": -1}, {"fontSize": 20}, {"fontSize": 20, "fontWeight": "600"},
+            {"symbol": dict(symbol, height=float("inf"))}, {"symbol": dict(symbol, leading=1)},
+            {"symbol": dict(symbol, mode="unknown")}, {"gradient": dict(gradient, startPoint="left")},
+            {"gradient": dict(gradient, colors=["blue"] * 17)}, {"gradient": dict(gradient, colors=["white", "<script>"])},
+        ):
+            with self.subTest(invalid=invalid):
+                label = {"kind": "text", "title": "Gate"}
+                panel = {"kind": "overlay", "children": [label]}
+                (panel if "gradient" in invalid else label).update(invalid)
+                data = json.dumps({"completed": 1, "frames": [{"step": 0, "tree": [panel]}]})
+                case = {"completed": 1, "steps": [["expect", "Gate"]]}
+                replay = REPLAY["Replay"]()
+                frames = replay.frames(case, data)
+                self.assertEqual(len(frames), 1)
+                self.assertFalse(replay.phone_frames)
+                svg = ET.fromstring(base64.b64decode(list(replay.images.values())[frames[0]["image"]][1]))
+                self.assertEqual(svg.find(".//{*}text").text, "Gate")
