@@ -19,7 +19,7 @@ INFO = {
 
 def normal(url):
     """One spelling for a repository address."""
-    url = re.sub(r"^git@([^:]+):", r"https://\1/", url.strip())
+    url = re.sub(r"^git@([^:]+):|^http://", lambda match: f"https://{match[1]}/" if match[1] else "https://", url.strip())
     return url.rstrip("/").removesuffix(".git")
 
 
@@ -36,6 +36,48 @@ def pins(root):
             if url and pin["state"].get("revision"):
                 found.setdefault(normal(url).lower(), pin["state"]["revision"])
     return found
+
+
+def pods(root):
+    """The pods the project names, each with its recorded version or, without a Podfile.lock, what the Podfile asks for."""
+    named, problems = {}, {}
+    lock, podfile = root / "Podfile.lock", root / "Podfile"
+    if lock.exists():
+        text = lock.read_text(encoding="utf-8", errors="replace")
+        versions = {name.split("/")[0]: version for name, version in re.findall(r'^  - "?([^\s"(]+) \(([^)\s]+)\)', text, re.M)}
+        direct = re.search(r"^DEPENDENCIES:\n((?:  .*\n)+)", text, re.M)
+        for name, rest in re.findall(r'^  - "?([^\s"(]+)(.*)$', direct[1] if direct else "", re.M):
+            name = name.split("/")[0]
+            if "from `" in rest:
+                problems[name] = "comes from outside the CocoaPods list"
+            elif name in versions:
+                named[name] = versions[name], True
+    elif podfile.exists():
+        text = podfile.read_text(encoding="utf-8", errors="replace")
+        for name, asked in re.findall(r"""^\s*pod\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""", text, re.M):
+            name, number = name.split("/")[0], re.search(r"\d[\w.-]*", asked)
+            if number and "<" not in asked:
+                named[name] = number[0], asked.strip() == number[0]
+            else:
+                problems[name] = "has no version in the Podfile, and there is no Podfile.lock"
+    return [(name, *asked) for name, asked in named.items() if name not in problems], problems
+
+
+def carthage(root):
+    """The repositories the project's Cartfile names, at their recorded versions if it has any."""
+    found, problems = [], {}
+    file = next((path for path in (root / "Cartfile.resolved", root / "Cartfile") if path.exists()), None)
+    text = file.read_text(encoding="utf-8", errors="replace") if file else ""
+    for kind, place, asked in re.findall(r'^(github|git|binary)\s+"([^"]+)"[ \t]*([^#\n]*)', text, re.M):
+        url = normal(place if "://" in place or place.startswith("git@") else f"https://github.com/{place}")
+        name, version = url.rsplit("/", 1)[-1].lower().removesuffix(".json"), re.search(r'^[~>=\s]*"?(v?\d[\w.-]*)|"([^"]+)"', asked)
+        if kind == "binary":
+            problems[name] = "is a binary"
+        elif not version:
+            problems[name] = "has no version in the Cartfile, and there is no Cartfile.resolved"
+        else:
+            found.append({"url": url, "requirement": {"version": version[1]} if version[1] else {"branch": version[2]}})
+    return found, problems
 
 
 class Reader:
@@ -136,9 +178,9 @@ class Reader:
         for manifest in sorted(self.root.rglob("Package.swift")):
             if not VENDORED & set(manifest.relative_to(self.root).parts):
                 local.append(manifest.parent)
-        problems = {name: "is not supported; only Swift packages are" for name, file in
-                    (("CocoaPods", "Podfile"), ("Carthage", "Cartfile")) if (self.root / file).exists()}
-        return {"remote": remote, "local": local, "pins": pins(self.root), "problems": problems}
+        listed, problems = pods(self.root)
+        carts, refused = carthage(self.root)
+        return {"remote": remote + carts, "local": local, "pods": listed, "pins": pins(self.root), "problems": {**problems, **refused}}
 
 
 def read(bundle, name=None):
