@@ -178,7 +178,7 @@ function drawScreen({svg, phone: light, items, failed}) {
       editing = null;
     }
     if (control === editing || control?.dataset.kind !== kind || control.dataset.target !== target ||
-        (live && !field && control.getAttribute("aria-label") !== (title || target))) {
+        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (title || target))) {
       const next = document.createElement(tag);
       next.dataset.kind = kind;
       next.dataset.target = target;
