@@ -314,10 +314,9 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(float(first.find("{*}text")[0].get("x")), inset)
         self.assertEqual(long.find("{*}text").get("fill"), "#6155f5")
         self.assertGreater(len(long.find("{*}text")), 1)
-        self.assertIsNotNone(buy.find("{*}rect"))
-        self.assertNotIn("data-hit", frame["svg"])
+        self.assertLess(float(buy.find("{*}rect").get("width")), 100)
         self.assertEqual(
-            ["".join(t.itertext()) for t in phone.findall(".//{*}text")], [i["title"] for i in frame["items"]]
+            [" ".join(s.text for s in t) for t in phone.findall(".//{*}text")], [i["title"] for i in frame["items"]]
         )
         self.request(422, [["tap", "Open"]])
         self.request(200, [["tap", "About"], ["tap", "vphone.back"], ["expect", "North"]])

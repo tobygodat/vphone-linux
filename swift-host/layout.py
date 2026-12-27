@@ -952,6 +952,7 @@ class Canvas:
 
     @contextmanager
     def control(self, node, env, box, chrome):
+        self.cell = None if chrome else self.cell
         box = self.cell or box
         self.mark(node, box)
         dim = ' opacity=".5"' if env.get("disabled") else ""
