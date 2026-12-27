@@ -78,6 +78,17 @@ private enum Identity: Hashable {
     func attach(to previous: AnyObject?) -> AnyObject
 }
 
+@MainActor private protocol ModelProperty: StateProperty {
+    func install()
+}
+
+@MainActor func installRootModels(_ root: any View) {
+    guard !(root is any CustomReflectable) else { return }
+    for property in Mirror(reflecting: root).children {
+        (property.value as? any ModelProperty)?.install()
+    }
+}
+
 @MainActor final class ViewTree {
     private let root: any View
     private var path: [Identity] = []
@@ -185,17 +196,35 @@ public protocol ObservableObject: AnyObject {}
     public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
 }
 
-@MainActor @propertyWrapper public struct StateObject<Object: ObservableObject>: StateProperty {
+@MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: ModelProperty {
     private enum Storage {
         case initial(@MainActor () -> Object)
         case resolved(Object)
     }
 
-    private let state: State<Storage>
-
-    public init(wrappedValue make: @autoclosure @escaping @MainActor () -> Object) {
-        state = State(wrappedValue: .initial(make))
+    private enum Installation: Sendable {
+        case pending(@MainActor () -> Object)
+        case installed(State<Storage>)
     }
+
+    private var installation: Installation
+
+    public nonisolated init(wrappedValue make: @autoclosure @escaping @MainActor () -> Object) {
+        installation = .pending(make)
+    }
+
+    private var state: State<Storage> {
+        switch installation {
+        case .pending(let make):
+            let state = State(wrappedValue: Storage.initial(make))
+            installation = .installed(state)
+            return state
+        case .installed(let state):
+            return state
+        }
+    }
+
+    fileprivate func install() { _ = state }
 
     fileprivate func attach(to previous: AnyObject?) -> AnyObject {
         state.attach(to: previous)

@@ -26,6 +26,7 @@ public struct WindowGroup: Scene {
     public init<Root: View>(content: () -> Root) {
         Host.buildingRoot = true
         root = content()
+        installRootModels(root)
         Host.buildingRoot = false
         if root is any Primitive {
             Host.unsupported = "WindowGroup needs a custom root View, not an eagerly built control or stack"
