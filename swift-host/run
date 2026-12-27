@@ -130,14 +130,16 @@ def build(args, *, eventual=False, portable=False):
     batch = HERE / "Batch.c"
     plugin = HERE / "preview_macro.py"
     flags = [
-        compiler, "-swift-version", "6", "-parse-as-library",
+        compiler, "-parse-as-library",
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
     parallel = len(os.sched_getaffinity(0)) > 1
-    host_flags = ["-Osize" if parallel else "-O"]
+    host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O"]
     object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
-    app_flags = ["-O", "-wmo", "-Xlinker", "--wrap=main"]
+    app_flags = ["-swift-version", args.swift_version, "-O", "-wmo", "-Xlinker", "--wrap=main"]
+    if args.default_isolation != "nonisolated":
+        app_flags.extend(["-default-isolation", args.default_isolation])
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
@@ -458,6 +460,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", type=Path, nargs="*")
     parser.add_argument("--view", help="Root View type for sources without an @main App")
+    parser.add_argument("--swift-version", choices=("4", "4.2", "5", "6"), default="6", help="App language mode (default 6)")
+    parser.add_argument("--default-isolation", choices=("nonisolated", "MainActor"), default="nonisolated",
+                        help="Isolation of app declarations without an annotation (default nonisolated)")
     parser.add_argument("--checks", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)

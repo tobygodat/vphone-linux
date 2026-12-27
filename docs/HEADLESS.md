@@ -122,8 +122,10 @@ To discover controls before writing checks, use [explore](../swift-host/README.m
 Use a new recording path. Restart exploration after an edit to the project, source files, or target membership.
 
 This runs **Swift source on Linux**, not an Xcode build.
-The CLI reads `project.pbxproj` without changing it. It does not apply Xcode build settings,
-load resources, run scripts or plugins from the project, or build the test targets.
+The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
+The JSON result reports them as `project.swift_version` and `project.default_isolation`. Without them,
+the app uses Swift 6 and `nonisolated`. The CLI rejects per-SDK values and build configurations that disagree.
+It does not apply other Xcode build settings, load resources, run scripts or plugins from the project, or build the test targets.
 The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
 
 The project must have one app target. Separate unit and UI test targets are fine.

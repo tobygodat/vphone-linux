@@ -30,6 +30,7 @@ def source_options(parser):
 
 
 def resolve_sources(args):
+    args.swift_version, args.default_isolation = "6", "nonisolated"
     if not args.sources:
         raise ValueError("Pass Swift files, one .xcodeproj or --demo")
     if all(path.suffix == ".swift" for path in args.sources):
@@ -40,6 +41,8 @@ def resolve_sources(args):
 
     bundle = args.sources[0]
     args.sources, args.project = resolve(bundle)
+    args.swift_version = args.project["swift_version"]
+    args.default_isolation = args.project["default_isolation"]
     return bundle
 
 
@@ -262,7 +265,8 @@ def host_command(args, output):
         command = docker([*sources, checks, *extra], output)
     elif not shutil.which("swiftc"):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
-    command.extend([HOST / "run", *sources, "--checks", checks])
+    command.extend([HOST / "run", *sources, "--checks", checks,
+                    "--swift-version", args.swift_version, "--default-isolation", args.default_isolation])
     if args.view is not None:
         command.extend(["--view", args.view])
     return command

@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -69,6 +70,68 @@ class SwiftProject(unittest.TestCase):
         failed = self.invoke(*TOOLCHAIN, status=1)["first_failure"]
         self.assertEqual(failed["failed_step"], 3)
         self.assertIn("Laps: 2", failed["error"])
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_language_mode_and_isolation_come_from_the_project(self):
+        (self.root / "Lap Book/Views/Lap Count.swift").write_text("""import SwiftUI
+final class Lap: ObservableObject {
+    @Published private(set) var count = 0
+    func finish() { count += 1 }
+}
+struct LapCount {
+    @StateObject var lap = Lap()
+}
+extension LapCount: View {
+    var body: some View {
+        Text("Laps: \\(lap.count)")
+        Button("Finish lap", action: lap.finish)
+    }
+}
+""")
+        version = subprocess.check_output(["swiftc", "--version"], text=True)
+        rejects = tuple(map(int, re.search(r"Swift version (\d+)\.(\d+)", version).groups())) >= (6, 4)
+        for settings, mode, isolation, accepted in [
+            ("SWIFT_VERSION = 5.0;", "5", "nonisolated", True),
+            ("SWIFT_VERSION = 6.0; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;", "6", "MainActor", True),
+            ("SWIFT_VERSION = 6.0;", "6", "nonisolated", not rejects),
+            ("", "6", "nonisolated", not rejects),
+        ]:
+            with self.subTest(settings=settings):
+                (self.root / METADATA).write_text(SYNC.replace("buildSettings = {", "buildSettings = {" + settings))
+                summary = self.invoke(status=0 if accepted else 2)
+                self.assertEqual((summary["project"]["swift_version"], summary["project"]["default_isolation"]),
+                                 (mode, isolation))
+                if not accepted:
+                    self.assertIn("memberwise initializer for 'LapCount' cannot be both nonisolated and main actor-isolated",
+                                  summary["error"])
+
+    def test_language_settings_follow_xcode_precedence(self):
+        self.env["PATH"] = "/usr/bin:/bin"
+        shared = SYNC.replace("configs = {", """
+        own = {isa = XCConfigurationList; buildConfigurations = (one, two); };
+        one = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SWIFT_VERSION = 5.0;}; };
+        two = {isa = XCBuildConfiguration; name = Release; buildSettings = {}; };
+        release = {isa = XCBuildConfiguration; name = Release; buildSettings = {SWIFT_VERSION = 5.0;}; };
+        configs = {""", 1).replace("(debug,)", "(debug, release)").replace(
+            "buildConfigurationList = configs;\n            dependencies", "buildConfigurationList = own;\n            dependencies"
+        ).replace("buildSettings = {PRODUCT_NAME", "buildSettings = {SWIFT_VERSION = 6.0; PRODUCT_NAME")
+        self.assertIn("own;", shared)
+        (self.root / METADATA).write_text(shared)
+        project = json.loads(subprocess.check_output(
+            ["python3", "-c", "import json, sys; from pathlib import Path; from xcode_sources import resolve; "
+             "print(json.dumps(resolve(Path(sys.argv[1]))[1]))", self.root / BUNDLE], cwd=ROOT / "tools", text=True))
+        self.assertEqual(project["swift_version"], "5")
+        for settings, diagnostic in [
+            ("SWIFT_VERSION = 7.0;", "unsupported SWIFT_VERSION: 7.0"),
+            ('SWIFT_VERSION = "$(MODE)";', "unsupported SWIFT_VERSION"),
+            ('"SWIFT_VERSION[sdk=iphoneos*]" = 5.0;', "SWIFT_VERSION[sdk"),
+            ("SWIFT_DEFAULT_ACTOR_ISOLATION = Database;", "SWIFT_DEFAULT_ACTOR_ISOLATION: Database"),
+        ]:
+            (self.root / METADATA).write_text(SYNC.replace("buildSettings = {", "buildSettings = {" + settings))
+            self.assertIn(diagnostic, self.invoke()["error"])
+        (self.root / METADATA).write_text(shared.replace("name = Release; buildSettings = {SWIFT_VERSION = 5.0;}",
+                                                         "name = Release; buildSettings = {SWIFT_VERSION = 6.0;}"))
+        self.assertIn("disagree on SWIFT_VERSION", self.invoke()["error"])
 
     def test_docker_receives_only_the_selected_app_files(self):
         docker = self.work / "docker"
