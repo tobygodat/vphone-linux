@@ -21,26 +21,38 @@ import Combine
 extension App {
     public static func main() throws {
         startResponses()
-        try Self().body.run()
+        Host.buildingRoot = true
+        let app = Self()
+        Host.buildingRoot = false
+        try Host.run(AppRoot(app: app))
     }
 }
 
 @MainActor public protocol Scene {
-    func run() throws
+    /// The views of the scene's window.
+    var content: Group { get }
 }
 
 public struct WindowGroup: Scene {
-    private let root: any View
-    public init<Root: View>(content: () -> Root) {
-        Host.buildingRoot = true
-        root = content()
-        installRootModels(root)
-        Host.buildingRoot = false
-        if root is any Primitive {
-            Host.unsupported = "WindowGroup needs a custom root View, not an eagerly built control or stack"
-        }
+    public let content: Group
+    public init(@ViewBuilder content: () -> Group) { self.content = content() }
+}
+
+/// The app at the root of the tree. Its body runs once, or for each screen if the app has state of its own.
+@MainActor private final class AppRoot<Content: App>: View, StateHolder {
+    private let app: Content
+    private lazy var hasState = Mirror(reflecting: app).children.contains { $0.value is any StateProperty }
+    private var last: Group?
+
+    init(app: Content) { self.app = app }
+    var stateHolder: Any { app }
+
+    var body: Group {
+        if let last, !hasState { return last }
+        let content = app.body.content
+        last = content
+        return content
     }
-    public func run() throws { try Host.run(root) }
 }
 
 struct Frame {
@@ -214,6 +226,8 @@ extension Node {
     static var buildingRoot = false
     static var buildingBody = false
     static var unsupported: String?
+    /// Keeps the views until the process ends, so that nothing is released after the last step.
+    private static var last: ViewTree?
 
     /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
     static func settled(_ root: ViewTree) -> [Node] {
@@ -394,6 +408,7 @@ extension Node {
 
     static func run(_ view: any View) throws {
         let root = ViewTree(view)
+        last = root
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",

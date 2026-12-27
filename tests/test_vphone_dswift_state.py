@@ -1,0 +1,294 @@
+"""Check state that reaches past one view: environment, modifiers, bindings, preferences, saved values and tasks."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL = "@MainActor final class Cart: ObservableObject { @Published var count = 0; @Published var gift = false }\n"
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class SwiftState(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def exercise(self, source, steps, error=None):
+        """Run the steps and return what the app printed."""
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text("import SwiftUI\n" + source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        view = [] if "@main" in source else ["--view", "Root"]
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Main.swift", *view, "--checks", "check.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=180,
+        )
+        self.assertEqual(result.returncode, int(error is not None), result.stdout + result.stderr)
+        log = (work / "out/swift-host/0001/app.log").read_text()
+        if error:
+            report = json.loads((work / "out/swift-host/report.json").read_text())["results"][0]["error"]
+            self.assertIn(error, report + log)
+        return log.splitlines()
+
+    def test_app_model_reaches_every_screen(self):
+        self.exercise(MODEL + """
+            struct Badge: View {
+                @EnvironmentObject private var cart: Cart
+                var body: some View { Text("Badge \\(cart.count) \\(cart.gift)"); Toggle("Gift", isOn: $cart.gift) }
+            }
+            struct Shop: View {
+                @EnvironmentObject private var cart: Cart
+                var body: some View {
+                    NavigationStack {
+                        VStack { Button("Add") { cart.count += 1 }; NavigationLink("Open") { Badge() } }
+                    }
+                }
+            }
+            @main struct Store: App {
+                @StateObject private var cart = Cart()
+                @State private var opened = 0
+                var body: some Scene { WindowGroup { VStack { Shop(); Text("App \\(cart.count)") }.environmentObject(cart) } }
+            }
+        """, [["tap", "Add"], ["expect", "App 1"], ["tap", "Open"], ["expect", "Badge 1 false"], ["tap", "Gift"],
+              ["expect", "Badge 1 true"], ["value", "Gift", "on"]])
+
+    def test_nearest_environment_value_wins(self):
+        self.exercise(MODEL + """
+            private struct Level: EnvironmentKey { static let defaultValue = 0 }
+            extension EnvironmentValues { var level: Int { get { self[Level.self] } set { self[Level.self] = newValue } } }
+            @Observable @MainActor final class Notes { var text = "empty" }
+            struct Show: View {
+                let name: String
+                @Environment(\\.level) private var level
+                @Environment(\\.isEnabled) private var enabled
+                @Environment(\\.colorScheme) private var scheme
+                @Environment(Notes.self) private var notes: Notes?
+                var body: some View { Text("\\(name) \\(level) \\(enabled) \\(scheme) \\(notes?.text ?? "none")") }
+            }
+            struct Root: View {
+                @State private var level = 1
+                @State private var notes = Notes()
+                var body: some View {
+                    VStack {
+                        Show(name: "outer")
+                        Show(name: "inner").environment(\\.level, 5).environment(\\.level, 6)
+                        Show(name: "more").transformEnvironment(\\.level) { $0 += 10 }.disabled(true)
+                        VStack { Show(name: "off").disabled(false) }.disabled(true)
+                        Show(name: "dark").environment(\\.colorScheme, .dark).environment(notes)
+                        Button("Next") { level += 1; notes.text = "new" }
+                    }.environment(\\.level, level)
+                }
+            }
+        """, [["expect", "outer 1 true light none"], ["expect", "inner 5 true light none"], ["expect", "more 11 false light none"],
+              ["expect", "off 1 false light none"], ["expect", "dark 1 true dark empty"], ["tap", "Next"],
+              ["expect", "outer 2 true light none"], ["expect", "more 12 false light none"], ["expect", "dark 2 true dark new"]])
+
+    def test_missing_environment_object_stops_the_app(self):
+        self.exercise(MODEL + """
+            struct Root: View { @EnvironmentObject private var cart: Cart; var body: some View { Text("\\(cart.count)") } }
+        """, [["expect", "0"]], error="No ObservableObject of type Cart found")
+
+    def test_dismiss_leaves_only_the_pushed_screen(self):
+        self.exercise("""
+            struct Second: View {
+                @Environment(\\.presentationMode) private var mode
+                var body: some View { Text("Second \\(mode.wrappedValue.isPresented)"); Button("Close two") { mode.wrappedValue.dismiss() } }
+            }
+            struct First: View {
+                @Environment(\\.dismiss) private var dismiss
+                var body: some View { VStack { NavigationLink("Deeper") { Second() }; Button("Close one") { dismiss() } } }
+            }
+            struct Root: View {
+                @Environment(\\.isPresented) private var presented
+                @Environment(\\.dismiss) private var dismiss
+                var body: some View {
+                    NavigationStack { VStack { Text("Home \\(presented)"); NavigationLink("Open") { First() }; Button("Nothing") { dismiss() } } }
+                }
+            }
+        """, [["tap", "Nothing"], ["expect", "Home false"], ["tap", "Open"], ["tap", "Deeper"], ["expect", "Second true"],
+              ["tap", "Close two"], ["expect", "Deeper"], ["tap", "Close one"], ["expect", "Home false"]])
+
+    def test_modifier_keeps_its_own_state_and_its_content(self):
+        self.exercise("""
+            struct Counted: ViewModifier {
+                let name: String
+                @State private var count = 0
+                func body(content: Content) -> some View { content; Text("\\(name) \\(count)"); Button("Add \\(name)") { count += 1 } }
+            }
+            struct Field: View { @State private var on = false; var body: some View { Toggle("On", isOn: $on) } }
+            struct Root: View {
+                @State private var renders = 0
+                var body: some View {
+                    VStack {
+                        Field().modifier(Counted(name: "a").concat(Counted(name: "b")))
+                        Text("x").modifier(EmptyModifier())
+                        Button("Render") { renders += 1 }
+                    }
+                }
+            }
+        """, [["tap", "On"], ["tap", "Add a"], ["tap", "Add b"], ["tap", "Add b"], ["tap", "Render"],
+              ["expect", "a 1"], ["expect", "b 2"], ["value", "On", "on"], ["expect", "x"]])
+
+    def test_bindings_reach_members_elements_and_optionals(self):
+        self.exercise("""
+            struct Row: Identifiable { let id: String; var done = false }
+            struct Draft { var name = ""; var rows = [Row(id: "a"), Row(id: "b")]; var note: String? }
+            @Observable @MainActor final class Settings { var loud = false }
+            struct Editor: View {
+                @Binding var draft: Draft
+                @Bindable var settings: Settings
+                var body: some View {
+                    TextField("Name", text: $draft.name)
+                    ForEach($draft.rows) { $row in Toggle("Row \\(row.id)", isOn: $row.done) }
+                    Toggle("Last", isOn: $draft.rows[1].done)
+                    if let note = Binding($draft.note) { TextField("Note", text: note) }
+                    Toggle("Loud", isOn: $settings.loud)
+                    Button("Add note") { draft.note = "hi" }
+                    Button("Drop row") { draft.rows.removeFirst() }
+                }
+            }
+            struct Root: View {
+                @State private var draft = Draft()
+                @State private var settings = Settings()
+                var body: some View {
+                    VStack {
+                        Text("\\(draft.name) \\(draft.rows.map { "\\($0.id) \\($0.done)" }.joined(separator: ", ")) \\(draft.note ?? "nil") \\(settings.loud)")
+                        if draft.rows.count > 1 { Editor(draft: $draft, settings: settings) }
+                    }
+                }
+            }
+        """, [["enter", "Name", "Ann"], ["tap", "Row a"], ["tap", "Last"], ["tap", "Loud"], ["tap", "Add note"],
+              ["enter", "Note", "bye"], ["expect", "Ann a true, b true bye true"], ["value", "Row b", "on"],
+              ["tap", "Drop row"], ["expect", "Ann b true bye true"]])
+
+    def test_new_id_starts_again(self):
+        log = self.exercise("""
+            struct Tally: View {
+                @State private var count = 0
+                var body: some View { Text("Count \\(count)").onAppear { print("appear") }; Button("Add") { count += 1 } }
+            }
+            struct Root: View {
+                @State private var id = 1
+                @State private var renders = 0
+                var body: some View {
+                    VStack { Tally() }.id(id)
+                    Button("Next") { id += 1 }
+                    Button("Back") { id -= 1 }
+                    Button("Render") { renders += 1 }
+                }
+            }
+        """, [["tap", "Add"], ["tap", "Render"], ["expect", "Count 1"], ["tap", "Next"], ["expect", "Count 0"], ["tap", "Add"],
+              ["tap", "Back"], ["expect", "Count 0"]])
+        self.assertEqual(log, ["appear"] * 3)
+
+    def test_preferences_join_in_view_order_and_the_outer_value_wins(self):
+        log = self.exercise("""
+            struct Names: PreferenceKey {
+                static let defaultValue = "none"
+                static func reduce(value: inout String, nextValue: () -> String) { value += "," + nextValue() }
+            }
+            struct Root: View {
+                @State private var extra = false
+                @State private var none = false
+                @State private var names = "unset"
+                var body: some View {
+                    VStack {
+                        VStack {
+                            if !none {
+                                Text("a").preference(key: Names.self, value: "a")
+                                VStack { Text("b").preference(key: Names.self, value: "b") }.preference(key: Names.self, value: "B")
+                                if extra { Text("c").preference(key: Names.self, value: "c").transformPreference(Names.self) { $0 += "!" } }
+                                Text("d").background(Text("e").preference(key: Names.self, value: "e"))
+                            }
+                        }.onPreferenceChange(Names.self) { print($0); names = $0 }
+                        Text("Names \\(names)")
+                        Text("silent").onPreferenceChange(Names.self) { print("silent \\($0)") }
+                        Button("Extra") { extra.toggle() }
+                        Button("None") { none.toggle() }
+                    }
+                }
+            }
+        """, [["expect", "Names a,B,e"], ["tap", "Extra"], ["expect", "Names a,B,c!,e"], ["tap", "None"], ["expect", "Names none"]])
+        self.assertEqual(log, ["a,B,e", "a,B,c!,e", "none"])
+
+    def test_changes_and_tasks_follow_apples_order(self):
+        log = self.exercise("""
+            struct Leaf: View {
+                let name: String, value: Int
+                var body: some View {
+                    Text("\\(name) \\(value)")
+                        .onAppear { print("appear \\(name)") }
+                        .onDisappear { print("disappear \\(name)") }
+                        .onChange(of: value, initial: true) { old, new in print("change \\(name) \\(old) \\(new)") }
+                        .task(id: value) {
+                            print("task \\(name) \\(value)")
+                            do { try await Task.sleep(for: .seconds(600)) } catch { print("cancelled \\(name) \\(value)") }
+                        }
+                }
+            }
+            struct Root: View {
+                @State private var value = 0
+                @State private var shown = true
+                @State private var note = "waiting"
+                var body: some View {
+                    VStack {
+                        Text(note).task { await Task.yield(); note = "ready" }
+                        Button("Add") { value += 1 }
+                        Button("Hide") { shown = false }
+                        if shown { Leaf(name: "a", value: value); Leaf(name: "b", value: 0) }
+                    }.onChange(of: value) { print("parent \\(value)") }
+                }
+            }
+        """, [["expect", "ready"], ["tap", "Add"], ["tap", "Hide"], ["expect", "ready"]])
+        self.assertEqual(log, [
+            "appear b", "change b 0 0", "task b 0", "appear a", "change a 0 0", "task a 0",
+            "parent 1", "change a 0 1", "task a 1", "cancelled a 0",
+            "disappear a", "disappear b", "cancelled a 1", "cancelled b 0",
+        ])
+
+    def test_change_that_never_settles_fails(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var n = 0
+                var body: some View { VStack { Text("n"); Button("Go") { n += 1 } }.onChange(of: n) { n += 1 } }
+            }
+        """, [["expect", "n"], ["tap", "Go"], ["expect", "n"]], error="never settles")
+
+    def test_saved_values_convert_and_reset_like_user_defaults(self):
+        self.exercise("""
+            enum Mode: String { case one, two }
+            struct Reader: View { @AppStorage("score") private var score = 99; var body: some View { Text("Reader \\(score)") } }
+            struct Root: View {
+                @AppStorage("score") private var score = 7
+                @AppStorage("mode") private var mode = Mode.one
+                @AppStorage("name") private var name: String?
+                @AppStorage("site") private var site = URL(string: "https://example.com/a")!
+                @AppStorage("on", store: UserDefaults(suiteName: "vphone.test")) private var on = false
+                @SceneStorage("tab") private var tab = "first"
+                var body: some View {
+                    VStack {
+                        Text("\\(score) \\(mode) \\(name ?? "nil") \\(site.absoluteString) \\(on) \\(tab)")
+                        Reader()
+                        Toggle("On", isOn: $on)
+                        Button("Change") { score += 1; mode = .two; name = "Ann"; site = URL(string: "https://example.com/b")!; tab = "last" }
+                        Button("Outside") { UserDefaults.standard.set("12", forKey: "score"); UserDefaults.standard.set("three", forKey: "mode") }
+                        Button("Reset") { UserDefaults.standard.removeObject(forKey: "score"); name = nil }
+                    }
+                }
+            }
+        """, [["expect", "7 one nil https://example.com/a false first"], ["expect", "Reader 99"], ["tap", "Change"], ["tap", "On"],
+              ["expect", "8 two Ann https://example.com/b true last"], ["expect", "Reader 8"], ["tap", "Outside"],
+              ["expect", "12 one Ann https://example.com/b true last"], ["tap", "Reset"], ["expect", "Reader 99"],
+              ["expect", "7 one nil https://example.com/b true last"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
