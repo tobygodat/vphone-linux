@@ -394,6 +394,43 @@ BARRED_EDITS = {
     "other tab content": ('Counter().tabItem', 'Text("New").tabItem', "restarted"),
     "condition of a child": ("Bool { count >= 0 }", "Bool { count > 0 }", "restarted"),
 }
+LABELED = '''import SwiftUI
+
+@main struct Labeled: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Swapped: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack { configuration.title; configuration.icon } }
+}
+
+struct Screen: View {
+    private var plain: some View { Label("Plain", systemImage: "star") }
+    var body: some View {
+        VStack {
+            plain
+            Label("Styled", systemImage: "bell").labelStyle(Swapped())
+            Label { Counter() } icon: { Text("Mark") }.labelStyle(Swapped())
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+# As above, for labels. The counter in a title must keep its count or the app must start again.
+LABELED_EDITS = {
+    "title": ('"Plain"', '"Simple"'),
+    "symbol": ('"star"', '"heart"'),
+    "rich title": ('Label("Plain", systemImage: "star")', 'Label { Text("Rich"); Text("Two") } icon: { Circle() }'),
+    "style added": ('systemImage: "star")', 'systemImage: "star").labelStyle(.iconOnly)'),
+    "style of a view without state": ('"bell").labelStyle(Swapped())', '"bell").labelStyle(.titleOnly)'),
+    "style of a child with state": ('Text("Mark") }.labelStyle(Swapped())', 'Text("Mark") }.labelStyle(.titleOnly)'),
+    "style of a child with state goes away": ('Text("Mark") }.labelStyle(Swapped())', 'Text("Mark") }'),
+    "body of a style": ("configuration.title; configuration.icon", "configuration.icon; configuration.title"),
+    "body of a style shows less": ("configuration.title; configuration.icon", "configuration.icon"),
+    "icon beside a child with state": ('Text("Mark")', 'Text("Sign")'),
+}
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
@@ -767,6 +804,25 @@ class HotTests(unittest.TestCase):
                 fresh = [self.send(process, step[0], step[1].replace("Counter", title).replace("Home", home))["items"] for step in [*before, *after]]
                 self.finish(process)
                 self.assertEqual(screens, fresh[len(before) - 1:])
+
+    def test_edits_of_labels(self):
+        app, other = self.work / "Labeled.swift", self.work / "fresh" / "Labeled.swift"
+        other.parent.mkdir()
+        for name, (old, new) in LABELED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(LABELED.count(old), 1)
+                app.write_text(LABELED)
+                process, _ = self.start([app], "--hot")
+                self.send(process, "tap", "Counter 0")
+                app.write_text(text := LABELED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.finish(process)
+                self.assertIn(reply["reload"], ("patched", "restarted"), reply)
+                other.write_text(text)
+                process, first = self.start([other])
+                items = first["items"] if reply["reload"] == "restarted" else self.send(process, "tap", "Counter 0")["items"]
+                self.finish(process)
+                self.assertEqual(reply["items"], items)
 
     def test_unsafe_edits_rebuild_with_a_reason(self):
         for name, (old, new, reason) in REBUILT.items():

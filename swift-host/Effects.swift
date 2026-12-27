@@ -42,7 +42,7 @@ extension View {
     ) -> some View {
         effect("shadow", [max(0, radius), x, y], ",\"\(color.rawValue)\"")
     }
-    public func blur(radius: Double, opaque: Bool = false) -> some View { effect("blur", [max(0, radius)]) }
+    public func blur(radius: Double, opaque: Bool = false) -> some View { effect(opaque ? "solidBlur" : "blur", [max(0, radius)]) }
 
     public func offset(x: Double = 0, y: Double = 0) -> some View { effect("offset", [x, y]) }
     @_alwaysEmitIntoClient public func offset(_ offset: CGSize) -> some View {
@@ -98,6 +98,13 @@ extension View {
     public func zIndex(_ value: Double) -> some View { effect("z", [value]) }
     @_disfavoredOverload public func border(_ content: some ShapeStyle, width: Double = 1) -> some View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }
+    }
+    /// The forms from the first SwiftUI, which later ones replace with a rounded rectangle.
+    public func border(_ content: some ShapeStyle, width: Double = 1, cornerRadius: Double) -> some View {
+        overlay { RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(content, lineWidth: width) }
+    }
+    public func background(_ content: some ShapeStyle, cornerRadius: Double) -> some View {
+        background(content, in: RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
 
