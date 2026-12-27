@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
-    POSITIONS = runpy.run_path(str(ROOT / "swift-host/layout.py"))["positions"]
+    LAYOUT = runpy.run_path(str(ROOT / "swift-host/layout.py"))
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
@@ -53,7 +53,7 @@ struct Root: View {
     }
 }
 """, [["expect", "Centered"]])[:1]
-        found = {node.get("label") or node["title"]: node["rect"] for node in POSITIONS(tree) if node["title"] != "star.fill" or "label" in node}
+        found = {node.get("label") or node["title"]: node["rect"] for node in LAYOUT["positions"](tree) if node["title"] != "star.fill" or "label" in node}
         left = found["star"][0] - 1.67
         for name, x, width, height in (
             ("star", 1.67, 18.67, 18), ("Centered", 30, 70.67, 20.33), ("Plain", 30, 37, 20.33), ("Hidden title", 1.67, 18.67, 18),
@@ -62,6 +62,19 @@ struct Root: View {
             with self.subTest(name=name):
                 for ours, apple in zip((found[name][0] - left, *found[name][2:]), (x, width, height)):
                     self.assertAlmostEqual(ours, apple, delta=0.7)
+
+    def test_gaps_beside_symbols_are_those_of_ios(self):
+        # Heights of two views in a VStack, less those of the views, from the case SymbolStacks.
+        star, box = {"kind": "text", "title": "star", "isSymbol": True}, {"kind": "fill", "shape": "rectangle", "steps": [["frame", 30, 30, ["center", "center"]]]}
+        text, framed = {"kind": "text", "title": "Word"}, {**star, "steps": box["steps"]}
+        label = {"kind": "row", "children": [star, text]}
+        for first, second, gap in (
+            (star, star, 0), (star, text, 0), (text, star, 0), (star, label, 0), (star, box, 3), (box, star, 2), (star, framed, 3), (framed, star, 2),
+            (framed, text, 6.44), (text, framed, 10.65), (text, text, 2.01), (label, label, 2), (label, text, 2.01),
+        ):
+            with self.subTest(first=first, second=second):
+                views = [LAYOUT["Builder"](LAYOUT["Canvas"](True)).view(node, {}) for node in (first, second)]
+                self.assertAlmostEqual(LAYOUT["Stack"](1, views, None, "center").gaps[0], gap, delta=0.05)
 
     def test_a_style_of_the_app(self):
         trees = self.frames("""
