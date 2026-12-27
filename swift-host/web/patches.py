@@ -1,0 +1,395 @@
+"""Changes to the pinned engine's source: what a check needs to drive it, and what apps need without Objective-C or a browser."""
+
+import re
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+UIKIT = "Packages/UIKitWeb/Sources"
+STRINGS = HERE.parent / "support/Strings.swift"
+COMBINE = "Packages/WebGraphics/Sources/WebCombine"
+# Our files, and the engine folders they join.
+FILES = {
+    "Bridge.swift": COMBINE,
+    "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
+    "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
+    "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
+}
+# (file, text that must occur once, its replacement). @ stands for UIKIT.
+EDITS = [
+    ("Sources/SwiftUI/SwiftUI.swift", "extension App {\n",
+     """\
+nonisolated(unsafe) public var _vphoneHook: (@MainActor (Runtime) -> Void)?
+nonisolated(unsafe) public var _vphonePrepare: (@MainActor (Runtime) -> Void)?
+
+extension App {
+"""),
+    ("Sources/SwiftUI/SwiftUI.swift", "            let runtime = Runtime()\n",
+     """\
+            let runtime = Runtime()
+            _vphonePrepare?(runtime)
+"""),
+    ("Sources/SwiftUI/SwiftUI.swift", "            runtime.mount(Self._rootView())\n",
+     """\
+            runtime.mount(_vphoneScreen(Self._rootView()))
+            if let hook = _vphoneHook { hook(runtime); return }
+"""),
+    # A text hosted in UIKit was measured before its engine arrived, and never drew.
+    ("Sources/SwiftUIWebUIKit/UIHostingController.swift", "        runtime = Runtime(environment: environment)\n",
+     """\
+        runtime = Runtime(environment: environment)
+        runtime.textEngine = UIKitScene.shared.textEngine
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(_ value: String) { key = value }\n",
+     "    public init(_ value: String) { key = _vphoneString(value) ?? value }\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(stringLiteral value: String) { key = value }\n",
+     "    public init(stringLiteral value: String) { key = _vphoneString(value) ?? value }\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "        key = stringInterpolation.output\n",
+     "        key = stringInterpolation.format.string() ?? stringInterpolation.output\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "        private var hasText = false\n",
+     """\
+        private var hasText = false
+        /// The same literal as the app's string tables name it.
+        fileprivate var format = _VphoneFormat()
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "appendLiteral(_ literal: String) { appendPlain(literal) }",
+     "appendLiteral(_ literal: String) { format.append(literal: literal); appendPlain(literal) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "appendInterpolation(_ string: String) { appendPlain(string) }",
+     "appendInterpolation(_ string: String) { format.append(string, text: string); appendPlain(string) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "{ appendPlain(String(string)) }",
+     "{ format.append(String(string), text: String(string)); appendPlain(String(string)) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "{ appendPlain(value.description) }",
+     "{ format.append(value, text: value.description); appendPlain(value.description) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "{ appendPlain(String(describing: value)) }",
+     "{ format.append(String(describing: value), text: String(describing: value)); appendPlain(String(describing: value)) }"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "            appendPlain(format.format(input))\n",
+     """\
+            self.format.append(format.format(input), text: format.format(input))
+            appendPlain(format.format(input))
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "            appendPlain(formatter?.string(for: subject) ?? String(describing: subject))\n",
+     """\
+            let text = formatter?.string(for: subject) ?? String(describing: subject)
+            format.append(text, text: text)
+            appendPlain(formatter?.string(for: subject) ?? String(describing: subject))
+"""),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "            appendPlain(String(format: specifier, value))\n",
+     """\
+            format.append(value, text: String(format: specifier, value), specifier: specifier)
+            appendPlain(String(format: specifier, value))
+"""),
+    ("@/UIKitWebCore/App/UIWindow.swift", """\
+public protocol UIApplicationDelegate: AnyObject {
+    #if !canImport(ObjectiveC)""",
+     """\
+public protocol UIApplicationDelegate: AnyObject {
+    #if false"""),
+    ("@/UIKitWebCore/App/UIScene.swift", """\
+public protocol UISceneDelegate: AnyObject {
+    #if !canImport(ObjectiveC)""",
+     """\
+public protocol UISceneDelegate: AnyObject {
+    #if false"""),
+    ("@/UIKitWebCore/App/UIScene.swift", "        return type.init()\n",
+     "        return _vphoneMake(type) as? any UISceneDelegate\n"),
+    ("@/UIKitWebCore/App/UIScene.swift", """\
+extension UIKitScene {
+    /// The launch sequence""",
+     """\
+/// Makes delegates of the classes an app registers, which stands in for looking a class up by name.
+@MainActor public var _vphoneDelegates: [ObjectIdentifier: @MainActor () -> AnyObject] = [:]
+@MainActor public func _vphoneMake(_ type: Any.Type) -> AnyObject {
+    _vphoneRegisterOnce()
+    guard let make = _vphoneDelegates[ObjectIdentifier(type)] else {
+        fatalError("vphone: cannot create the delegate \\(type); it must be an internal or public top-level class with init()")
+    }
+    return make()
+}
+
+extension UIKitScene {
+    /// The launch sequence"""),
+    ("@/UIKit/UIKit.swift", "        return Delegate()\n",
+     "        return _vphoneMake(type) as! any UIApplicationDelegate\n"),
+    ("@/UIKit/UIKit.swift", """\
+            launch(delegate: makeDelegate())
+            UIKitScene.shared.layout(in: CGSize(width: 390, height: 844))
+""",
+     """\
+            if let engine = _vphoneSceneHost { engine(false) }
+            launch(delegate: makeDelegate())
+            if let engine = _vphoneSceneHost { engine(true); return }
+            UIKitScene.shared.layout(in: CGSize(width: 390, height: 844))
+"""),
+    ("@/UIKit/UIKit.swift", "/// The launch sequence shared by the hosts.\n",
+     """\
+/// Called with false before a UIKit app launches and true once its window is up.
+nonisolated(unsafe) public var _vphoneSceneHost: (@MainActor (Bool) -> Void)?
+
+/// The launch sequence shared by the hosts.
+"""),
+    ("Sources/SwiftUIWebUIKit/UIApplicationDelegateAdaptor.swift", "        let delegate = D()\n",
+     "        let delegate = _vphoneMake(type) as! D\n"),
+    ("@/UIKitWebCore/App/UIWindow.swift", """\
+        #else
+        return false
+        #endif
+    }
+
+    /// Background time""",
+     """\
+        #else
+        return _vphoneSend(action, target, sender, event)
+        #endif
+    }
+
+    /// Background time"""),
+    ("@/UIKitWebCore/Views/UIVisualEffectView.swift", "open class UIVibrancyEffect: UIVisualEffect {",
+     """\
+public typealias UIVibrancyEffectStyle = UIVibrancyEffect.Style
+open class UIVibrancyEffect: UIVisualEffect {"""),
+    ("Sources/SwiftUIWebCore/API/Navigation.swift", "    @State private var localPath: [AnyHashable] = []\n",
+     """\
+    @State private var localPath: [AnyHashable] = []
+    @State private var ownEditMode = EditMode.inactive
+    @Environment(\\.editMode) private var editMode
+"""),
+    ("Sources/SwiftUIWebCore/API/Navigation.swift", "        _NavigationStackHost(root: AnyView(root), path: path, values: values)\n",
+     """\
+        _NavigationStackHost(root: _vphoneScreen(AnyView(root)), path: path, values: values).environment(\\.editMode, editMode ?? $ownEditMode)
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoTextEngine.swift", """\
+        cairo_select_font_face(context, family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight.value >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
+        cairo_set_font_size(context, Double(font.size))
+        var extents = cairo_text_extents_t()
+        cairo_text_extents(context, text, &extents)
+        let width = CGFloat(extents.x_advance)
+""",
+     """\
+        var width = CGFloat(0)
+        for run in fontRuns(text, family) {
+            cairo_select_font_face(context, run.family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight.value >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
+            cairo_set_font_size(context, Double(font.size))
+            var extents = cairo_text_extents_t()
+            cairo_text_extents(context, run.text, &extents)
+            width += CGFloat(extents.x_advance)
+        }
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "            cairo_show_text(context, text)\n",
+     """\
+            for run in fontRuns(text, family) {
+                cairo_select_font_face(context, run.family, font.italic ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, font.weight >= 600 ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL)
+                cairo_show_text(context, run.text)
+            }
+"""),
+    ("Sources/WebCoreData/Context.swift", "            newValue?._attach(self)\n",
+     """\
+            newValue?._attach(self)
+            if concurrencyType == .mainQueueConcurrencyType { Self._vphoneMain = self }
+"""),
+    ("Sources/WebCoreData/Context.swift", """\
+    public var transactionAuthor: String?
+    /// Recorded;""",
+     """\
+    public var transactionAuthor: String?
+    nonisolated(unsafe) static weak var _vphoneMain: NSManagedObjectContext?
+    /// No undo history is kept.
+    public var undoManager: UndoManager? { get { nil } set { if newValue != nil { fatalError("vphone: Core Data undo is not available") } } }
+    /// Recorded;"""),
+    ("Sources/WebCoreData/Context.swift", """\
+    open override var requestType: NSPersistentStoreRequestType { .fetchRequestType }
+
+    open var description: String {
+        "<NSFetchRequest:""",
+     """\
+    /// Fetches in the app's main-queue context.
+    public func execute() throws -> [ResultType] {
+        guard let context = NSManagedObjectContext._vphoneMain else { fatalError("vphone: NSFetchRequest.execute() found no main-queue context") }
+        return try context.fetch(self)
+    }
+
+    open override var requestType: NSPersistentStoreRequestType { .fetchRequestType }
+
+    open var description: String {
+        "<NSFetchRequest:"""),
+    ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
+     """\
+    static let height: CGFloat = 64
+    open var enablesReturnKeyAutomatically = false
+"""),
+    ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", """\
+    #if canImport(ObjectiveC)
+    /// The targets""",
+     """\
+    #if true
+    /// The targets"""),
+    ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", "            (entry.target.object as? NSObject)?._send(entry.action, passing: self)\n",
+     """\
+            if let object = entry.target.object { _vphoneDeliver(entry.action, to: object, self) }
+"""),
+    ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", """\
+            #if canImport(ObjectiveC)
+            sendTargetActions()""",
+     """\
+            #if true
+            sendTargetActions()"""),
+    ("@/UIKitWebCore/Layers/CADisplayLink.swift", """\
+    #if canImport(ObjectiveC)
+    /// iOS's link""",
+     """\
+    #if true
+    /// iOS's link"""),
+    ("@/UIKitWebCore/Layers/CADisplayLink.swift", "(object as? NSObject)?._send(selector, passing: link)",
+     "_vphoneDeliver(selector, to: object, link)"),
+    ("@/UIKitWebCore/Containers/UINavigationController.swift", """\
+        #if canImport(ObjectiveC)
+        if let selector""",
+     """\
+        #if true
+        if let selector"""),
+    ("@/UIKitWebCore/Containers/UINavigationController.swift", """\
+        #if canImport(ObjectiveC)
+        return item?""",
+     """\
+        #if true
+        return item?"""),
+    ("Sources/SwiftUIWebCore/API/TextField.swift", """\
+value: Binding<V>, formatter: Formatter,
+                   onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void) where Label == Text {
+        self.init(titleKey,""",
+     """\
+value: Binding<V>, formatter: Formatter,
+                   onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void = {}) where Label == Text {
+        self.init(titleKey,"""),
+    ("Sources/WebCoreData/ManagedObject.swift", "    open class func fetchRequest()",
+     "    @_disfavoredOverload open class func fetchRequest()"),
+    ("Sources/SwiftData/SwiftData.swift", "extension URL: _PersistableValue {\n",
+     """\
+extension UUID: _PersistableValue {
+    public var _storedValue: _StoredValue { .string(uuidString) }
+    public static func _fromStoredValue(_ value: _StoredValue) -> UUID? { if case .string(let s) = value { return UUID(uuidString: s) }; return nil }
+}
+extension URL: _PersistableValue {
+"""),
+    ("Sources/SwiftUIWebCore/API/Publishers.swift", "{ MainActor.assumeIsolated { held._subscribe(action) } }",
+     "{ held._subscribe(action) }"),
+    ("@/UIKitWebCore/App/UIScene.swift", """\
+#if os(WASI)
+import WebFoundation
+#else
+import Foundation
+#endif
+""",
+     "import WebFoundation\n"),
+    ("@/UIKitWebCore/App/UIKitScene.swift", """\
+            lastHostFrame = hostFrame
+        }
+""",
+     """\
+            lastHostFrame = hostFrame
+        }
+        // Hosts nested in each other each name a frame of their own; the outer call advances for all.
+        guard !advancingTimers else { return true }
+        advancingTimers = true
+        defer { advancingTimers = false }
+"""),
+    ("@/UIKitWebCore/App/UIKitScene.swift", "    private var lastHostFrame: AnyHashable?\n",
+     """\
+    private var lastHostFrame: AnyHashable?
+    private var advancingTimers = false
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "        guard let view = entry.view else {\n",
+     "        guard let view = entry.view.map(_vphoneScreen) else {\n"),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "presented.update(view: modifier.content.make())",
+     "presented.update(view: content())"),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "kind: modifier.kind, view: modifier.content.make(), environment",
+     "kind: modifier.kind, view: content(), environment"),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "    private func sync() {\n        if modifier.presented {\n",
+     """\
+    private func content() -> AnyView {
+        switch modifier.kind {
+        case .sheet, .popover: return _vphoneScreen(modifier.content.make())
+        default: return modifier.content.make()
+        }
+    }
+
+    private func sync() {
+        if modifier.presented {
+"""),
+    # Views at the same depth updated in a dictionary's order, which changes between runs.
+    ("Sources/SwiftUIWebCore/Runtime/Runtime.swift", "            let batch = dirty.values.sorted { $0.depth < $1.depth }\n",
+     """\
+            let batch = dirty.values.sorted { ($0.depth, $0.serial) < ($1.depth, $1.serial) }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ViewNode.swift", "    package let depth: Int\n",
+     """\
+    package let depth: Int
+    /// The order in which nodes were made.
+    package let serial: Int = { lastSerial += 1; return lastSerial }()
+    private static var lastSerial = 0
+"""),
+    ("Sources/SwiftUIWebCore/API/ObservableObject.swift", "object.objectWillChange.subscribe { [weak node]",
+     "_vphoneObserve(object) { [weak node]"),
+]
+PRODUCT = "VphoneFrameworks"
+TARGET = """
+package.targets.append(.target(name: "VphoneFrameworks", dependencies: [
+    "SwiftUI", "SDWebImage", "SDWebImageSwiftUI", "SwiftUIWebCore", "Charts", "MapKit", "SceneKit", "SpriteKit", "ARKit", "AVFoundation", "AVFAudio", "AVKit",
+    "Speech", "SwiftData", "WebCoreData", "CryptoKit", "CoreHaptics", "WidgetKit", "EventKit", "EventKitUI", "Intents",
+    "IntentsUI", "Contacts", "ContactsUI", "CoreTransferable", "ActivityKit", "BackgroundTasks", "Translation",
+    "_Translation_SwiftUI", "TipKit", "JavaScriptCore", "CloudKit", "Photos", "PhotosUI", "AuthenticationServices",
+    "CoreMotion", "AudioToolbox", "PDFKit", "CoreSpotlight", "NaturalLanguage", "FoundationModels", "QuickLook",
+    "LinkPresentation", "WeatherKit", "MediaPlayer", "CoreTelephony", "WatchConnectivity", "PencilKit", "SQLite3", "GameKit",
+    "HealthKit", "StoreKit", "AppIntents", "WebKit", "CoreLocation",
+    .product(name: "UserNotifications", package: "UIKitWeb"), .product(name: "WebCombine", package: "WebGraphics"),
+    .product(name: "WebImageIO", package: "WebGraphics"), .product(name: "WebImageDestination", package: "WebGraphics"),
+    .product(name: "WebFoundationFormats", package: "WebGraphics"), .product(name: "WebCoreImage", package: "WebGraphics"),
+    .product(name: "WebSIMD", package: "WebGraphics"), .product(name: "WebGraphicsCairo", package: "WebGraphics"),
+], path: "VphoneFrameworks"))
+package.products.append(.library(name: "VphoneFrameworks", type: .dynamic, targets: ["VphoneFrameworks"]))
+"""
+
+
+def install(src):
+    """Apply every edit, or change nothing if one doesn't fit."""
+    texts = {}
+    for name, old, new in EDITS:
+        path = src / name.replace("@", UIKIT, 1)
+        text = texts.get(path) or path.read_text()
+        if text.count(old) != 1:
+            raise ValueError(f"{path.relative_to(src)} needs exactly one {old.strip()!r}. Update the engine pin and patches.py together")
+        texts[path] = text.replace(old, new)
+    link = src / UIKIT / "UIKitWebCore/Layers/CADisplayLink.swift"
+    texts[link] = "import WebFoundation\n" + texts[link]
+    for path, text in texts.items():
+        path.write_text(text)
+    # SwiftUI, Core Data, packages and the app share the default host's Combine, so an object of one works in the others.
+    # Some packages name the lock that the engine's Combine exports.
+    (src / COMBINE / "Lock.swift").rename(src / "Packages/Shadows/Sources/Combine/Lock.swift")
+    for path in (src / COMBINE).glob("*.swift"):
+        path.unlink()
+    for path in sorted((HERE.parent / "Combine").glob("*.swift")):
+        (src / COMBINE / path.name).write_text(re.sub(r"\bCombine\.", "WebCombine.", path.read_text()))
+    for name, folder in FILES.items():
+        text = (HERE / "additions" / name).read_text()
+        if name == "Strings.swift":
+            text = string_tables() + text
+        (src / folder / f"Vphone{name}").write_text(text)
+    with (src / "Package.swift").open("a") as manifest:
+        manifest.write(TARGET)
+    (src / PRODUCT).mkdir()
+    (src / PRODUCT / "Frameworks.swift").write_text("import SwiftUI\n")
+
+
+def string_tables():
+    """The default host's lookup and plural rules, under names that don't clash with this engine's."""
+    text = STRINGS.read_text().partition("\nextension Text {")[0] + "\n"
+    text = re.sub(r"(?ms)^public struct LocalizedStringResource.*?^}\n|^extension String \{.*?^}\n", "", text)
+    text = re.sub(r"(?ms)^private func reportResource.*?^}\n", "private func reportResource(_ problem: String) { print(\"vphone:\", problem) }\n", text)
+    text = text.replace("@_exported import Foundation\n", "import Foundation\n").replace("@_spi(Resources) import SwiftUI\n", "")
+    return text.replace("LocalizedStringKey", "_VphoneKey")
+
+
+def inputs():
+    """Everything that decides the patched source."""
+    folders = (HERE / "additions", HERE.parent / "Combine")
+    return [Path(__file__), STRINGS, *(path for folder in folders for path in sorted(folder.glob("*.swift")))]

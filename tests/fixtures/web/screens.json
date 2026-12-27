@@ -1,0 +1,15 @@
+{
+  "screens": [
+    ["expect", "Ready"],
+    ["expect", "Built 1"],
+    ["expect", "First two"],
+    ["tap", "Sheet"],
+    ["expect", "Sheet one"],
+    ["expect", "Sheet two"],
+    ["tap", "Close"],
+    ["absent", "Sheet one"],
+    ["tap", "Next"],
+    ["expect", "Second one"],
+    ["expect", "Second two"]
+  ]
+}
