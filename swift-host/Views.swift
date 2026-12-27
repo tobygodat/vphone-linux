@@ -181,6 +181,8 @@ struct Node {
     /// A menu's item that shows another menu.
     var opensMenu = false
     var fieldForm: FieldForm?
+    var hidesLabel = false
+    var isDisclosure = false
     /// Where a group of items goes in its bar.
     var slot: String?
     var isProminent = false
@@ -543,7 +545,13 @@ public struct Toggle: View, Primitive {
         let label = label()
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
-            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            let toggle = tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            guard tree.environment.hidesLabels else { return toggle }
+            return toggle.map { node in
+                var node = node
+                (node.hidesLabel, node.ordered) = (true, true)
+                return node
+            }
         }
     }
 }
@@ -1014,7 +1022,7 @@ public struct Picker<Selection: Hashable>: View {
         return Group { tree in
             let options = options(in: tree)
             guard tree.environment.menu == nil else { return menuItems(options) }
-            return tree.render(beside: shown(options))
+            return tree.render(beside: shown(options, hidesLabel: tree.environment.hidesLabels))
         }
     }
 
@@ -1028,10 +1036,12 @@ public struct Picker<Selection: Hashable>: View {
         return [Node(kind: "divider")] + items + [Node(kind: "divider")]
     }
 
-    private func shown(_ options: [(Selection, Node)]) -> Group {
+    private func shown(_ options: [(Selection, Node)], hidesLabel: Bool) -> Group {
         let selected = selection.wrappedValue
         let value = options.first { $0.0 == selected }?.1.title
-        let label = Group([Node(kind: "text", title: title, value: value)])
+        var name = Node(kind: "text", title: title, value: value)
+        if hidesLabel, let value { (name.title, name.value, name.label) = (value, nil, title) }
+        let label = Group([name])
         switch style {
         case .automatic:
             return VStack(alignment: .leading) {
@@ -1040,7 +1050,7 @@ public struct Picker<Selection: Hashable>: View {
             }.body
         case .segmented:
             return VStack(alignment: .leading) {
-                Text(title).font(.subheadline)
+                if !hidesLabel { Text(title).font(.subheadline) }
                 HStack(spacing: 4) { choices(options, selected) {} }
             }.body
         case .navigationLink:

@@ -197,13 +197,19 @@ class Switch(View):
     def __init__(self, label, node, env):
         super().__init__()
         self.label, self.node, self.env = label, node, env
+        self.tall = 22 if env.get("row") else 28
 
     def measure(self, width, height):
+        if self.node.get("unlabeled"):
+            return 62, self.tall
         w, h = self.label.size(None if width is None else max(0, width - 70), None)
-        return w + 70 if width is None else width, max(28, h)
+        return w + 70 if width is None else width, max(self.tall, h)
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
+        if self.node.get("unlabeled"):
+            draw.switch(self.node, self.env, Rect(x, y + h / 2 - 14, w, 28))
+            return
         label = self.label.size(max(0, w - 70), None)
         draw.switch(self.node, self.env, Rect(x + w - 62, y + h / 2 - 14, 62, 28))
         self.label.place(x, y + (h - label[1]) / 2, max(0, w - 70), None, draw)
@@ -1079,7 +1085,7 @@ class Builder:
             tint = env.get("tint", "accentColor")
             if env.get("style") == "borderedProminent":
                 env = {**env, "foreground": "white", "paint": None}
-            elif env.get("style") == "plain" or env.get("row") and node.get("navigationLink"):
+            elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
             elif level:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
@@ -1097,6 +1103,9 @@ class Builder:
 
     def plain(self, node, env, axis):
         kind = node["kind"]
+        if kind == "text" and "content" in node:
+            views = self.views(node["content"], env, axis)
+            return Mark(views[0] if len(views) == 1 else Stack(0, views, None, 0.5), node)
         if kind == "text":
             return Picture(node, env, self.draw) if "stretch" in node else Label(node, env, self.draw)
         if kind == "fill":
@@ -1839,7 +1848,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "link", "submenu", "redacted"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "link", "submenu", "redacted", "unlabeled", "disclosure"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search"},
@@ -1960,7 +1969,7 @@ def valid_node(node):
         elif key == "children":
             good = node["kind"] in ("row", "column", "layers", "scroll", "presentation") and isinstance(value, list)
         elif key == "content":
-            good = node["kind"] in ("button", "toggle") and isinstance(value, list)
+            good = node["kind"] in ("button", "toggle", "text") and isinstance(value, list)
         elif key == "backdrop":
             good = node["kind"] == "presentation" and isinstance(value, list)
         else:

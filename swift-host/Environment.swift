@@ -17,7 +17,7 @@ public struct EnvironmentValues {
     fileprivate enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, redaction, search, searchBar
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, redaction, search, searchBar, hidesLabels
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -136,6 +136,10 @@ public struct EnvironmentValues {
     public var redactionReasons: RedactionReasons {
         get { self[.redaction, default: []] }
         set { self[.redaction, default: []] = newValue }
+    }
+    var hidesLabels: Bool {
+        get { self[.hidesLabels, default: false] }
+        set { self[.hidesLabels, default: false] = newValue }
     }
     var search: (isActive: Bool, close: () -> Void)? {
         get { self[.search, default: nil] }
