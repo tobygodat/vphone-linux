@@ -25,7 +25,7 @@ class Selection:
         self.entries = collect(args.resource_paths)
         self.folders = [f for path in args.resource_paths if path.is_dir() for f in (path, *path.rglob("*")) if f.is_dir()]
         self.missing = []
-        self.info = None
+        self.info = self.fonts = None
         self.source = "en"
 
     def visit(self, project, target):
@@ -163,6 +163,9 @@ class Selection:
 
     def finish(self, sources):
         """Keep Info.plist only for apps that read it, so others build as they did."""
+        if self.info:
+            listed = self.info.get("UIAppFonts")
+            self.fonts = [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
         if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in sources):
             self.info = None
 
@@ -184,7 +187,7 @@ class Selection:
             out = Path(temp) / "resources"
             report = compile_resources(
                 self.entries, out, language=self.args.language or self.source, source=self.source,
-                dark=self.args.dark, info=self.info, sources=sources,
+                dark=self.args.dark, info=self.info, fonts=self.fonts, sources=sources,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:

@@ -791,11 +791,11 @@ def leaves(tree, disabled=False):
                 yield from leaves(step[2], blocked)
 
 
-def render(tree, *, phone=False):
+def render(tree, *, phone=False, typefaces=None):
     if tree and tree[0].get("ordered"):
         import layout
 
-        return layout.draw(tree, phone=phone)
+        return layout.draw(tree, phone=phone, typefaces=typefaces)
     if phone and len(tree) == 1 and has_navigation_bar(tree[0]):
         tree = [phone_navigation(tree[0])]
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}

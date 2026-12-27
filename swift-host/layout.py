@@ -18,7 +18,7 @@ from render import (
     typeface, valid_gradient,
 )
 
-INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
+INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
              "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
@@ -1146,8 +1146,8 @@ def alone(draw):
 class Canvas:
     """Turns placed views into SVG."""
 
-    def __init__(self, phone):
-        self.phone = phone
+    def __init__(self, phone, typefaces=None):
+        self.phone, self.typefaces = phone, typefaces
         self.palette = PHONE_COLORS if phone else COLORS
         self.width, self.height = (402, 874) if phone else (390, 680)
         self.top, self.bottom = (62, 34) if phone else (0, 0)
@@ -1160,6 +1160,7 @@ class Canvas:
 
     def start(self):
         self.lines = []
+        self.faces = set()
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
         self.names = 0
@@ -1345,7 +1346,8 @@ class Canvas:
         size, weight = self.typeface(env)
         style = env.get("font", "body")
         return fonts.Font(size, weight, env.get("fontDesign", "default"), bool(env.get("italic")),
-                          style if self.phone and size == PHONE_TYPE[style][0] else None)
+                          style if self.phone and size == PHONE_TYPE[style][0] else None,
+                          self.typefaces.find(env["fontName"], weight, bool(env.get("italic"))) if self.typefaces and "fontName" in env else None)
 
     def bleed(self, box, edges=("top", "bottom")):
         """The box, continued to the edge of the screen where it touches the safe area."""
@@ -1513,7 +1515,7 @@ class Canvas:
             if node["kind"] == "field" and not node.get("value"):
                 color = "#3c3c434d"
             digits = ' font-variant-numeric="tabular-nums"' if run.env.get("monospacedDigit") else ""
-            looks.append((color, f'font-size="{run.font.size:g}" font-weight="{run.font.weight}"{typeface(run.env)}{digits}'))
+            looks.append((color, f'font-size="{run.font.size:g}" {self.family(run)}{digits}'))
         spans, marks = [], []
         for index, line in enumerate(lines):
             line = [*line[:-1], (line[-1][0], line[-1][1].rstrip())]
@@ -1532,6 +1534,13 @@ class Canvas:
                 x += width
         self.lines.append(f'<text fill="{looks[0][0]}" {looks[0][1]} xml:space="preserve">{"".join(spans)}</text>')
         self.lines += marks
+
+    def family(self, run):
+        """The font of a run. A file of the app's own is drawn as it is, because iOS makes no bold or italic from it."""
+        if not run.font.face:
+            return f'font-weight="{run.font.weight}"{typeface(run.env)}'
+        self.faces.add(run.font.face.file)
+        return f'font-weight="400" font-family="f{run.font.face.file[:24]}, Inter, sans-serif"'
 
     def decoration(self, run, color, x, y, width):
         size = run.font.size
@@ -1584,6 +1593,7 @@ class Canvas:
         return "\n".join([
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
             f'viewBox="0 0 {self.width} {self.height}" font-family="{family}">',
+            *(f'<style>@font-face{{font-family:"f{file[:24]}";src:url("../assets/{file}")}}</style>' for file in sorted(self.faces)),
             rect(0, 0, self.width, self.height, "#fff" if self.phone else "#fffefa"),
             *self.lines,
             "</svg>",
@@ -1633,9 +1643,9 @@ def content(canvas, nodes):
     return max(0, ch - h, *(view.content(view.shown.w) - view.shown.h for view in canvas.lists if canvas.ends(view.shown)))
 
 
-def draw(tree, *, phone=False):
+def draw(tree, *, phone=False, typefaces=None):
     """Draw the screen, taller than the phone if its content needs it, since nobody can scroll a picture."""
-    canvas = Canvas(phone)
+    canvas = Canvas(phone, typefaces)
     for _ in range(3):
         canvas.start()
         extra = scene(canvas, tree)
@@ -1645,7 +1655,7 @@ def draw(tree, *, phone=False):
     return canvas.svg()
 
 
-def positions(tree):
+def positions(tree, typefaces=None):
     """The named elements of an ordered screen in an iPhone 17 Pro's window, each with its `rect`. Nothing scrolls."""
     found = []
 
@@ -1669,7 +1679,7 @@ def positions(tree):
             result.append(node)
         return result
 
-    canvas = Canvas(True)
+    canvas = Canvas(True, typefaces)
     scene(canvas, number(tree))
     return [{**found[place], "rect": [round(v, 2) for v in box]} for place, box in sorted(canvas.boxes.items())]
 
@@ -1747,7 +1757,7 @@ def valid_node(node):
     for key, value in node.items():
         if key in CHOICES:
             good = isinstance(value, str) and value in CHOICES[key]
-        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization"):
+        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization", "fontName"):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True

@@ -21,6 +21,7 @@ from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from appfont import Typefaces
 from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
@@ -31,8 +32,8 @@ ASSETS = {
     "/preview.css": ("preview.css", "text/css"),
     "/Inter.woff2": ("../font/Inter.woff2", "font/woff2"),
 }
-IMAGE_PATH = re.compile(r"/assets/([0-9a-f]{24}\.(png|jpg|svg))")
-IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}
+IMAGE_PATH = re.compile(r"/assets/([0-9a-f]{24}\.(png|jpg|svg|ttf|otf))")
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "otf": "font/otf"}
 MADE = {}
 MADE_LIMIT = 64 * 1024 * 1024
 MAX_BYTES = 32 * 1024
@@ -102,12 +103,13 @@ def frame(app, steps, timeout):
         raise ValueError("Incomplete Swift trace.")
     if "failure" in trace and trace["completed"] >= len(steps):
         raise ValueError(trace["failure"])
-    return screen(trace)
+    return screen(trace, app)
 
 
-def screen(trace):
-    tree = trace["frames"][-1]["tree"]
-    result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree), "phone": render(tree, phone=True)}
+def screen(trace, app):
+    tree, typefaces = trace["frames"][-1]["tree"], Typefaces(app.resolve().parent / "vphone-assets")
+    result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree, typefaces=typefaces),
+              "phone": render(tree, phone=True, typefaces=typefaces)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1
@@ -251,7 +253,7 @@ class Live:
         if reply["step"] != self.count:
             raise ValueError("Unexpected live step.")
         collect_images(Path(f"/proc/{self.app.pid}/cwd"))
-        return screen(trace)
+        return screen(trace, self.server.app)
 
     def request(self, handler, steps):
         action = handler.path

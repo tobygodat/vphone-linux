@@ -562,6 +562,11 @@ def capture(app, directory, result):
         from support import copy_images
 
         copy_images(app, data, directory)
+    typefaces = None
+    if b'"fontName":"' in data:
+        from appfont import Typefaces
+
+        typefaces = Typefaces(Path(app).resolve().parent / "vphone-assets")
     trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []
@@ -569,7 +574,7 @@ def capture(app, directory, result):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            data = render(frame["tree"]).encode()
+            data = render(frame["tree"], typefaces=typefaces).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):
@@ -578,6 +583,10 @@ def capture(app, directory, result):
         elif not (directory / svg).is_file():
             return dict(result, error=f"The engine did not draw {svg}")
         result["frames"].append(svg)
+    if typefaces and typefaces.used:
+        from support import copy_fonts
+
+        copy_fonts(typefaces, directory)
     for key, names in symbols.items():
         if names:
             result[f"symbols_{key}"] = sorted(map(unescape, names))

@@ -44,6 +44,8 @@ public struct Font: Hashable, Sendable {
     private(set) var design: Design
     private(set) var isItalic = false
     private(set) var hasEqualDigits = false
+    /// The name of a font that the app ships. The drawing looks for its file, and uses the system font if there is none.
+    private(set) var name: String?
 
     private init(_ style: TextStyle, size: Double? = nil, weight: Weight? = nil, design: Design = .default) {
         self.style = style
@@ -79,10 +81,9 @@ public struct Font: Hashable, Sendable {
         Font(style, weight: weight, design: design ?? .default)
     }
 
-    /// The host has no font files. The text keeps its size and is drawn in the system font, as Apple does for a missing font.
-    public static func custom(_ name: String, size: CGFloat) -> Font { system(size: size) }
-    public static func custom(_ name: String, size: CGFloat, relativeTo style: TextStyle) -> Font { system(size: size) }
-    public static func custom(_ name: String, fixedSize: CGFloat) -> Font { system(size: fixedSize) }
+    public static func custom(_ name: String, size: CGFloat) -> Font { system(size: size).with { $0.name = name } }
+    public static func custom(_ name: String, size: CGFloat, relativeTo style: TextStyle) -> Font { custom(name, size: size) }
+    public static func custom(_ name: String, fixedSize: CGFloat) -> Font { custom(name, size: fixedSize) }
 
     public func weight(_ weight: Weight) -> Font { with { $0.weight = weight } }
     public func bold() -> Font { weight(.bold) }

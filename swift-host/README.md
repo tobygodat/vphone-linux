@@ -691,7 +691,7 @@ Text("Sold out")
 
 Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other [`UIColor`s](UIKIT.md) are drawn with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
 
-`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
+`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
 
 When two `.font` or `.foregroundColor` calls apply to the same view, the inner one wins, as on Apple platforms.
 

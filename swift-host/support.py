@@ -163,3 +163,14 @@ def copy_images(app, trace, directory):
             made = directory / "vphone-assets" / name
             shutil.copyfile(made if made.is_file() else Path(app).resolve().parent / "vphone-assets" / name, part)
             part.rename(target)
+
+
+def copy_fonts(typefaces, directory):
+    """Copy the fonts that one trace was drawn with into the run's assets folder, with the list that names them."""
+    for name in ("vphone-fonts.json", *typefaces.used):
+        target = directory.parent / "assets" / name
+        if not target.exists():
+            target.parent.mkdir(exist_ok=True)
+            part = target.with_name(f"{name}.{os.getpid()}.{id(typefaces)}")
+            shutil.copyfile(typefaces.folder / name, part)
+            part.rename(target)

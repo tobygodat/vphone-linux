@@ -46,7 +46,7 @@ class Text:
         self.line = fonts.height(1, self.font)
         self.pitch = fonts.pitch(self.font)
         if env.get("lineSpacing"):
-            self.pitch = max(self.pitch, self.line + env["lineSpacing"])
+            self.pitch = max(self.pitch, (fonts.tall(self.font) if self.font.face else self.line) + env["lineSpacing"])
         self.lift = max((run.env.get("baselineOffset", 0) for run in runs), default=0)
         self.drop = max((-run.env.get("baselineOffset", 0) for run in runs), default=0)
         self.up, self.down = max(0, self.lift), max(0, self.drop)
@@ -54,7 +54,7 @@ class Text:
 
     def height(self, count):
         """Spacing that the app asked for starts from the height of a line, and not from the usual distance between them."""
-        return fonts.up(self.font.size * fonts.RATIO + (count - 1) * self.pitch) + self.up + self.down
+        return fonts.up(fonts.tall(self.font) + (count - 1) * self.pitch) + self.up + self.down
 
     def fitting(self, height):
         """How many lines fit a height. There is always one."""
