@@ -234,6 +234,47 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(list(phone_data(payload)["frames"]), ["0"])
         self.assertTrue(all(len(c["frames"]) == 2 for c in payload["cases"]))
 
+    def test_phone_preserves_borders_and_height_limits(self):
+        border = {"border": "green", "borderWidth": 2}
+        height = {"maxWidth": "infinity", "maxHeight": 12.5}
+        trees = []
+        for hints in (border, height, border | height):
+            path = self.record() / "trace.json"
+            trace = json.loads(path.read_text())
+            column = {"kind": "column", "alignment": "center", "gap": 8, **hints}
+            tree = [dict(column, children=trace["frames"][1]["tree"])]
+            trace["frames"][1]["tree"] = tree
+            path.write_text(json.dumps(trace))
+            trees.append(tree)
+        for options, expected in (((), trees), (("--run", "3"), trees[-1:])):
+            payload = self.generate(*options)
+            self.assertTrue(payload["phone"])
+            phone = phone_data(payload)
+            for i, tree in enumerate(expected):
+                image = phone["frames"][str(i)][1]
+                self.assertEqual(base64.b64decode(phone["images"][image]).decode(), render(tree, phone=True))
+            self.output.unlink()
+
+    def test_invalid_borders_and_heights_keep_only_semantic_frames(self):
+        self.record()
+        invalid = (True, -1, 100001, float("nan"), float("inf"), "infinity", None, [])
+        for hints in (
+            {"border": "green"},
+            {"borderWidth": 2},
+            {"border": ATTACK, "borderWidth": 1},
+            {"border": [], "borderWidth": 1},
+            *({"border": "green", "borderWidth": value} for value in invalid),
+            *({"maxHeight": value} for value in invalid),
+        ):
+            path = self.record() / "trace.json"
+            trace = json.loads(path.read_text())
+            trace["frames"][0]["tree"][0].update(hints)
+            path.write_text(json.dumps(trace))
+        payload = self.generate()
+        self.assertEqual(list(phone_data(payload)["frames"]), ["0"])
+        for case in payload["cases"][1:]:
+            self.assertEqual(case["frames"], payload["cases"][0]["frames"])
+
     def test_wrapping_cannot_crowd_out_the_original_replay(self):
         for i in range(8):
             path = self.record() / "trace.json"
