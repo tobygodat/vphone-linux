@@ -209,6 +209,7 @@ class Switch(View):
         w, h = self.size(width, height)
         if self.node.get("unlabeled"):
             draw.switch(self.node, self.env, Rect(x, y + h / 2 - 14, w, 28))
+            draw.lines.append("<text />")
             return
         label = self.label.size(max(0, w - 70), None)
         draw.switch(self.node, self.env, Rect(x + w - 62, y + h / 2 - 14, 62, 28))
