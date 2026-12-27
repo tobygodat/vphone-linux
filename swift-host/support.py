@@ -104,10 +104,8 @@ class Support:
         (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
         return ["-vfsoverlay", folder / "overlay.json"]
 
-    def build(self, run, flags, clang, library, target, work):
+    def build(self, run, flags, clang, library, work):
         """Compile the small modules this app imports, once for all apps that import the same ones."""
-        if target.exists():
-            return
         work.mkdir()
         for name, files in self.built():
             if files[0].suffix == ".c":
@@ -125,7 +123,7 @@ class Support:
             archiver = shutil.which("ar") or shutil.which("llvm-ar")
             if archiver:
                 run([archiver, "rcs", work / f"{name}.a", *objects])
-        work.rename(target)
+        return work
 
     def link(self, built, whole=False):
         """Newest first: the linker reads an archive once, so a module comes before those it is built on.

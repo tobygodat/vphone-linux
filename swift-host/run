@@ -179,20 +179,25 @@ def toolchain(compiler, clang):
     return identity
 
 
-@contextmanager
-def shared_library(library):
-    """Where to compile a host. With VPHONE_HOST_STORE, separate caches link to one copy, and only one build makes it."""
-    store = os.getenv("VPHONE_HOST_STORE")
-    if not store:
-        yield library
+def make_once(target, make):
+    """Put the folder that make() returns at target. With VPHONE_HOST_STORE, separate caches link to one copy of it."""
+    if target.exists():
         return
-    made = Path(store).resolve() / library.name
-    made.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with made.with_name(f"{made.name}.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield made
-    library.unlink(missing_ok=True)
-    library.symlink_to(made)
+    store = Path(os.getenv("VPHONE_HOST_STORE") or target.parent).resolve()
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    made = store / target.name
+    with ExitStack() as stack:
+        if made != target:
+            lock = stack.enter_context(made.with_name(f"{made.name}.lock").open("a"))
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        if not made.exists():
+            part = made.with_name(f"{made.name}.part")
+            shutil.rmtree(part, ignore_errors=True)
+            shutil.move(make(), part)
+            part.rename(made)
+    if made != target:
+        target.unlink(missing_ok=True)
+        target.symlink_to(made)
 
 
 def build(args, *, eventual=False, portable=False, flow=False):
@@ -304,6 +309,9 @@ def build(args, *, eventual=False, portable=False, flow=False):
             raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
+        if initial != entries():
+            raise ValueError("Host changed during compilation; rerun")
+        return staging
 
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -315,16 +323,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
-            if not library.exists():
-                with shared_library(library) as made:
-                    if not made.exists():
-                        compile_host(tmp / "module")
-                        if initial != entries():
-                            raise ValueError("Host changed during compilation; rerun")
-                        part = made.with_name(f"{made.name}.part")
-                        shutil.rmtree(part, ignore_errors=True)
-                        shutil.move(tmp / "module", part)
-                        part.rename(made)
+            make_once(library, lambda: compile_host(tmp / "module"))
             inputs = sources.copy()
             generated = []
             if args.view:
@@ -349,7 +348,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             shared, modules = [], []
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                support.build(compile_source, flags, clang, library, cache / shared[0], tmp / "support")
+                make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
                 modules = support.link(cache / shared[0], whole=bool(hot))
             if hot:
                 includes = [library / "include", *(cache / name for name in shared)]
