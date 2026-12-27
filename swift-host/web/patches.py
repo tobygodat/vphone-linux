@@ -349,6 +349,26 @@ struct _IOSBorderlessButtonBody: View {
      "            .modifier(_VphoneButtonLook(font: size.font, color: label))\n"),
     ("Sources/SwiftUIWebCore/API/Button.swift", "            height = metrics.buttonHeight\n",
      "            height = isIOS ? 0 : metrics.buttonHeight  // An iPhone's is its label and padding, at every font.\n"),
+    # The views of a label stand side by side.
+    ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
+     """\
+@MainActor protocol _VphoneSeveralViews {}
+extension TupleView: _VphoneSeveralViews {}
+
+struct _VphoneLabel<Content: View>: View {
+    let content: Content
+    var body: some View {
+        if content is any _VphoneSeveralViews { HStack { content } } else { content }
+    }
+}
+
+extension TupleView: View {
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Label(AnyView(label.environment(", "Label(AnyView(_VphoneLabel(content: label).environment("),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Label(AnyView(label)), isPressed", "Label(AnyView(_VphoneLabel(content: label))), isPressed"),
+    ("Sources/SwiftUIWebCore/API/Navigation.swift", "            label.frame(maxWidth: .infinity, alignment: .leading)",
+     "            _VphoneLabel(content: label).frame(maxWidth: .infinity, alignment: .leading)"),
+    ("Sources/SwiftUI/Preview.swift", "public protocol PreviewProvider {\n", "@MainActor @preconcurrency public protocol PreviewProvider {\n"),
     ("Sources/SwiftUIWebCore/Runtime/CollectionNodes.swift", "        styled._sectionStyling = nil\n",
      "        styled._sectionStyling = nil\n        styled._vphoneHeaderColor = styled.foregroundColor\n"),
     ("Sources/SwiftUIWebCore/Runtime/MenuNodes.swift", """\
