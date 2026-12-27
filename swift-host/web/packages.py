@@ -39,7 +39,6 @@ PATCHES = {
     }}
 """),
     ],
-    "WebView": [(r"[ \t]*subscriber\(for: \\\.serverTrust\),\n", "")],
 }
 
 
@@ -88,9 +87,9 @@ class Product:
 
 
 class Builder:
-    def __init__(self, packages, problems, cache, flags):
+    def __init__(self, packages, problems, cache, flags, library):
         """`flags` are the engine's compiler options. `packages` maps a name to a folder and its manifest."""
-        self.packages, self.problems, self.cache, self.flags = packages, problems, cache, flags
+        self.packages, self.problems, self.cache, self.flags, self.library = packages, problems, cache, flags, library
         self.targets, self.products, self.built = {}, {}, {}
         for package, (_, manifest) in packages.items():
             for target in manifest["targets"]:
@@ -141,7 +140,7 @@ class Builder:
         if resources := target.get("resources"):
             result.bundles.append((root, [item["path"] for item in resources], f"{manifest['name']}_{name}.bundle"))
         contents = [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in swift + native]
-        result.identity = digest([list(key), target, result.identity, contents, self.flags, Path(__file__).read_text(), Path(source.__file__).read_text()])
+        result.identity = digest([list(key), target, result.identity, contents, self.flags, self.library, Path(__file__).read_text(), Path(source.__file__).read_text()])
         out = self.cache / result.identity
         if swift:
             self.swift(out, root, swift, target, manifest, result)
@@ -238,6 +237,9 @@ class Builder:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text + ("\nimport UIKit\n" + code if code else ""))
             copies.append(str(target))
+        if chosen := source.core_data(texts):
+            copies.append(str(out / "VphoneCoreData.swift"))
+            Path(copies[-1]).write_text(chosen)
         if names:
             copies.append(str(out / "VphoneMethods.swift"))
             Path(copies[-1]).write_text(source.listing(calls))
