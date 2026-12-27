@@ -66,8 +66,8 @@ extension View {
             let nodes = tree.render(beside: group)
             if items.contains(where: { $0.placement == .keyboard }) { tree.focusChange.read() }
             for item in items where item.placement != .keyboard || tree.focus != nil {
-                // Without a navigation stack, iOS shows only the bottom items.
-                let isLost = !tree.hasBars && item.placement.slot != .bottom
+                // Without a navigation stack, iOS shows only the bottom items and those over the keyboard.
+                let isLost = !tree.hasBars && ![.bottom, .keyboard].contains(item.placement.slot)
                 let built = isLost ? [] : render(item)
                 tree.reports.bars.append(BarItem(placement: item.placement, nodes: built, isLost: isLost))
             }
