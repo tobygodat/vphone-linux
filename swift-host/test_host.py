@@ -194,14 +194,14 @@ struct Shared: View {
         self.assertEqual(self.invoke(*args, "--view", "Example")[0]["completed"], 4)
         self.output = self.work / "shared"
         self.assertIn("@State", self.invoke(*args, "--view", "Shared", status=1)[0]["error"])
-        self.output = self.work / "static"
+        self.output = self.work / "app"
         self.source.write_text("""import SwiftUI
 @main struct Example: App {
     @State var greeting = "Hello"
-    var body: some Scene { WindowGroup { VStack { Text(greeting) } } }
+    var body: some Scene { WindowGroup { VStack { Text(greeting); Button("Change") { greeting = "Goodbye" } } } }
 }
 """)
-        self.assertIn("root", self.invoke(*args, status=1)[0]["error"])
+        self.assertEqual(self.invoke(*args)[0]["completed"], 4)
 
     def test_identifiable_row_keeps_state_but_updates_input(self):
         self.source.write_text("""import SwiftUI

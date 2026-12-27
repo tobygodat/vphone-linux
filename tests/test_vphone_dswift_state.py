@@ -258,11 +258,11 @@ class SwiftState(unittest.TestCase):
         log = self.exercise("""
             struct Leaf: View {
                 let name: String, value: Int
-                var body: some View { Text(name).onChange(of: value) { print("\(name) \(value)") } }
+                var body: some View { Text(name).onChange(of: value) { print("\\(name) \\(value)") } }
             }
             struct Old: View {
                 let value: Int
-                var body: some View { Text("Old").onChange(of: value) { new in print("old \(value) new \(new)") } }
+                var body: some View { Text("Old").onChange(of: value) { new in print("old \\(value) new \\(new)") } }
             }
             struct Root: View {
                 @State private var value = 0
