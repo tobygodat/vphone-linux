@@ -129,6 +129,20 @@ _vphoneReport("Call", "note")
         with self.assertRaisesRegex(ValueError, "no longer has"):
             reports.insert(text, [("func gone", "Call", "note")], "file")
 
+    def test_leaves_out_what_only_xcode_or_the_type_checker_needs(self):
+        text = '''let a = 1
+@available(iOS 17.0, *)
+#Preview("A }", traits: .sizeThatFitsLayout) {
+    Missing { "}" } // }
+}
+let b = 2
+'''
+        self.assertEqual(source.transform(text), "let a = 1\n\n\n\n\nlet b = 2\n")
+        self.assertEqual(source.transform("func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n"),
+                         "@_disfavoredOverload func <(lhs: NSNumber, rhs: NSNumber) -> Bool { true }\n")
+        self.assertEqual(source.transform("extension CGFloat { var size: CGFloat { abs(self) + x.abs(1) } }\n"),
+                         "extension CGFloat { var size: CGFloat { Swift.abs(self) + x.abs(1) } }\n")
+
     def test_says_why_a_package_is_left_out(self):
         cache, url = self.work / "cache", "https://example.com/Odd"
         wanted = {"remote": [{"url": "https://example.com/firebase-ios-sdk", "requirement": {}}, {"url": url, "requirement": {}}],
@@ -195,6 +209,10 @@ class RealEngine(WebEngine):
 
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_calls_that_outside_apps_need(self):
+        report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
     def test_stand_ins_say_when_they_are_used(self):
