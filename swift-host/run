@@ -101,26 +101,38 @@ def compile_source(command, *, cwd=None):
 
 
 def compile_incrementally(command, tmp, previous, files):
+    """Let the Swift driver reuse optimized objects of files whose bytes and dependencies did not change."""
     work = tmp / "objects"
-    if (previous / "sources.json").is_file():
+    try:
         shutil.copytree(previous, work)
         prior = json.loads((work / "sources.json").read_bytes())
-    else:
+    except (FileNotFoundError, ValueError):
+        shutil.rmtree(work, ignore_errors=True)
         work.mkdir()
         prior = {}
     outputs = {"": {"swift-dependencies": "objects/app.swiftdeps"}}
     for i, (source, digest) in enumerate(files):
         obj = f"objects/{i}.o"
+        # The driver compares timestamps. A missing object makes it compile a file with an old timestamp.
         if prior.get(source) != digest:
             (tmp / obj).unlink(missing_ok=True)
         outputs[source] = {"object": obj, "swift-dependencies": f"objects/{i}.swiftdeps"}
     (tmp / "outputs.json").write_text(json.dumps(outputs))
-    diagnostics = compile_source([*command, "app"], cwd=tmp)
-    (tmp / "outputs.json").unlink()
-    if diagnostics:
+    try:
+        diagnostics = compile_source([*command, "app"], cwd=tmp)
+    except ValueError as error:
+        if not prior or re.search(r"^\S.*:\d+:\d+: error: ", str(error), re.MULTILINE):
+            raise
+        # Not a source error, e.g. a failed link. Rule out the saved objects.
         shutil.rmtree(work)
-        return None
-    (work / "sources.json").write_text(json.dumps(dict(files)))
+        return compile_incrementally(command, tmp, tmp / "none", files)
+    # Compile files with warnings again next time, so that every build repeats them.
+    reported = re.findall(r"^(?![\s\d]).*?\b(?:warning|remark|note): ", diagnostics, re.MULTILINE)
+    clean = {source: digest for source, digest in files if f"{source}:" not in diagnostics}
+    known = tuple(f"{source}:" for source, _ in files)
+    if diagnostics and not (reported and all(line.startswith(known) for line in reported)):
+        clean = {}
+    (work / "sources.json").write_text(json.dumps(clean))
     return work
 
 
@@ -165,7 +177,7 @@ def build(args, *, eventual=False, portable=False):
     object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     app_flags = ["-O", "-wmo", "-Xlinker", "--wrap=main"]
-    incremental = not portable and not args.view and len(sources) > 1 and os.path.isabs(compiler)
+    incremental = not portable and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags = [
             "-O", "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
@@ -225,10 +237,13 @@ def build(args, *, eventual=False, portable=False):
                     "import SwiftUI\n@main struct HostEntry: App {\n"
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
+                if incremental:
+                    os.utime(entry, (1, 1))
+                    entry = Path(entry.name)
+                    files = [*files, (str(entry), args.view)]
                 inputs.append(entry)
             objects = [library / name for name in [*host_objects, "Batch.o"]]
             command = flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o"]
-            work = None
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], app_flags, library.name))
                 work = compile_incrementally(command, tmp, previous, files)
@@ -236,7 +251,7 @@ def build(args, *, eventual=False, portable=False):
                 compile_source([*command, tmp / "app"])
             if initial != entries():
                 raise ValueError("Source changed during compilation; rerun")
-            if work is not None:
+            if incremental:
                 if previous.exists():
                     previous.rename(tmp / "old")
                     shutil.rmtree(tmp / "old")
