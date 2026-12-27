@@ -88,6 +88,55 @@ struct Owner: View {
 }
 """
 
+# Holds and NamePart come from ObservedSkips in swiftui-reference.
+OBJECTS = """import SwiftUI
+
+final class Store: ObservableObject {
+    @Published var name = "start"
+    @Published var unread = 0
+    @Published var on = false
+    @Published var given: Int
+    @Published var maybe: String?
+    init(given: Int) { self.given = given }
+}
+struct Holds: View {
+    @StateObject private var store = Store(given: 1)
+    var body: some View {
+        let _ = print("Holds")
+        NamePart(name: $store.name)
+        Button("Unread") { store.unread += 1 }
+    }
+}
+struct NamePart: View {
+    @Binding var name: String
+    var body: some View { let _ = print("NamePart"); TextField("Name", text: $name) }
+}
+struct Watches: View {
+    @ObservedObject var store: Store
+    var body: some View {
+        let _ = print("Watches")
+        Text("Given \\(store.given), \\(store.maybe ?? "none"), \\(store.on ? "on" : "off")")
+        Toggle("Member", isOn: $store.on)
+        Whole(name: "Observed", store: $store)
+        Button("Give") { store.given += 1 }
+        Button("Maybe") { store.maybe = "some" }
+    }
+}
+struct Whole: View {
+    let name: String
+    let store: ObservedObject<Store>.Wrapper
+    var body: some View { Toggle(name, isOn: store.on) }
+}
+struct Owns: View {
+    @StateObject private var store = Store(given: 1)
+    var body: some View { let _ = print("Owns"); Whole(name: "Owned", store: $store); Text(store.on ? "owned on" : "owned off") }
+}
+struct Objects: View {
+    @State private var store = Store(given: 1)
+    var body: some View { let _ = print("Objects"); Holds(); Watches(store: store); Owns() }
+}
+"""
+
 THREADS = """import Combine
 import Foundation
 import Observation
@@ -162,6 +211,24 @@ class Redraws(unittest.TestCase):
         logs = self.run_app(OWNERS, "Owner", {name: check for name, (check, _) in steps.items()})
         for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
             self.assertEqual(log, first + bodies, name)
+
+    def test_objects_run_only_the_views_that_observe_them(self):
+        first = ["Objects", "Holds", "NamePart", "Watches", "Owns"]
+        steps = {
+            # In ObservedSkips Apple ran NamePart once more at the end, with the same text.
+            "$StateObject.member": ([["enter", "Name", "new"], ["value", "Name", "new"]], ["Holds", "NamePart", "Holds"]),
+            # Apple ran Holds every time and NamePart in some runs.
+            "@StateObject": ([["tap", "Unread"], ["value", "Name", "start"]], ["Holds", "NamePart"]),
+            "@Published without a value": ([["tap", "Give"], ["expect", "Given 2, none, off"]], ["Watches"]),
+            "@Published optional": ([["tap", "Maybe"], ["expect", "Given 1, some, off"]], ["Watches"]),
+            "$ObservedObject.member": ([["tap", "Member"], ["expect", "Given 1, none, on"]], ["Watches"]),
+            "$ObservedObject": ([["tap", "Observed"], ["expect", "Given 1, none, on"]], ["Watches"]),
+            "$StateObject": ([["tap", "Owned"], ["expect", "owned on"]], ["Owns"]),
+        }
+        logs = self.run_app(OBJECTS, "Objects", {name: check for name, (check, _) in steps.items()})
+        for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
+            with self.subTest(name):
+                self.assertEqual(log, first + bodies)
 
     def test_changes_on_other_threads_reach_the_screen(self):
         check = [["tap", "Start"], ["eventually", "Model 3000", "20000"], ["eventually", "Store 3000", "20000"]]
