@@ -698,7 +698,8 @@ private extension ViewTree {
             let start = reports.end
             let nodes = render(content, at: .screen(depth))
             let links = reports.removeLinks(since: start)
-            let items = reports.removeBars(since: start)
+            var items = reports.removeBars(since: start)
+            if depth == 0, let bar = environment.searchBar { items.append(BarItem(placement: .search, nodes: bar.nodes)) }
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
@@ -761,7 +762,14 @@ private extension ViewTree {
                 selections.wrappedValue.removeLast()
             }))
         }
-        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])
+        let search = isHidden ? [] : Node.bar(items, [.search])
+        if search.contains(where: { $0.children?.count == 2 }) {
+            // An open search takes the whole bar.
+            var column = Node(kind: "column", children: [Node(kind: "row", children: search)] + nodes, gap: 18, alignment: .leading, ordered: true)
+            column.navigationBar = .inline
+            return column
+        }
+        let slots = (isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])) + search
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline

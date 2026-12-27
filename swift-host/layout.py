@@ -225,7 +225,7 @@ class Input(View):
         w = natural if width is None else width
         if self.form == "editor":
             return w, self.label.size(max(1, w - 10), None)[1] + 16 if height is None else height
-        high = 22
+        high = 44 if self.form == "search" else 22
         if self.form == "secure" and not self.pad:
             high = 21 if self.empty else self.label.line
         elif self.form == "tall":
@@ -237,6 +237,14 @@ class Input(View):
         if self.pad:
             draw.rect(Rect(x, y, w, h), "#76768018", 6)
         room = max(1, w - 2 * self.pad)
+        if self.form == "search":
+            draw.rect(Rect(x, y, w, h), "#76768018", h / 2)
+            icon = Label({"kind": "text", "title": "magnifyingglass", "isSymbol": True}, {"foreground": "secondary"}, draw)
+            iw, ih = icon.size(None, None)
+            with draw.aside():
+                draw.symbol(icon.node, icon.env, Rect(x + 12, y + (h - ih) / 2, iw, ih))
+            self.label.place(x + 38, y + (h - self.label.line) / 2, max(1, w - 50), self.label.line, draw)
+            return
         if self.form == "editor":
             draw.rect(Rect(x, y, w, h), "#fff")
             with draw.clip(Rect(x, y, w, h), 0):
@@ -746,6 +754,25 @@ class TopBar(View):
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
 
 
+class SearchRow(View):
+    """A search field below the title or, while someone searches, in place of the whole bar with a button that closes it."""
+
+    def __init__(self, parts, drop):
+        super().__init__()
+        self.parts, self.drop = parts, drop
+
+    def measure(self, width, height):
+        return 0 if width is None else width, 54 + self.drop
+
+    def place(self, x, y, width, height, draw):
+        y += self.drop
+        room = width - 32 - (55 if len(self.parts) == 2 else 0)
+        self.parts[0].place(x + 16, y, room, 44, draw)
+        if len(self.parts) == 2:
+            draw.rect(Rect(x + width - 60, y, 44, 44), "#fdfdfd", 22, 6)
+            self.parts[1].place(x + width - 60, y, 44, 44, draw)
+
+
 class Dock(View):
     """A bar at the bottom of the screen, over what is left for the content."""
 
@@ -1097,7 +1124,10 @@ class Builder:
             bar, *content = nodes
             content = self.views(content, env, 1)
             content = content[0] if len(content) == 1 else Stack(1, content, None, 0.5)
-            return Screen(self.bars(bar, node, env), content)
+            bars = self.bars(bar, node, env)
+            if isinstance(content, lists.Rows) and bars and isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 1:
+                content.top = 0
+            return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
         return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
 
@@ -1118,10 +1148,18 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Control(Label(n, {**env, "foreground": env.get("tint", "accentColor")}, self.draw), n, env) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
-        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing")}
+        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing", "search")}
         if not back and not title and not any(groups.values()):
             return []
         inline = node["navigationBar"] == "inline"
+        search = [SearchRow([self.view(item, env, 0) if item["kind"] == "field" else
+                             Control(Frame(Label({"kind": "text", "title": "xmark", "isSymbol": True}, {**env, "foreground": "primary"}, self.draw),
+                                           44, 44, ("center", "center")), item, {}) for item in group["children"]], 16 if self.draw.roof else 0)
+                  for group in groups["search"]]
+        if any(len(row.parts) == 2 for row in search):
+            return search
+        for row in search:
+            row.drop = 0
         middle = None
         if groups["title"]:
             shown = groups["title"][0]["children"]
@@ -1135,7 +1173,7 @@ class Builder:
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
-        return bars
+        return bars + search
 
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
@@ -1804,7 +1842,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent", "taps", "link", "submenu", "redacted"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},

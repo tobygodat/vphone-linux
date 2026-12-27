@@ -29,7 +29,7 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
-        self.spots = {}
+        self.spots, self.top = {}, self.style.top
         builder.draw.lists.append(self)
 
     def row(self, node):
@@ -99,7 +99,7 @@ class Rows(View):
         gap, footed = 0, False
         for number, section in enumerate(self.sections):
             if number == 0:
-                y += 0 if section.header else style.top
+                y += 0 if section.header else self.top
             elif style.cards:
                 y += gap * (2 - bool(section.header) - footed) / 2
             else:

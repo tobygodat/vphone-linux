@@ -109,9 +109,15 @@ extension Group {
     }
 }
 
-enum FieldForm: String { case secure, editor, tall }
+enum FieldForm: String { case secure, editor, tall, search }
 
 final class OpenMenu {
     let close: @MainActor () -> Void
     init(close: @escaping @MainActor () -> Void) { self.close = close }
+}
+
+/// A search field for the navigation stack inside the view that has it.
+final class SearchBar {
+    let nodes: [Node]
+    init(nodes: [Node]) { self.nodes = nodes }
 }
