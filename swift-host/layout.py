@@ -51,6 +51,8 @@ class View:
     priority = 0
     depth = 0
     text = False
+    # A symbol without a frame of its own, which stands closer to its neighbours.
+    glyph = False
 
     def __init__(self):
         self.sizes = {}
@@ -124,6 +126,7 @@ class Label(View):
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
         self.text = not node.get("isSymbol")
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
+        self.glyph = self.icon is not None and "file" not in node.get("symbol", {})
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]
@@ -167,6 +170,8 @@ class Picture(View):
 
 class Pair(View):
     """The symbol and title of a `Label` in a button."""
+
+    text = True
 
     def __init__(self, label, node, env):
         super().__init__()
@@ -235,7 +240,7 @@ class Wrapper(View):
     def __init__(self, child):
         super().__init__()
         self.child = child
-        self.priority, self.text, self.depth = child.priority, child.text, child.depth
+        self.priority, self.text, self.glyph, self.depth = child.priority, child.text, child.glyph, child.depth
 
     def measure(self, width, height):
         return self.child.size(width, height)
@@ -329,6 +334,7 @@ class Frame(Aligned):
     def __init__(self, child, width, height, alignment):
         super().__init__(child, alignment)
         self.fixed = width, height
+        self.glyph = self.glyph and height is None
 
     def inner(self, width, height):
         return tuple(proposed if own is None else own for own, proposed in zip(self.fixed, (width, height)))
@@ -527,11 +533,17 @@ class Stack(View):
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
         self.plan = {}
         shown = [child for child in children if axis or not isinstance(child, Spacer)]
-        self.text = bool(shown) and all(child.text for child in shown)
+        self.glyph = bool(shown) and all(child.glyph for child in shown)
+        self.text = bool(shown) and not self.glyph and all(child.text or child.glyph for child in shown)
 
     def spacing(self, first, second):
-        """The default gap. The three for text were recorded with the body font, and used for others."""
-        if self.axis == 0 or not (first.text or second.text):
+        """The default gap. The three for text were recorded with the body font, and used for others. Those for symbols are the
+        same for each font, in the case SymbolStacks."""
+        if self.axis == 0:
+            return 8
+        if first.glyph or second.glyph:
+            return 0 if (first.glyph or first.text) and (second.glyph or second.text) else 3 if first.glyph else 2
+        if not (first.text or second.text):
             return 8
         return 2 if first.text and second.text else 10.66 if first.text else 6.43
 
@@ -622,7 +634,8 @@ class Layers(View):
     def __init__(self, children, alignment):
         super().__init__()
         self.children, self.alignment = children, [PLACES.get(name, 0.5) for name in alignment]
-        self.text = bool(children) and all(child.text for child in children)
+        self.glyph = bool(children) and all(child.glyph for child in children)
+        self.text = bool(children) and not self.glyph and all(child.text or child.glyph for child in children)
 
     def measure(self, width, height):
         sizes = [child.size(width, height) for child in self.children]
@@ -1055,7 +1068,7 @@ class Builder:
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
-            name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
+            name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         return bars
 
@@ -1103,7 +1116,8 @@ class Builder:
         tabs = []
         for node in bar["children"]:
             color = env.get("tint", "accentColor") if node.get("selected") else "primary"
-            own = {"foreground": color, "disabled": node.get("disabled")}
+            # A tab bar shows the solid form of a symbol that has one.
+            own = {"foreground": color, "disabled": node.get("disabled"), "symbolVariant": "fill"}
             icon = Label({**node, "kind": "text", "title": node.get("value", node.get("title", "")), "isSymbol": True}, own, self.draw) \
                 if node.get("isSymbol") or "value" in node else None
             name = None if node.get("isSymbol") or not node.get("title") else Label(
