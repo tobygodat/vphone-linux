@@ -20,7 +20,7 @@ extension View {
                 }
                 return receiver
             }
-            tree.receivers.add(receiver, at: tree.place)
+            tree.report(receiver)
             return nodes
         }
     }
@@ -32,7 +32,7 @@ final class Receivers: @unchecked Sendable {
     private let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private var sent: [() -> Void] = []
     fileprivate private(set) var subscribing = false
-    private var built: [(place: Place, receiver: any Subscribing)] = []
+    typealias Built = (place: Place, receiver: any Subscribing)
     private var shown: String?
 
     init() { pthread_mutex_init(lock, nil) }
@@ -46,8 +46,6 @@ final class Receivers: @unchecked Sendable {
         return body()
     }
 
-    func reset() { built = [] }
-    fileprivate func add(_ receiver: any Subscribing, at place: Place) { built.append((place, receiver)) }
     fileprivate func send(_ action: @escaping () -> Void) { locked { sent.append(action) } }
 
     /// Runs the actions that are waiting, and any they cause. Returns whether there were any.
@@ -63,12 +61,11 @@ final class Receivers: @unchecked Sendable {
 
     /// Subscribes the views that were just built, in Apple's order. A publisher that has finished,
     /// such as Just, is subscribed again whenever the screen changes. Returns whether an action ran.
-    @MainActor func subscribe(to nodes: [Node]) -> Bool {
+    @MainActor func subscribe(_ built: [Built], showing nodes: [Node]) -> Bool {
         var waiting = built.enumerated().sorted { a, b in
             a.offset < b.offset ? a.element.place.runsBefore(later: b.element.place)
                 : a.offset > b.offset && !b.element.place.runsBefore(later: a.element.place)
         }.map(\.element.receiver)
-        built = []
         var screen: String?
         if waiting.contains(where: \.isFinished) {
             screen = Node.text(of: nodes)
@@ -83,7 +80,7 @@ final class Receivers: @unchecked Sendable {
     }
 }
 
-private protocol Subscribing: AnyObject {
+protocol Subscribing: AnyObject {
     var isFinished: Bool { get }
     /// Subscribes unless a subscription is still running. Returns whether a value arrived.
     func subscribe() -> Bool

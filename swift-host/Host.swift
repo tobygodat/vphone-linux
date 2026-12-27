@@ -334,6 +334,11 @@ extension Node {
                         tap()
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
+                        // Leaving the field writes its text once more, as on Apple. A focused field is not left.
+                        if control.focus == nil {
+                            tree = root.nodes
+                            enter(step[2])
+                        }
                     } else {
                         trace.failure = "\(target) does not support \(op)"
                         break

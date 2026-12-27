@@ -1,7 +1,6 @@
 @_exported import Foundation
 import FoundationInternationalization
 import func Glibc.getenv
-import Observation
 
 @MainActor public protocol View {
     associatedtype Body: View
@@ -71,283 +70,6 @@ public struct Group: View, Primitive {
     }
 
     public var body: Group { return self }
-}
-
-private enum Identity: Hashable {
-    case position(Int)
-    case branch(Bool)
-    case item(AnyHashable)
-    case view(ObjectIdentifier)
-    case property(Int)
-    case screen(Int)
-    case receiver
-    case appear
-}
-
-#if VPHONE_COMBINE
-struct Place {
-    private let path: [Identity]
-    private let depth: Int
-
-    fileprivate init(_ path: [Identity]) {
-        self.path = path
-        depth = path.count { if case .view = $0 { true } else { false } }
-    }
-
-    /// Whether this view's action runs before that of a view built later. A parent's body goes before its child
-    /// views' bodies. In one body the last of several siblings goes first, and a view before its container.
-    func runsBefore(later: Place) -> Bool {
-        if depth != later.depth { return depth < later.depth }
-        return path.count > later.path.count && path.starts(with: later.path)
-    }
-}
-#endif
-
-@MainActor private protocol StateProperty {
-    func attach(to previous: AnyObject?) -> AnyObject
-}
-
-@MainActor private protocol ModelProperty: StateProperty {
-    func install()
-}
-
-@MainActor func installRootModels(_ root: any View) {
-    guard !(root is any CustomReflectable) else { return }
-    for property in Mirror(reflecting: root).children {
-        (property.value as? any ModelProperty)?.install()
-    }
-}
-
-@MainActor final class ViewTree {
-    private let root: any View
-    private var path: [Identity] = []
-    private var previous: [[Identity]: AnyObject] = [:]
-    private var current: [[Identity]: AnyObject] = [:]
-    /// Views with `.onAppear`, in the reverse of the order in which their actions run.
-    private var appearing: [(place: [Identity], action: () -> Void)] = []
-    private var shown: Set<[Identity]> = []
-    private var choices = 0
-    fileprivate private(set) var screen: NavigationScreen?
-    weak var focus: FieldFocus? {
-        didSet { if oldValue !== focus { oldValue?.draft = nil } }
-    }
-
-    init(_ root: any View) { self.root = root }
-
-    #if VPHONE_COMBINE
-    let receivers = Receivers()
-
-    /// Where the view being built is, for running view actions in Apple's order.
-    var place: Place { Place(path) }
-    #endif
-
-    var nodes: [Node] {
-        #if VPHONE_COMBINE
-        receivers.deliver()
-        #endif
-        var nodes = build()
-        var cause = ""
-        for _ in 0..<100 {
-            var again = false
-            #if VPHONE_COMBINE
-            if receivers.subscribe(to: nodes) {
-                again = true
-                cause = "onReceive gets a new value each time the view is built"
-            }
-            #endif
-            if runAppearing(), !again {
-                again = true
-                cause = "onAppear shows a new view each time it runs"
-            }
-            guard again else { return nodes }
-            nodes = build()
-        }
-        Host.unsupported = cause + ", so the view never settles."
-        return nodes
-    }
-
-    /// Runs the actions of views that were not on the previous screen.
-    private func runAppearing() -> Bool {
-        let new = appearing.filter { !shown.contains($0.place) }
-        shown = Set(appearing.map(\.place))
-        for view in new.reversed() { view.action() }
-        return !new.isEmpty
-    }
-
-    /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
-    func render(_ group: Group, onAppear action: @escaping () -> Void) -> [Node] {
-        path.append(.appear)
-        defer { path.removeLast() }
-        let (start, before) = (appearing.count, choices)
-        let nodes = render(group)
-        appearing.insert((path, action), at: choices == before ? start : appearing.count)
-        return nodes
-    }
-
-    private func build() -> [Node] {
-        Host.buildingBody = true
-        defer { Host.buildingBody = false }
-        var nodes = rebuild()
-        if let focus, !Self.contains(focus, in: nodes) {
-            self.focus = nil
-            nodes = rebuild()
-        }
-        return nodes
-    }
-
-    private func rebuild() -> [Node] {
-        appearing = []
-        #if VPHONE_COMBINE
-        receivers.reset()
-        #endif
-        let nodes = render(root.body.group)
-        previous = current
-        current = [:]
-        return nodes
-    }
-
-    private static func contains(_ field: FieldFocus, in nodes: [Node]) -> Bool {
-        nodes.contains { $0.focus === field || contains(field, in: $0.children ?? []) }
-    }
-
-    fileprivate func render(_ group: Group, at identity: Identity? = nil) -> [Node] {
-        switch group.content {
-        case .ready(let nodes): return nodes
-        case .deferred(let build):
-            guard let identity else { return build(self) }
-            path.append(identity)
-            defer { path.removeLast() }
-            switch identity {
-            case .branch, .item: choices += 1
-            default: break
-            }
-            return build(self)
-        }
-    }
-
-    /// Renders the group at its own place and keeps the object that belongs there while the view stays.
-    func keep<T: AnyObject>(beside group: Group, _ update: (T?) -> T) -> [Node] {
-        path.append(.receiver)
-        defer { path.removeLast() }
-        current[path] = update(previous[path] as? T)
-        return render(group)
-    }
-
-    fileprivate func child<V: View>(_ view: V) -> [Node] {
-        path.append(.view(ObjectIdentifier(V.self)))
-        defer { path.removeLast() }
-        guard !(view is any CustomReflectable) else {
-            Host.unsupported = "Cannot identify @State properties of a child with a custom mirror."
-            return []
-        }
-        for (index, property) in Mirror(reflecting: view).children.enumerated() {
-            guard let state = property.value as? any StateProperty else { continue }
-            let key = path + [.property(index)]
-            current[key] = state.attach(to: previous[key])
-        }
-        return render(view.body.group)
-    }
-}
-
-@MainActor @propertyWrapper public final class State<Value>: StateProperty {
-    private final class Cell {
-        var value: Value
-        init(_ value: Value) { self.value = value }
-    }
-
-    private var cell: Cell
-    private var attached: Bool
-
-    public init(wrappedValue: Value) {
-        cell = Cell(wrappedValue)
-        attached = Host.buildingRoot
-        if !attached && !Host.buildingBody {
-            Host.unsupported = "Declare @State on the root View or a child built in its body."
-        }
-    }
-
-    public convenience init(initialValue: Value) {
-        self.init(wrappedValue: initialValue)
-    }
-
-    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
-        guard !attached else {
-            Host.unsupported = "Cannot reuse a child with @State. Construct a fresh view at each position."
-            return cell
-        }
-        attached = true
-        if let previous {
-            guard let stored = previous as? Cell else {
-                Host.unsupported = "Inconsistent @State type for a child view."
-                return cell
-            }
-            cell = stored
-        }
-        return cell
-    }
-
-    private var storage: Cell {
-        if !attached {
-            Host.unsupported = "Use @State only as a stored view property after initialization."
-        }
-        return cell
-    }
-
-    public var wrappedValue: Value {
-        get { storage.value }
-        set { storage.value = newValue }
-    }
-
-    public var projectedValue: Binding<Value> {
-        Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 })
-    }
-}
-
-@MainActor @propertyWrapper public final class StateObject<Object: ObservableObject>: ModelProperty {
-    private nonisolated(unsafe) let make: () -> Object
-    private var state: State<Object?>?
-
-    public nonisolated init(wrappedValue make: @autoclosure @escaping () -> Object) { self.make = make }
-
-    fileprivate func install() {
-        state = State(wrappedValue: make())
-    }
-
-    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
-        let state = state ?? State(wrappedValue: nil)
-        self.state = state
-        let cell = state.attach(to: previous)
-        if state.wrappedValue == nil { state.wrappedValue = make() }
-        return cell
-    }
-
-    public var wrappedValue: Object {
-        if let object = state?.wrappedValue { return object }
-        Host.unsupported = "Use @StateObject only as a stored view property after initialization."
-        return make()
-    }
-
-    public var projectedValue: ObservedObject<Object>.Wrapper { ObservedObject<Object>.Wrapper(object: wrappedValue) }
-}
-
-@MainActor @propertyWrapper public struct Binding<Value> {
-    private let getValue: () -> Value
-    private let setValue: (Value) -> Void
-
-    public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
-        getValue = get
-        setValue = set
-    }
-
-    public static func constant(_ value: Value) -> Self {
-        Self(get: { value }, set: { _ in })
-    }
-
-    public var wrappedValue: Value {
-        get { getValue() }
-        nonmutating set { setValue(newValue) }
-    }
-    public var projectedValue: Self { self }
 }
 
 public enum PreviewLayout: Sendable { case fixed(width: Double, height: Double) }
@@ -762,21 +484,23 @@ public struct Toggle: View, Primitive {
         self.init(isOn: isOn) { Text(title) }
     }
     public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
-        body = label().control("toggle", value: isOn.wrappedValue ? "on" : "off") {
-            isOn.wrappedValue.toggle()
+        let label = label()
+        // Read when placed, so that a change redraws the toggle and not the body it is written in.
+        body = Group { tree in
+            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
         }
     }
 }
 
 public struct TextField: View, Primitive {
-    private let node: Node
+    private let node: () -> Node
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
     @_disfavoredOverload public init(_ title: String, text: Binding<String>) {
-        node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 })
+        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
-    public var body: Group { return Group([node]) }
+    public var body: Group { return Group { _ in [node()] } }
 }
 
 public struct VStack: View, Primitive {
@@ -881,11 +605,14 @@ extension View {
     }
 }
 
-private struct NavigationScreen {
+struct NavigationScreen {
     let selections: Binding<[[Identity]]>
-    let selection: [Identity]?
-    var destination: (() -> Group)?
-    var hasLinks = false
+}
+
+/// A pushed screen. It runs the link's closure in its own body, so that only what the closure reads runs it again.
+private struct Destination: View {
+    let content: () -> Group
+    var body: Group { content() }
 }
 
 private extension ViewTree {
@@ -895,10 +622,7 @@ private extension ViewTree {
             return []
         }
         let key = path
-        screen?.hasLinks = true
-        if screen?.selection == key {
-            screen?.destination = destination
-        }
+        report(link: destination)
         return render(label.control("button", navigationLink: true) { selections.wrappedValue.append(key) })
     }
 
@@ -908,30 +632,30 @@ private extension ViewTree {
             return []
         }
         defer { screen = nil }
+        screen = NavigationScreen(selections: selections)
         let keys = selections.wrappedValue
         var content = root
         var depth = 0
         while true {
-            let selection = depth < keys.count ? keys[depth] : nil
-            screen = NavigationScreen(selections: selections, selection: selection)
-            let covered = appearing.count
+            let start = reports.end
             let nodes = render(content, at: .screen(depth))
+            let links = reports.removeLinks(since: start)
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
             }
-            if selection == nil {
-                if legacy && depth == 0 && screen?.hasLinks == false { return nodes }
+            guard depth < keys.count else {
+                if legacy && depth == 0 && links.isEmpty { return nodes }
                 return [navigationColumn(for: nodes, selections: selections)]
             }
-            guard let destination = screen?.destination else {
+            guard let link = links.last(where: { $0.key == keys[depth] }) else {
                 Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
                 return []
             }
             // Only the top screen is on show, so going Back makes the one below appear again.
-            appearing.removeSubrange(covered...)
+            reports.removeAppearing(since: start)
             depth += 1
-            content = destination()
+            content = Destination(content: link.destination).group
         }
     }
 
@@ -983,23 +707,23 @@ private extension ViewTree {
 
 public struct NavigationStack: View {
     @State private var selections: [[Identity]] = []
-    private let root: () -> Group
+    private let root: Group
 
-    public init(@ViewBuilder root: @escaping () -> Group) { self.root = root }
+    public init(@ViewBuilder root: () -> Group) { self.root = root() }
 
     public var body: Group {
-        return Group { $0.stack(root(), selections: $selections) }
+        return Group { $0.stack(root, selections: $selections) }
     }
 }
 
 public struct NavigationView: View {
     @State private var selections: [[Identity]] = []
-    private let content: () -> Group
+    private let content: Group
 
-    public init(@ViewBuilder content: @escaping () -> Group) { self.content = content }
+    public init(@ViewBuilder content: () -> Group) { self.content = content() }
 
     public var body: Group {
-        return Group { $0.stack(content(), selections: $selections, legacy: true) }
+        return Group { $0.stack(content, selections: $selections, legacy: true) }
     }
 }
 
@@ -1121,20 +845,36 @@ extension TextField {
     @_disfavoredOverload public init(_ title: String, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         let locale = format.locale.resolved(for: "LC_MONETARY")
         let currency = format.locale(locale)
-        node = Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
+        node = { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
             let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
-        }, number: { value.wrappedValue })
+        }, number: { value.wrappedValue }) }
     }
 }
 
-@MainActor final class FieldFocus {
+@MainActor final class FieldFocus: Source {
     weak var tree: ViewTree?
-    var draft: (text: String, value: Double)?
+    private let drafts = Source()
+    private var text: (text: String, value: Double)?
+
+    var draft: (text: String, value: Double)? {
+        get {
+            drafts.read()
+            return text
+        }
+        set {
+            if text == nil && newValue == nil { return }
+            text = newValue
+            drafts.changed()
+        }
+    }
 
     var active: Bool {
-        get { tree?.focus === self }
+        get {
+            read()
+            return tree?.focus === self
+        }
         set {
             if newValue { tree?.focus = self }
             else if active { tree?.focus = nil }
@@ -1147,8 +887,8 @@ extension TextField {
 
     public init() {}
 
-    fileprivate func attach(to previous: AnyObject?) -> AnyObject {
-        field.attach(to: previous)
+    func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
+        field.attach(to: previous, in: tree)
     }
 
     public var wrappedValue: Bool {
