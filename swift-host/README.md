@@ -270,6 +270,11 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 
 **Use Swift 6.4 or newer to match Apple's Swift 6 errors for `@StateObject`.** Swift 6.4 rejects a memberwise initializer when a struct declares `@StateObject var model = Model()` and adds `View` in an extension. Apple Swift 6.4.4 gives the same error, and so does `--docker`, which uses Swift 6.4.4. A local Swift 6.2.3 or 6.3.3 accepts that code. To fix it, declare `View` on the struct itself or mark the struct `@MainActor`.
 
+**Code outside the main actor can use views and state, as in older apps.** The host marks `View`, `App`, `Scene`, `ViewModifier`, `PreviewProvider`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `DismissAction` and `OpenURLAction` as Apple does. A call from code without an actor compiles in Swift 5 mode and gives a warning in Swift 6 mode.
+
+- **Some warnings do not appear on Apple.** Apple ties `@State`, `Binding`, `@ViewBuilder`, `@Environment`, `@FocusState`, `@SceneStorage`, `@Bindable`, `PresentationMode`, `ToolbarItemGroup`, `@ToolbarContentBuilder`, `Alert`, `ActionSheet` and the binding of `@AppStorage` to no actor. Here they belong to the main actor, so Swift 6 mode warns about code that Apple accepts silently.
+- **Using state from a background thread stops the app.** Apple updates the screen when `DispatchQueue.global().async { count = 1 }` sets a `@State`. Here `app.log` says "@State was set from a background thread". The same goes for reading it, for setting it through a `Binding`, and for `@SceneStorage`, `@FocusState`, `dismiss` and `openURL`. Move the change into `DispatchQueue.main.async` and check it with [`eventually`](#check-a-delayed-update).
+
 ## Run Maestro flows
 
 If you already have [Maestro](https://github.com/mobile-dev-inc/Maestro) flows, pass the YAML file to `--checks`:
@@ -341,7 +346,10 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
-| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
+| [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
+| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
+| String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
@@ -351,7 +359,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No animation, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No frames between animated states, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -419,6 +427,35 @@ The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fif
 - Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
 
 An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple.
+
+### Text and progress
+
+```swift
+VStack(alignment: .leading) {
+    (Text("Ferry ").bold() + Text("to the north island")).lineLimit(1).minimumScaleFactor(0.8)
+    ProgressView("Boarding", value: 0.4).tint(.green)
+}
+```
+
+A screen with one of these is an [ordered screen](#layers-frames-and-shapes). What Apple's recordings show, and the host does too:
+
+- The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `lineLimit(nil)` lifts a limit around it.
+- `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
+- `lineLimit` and `@Environment(\.lineLimit)` don't know about each other yet: reading the value gives nil, and setting it doesn't shorten text.
+- `lineSpacing` starts from the height of a line. Body lines are 20.33 points high and normally 22 apart, so `lineSpacing(6)` puts them 26.33 apart.
+- `HStack(alignment: .firstTextBaseline)` puts a view without text on the line with its lower edge. A symbol stands with its middle at half the height of a capital letter.
+
+A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textCase` changes the title, so after `.textCase(.uppercase)` a check needs `["tap", "SAVE"]`.
+
+`ProgressView` is one element, as for UI tests on iOS. Its name joins its labels: `["value", "Boarding", "40%"]`. A spinner has the value `1`. `expect` also finds each label alone. The sizes are Apple's. The spinner always shows the same position, and its colors are not checked against Apple.
+
+`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners. `accentColor` sets only the tint: unlike on Apple, `Color.accentColor` stays blue, and `accentColor(nil)` keeps the color from outside.
+
+### Animation
+
+**Nothing moves.** `withAnimation`, `.animation`, `.transition` and `$value.animation()` compile in their usual forms, and the next screen is the final one. There are no frames in between, so checks can't catch a view halfway. Durations, delays and curves have no effect. An animation with `repeatForever` is drawn in the state it moves to.
+
+The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. Prints and state then match a recording from iOS 27.2. It doesn't wait for the duration, so work that your app times against an animation can come in another order than on iOS. If each end starts another animation, the scenario fails.
 
 ### Scrolling and appearing
 
@@ -500,13 +537,13 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. See [Lists and forms](#lists-and-forms) for sections, styles and editing.
 
-`.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. A plain `Button`, or either one inside `if`, also works. Plain buttons go on the trailing side. The buttons run their Swift callbacks.
+`.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). **Without one, only `.bottomBar` items show**, at the bottom of the screen or tab, and `.keyboard` items while a field has the focus, as on iOS. A sheet needs its own stack. Earlier versions drew the other items above the content, so a check that taps one now fails and says why. Put the screen in a `NavigationStack`. The buttons run their Swift callbacks.
 
 The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
-An image alone displays its symbol name as text. With both text and an image, the text selects the button and the symbol name is its `value`. The SVG shows both. The recorder exposes the name as the button description and as a check in **Inspect**. The host does not load or validate symbols.
+An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
-`Image(systemName:).resizable().frame(width:height:)` fits the name into a sized tag. The optional `.symbolRenderingMode(.multicolor)` uses contrasting ink and paper instead of a monochrome tag. Neither style loads artwork.
+Symbols draw as open icons that stand in for Apple's, which this project does not have: they show what is meant, not how it looks on an iPhone. The size of the font, its weight, the color, `.resizable()`, `.imageScale`, `.symbolVariant` and `.symbolRenderingMode` apply to them. A name without an icon draws as a plate with the name on it, and `symbols_without_icon` in the report lists these names. That does not say whether Apple has the symbol. `symbols_missing_on_ios` lists names that iOS 27.2 is known to lack; they draw nothing, as there. [icons/README.md](icons/README.md) has the source of the icons and how to add one.
 
 `TextField(text: $name) { Text("Rider") }` uses the same string selector and binding as `TextField("Rider", text: $name)`. The label closure accepts one plain `Text`. A `Binding.constant` always reads back its original value, including after an edit.
 
@@ -556,7 +593,7 @@ Construct a fresh child at each position. The host rejects duplicate IDs, reused
 
 These follow [recordings of Apple's simulator](conformance/README.md):
 
-- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, but the drawing stays light. `editMode` is always nil.
+- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, also with `.preferredColorScheme`, but the drawing stays light. `editMode` is always nil.
 - `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
@@ -577,6 +614,14 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 - `["tap", "vphone.dismiss"]` stands for swiping a sheet down or tapping outside a dialog. It runs a dialog's Cancel action, and fails for an alert, a cover or a sheet with `interactiveDismissDisabled()`.
 
 Order, elements and places follow recordings of Apple's simulator. A sheet below its full height is drawn at 96% of its size, as there. Its grabber is drawn but is no button here. An alert with a field stands higher, above the keyboard.
+
+### Tabs and tool bars
+
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace. There are no paged tabs.
+
+`.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
+
+Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
 
 ### Combine
 
@@ -607,18 +652,20 @@ struct Bill: View {
     @FocusState private var editing: Bool
 
     var body: some View {
-        Form {
-            Section("Amount") {
-                TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
-                Picker("Tip", selection: $tip) {
-                    ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
-                }.pickerStyle(.segmented)
+        NavigationStack {
+            Form {
+                Section("Amount") {
+                    TextField("Bill", value: $amount, format: .currency(code: "USD")).focused($editing)
+                    Picker("Tip", selection: $tip) {
+                        ForEach([0, 10, 20], id: \.self) { Text($0, format: .percent) }
+                    }.pickerStyle(.segmented)
+                }
+                Section("Total") {
+                    Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
+                }
+            }.toolbar {
+                if editing { Button("Done") { editing = false } }
             }
-            Section("Total") {
-                Text(amount * (1 + Double(tip) / 100), format: .currency(code: "USD"))
-            }
-        }.toolbar {
-            if editing { Button("Done") { editing = false } }
         }
     }
 }
@@ -626,7 +673,7 @@ struct Bill: View {
 
 `["enter", "Bill", "80"]` focuses the field, updates `amount` and shows **Done**. `["tap", "Bill"]` only focuses it. The field keeps the text you entered until focus moves or `amount` changes elsewhere, then shows the formatted value. Input that isn't one complete number or currency amount, such as `80x`, stays visible as a draft and leaves `amount` alone. Without `.focused`, the field reformats after each `enter`, so paste the whole amount in the recorder. Pushing a screen or removing the field clears its focus. Clicking a field in the recorder does not run a focus action until you type. The recorder joins consecutive edits into one `enter`, so typing `80` and then `80x` replays only `80x` against the earlier amount. `--live` keeps both edits.
 
-A picker matches its selection to the `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`. The default style expands in place, `.segmented` shows every option, and `.navigationLink` pushes a screen and returns after a choice. Use the option's text with `tap`. Check a default or link picker with `["value", "Tip", "20%"]`. A segmented picker has no `value`; the selected option has `"style":"borderedProminent"` in the trace. If two visible options share a title, neither can be tapped.
+A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`. The default style expands in place, `.segmented` shows every option, and `.navigationLink` pushes a screen and returns after a choice. Use the option's text with `tap`. Check a default or link picker with `["value", "Tip", "20%"]`. A segmented picker has no `value`; the selected option has `"style":"borderedProminent"` in the trace. If two visible options share a title, neither can be tapped.
 
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 

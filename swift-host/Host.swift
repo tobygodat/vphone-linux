@@ -12,7 +12,7 @@ import Combine
 @_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
 @_silgen_name("swift_host_note") private func responsesNote(_ kind: Int32) -> UnsafePointer<CChar>?
 
-@MainActor public protocol App {
+@preconcurrency @MainActor public protocol App {
     associatedtype Body: Scene
     init()
     var body: Body { get }
@@ -28,7 +28,7 @@ extension App {
     }
 }
 
-@MainActor public protocol Scene {
+@preconcurrency @MainActor public protocol Scene {
     /// The views of the scene's window.
     var content: Group { get }
 }
@@ -194,7 +194,9 @@ func loadCodecs() {
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
 
-    func shows(_ text: String) -> Bool { visibleText == text || label == text }
+    func shows(_ text: String) -> Bool {
+        visibleText == text || label == text || parts?.joined().contains { $0.leaves().contains { $0.shows(text) } } == true
+    }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
         if isHidden { return [] }
@@ -215,7 +217,10 @@ extension Node {
     static var buildingRoot = false
     static var buildingBody = false
     static var unsupported: String?
-    static func start() { startResponses() }
+    static func start() {
+        MainThread.note()
+        startResponses()
+    }
 
     static var showsSheet: Bool { last?.level.showing != nil }
 
@@ -229,11 +234,11 @@ extension Node {
 
     /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
     static func settled(_ root: ViewTree) -> [Node] {
-        var tree = root.nodes
+        var tree = AnimationEnds.nodes(of: root)
         for _ in 0..<1000 {
             let state = settleResponses(0)
             if state == 0 { return tree }
-            tree = root.nodes
+            tree = AnimationEnds.nodes(of: root)
             if state == 1 { return tree }
         }
         unsupported = "The app keeps loading or changing by itself, so its screen never settles."
@@ -260,7 +265,7 @@ extension Node {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
                 now = min(limit, (clock.systemUptime - start) * 1000)
                 answered = settleResponses(Int32(now)) == 3
-                tree = root.nodes
+                tree = AnimationEnds.nodes(of: root)
             }
             #if VPHONE_COMBINE
             let due = CombineClock.shared.wait(before: end)
@@ -269,7 +274,7 @@ extension Node {
             if due == 0, let next {
                 // An answer that is due before Combine's next work arrives before it.
                 answered = settleResponses(Int32(next)) == 3
-                if answered { tree = root.nodes } else { last = CombineClock.shared.fire { turn(0, until: next) } }
+                if answered { tree = AnimationEnds.nodes(of: root) } else { last = CombineClock.shared.fire { turn(0, until: next) } }
             } else {
                 turn(min(remaining, due ?? 0.05, 0.05), until: next ?? Double(milliseconds))
             }
@@ -298,6 +303,7 @@ extension Node {
         let start = clock.systemUptime
         if !wait(milliseconds, on: root, tree: &tree, until: { leaves($0).contains { $0.shows(target) } }) {
             trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(leaves(tree).compactMap { $0.visibleText ?? $0.label })"
+                + root.lostItems
         }
         let elapsed = Int((clock.systemUptime - start) * 1000)
         trace.frames.append(try Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
@@ -329,6 +335,7 @@ extension Node {
             if op == "expect" || op == "absent" {
                 if leaves.contains(where: { $0.shows(target) }) != (op == "expect") {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
+                    if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
             } else if op == "swipe" || op == "move" {
@@ -357,12 +364,12 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil) && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
                     let kind = enabledOnly ? "enabled control" : "control"
-                    trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)"
+                    trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)" + (matches.isEmpty ? root.lostItems : "")
                     break
                 }
                 if op == "value" {

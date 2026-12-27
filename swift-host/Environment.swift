@@ -6,73 +6,7 @@ public protocol EnvironmentKey {
     static var defaultValue: Value { get }
 }
 
-/// What a view passes down to everything inside it. Unset values read as an iPhone in portrait.
-public struct EnvironmentValues {
-    fileprivate enum Slot: Hashable {
-        case key(ObjectIdentifier)
-        case object(ObjectIdentifier)
-        case builtIn(BuiltIn)
-    }
-
-    fileprivate enum BuiltIn {
-        case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
-        case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation
-    }
-
-    /// Never changes, so two values with the same storage are equal.
-    final class Storage {
-        fileprivate let values: [Slot: Any]
-        fileprivate init(_ values: [Slot: Any]) { self.values = values }
-
-        @MainActor fileprivate func isSame(as other: Storage) -> Bool {
-            guard self !== other else { return true }
-            guard values.count == other.values.count else { return false }
-            for (slot, value) in values {
-                guard let other = other.values[slot], Self.matches(value, other) else { return false }
-            }
-            return true
-        }
-
-        #if VPHONE_HOT
-        /// The same check as `Inputs.checkObjects`, for models that a view passes down.
-        @MainActor func checkObjects(of last: Storage) {
-            for (slot, value) in values {
-                guard let old = last.values[slot], Inputs.isAppClass(type(of: value)), Inputs.isAppClass(type(of: old)) else { continue }
-                if value as AnyObject !== old as AnyObject { Inputs.reportNewObject(type(of: value)) }
-            }
-        }
-        #endif
-
-        @MainActor private static func matches<T>(_ value: T, _ other: Any) -> Bool {
-            type(of: other) == T.self && Inputs.matches(value, other as! T)
-        }
-    }
-
-    nonisolated(unsafe) private static let empty = Storage([:])
-    private(set) var storage = Self.empty
-
-    public init() {}
-    fileprivate init(_ storage: Storage) { self.storage = storage }
-
-    private subscript<Value>(slot: Slot, default fallback: @autoclosure () -> Value) -> Value {
-        get {
-            // Casting a missing value to an optional type would give nil instead of the default.
-            guard let value = storage.values[slot] else { return fallback() }
-            return value as? Value ?? fallback()
-        }
-        set {
-            var values = storage.values
-            values[slot] = .some(newValue as Any)
-            storage = Storage(values)
-        }
-    }
-
-    private subscript<Value>(builtIn: BuiltIn, default fallback: @autoclosure () -> Value) -> Value {
-        get { self[.builtIn(builtIn), default: fallback()] }
-        set { self[.builtIn(builtIn), default: fallback()] = newValue }
-    }
-
+extension EnvironmentValues {
     public subscript<Key: EnvironmentKey>(key: Key.Type) -> Key.Value {
         get { self[.key(ObjectIdentifier(key)), default: key.defaultValue] }
         set { self[.key(ObjectIdentifier(key)), default: key.defaultValue] = newValue }
@@ -88,7 +22,6 @@ public struct EnvironmentValues {
         storage = Storage(values)
     }
 
-    public var isEnabled: Bool { get { self[.isEnabled, default: true] } set { self[.isEnabled, default: true] = newValue } }
     public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
     public var colorSchemeContrast: ColorSchemeContrast { self[.colorSchemeContrast, default: .standard] }
     public var font: Font? { get { self[.font, default: nil] } set { self[.font, default: nil] = newValue } }
@@ -123,19 +56,14 @@ public struct EnvironmentValues {
     public var accessibilityReduceTransparency: Bool { self[.reduceTransparency, default: false] }
     public var accessibilityVoiceOverEnabled: Bool { self[.voiceOver, default: false] }
     public var accessibilityDifferentiateWithoutColor: Bool { self[.differentiateWithoutColor, default: false] }
-    @MainActor public var editMode: Binding<EditMode>? {
+    @preconcurrency @MainActor public var editMode: Binding<EditMode>? {
         get { self[.editMode, default: nil] }
         set { self[.editMode, default: nil] = newValue }
     }
 
-    /// Closes the screen that holds the view. Nil on the first screen, where there is nothing to close.
-    var close: Close? {
-        get { self[.presentation, default: nil] }
-        set { self[.presentation, default: nil] = newValue }
-    }
     public var isPresented: Bool { close != nil }
-    @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
-    @MainActor public var presentationMode: Binding<PresentationMode> {
+    @preconcurrency @MainActor public var dismiss: DismissAction { DismissAction(close: close) }
+    @preconcurrency @MainActor public var presentationMode: Binding<PresentationMode> {
         let mode = PresentationMode(close: close)
         return Binding(get: { mode }, set: { _ in }, source: close, path: nil, seen: mode)
     }
@@ -156,24 +84,19 @@ public enum EditMode: Hashable, Sendable {
     public var isEditing: Bool { self != .inactive }
 }
 
-/// Stays the same object for as long as the screen is open, so that the screen's views need not run again.
-@MainActor final class Close {
-    fileprivate(set) var action: () -> Void = {}
-}
-
-@MainActor public struct DismissAction {
+@preconcurrency @MainActor public struct DismissAction {
     fileprivate let close: Close?
-    public func callAsFunction() { close?.action() }
+    public func callAsFunction() { close?() }
 }
 
 public struct PresentationMode {
     fileprivate let close: Close?
     public var isPresented: Bool { close != nil }
-    @MainActor public mutating func dismiss() { close?.action() }
+    @preconcurrency @MainActor public mutating func dismiss() { close?() }
 }
 
 /// Without a handler, opening a URL would leave the app, so nothing happens on its screen.
-@MainActor public struct OpenURLAction: Sendable {
+@preconcurrency @MainActor public struct OpenURLAction: Sendable {
     public struct Result: Sendable {
         let isAccepted: Bool
         public static let handled = Result(isAccepted: true)
@@ -184,19 +107,18 @@ public struct PresentationMode {
 
     private let handler: @MainActor (URL) -> Result
     public nonisolated init(handler: @escaping @MainActor (URL) -> Result) { self.handler = handler }
-    public func callAsFunction(_ url: URL) { _ = handler(url) }
-    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { completion(handler(url).isAccepted) }
-}
+    public func callAsFunction(_ url: URL) { _ = open(url) }
+    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { completion(open(url).isAccepted) }
 
-/// What the environment holds for one property of one view on screen.
-@MainActor class EnvironmentReader {
-    /// Returns whether the property reads as something else now.
-    func take(_ values: EnvironmentValues, in tree: ViewTree) -> Bool { false }
+    private func open(_ url: URL) -> Result {
+        MainThread.require(for: "A URL was opened")
+        return handler(url)
+    }
 }
 
 /// Reads a value that a view further out passed down. The view runs again when that value changes, also if its
 /// body does not use it, as on Apple.
-@MainActor @propertyWrapper public final class Environment<Value>: StateProperty, Comparing {
+@preconcurrency @MainActor @propertyWrapper public final class Environment<Value>: StateProperty, Comparing {
     private final class Reader: EnvironmentReader {
         let isSame: (EnvironmentValues, EnvironmentValues) -> Bool
         var values: EnvironmentValues
@@ -250,7 +172,7 @@ public struct PresentationMode {
     public var wrappedValue: Value { read(reader?.values ?? EnvironmentValues()) }
 }
 
-@MainActor @propertyWrapper public final class EnvironmentObject<Object: ObservableObject>: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public final class EnvironmentObject<Object: ObservableObject>: StateProperty {
     private final class Reader: EnvironmentReader {
         private(set) var object: Object?
         private var watch: Watch?
@@ -283,42 +205,6 @@ public struct PresentationMode {
     }
 
     public var projectedValue: ObservedObject<Object>.Wrapper { ObservedObject<Object>.Wrapper(object: wrappedValue) }
-}
-
-extension Group {
-    /// Changes the environment inside. Finished nodes hold no views that could read it.
-    func environment(_ change: @escaping (inout EnvironmentValues) -> Void) -> Group {
-        guard case .deferred = content else { return self }
-        return Group { tree in
-            var values = tree.environment
-            Reading.track { change(&values) }
-            // Equal values keep the storage of the last build, so that the views inside can be skipped.
-            return tree.keep { (last: EnvironmentValues.Storage?) in
-                #if VPHONE_HOT
-                if let last, tree.isRedrawing {
-                    values.storage.checkObjects(of: last)
-                    return values.storage
-                }
-                #endif
-                return if let last, last.isSame(as: values.storage) { last } else { values.storage }
-            } _: { storage in
-                tree.with(EnvironmentValues(storage)) { tree.render(self) }
-            }
-        }
-    }
-
-    /// A screen that `dismiss` closes.
-    func closing(_ action: @escaping () -> Void) -> Group {
-        Group { tree in
-            tree.keep { (last: Close?) in
-                let close = last ?? Close()
-                close.action = action
-                return close
-            } _: { close in
-                tree.render(environment { $0.close = close })
-            }
-        }
-    }
 }
 
 extension View {

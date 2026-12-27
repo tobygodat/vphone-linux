@@ -293,7 +293,7 @@ extension Section {
 }
 
 extension Picker {
-    public init(_ key: LocalizedStringKey, selection: Binding<Selection>, content: () -> ForEach) {
+    public init(_ key: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
         self.init(key.resolved(), selection: selection, content: content)
     }
 }
@@ -301,5 +301,15 @@ extension Picker {
 extension View {
     public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.resolved()) }
     public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.resolved()) }
+    public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
+        navigationBarTitle(key.resolved(), displayMode: displayMode)
+    }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.resolved()) }
+}
+
+extension ProgressView {
+    public init(_ key: LocalizedStringKey) { self.init(key.resolved()) }
+    public init<V: BinaryFloatingPoint>(_ key: LocalizedStringKey, value: V?, total: V = 1.0) {
+        self.init(key.resolved(), value: value, total: total)
+    }
 }

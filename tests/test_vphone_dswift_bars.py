@@ -1,0 +1,261 @@
+"""Tabs and tool bars. Expected places come from recordings of Apple's simulator."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import layout
+from render import render
+
+
+class Bars(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory(prefix="vphone-bars-")
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = {**os.environ, "VPHONE_DATA_DIR": str(cls.base / "data")}
+
+    def exercise(self, source, steps):
+        """Run the steps. Returns what the app printed and the tree after each step."""
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text("import SwiftUI\n" + source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=180,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = work / "out/swift-host/0001"
+        frames = json.loads((out / "trace.json").read_text())["frames"]
+        return (out / "app.log").read_text().splitlines(), {frame["step"]: frame["tree"] for frame in frames}
+
+    def places(self, tree):
+        list(layout.checked(tree))
+        return {item["title"]: item["rect"] for item in layout.positions(tree)}
+
+    def test_tabs_are_built_on_the_first_visit_and_keep_state(self):
+        log, trees = self.exercise("""
+            struct Page: View {
+                let name: String
+                @Binding var selection: String
+                @State private var count = 0
+                var body: some View {
+                    VStack { Text("\\(name) \\(count)"); Button("Add") { count += 1 }; Button("Third") { selection = "c" }; Button("Lost") { selection = "x" } }
+                        .onAppear { print("appear \\(name)") }.onDisappear { print("disappear \\(name)") }
+                }
+            }
+            struct Root: View {
+                @State private var selection = "a"
+                var body: some View {
+                    TabView(selection: $selection) {
+                        Page(name: "a", selection: $selection).tabItem { Label("Home", systemImage: "house") }.tag("a")
+                        Page(name: "b", selection: $selection).tag("b").tabItem { Image(systemName: "star"); Text("Search") }
+                        Page(name: "c", selection: $selection).tabItem { Text("Last") }.tag("c").onAppear { print("tab c") }
+                    }
+                }
+            }
+        """, [["tap", "Add"], ["tap", "Search"], ["absent", "a 1"], ["expect", "b 0"], ["tap", "Home"], ["expect", "a 1"],
+              ["tap", "Third"], ["expect", "c 0"], ["tap", "Lost"], ["expect", "a 1"]])
+        self.assertEqual(sorted(log), sorted(["appear a", "appear b", "disappear a", "appear a", "disappear b", "appear c", "tab c", "disappear a", "appear a", "disappear c"]))
+        self.assertEqual(log[0], "appear a")
+        found = self.places(trees[0])
+        for title, x in (("Home", 68), ("Search", 154), ("Last", 240)):
+            self.assertEqual(found[title], [x, 795, 94, 54])
+        self.assertIn(">Home</tspan>", render(trees[0], phone=True))
+
+    def test_values_and_tabs_without_selection(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var tab = 1
+                var body: some View {
+                    VStack {
+                        TabView(selection: $tab) {
+                            Tab("One", systemImage: "1.circle", value: 1) { Text("First") }
+                            Tab("Two", systemImage: "2.circle", value: 2) { Text("Second \\(tab)") }
+                        }
+                        TabView { Text("Left").tabItem { Text("L") }; Text("Right").tabItem { Text("R") } }
+                    }
+                }
+            }
+        """, [["expect", "First"], ["expect", "Left"], ["absent", "Right"], ["tap", "Two"], ["expect", "Second 2"], ["tap", "R"],
+              ["expect", "Right"], ["absent", "Left"]])
+
+    def test_tool_bar_places(self):
+        _, trees = self.exercise("""
+            struct Page: View {
+                @Environment(\\.dismiss) private var dismiss
+                @Binding var log: String
+                var body: some View {
+                    NavigationStack {
+                        Text("Body").navigationTitle("Form").navigationBarTitleDisplayMode(.inline).toolbar {
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { log = "done"; dismiss() } }
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                        }
+                    }
+                }
+            }
+            struct Root: View {
+                @State private var log = "none"
+                @State private var sheet = false
+                var body: some View {
+                    NavigationStack {
+                        VStack { Text(log); Button("Sheet") { sheet = true } }
+                            .navigationTitle("Bars").navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) { Button("Lead") { log = "lead" } }
+                                ToolbarItem(placement: .topBarTrailing) { Button("Trail") { log = "trail" } }
+                                ToolbarItem(placement: .bottomBar) { Button("Bottom") { log = "bottom" } }
+                                ToolbarItem(placement: .principal) { Text("Principal") }
+                                ToolbarItem { Button("Bare") { log = "bare" } }
+                            }
+                            .sheet(isPresented: $sheet) { Page(log: $log) }
+                    }
+                }
+            }
+        """, [["absent", "Bars"], ["tap", "Lead"], ["expect", "lead"], ["tap", "Bottom"], ["expect", "bottom"], ["tap", "Sheet"],
+              ["absent", "Lead"], ["tap", "Done"], ["expect", "done"]])
+        # Estimated text widths move the inner edges, so only the outer ones are exact.
+        found = self.places(trees[0])
+        self.assertEqual(found["Lead"][:2], [20, 66])
+        self.assertAlmostEqual(found["Trail"][0] + found["Trail"][2], 382, delta=0.1)
+        self.assertLess(found["Bare"][0], found["Trail"][0])
+        self.assertAlmostEqual(found["Principal"][1], 73.83, delta=0.1)
+        self.assertAlmostEqual(found["Bottom"][1], 804, delta=0.1)
+        self.assertAlmostEqual(found["none"][1], 430.67, delta=1)
+        sheet = self.places(trees[6])
+        self.assertEqual(sheet["Cancel"][:2], [20, 82])
+        self.assertAlmostEqual(sheet["Done"][0] + sheet["Done"][2], 382, delta=0.1)
+        self.assertAlmostEqual(sheet["Body"][1], 475.83, delta=0.1)
+
+    def test_bottom_items_without_a_navigation_stack(self):
+        _, trees = self.exercise("""
+            struct Barred: View {
+                let name: String
+                var body: some View {
+                    Text("Body \\(name)").toolbar { ToolbarItem(placement: .bottomBar) { Button("Below \\(name)") {} } }
+                }
+            }
+            struct Root: View {
+                @State private var tabs = false
+                var body: some View {
+                    if tabs {
+                        TabView {
+                            Barred(name: "tab").tabItem { Text("One") }
+                            NavigationStack { Barred(name: "other") }.tabItem { Text("Two") }
+                        }
+                    } else {
+                        VStack { Button("Next") { tabs = true }; Barred(name: "plain") }
+                    }
+                }
+            }
+        """, [["expect", "Below plain"], ["tap", "Next"], ["absent", "Below other"], ["tap", "Two"], ["absent", "Below tab"]])
+        for step, name, y in ((0, "plain", 798), (2, "tab", 749), (4, "other", 749)):
+            x, top, width, height = self.places(trees[step])[f"Below {name}"]
+            self.assertAlmostEqual(top, y, delta=0.1)
+            self.assertAlmostEqual(x + width / 2, 201, delta=0.1)
+            self.assertEqual(height, 36)
+
+    def test_items_that_no_bar_shows(self):
+        source = """
+            struct Barred: View {
+                let name: String
+                var body: some View {
+                    Text("Body \\(name)").toolbar {
+                        Button("Plain \\(name)") {}
+                        ToolbarItem(placement: .bottomBar) { Button("Below \\(name)") {} }
+                    }
+                }
+            }
+            struct Root: View {
+                @State private var shown = false
+                var body: some View {
+                    NavigationStack {
+                        VStack { Button("Open") { shown = true }; Barred(name: "stack") }
+                            .sheet(isPresented: $shown) { Barred(name: "sheet") }
+                    }
+                }
+            }
+        """
+        self.exercise(source, [["expect", "Plain stack"], ["tap", "Open"], ["absent", "Plain sheet"], ["expect", "Below sheet"],
+                               ["tap", "vphone.dismiss"], ["expect", "Plain stack"], ["absent", "Plain sheet"]])
+        for last, explained in ((["tap", "Plain sheet"], True), (["expect", "Plain sheet"], True), (["tap", "Other"], False)):
+            with self.assertRaises(AssertionError) as failure:
+                self.exercise(source, [["expect", "Open"], *([["tap", "Open"]] if explained else []), last])
+            self.assertEqual("without a NavigationStack around it" in str(failure.exception), explained)
+
+    def test_keyboard_items_need_no_navigation_stack(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var note = ""
+                @FocusState private var editing: Bool
+                var body: some View {
+                    TextField("Note", text: $note).focused($editing).toolbar {
+                        ToolbarItemGroup(placement: .keyboard) { Button("Done") { editing = false } }
+                    }
+                }
+            }
+        """, [["absent", "Done"], ["enter", "Note", "x"], ["expect", "Done"], ["tap", "Done"], ["absent", "Done"]])
+
+    def test_hidden_bars_and_own_content(self):
+        self.exercise("""
+            struct Items: ToolbarContent {
+                let add: () -> Void
+                var body: some ToolbarContent {
+                    ToolbarItemGroup(placement: .primaryAction) { Button("Plus", action: add); Button("Other") {} }
+                }
+            }
+            struct Root: View {
+                @State private var count = 0
+                @State private var note = ""
+                @FocusState private var editing: Bool
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            Text("Count \\(count)")
+                            TextField("Note", text: $note).focused($editing)
+                            NavigationLink("Open") {
+                                VStack { Text("Inside") }.navigationTitle("Hidden").navigationBarBackButtonHidden().toolbar(.hidden, for: .navigationBar)
+                            }
+                        }
+                        .toolbar { Items { count += 1 }; ToolbarItem(placement: .keyboard) { Button("Finish") { editing = false } } }
+                    }
+                }
+            }
+        """, [["tap", "Plus"], ["expect", "Count 1"], ["absent", "Finish"], ["enter", "Note", "a"], ["tap", "Finish"], ["absent", "Finish"],
+              ["tap", "Open"], ["expect", "Inside"], ["absent", "Hidden"], ["absent", "Back"]])
+
+    def test_picker_tags_and_title_mode(self):
+        _, trees = self.exercise("""
+            enum Size: String { case small, large }
+            struct Scheme: View { @Environment(\\.colorScheme) private var scheme; var body: some View { Text(scheme == .dark ? "dark" : "light") } }
+            struct Root: View {
+                @State private var size = Size.small
+                @State private var page: Int? = 1
+                var body: some View {
+                    NavigationView {
+                        VStack {
+                            Picker("Size", selection: $size) { Text("S").tag(Size.small); Text("L").tag(Size.large) }.pickerStyle(.segmented)
+                            Picker(selection: $page, label: Text("Page")) {
+                                ForEach(1..<3) { Text("Page \\($0)").tag(Optional($0)) }
+                            }
+                            Text("\\(size.rawValue) \\(page ?? 0)")
+                            Scheme().preferredColorScheme(.dark)
+                        }.navigationBarTitle("Title", displayMode: .inline).navigationBarItems(trailing: Button("Go") { page = nil })
+                    }
+                }
+            }
+        """, [["expect", "small 1"], ["tap", "L"], ["tap", "Page"], ["tap", "Page 2"], ["expect", "large 2"], ["value", "Page", "Page 2"],
+              ["expect", "dark"], ["tap", "Go"], ["expect", "large 0"]])
+        self.assertAlmostEqual(self.places(trees[0])["Title"][1], 73.83, delta=0.1)
+
+
+if __name__ == "__main__":
+    unittest.main()

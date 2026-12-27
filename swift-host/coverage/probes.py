@@ -14,7 +14,7 @@ SAMPLES = {
                   "format": ".number", "formatter": "NumberFormatter()", "onCommit": "{}", "onEditingChanged": "{ _ in }"},
     "SecureField": {"_": '"b"', "text": BINDING_TEXT, "onCommit": "{}"},
     "TextEditor": {"text": BINDING_TEXT},
-    "Image": {"_": '"b"', "systemName": '"star"', "uiImage": "hole()"},
+    "Image": {"_": '"Dot"', "systemName": '"star"', "uiImage": "hole()"},
     "Color": {"_": '"b"', "red": "0.5", "green": "0.5", "blue": "0.5", "opacity": "0.5", "white": "0.5", "hue": "0.5",
               "saturation": "0.5", "brightness": "0.5"},
     "ForEach": {"_": "0..<2", "id": "\\.self", "content": '{ _ in Text("b") }'},
@@ -104,13 +104,6 @@ SAMPLES = {
     ".keyboardType": {"_": ".decimalPad"}, ".autocapitalization": {"_": ".none"}, ".disableAutocorrection": {"_": "true"},
     ".autocorrectionDisabled": {"_": "true"}, ".textInputAutocapitalization": {"_": ".never"}, ".submitLabel": {"_": ".done"},
     ".textContentType": {"_": ".password"}, ".focused": {"_": "hole()", "equals": "hole()"},
-    ".sheet": {"isPresented": BINDING_BOOL, "item": "Binding<ProbeItem?>.constant(nil)", "onDismiss": "{}", "content": '{ Text("b") }'},
-    ".fullScreenCover": {"isPresented": BINDING_BOOL, "item": "Binding<ProbeItem?>.constant(nil)", "onDismiss": "{}",
-                         "content": '{ Text("b") }'},
-    ".popover": {"isPresented": BINDING_BOOL}, ".alert": {"_": '"b"', "isPresented": BINDING_BOOL, "content": "{ hole() }",
-                                                         "item": "Binding<ProbeItem?>.constant(nil)", "presenting": "Int?.none"},
-    ".actionSheet": {"isPresented": BINDING_BOOL}, ".confirmationDialog": {"_": '"b"', "isPresented": BINDING_BOOL,
-                                                                           "titleVisibility": ".visible"},
     ".onAppear": {"perform": "{}"}, ".onDisappear": {"perform": "{}"}, ".onTapGesture": {"count": "2", "perform": "{}"},
     ".onLongPressGesture": {"minimumDuration": "1", "perform": "{}"}, ".onSubmit": {"_": "{}"}, ".task": {"id": "1", "priority": ".background"},
     ".onChange": {"of": "1", "perform": "{ _ in }", "initial": "true"}, ".onReceive": {"_": "Published(initialValue: 1).projectedValue", "perform": "{ _ in }"},
@@ -126,7 +119,9 @@ SAMPLES = {
     ".searchable": {"text": BINDING_TEXT, "prompt": '"b"', "placement": ".automatic"}, ".matchedGeometryEffect": {"id": "1", "in": "Namespace().wrappedValue"},
     ".modifier": {"_": "ProbeModifier()"}, ".fixedSize": {"horizontal": "true", "vertical": "false"}, ".layoutPriority": {"_": "1"},
     ".symbolRenderingMode": {"_": ".multicolor"}, ".renderingMode": {"_": ".template"}, ".imageScale": {"_": ".large"},
-    ".presentationDetents": {"_": "[.medium]"}, ".previewLayout": {"_": ".fixed(width: 9, height: 9)"}, ".trim": {"from": "0", "to": "1"},
+    ".presentationDetents": {"_": "[.medium]", "selection": ".constant(.medium)"}, ".height": {"_": "200"}, ".degrees": {"_": "30"}, ".fraction": {"_": "0.5"},
+    ".presentationDragIndicator": {"_": ".visible"}, ".presentationCornerRadius": {"_": NUMBER}, ".presentationBackground": {"_": COLOR},
+    ".interactiveDismissDisabled": {"_": "true"}, ".previewLayout": {"_": ".fixed(width: 9, height: 9)"}, ".trim": {"from": "0", "to": "1"},
     ".toolbar": {"content": '{ ToolbarItem { Text("b") } }', "_": ".hidden", "for": ".navigationBar"},
     ".tabItem": {"_": '{ Text("b") }'}, ".controlSize": {"_": ".large"}, ".allowsHitTesting": {"_": "false"},
     ".truncationMode": {"_": ".tail"}, ".tracking": {"_": "1"}, ".kerning": {"_": "1"}, ".textCase": {"_": ".uppercase"},
@@ -143,8 +138,8 @@ ACTIONS = {
     ".accessibilityAction", ".onContinueUserActivity", ".onKeyPress", "Path", "Canvas",
 }
 CONTENT = {
-    ".toolbar": 'ToolbarItem { Text("b") }', "Picker": 'Text("b").tag(1)', ".alert": 'Button("b") {}', "Menu": 'Button("b") {}',
-    ".confirmationDialog": 'Button("b") {}', ".actionSheet": 'ActionSheet(title: Text("b"))', ".contextMenu": 'Button("b") {}',
+    ".toolbar": 'ToolbarItem { Text("b") }', "Picker": 'Text("b").tag(1)', "Menu": 'Button("b") {}',
+    ".contextMenu": 'Button("b") {}',
     ".swipeActions": 'Button("b") {}', "WindowGroup": 'Text("b")', "TabView": 'Text("b").tabItem { Text("b") }', "Binding": "1",
 }
 STACKS = {"VStack", "HStack", "LazyVStack", "LazyHStack"}
@@ -154,7 +149,12 @@ RECEIVERS = {
     ".cornerRadius": 'Text("a").background(Color.red)', ".tint": 'Button("a") {}.buttonStyle(.borderedProminent)',
     ".autocapitalization": 'TextField("a", text: Binding.constant("b"))', ".toggleStyle": 'Toggle("a", isOn: Binding.constant(true))',
 }
-INSIDE = {".navigationTitle", ".navigationBarTitle", ".navigationBarTitleDisplayMode", ".navigationBarItems", ".navigationBarHidden"}
+INSIDE = {".navigationTitle", ".navigationBarTitle", ".navigationBarTitleDisplayMode", ".navigationBarItems", ".navigationBarHidden",
+          ".toolbar", "ToolbarItem", "ToolbarItemGroup"}
+# These open a screen that covers the view they are used on.
+OPENERS = {".sheet", ".fullScreenCover", ".popover", ".alert", ".confirmationDialog", ".actionSheet"}
+# These change the sheet that they are used in.
+ON_SHEETS = re.compile(r"\.presentation[A-Z]|\.interactiveDismissDisabled")
 # Behavior that a drawing can't show: Swift for the whole view, then steps for swift-host/run.
 TAP = 'struct P: View { @State var on = false; var body: some View { VStack { %s; Text(on ? "yes" : "no") } } }'
 YES = [["expect", "no"], ["tap", "b"], ["expect", "yes"]]
@@ -273,6 +273,9 @@ NOTES = {
     "NavigationView": "one column, no split view or deep links",
     "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",
     ".environment(_: \\.colorScheme, _:)": SCHEME_NOTE, ".environment(_ .dark)": SCHEME_NOTE,
+    **{name: "jumps to the final screen, with nothing in between" for name in (
+        "Animation", "AnyTransition", "Transaction", "withAnimation", "withTransaction", ".animation", ".transition", ".contentTransition",
+        "type Animation", "type AnyTransition", "type Transaction")},
     **{f"Font.custom({labels})": "keeps the size, but draws the system font" for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
 # When the general probe fails, a narrower spelling that the host does accept makes the form partial.
@@ -310,6 +313,13 @@ GESTURE = {"onEnded", "onChanged", "updating", "sequenced", "simultaneously"}
 PATH = {"move", "addLine", "addArc", "addCurve", "addQuadCurve", "addRect", "addEllipse", "addPath", "addRoundedRect", "addLines", "closeSubpath"}
 ROWS = {"onDelete", "onMove", "onInsert", "deleteDisabled", "moveDisabled"}
 NAMED = {"Color": "Color.red", "Font": "Font.body", "Animation": "Animation.default", "AnyTransition": "AnyTransition.opacity"}
+# The color and image that the probes name, as an app's asset catalog has them.
+ASSETS = {
+    "Brand.colorset/Contents.json": """{"colors": [{"idiom": "universal", "color": {"color-space": "srgb",
+        "components": {"red": "0.2", "green": "0.4", "blue": "0.6", "alpha": "1"}}}], "info": {"author": "xcode", "version": 1}}""",
+    "Dot.imageset/Contents.json": """{"images": [{"idiom": "universal", "filename": "dot.svg"}], "info": {"author": "xcode", "version": 1}}""",
+    "Dot.imageset/dot.svg": """<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20"/></svg>""",
+}
 # Where to use a value so that a drawing shows it, and other values to compare it with.
 SHOWN = {
     "Color": ('Text("a").foregroundColor({})', ("Color.red", "Color.blue")),
@@ -351,6 +361,7 @@ import SwiftUI
 
 func hole<T>() -> T { fatalError() }
 struct ProbeItem: Identifiable { let id: Int }
+struct ProbeError: LocalizedError { var errorDescription: String? { "yes" } }
 class ProbeModel: ObservableObject { var text = "b" }
 @Observable final class ProbeStore { var text = "b" }
 """
@@ -457,6 +468,8 @@ def closure(name, label, count, first, labels):
 def special(form, label):
     """Arguments whose type depends on the rest of the call."""
     counts = [count for _, count in form.closures]
+    if form.name == "Color" and form.labels == ["_"]:
+        return '"Brand"'
     if form.name == "Text" and label == "_":
         return "Date()" if "style" in form.labels else "1" if "format" in form.labels else None
     if form.name in ("ForEach", "List") and label in ("_", "id"):
@@ -577,10 +590,18 @@ def expression(text, forms, variant=0):
             return "(hole() as GeometryProxy)" + name + call(form), None, False
         if short in PATH:
             return "{ (p: inout Path) in p" + name + call(form) + " }", None, False
+        if ON_SHEETS.match(name):
+            # A sheet is tall without detents, and shows its indicator with more than one.
+            base = 'Text("b")' + ".presentationDetents([.medium, .large])" * (".hidden" in text)
+            other = base + ".presentationDetents([.medium])" * (".large" in text)
+            use = call(form)
+            if short == "presentationDetents" and form.arguments[0][1].startswith("."):
+                use = re.sub(r"\((\.\w+(?:\([^)]*\))?)", r"([\1]", use, count=1)
+            return tuple(f'Text("a").sheet(isPresented: .constant(true)) {{ {view} }}' for view in (base + name + use, other)) + (True,)
         base = receiver(short)
         return base + name + call(form), base, True
     if match := re.match(r"(Color|Font|Animation|AnyTransition)\(\)(\.\w+)$", name):
-        form.name = match[1]
+        form.name = ".opacity" if name == "Color().opacity" else match[1]
         return NAMED[match[1]] + match[2] + call(form), None, False
     if name == "ZStack" and text.endswith("over a fill"):
         return "ZStack" + (call(form).partition(" {")[0] if form.arguments else "") + ' { Color.red; Text("b") }', None, True
@@ -591,6 +612,51 @@ def expression(text, forms, variant=0):
     if name in ("ToolbarItem", "ToolbarItemGroup"):
         return f'Text("a").toolbar {{ {name}{call(form)} }}', 'Text("a")', True
     return name + call(form), None, bool(form.closures) and name not in ("withAnimation", "Binding", "Path")
+
+
+def opened(text, forms, variant=0):
+    """A view whose button "b" opens a screen, and the steps that open it, read it and close it."""
+    form = Form(text)
+    if value_only(form):
+        form = witnesses(form, forms)[variant]
+    name, labels = form.name, form.labels
+    closures = [label for label, _ in form.closures]
+    is_sheet = name in (".sheet", ".fullScreenCover", ".popover")
+    is_value = name == ".actionSheet" or name == ".alert" and "_" not in labels and "error" not in labels
+    has_message = "message" in [*labels, *closures]
+    title = '"title"' if has_message else '"yes"'
+
+    def content(label, count, first=False):
+        if label == "onDismiss" or first and len(closures) > 1 and is_sheet:
+            return "{ gone = true }"
+        inside = "C()" if is_sheet else 'Text("yes")' if label == "message" else 'Button("close") {}'
+        if is_value:
+            button = '.default(Text("close"))'
+            inside = f'ActionSheet(title: Text("yes"), buttons: [{button}])' if name == ".actionSheet" \
+                else f'Alert(title: Text("yes"), dismissButton: {button})'
+        head = "_ in " if count == "1" or label and ("presenting" in labels or "item" in labels) else ""
+        return f"{{ {head}{inside} }}"
+
+    values = {"_": title, "isPresented": "$on", "item": "$item", "presenting": "1 as Int?", "error": "ProbeError()",
+              "titleVisibility": ".visible", "arrowEdge": ".bottom", "attachmentAnchor": ".point(.center)"}
+    stays = False
+    written = []
+    for label, value in form.arguments:
+        stays = stays or value.startswith(".constant(")
+        value = ".constant(true)" if value.startswith(".constant(") else value if value.startswith(".") \
+            else values.get(label) or content(label, value.strip("{}"))
+        written.append(value if label == "_" else f"{label}: {value}")
+    code = f"{name}({', '.join(written)})"
+    for index, (label, count) in enumerate(form.closures):
+        code += (f" {label}: " if label else " ") + content(label, count, index == 0)
+    seen = "yes" if is_sheet or is_value or name == ".alert" or has_message or "titleVisibility" in labels else "close"
+    view = f"""struct C: View {{ @Environment(\\.dismiss) var d; var body: some View {{ VStack {{ Text("yes"); Button("close") {{ d() }} }} }} }}
+struct P: View {{ @State var on = false; @State var item: ProbeItem?; @State var gone = false; var body: some View {{ VStack {{
+Button("b") {{ {"item = ProbeItem(id: 1)" if "item" in labels else "on = true"} }}{code}; Text(gone ? "gone" : "here") }} }} }}"""
+    if stays:
+        return view, [["expect", seen], ["absent", "b"]]
+    back = "gone" if "onDismiss" in labels or is_sheet and len(closures) > 1 else "here"
+    return view, [["absent", seen], ["tap", "b"], ["expect", seen], ["absent", "b"], ["tap", "close"], ["absent", seen], ["expect", back]]
 
 
 def shown(text, forms):
@@ -644,6 +710,8 @@ def source(text, forms=None, variant=0):
         return '#Preview { Text("b") }'
     if text.startswith("Foundation"):
         return "func f() { _ = UUID(); _ = Date(); _ = CGFloat(1) }"
+    if unit(text) in OPENERS:
+        return opened(text, forms, variant)[0]
     code, _, view = expression(text, forms, variant)
     if text.startswith("WindowGroup"):
         closing = Form(text)

@@ -23,6 +23,17 @@ extension String {
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
             else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
             try appendFont(node)
+            if node.font?.hasEqualDigits == true { self += ",\"monospacedDigit\":true" }
+            if let weight = node.weight { self += ",\"weight\":\(weight.rawValue)" }
+            for setting in node.text { self += ",\"\(setting.key)\":\(setting.value)" }
+            if let parts = node.parts {
+                self += ",\"parts\":["
+                for (index, part) in parts.enumerated() {
+                    if index != 0 { self += "," }
+                    try appendOrdered(part)
+                }
+                self += "]"
+            }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
             if let paint = node.paint { self += ",\"paint\":" + paint }
@@ -31,18 +42,21 @@ extension String {
             if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
             if let mode = node.navigationBar { self += ",\"navigationBar\":\"\(mode == .inline ? "inline" : "large")\"" }
             for (key, flag) in [
-                ("list", node.isList), ("section", node.isSection), ("toolbar", node.isToolbar),
+                ("list", node.isList), ("section", node.isSection),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
+                ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
             if let (width, height) = node.stretch { try appendObject("stretch", [width, height]) }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }
+            if let look = node.look { self += try look.json() }
             if let axes = node.scrollAxes {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
             if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
+            if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {
                 self += ",\"presentation\":\"\(presentation.style.rawValue)\",\"backdrop\":"

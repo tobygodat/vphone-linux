@@ -43,6 +43,7 @@ public struct Font: Hashable, Sendable {
     private var weight: Weight?
     private(set) var design: Design
     private(set) var isItalic = false
+    private(set) var hasEqualDigits = false
 
     private init(_ style: TextStyle, size: Double? = nil, weight: Weight? = nil, design: Design = .default) {
         self.style = style
@@ -86,6 +87,7 @@ public struct Font: Hashable, Sendable {
     public func weight(_ weight: Weight) -> Font { with { $0.weight = weight } }
     public func bold() -> Font { weight(.bold) }
     public func italic() -> Font { with { $0.isItalic = true } }
+    public func monospacedDigit() -> Font { with { $0.hasEqualDigits = true } }
     public func monospaced() -> Font { with { $0.design = .monospaced } }
 
     private func with(_ change: (inout Font) -> Void) -> Font {
