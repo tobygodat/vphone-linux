@@ -148,13 +148,18 @@ struct Place {
         var nodes = build()
         var cause = ""
         for _ in 0..<100 {
+            var again = false
             #if VPHONE_COMBINE
-            let received = receivers.subscribe(to: nodes)
-            #else
-            let received = false
+            if receivers.subscribe(to: nodes) {
+                again = true
+                cause = "onReceive gets a new value each time the view is built"
+            }
             #endif
-            guard runAppearing() || received else { return nodes }
-            cause = received ? "onReceive gets a new value each time the view is built" : "onAppear shows a new view each time it runs"
+            if runAppearing(), !again {
+                again = true
+                cause = "onAppear shows a new view each time it runs"
+            }
+            guard again else { return nodes }
             nodes = build()
         }
         Host.unsupported = cause + ", so the view never settles."
