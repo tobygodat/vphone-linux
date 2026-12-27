@@ -89,10 +89,16 @@ def build(args, *, eventual=False, portable=False):
     batch = HERE / "Batch.c"
     plugin = HERE / "preview_macro.py"
     flags = [
-        compiler, "-swift-version", "6", "-O", "-wmo", "-parse-as-library",
+        compiler, "-swift-version", "6", "-parse-as-library",
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
-    host_flags = ["-D", "VPHONE_EVENTUALLY"] if eventual else []
+    parallel = len(os.sched_getaffinity(0)) > 1
+    host_flags = ["-Osize" if parallel else "-O"]
+    object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
+    host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
+    app_flags = ["-O", "-wmo", "-Xlinker", "--wrap=main"]
+    if eventual:
+        host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
@@ -104,8 +110,8 @@ def build(args, *, eventual=False, portable=False):
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch, plugin], ["SwiftUI", host_flags], version)
-        return cache / host, cache / key(sources, [host, args.view], version)
+        host = key([*module, batch, plugin], ["SwiftUI", host_flags, object_flags, host_objects], version)
+        return cache / host, cache / key(sources, [host, args.view, app_flags], version)
 
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -116,23 +122,18 @@ def build(args, *, eventual=False, portable=False):
             tmp = Path(temp)
             if not library.exists():
                 staging = tmp / "module"
-                staging.mkdir()
+                interface = staging / "include" / "SwiftUI.swiftmodule"
+                interface.parent.mkdir(parents=True)
                 compile_source([clang, "-O2", "-c", batch, "-o", staging / "Batch.o"])
-                compile_source(
-                    flags
-                    + host_flags
-                    + [
-                        "-module-name",
-                        "SwiftUI",
-                        "-emit-object",
-                        "-emit-module",
-                        "-emit-module-path",
-                        staging / "SwiftUI.swiftmodule",
-                        *module,
-                        "-o",
-                        staging / "SwiftUI.o",
-                    ]
-                )
+                emit = [
+                    "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
+                    "-working-directory", staging, *module,
+                ]
+                compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
+                if not interface.is_file():
+                    compile_source(flags + host_flags + ["-wmo"] + emit)
+                if not interface.is_file():
+                    raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
                 if (library, target) != entries():
                     raise ValueError("Host changed during compilation; rerun")
                 staging.rename(library)
@@ -144,9 +145,8 @@ def build(args, *, eventual=False, portable=False):
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
                 inputs.append(entry)
-            objects = [library / "SwiftUI.o", library / "Batch.o"]
-            link = ["-Xlinker", "--wrap=main"]
-            compile_source(flags + ["-I", library, *objects, *link, *inputs, "-o", tmp / "app"])
+            objects = [library / name for name in [*host_objects, "Batch.o"]]
+            compile_source(flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o", tmp / "app"])
             if (library, target) != entries():
                 raise ValueError("Source changed during compilation; rerun")
             tmp.rename(target)
