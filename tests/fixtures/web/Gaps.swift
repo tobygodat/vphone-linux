@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreData
+import ImageIO
 import MapKit
 import SwiftUI
 import WebKit
@@ -106,8 +108,27 @@ func < (lhs: NSNumber, rhs: NSNumber) -> Bool { lhs.compare(rhs) == .orderedAsce
                         }
                 }
                 Text("Length \(Int(length))")
+                Text("Buses \(buses)")
+                Text("Index \(index), side \(CGImagePropertyOrientation.right.rawValue)")
             }
         }
+    }
+
+    private var buses: String {
+        let engine = AVAudioEngine(), one = AVAudioMixerNode(), two = AVAudioMixerNode(), mixer = AVAudioMixerNode()
+        [one, two, mixer].forEach(engine.attach)
+        engine.connect(one, to: mixer, format: nil)
+        engine.connect(two, to: engine.outputConnectionPoints(for: two, outputBus: 0) + [AVAudioConnectionPoint(node: mixer, bus: mixer.nextAvailableInputBus)],
+                       fromBus: 0, format: AVAudioFormat())
+        let bus = engine.outputConnectionPoints(for: two, outputBus: 0).first?.bus ?? -1
+        engine.disconnectNodeOutput(one)
+        return "\(bus) then \(mixer.nextAvailableInputBus)"
+    }
+
+    private var index: String {
+        let entity = NSEntityDescription(), name = NSAttributeDescription()
+        entity.indexes = [NSFetchIndexDescription(name: "byName", elements: [NSFetchIndexElementDescription(property: name, collationType: .binary)])]
+        return entity.indexes.map(\.name).joined()
     }
 
     private var length: Double {
