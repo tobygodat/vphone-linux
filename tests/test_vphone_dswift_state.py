@@ -254,6 +254,32 @@ class SwiftState(unittest.TestCase):
             "disappear a", "disappear b", "cancelled a 1", "cancelled b 0",
         ])
 
+    def test_changes_run_inside_out_and_what_an_if_holds_last(self):
+        log = self.exercise("""
+            struct Leaf: View {
+                let name: String, value: Int
+                var body: some View { Text(name).onChange(of: value) { print("\(name) \(value)") } }
+            }
+            struct Old: View {
+                let value: Int
+                var body: some View { Text("Old").onChange(of: value) { new in print("old \(value) new \(new)") } }
+            }
+            struct Root: View {
+                @State private var value = 0
+                var body: some View {
+                    VStack {
+                        Leaf(name: "first", value: value)
+                        Old(value: value)
+                        if value >= 0 { Leaf(name: "held", value: value) }
+                        Button("Add") { value += 1 }
+                    }
+                    .onChange(of: value) { print("inner") }
+                    .onChange(of: value) { print("outer") }
+                }
+            }
+        """, [["tap", "Add"], ["expect", "Old"]])
+        self.assertEqual(log, ["old 0 new 1", "first 1", "inner", "outer", "held 1"])
+
     def test_change_that_never_settles_fails(self):
         self.exercise("""
             struct Root: View {

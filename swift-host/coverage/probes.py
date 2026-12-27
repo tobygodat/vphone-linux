@@ -263,10 +263,13 @@ BEHAVIOR = {
 }
 # Forms that pass their probe but differ from Apple's documented behavior in a way the probe can't see.
 MODEL_NOTE = "works, but redraws every visible view after each action instead of following changes"
+SCHEME_NOTE = "views can read it, but the drawing stays light"
 NOTES = {
     "@StateObject": MODEL_NOTE, "@ObservedObject": MODEL_NOTE, "@Published": MODEL_NOTE, "ObservableObject": MODEL_NOTE,
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
     "NavigationView": "one column, no split view or deep links",
+    "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",
+    ".environment(_: \\.colorScheme, _:)": SCHEME_NOTE, ".environment(_ .dark)": SCHEME_NOTE,
     **{f"Font.custom({labels})": "keeps the size, but draws the system font" for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
 # When the general probe fails, a narrower spelling that the host does accept makes the form partial.

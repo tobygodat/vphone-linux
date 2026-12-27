@@ -70,7 +70,7 @@ extension View {
                 Report(value: value, appear: value.map { value in { action(value) } }, update: { last in
                     guard let last = last as? Key.Value?, last != value else { return nil }
                     return { action(value ?? key.defaultValue) }
-                })
+                }, outerFirst: true)
             }
         }
     }

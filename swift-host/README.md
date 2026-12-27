@@ -429,6 +429,28 @@ SwiftUI does not document the order in which it creates sibling rows. The host g
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
+### State shared between views
+
+```swift
+@main struct Shop: App {
+    @StateObject private var cart = Cart()
+    var body: some Scene { WindowGroup { ContentView().environmentObject(cart) } }
+}
+```
+
+These follow [recordings of Apple's simulator](conformance/README.md):
+
+- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, but the drawing stays light. `editMode` is always nil.
+- `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
+- `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
+- `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
+- `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
+- `@AppStorage`. Each scenario starts with empty `UserDefaults`. `@SceneStorage` lasts as long as the process.
+
+`.onChange` runs after the new screen is built: first the last sibling, then the view that holds it, and at the end what an `if` or `ForEach` holds. The older one-argument form still sees the values from before the change, as on iOS.
+
+**`.task` runs in plain checks, but clocks don't.** After each step the host lets tasks run until they all wait for something. `Task.sleep` and other timers then need [`eventually`](#check-your-own-code). A `Task { ... }` started by a button also waits for `eventually`, unless a `.task` is still running. A task is cancelled when its view goes away or its `id` changes.
+
 ### Combine
 
 Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.

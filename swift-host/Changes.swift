@@ -44,9 +44,18 @@ extension View {
         onChange(of: value, initial: initial) { _, _ in action() }
     }
 
+    /// The older form runs the action from the screen before, which still holds that screen's values.
     @_disfavoredOverload
     public func onChange<Value: Equatable>(of value: Value, perform action: @escaping (_ newValue: Value) -> Void) -> some View {
-        onChange(of: value) { _, new in action(new) }
+        let group = group
+        return Group { tree in
+            tree.report { tree.render(group) } as: {
+                Report(value: (value, action), update: { last in
+                    guard let (last, action) = last as? (Value, (Value) -> Void), last != value else { return nil }
+                    return { action(value) }
+                })
+            }
+        }
     }
 
     public func task(priority: TaskPriority = .userInitiated, _ action: @escaping @MainActor () async -> Void) -> some View {

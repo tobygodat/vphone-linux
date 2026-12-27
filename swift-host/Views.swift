@@ -122,8 +122,29 @@ struct Report {
     var appear: (() -> Void)?
     var disappear: (() -> Void)?
     var update: ((Any?) -> (() -> Void)?)?
+    /// Of several around the same view, the outer one goes first. Otherwise the inner one does.
+    var outerFirst = false
 }
 
+private struct Reporter {
+    let place: [Identity]
+    let report: Report
+
+    /// Whether this view hears of a change before the other. What an `if` or a `ForEach` holds goes last. Before
+    /// that, a view goes after what it holds, and the last of several siblings goes first.
+    func updates(before other: Reporter) -> Bool {
+        func choices(_ place: [Identity]) -> Int {
+            place.count { if case .branch = $0 { true } else if case .item = $0 { true } else { false } }
+        }
+        let (mine, others) = (choices(place), choices(other.place))
+        if mine != others { return mine < others }
+        for (a, b) in zip(place, other.place) where a != b {
+            if case .position(let a) = a, case .position(let b) = b { return a > b }
+            return false
+        }
+        return report.outerFirst && other.report.outerFirst ? place.count < other.place.count : place.count > other.place.count
+    }
+}
 
 @MainActor final class ViewTree {
     private let root: any View
@@ -131,8 +152,8 @@ struct Report {
     private var previous: [[Identity]: AnyObject] = [:]
     private var current: [[Identity]: AnyObject] = [:]
     /// Views with `.onAppear` or `.onDisappear`, in the reverse of the order in which they appear.
-    private var appearing: [(place: [Identity], report: Report)] = []
-    private var shown: [(place: [Identity], report: Report)] = []
+    private var appearing: [Reporter] = []
+    private var shown: [Reporter] = []
     private var choices = 0
     private(set) var environment = EnvironmentValues()
     var preferences = PreferenceValues()
@@ -186,9 +207,17 @@ struct Report {
         var before: [[Identity]: Report] = [:]
         for view in shown { before[view.place] = view.report }
         let now = Set(appearing.map(\.place))
-        let actions = appearing.reversed().compactMap { place, report in
-            before[place].map { report.update?($0.value) } ?? report.appear
-        } + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
+        var changes: [(view: Reporter, action: () -> Void)] = []
+        var actions: [() -> Void] = []
+        for view in appearing.reversed() {
+            if let last = before[view.place] {
+                if let action = view.report.update?(last.value) { changes.append((view, action)) }
+            } else if let action = view.report.appear {
+                actions.append(action)
+            }
+        }
+        if changes.count > 1 { changes.sort { $0.view.updates(before: $1.view) } }
+        actions = changes.map(\.action) + actions + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
         shown = appearing
         for action in actions { action() }
         return !actions.isEmpty
@@ -204,7 +233,14 @@ struct Report {
         defer { path.removeLast() }
         let (start, before) = (appearing.count, choices)
         let nodes = content()
-        appearing.insert((path, report()), at: choices == before ? start : appearing.count)
+        let report = report()
+        var index = choices == before ? start : appearing.count
+        if choices != before, !report.outerFirst {
+            // The same view's inner modifiers go first.
+            while index > start, appearing[index - 1].place.starts(with: path),
+                  appearing[index - 1].place.dropFirst(path.count).allSatisfy({ $0 == .appear }) { index -= 1 }
+        }
+        appearing.insert(Reporter(place: path, report: report), at: index)
         return nodes
     }
 
