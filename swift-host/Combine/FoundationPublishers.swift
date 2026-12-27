@@ -10,7 +10,8 @@ extension Timer {
         every interval: TimeInterval, tolerance: TimeInterval? = nil, on runLoop: RunLoop, in mode: RunLoop.Mode,
         options: RunLoop.SchedulerOptions? = nil
     ) -> TimerPublisher {
-        TimerPublisher(interval: interval, tolerance: tolerance, runLoop: runLoop, mode: mode, options: options)
+        // Apple's publisher reports no tolerance here either.
+        TimerPublisher(interval: interval, runLoop: runLoop, mode: mode, options: options)
     }
 
     public final class TimerPublisher: ConnectablePublisher {

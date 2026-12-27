@@ -18,13 +18,18 @@ final class Relay<S: Subscriber>: Subscription, CustomStringConvertible, @unchec
     }
 
     /// Gives the subscriber its subscription now, not with the first publisher's.
-    /// `extra` is cancelled along with the current publisher.
-    func begin(cancelling extra: any Subscription) {
-        lock {
-            begun = true
-            self.extra = extra
-        }
+    func begin() {
+        lock { begun = true }
         subscriber?.receive(subscription: self)
+    }
+
+    /// Cancels `extra` along with the current publisher. Returns false if that has already happened.
+    func hold(_ extra: any Subscription) -> Bool {
+        lock {
+            guard subscriber != nil else { return false }
+            self.extra = extra
+            return true
+        }
     }
 
     /// Drops the current publisher and subscribes to another. `end` hears how that one completed.
@@ -192,18 +197,62 @@ extension Publishers {
             self.output = output
         }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            let relay = Relay("ReplaceEmpty", subscriber)
-            let output = output
-            var empty = true
-            relay.follow(upstream.map {
-                empty = false
-                return $0
-            }) {
-                if empty, case .finished = $0 {
-                    relay.follow(Just(output)) { _ in relay.finish(.finished) }
-                } else {
-                    relay.finish($0)
-                }
+            upstream.subscribe(Substitute(subscriber, output))
+        }
+    }
+
+    /// Passes values through and also asks for them all, so that it learns whether there are any.
+    private final class Substitute<S: Subscriber>: Subscriber, Subscription, CustomStringConvertible, @unchecked Sendable {
+        let description = "ReplaceEmpty"
+        private let lock = Lock()
+        private var link = Link.idle
+        private var subscriber: S?
+        private var output: S.Input?
+        private var (wanted, empty) = (false, false)
+        init(_ subscriber: S, _ output: S.Input) {
+            self.subscriber = subscriber
+            self.output = output
+        }
+        func receive(subscription: any Subscription) {
+            guard link.accept(subscription, lock) else { return }
+            subscriber?.receive(subscription: self)
+            subscription.request(.unlimited)
+        }
+        func receive(_ input: S.Input) -> Subscribers.Demand {
+            lock {
+                output = nil
+                return subscriber
+            }?.receive(input) ?? .none
+        }
+        func receive(completion: Subscribers.Completion<S.Failure>) {
+            let ended = lock {
+                guard link.take() != nil else { return false }
+                if case .finished = completion, output != nil { empty = true }
+                return !empty
+            }
+            if ended { close()?.receive(completion: completion) } else { fill() }
+        }
+        func request(_ demand: Subscribers.Demand) {
+            guard demand > 0 else { return }
+            lock {
+                wanted = true
+                return link.subscription
+            }?.request(demand)
+            fill()
+        }
+        func cancel() {
+            _ = close()
+            lock { link.take() }?.cancel()
+        }
+        private func fill() {
+            guard let output = lock({ wanted && empty ? output : nil }), let subscriber = close() else { return }
+            _ = subscriber.receive(output)
+            subscriber.receive(completion: .finished)
+        }
+        private func close() -> S? {
+            lock {
+                defer { subscriber = nil }
+                return subscriber
             }
         }
     }
@@ -272,7 +321,9 @@ extension Publishers {
         public let upstream: Upstream
         public init(upstream: Upstream) { self.upstream = upstream }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            upstream.subscribe(Switcher<P, S>(Relay("SwitchToLatest", subscriber)))
+            let relay = Relay("SwitchToLatest", subscriber)
+            relay.begin()
+            upstream.subscribe(Switcher<P, S>(relay))
         }
     }
 
@@ -287,8 +338,7 @@ extension Publishers {
 
         func receive(subscription: any Subscription) {
             guard link.accept(subscription, lock) else { return }
-            relay.begin(cancelling: subscription)
-            subscription.request(.unlimited)
+            if relay.hold(subscription) { subscription.request(.unlimited) } else { subscription.cancel() }
         }
         func receive(_ input: P) -> Subscribers.Demand {
             let turn = lock {
@@ -402,20 +452,26 @@ final class Crowd<S: Subscriber, Input>: Subscriber, Subscription, CustomStringC
     private var held: [(Int, S.Input)] = []
     private var draining = false
     private let limit: Subscribers.Demand
+    private let together: Bool
     private let start: (Crowd, Int, Input) -> Void
 
-    init<P: Publisher>(_ name: String, _ subscriber: S, _ limit: Subscribers.Demand, _ publisher: @escaping (Input) -> P)
-        where P.Output == S.Input, P.Failure == S.Failure {
+    /// `together` means one failure cancels every publisher, even the one that failed.
+    init<P: Publisher>(_ name: String, _ subscriber: S, _ limit: Subscribers.Demand, together: Bool = false,
+                       _ publisher: @escaping (Input) -> P) where P.Output == S.Input, P.Failure == S.Failure {
         description = name
         self.subscriber = subscriber
         self.limit = limit
+        self.together = together
         start = { crowd, id, input in publisher(input).subscribe(Member(crowd, id)) }
     }
 
-    func receive(subscription: any Subscription) {
-        guard link.accept(subscription, lock) else { return }
+    func follow<Upstream: Publisher>(_ upstream: Upstream) where Upstream.Output == Input, Upstream.Failure == Failure {
         subscriber?.receive(subscription: self)
-        subscription.request(limit)
+        upstream.subscribe(self)
+    }
+
+    func receive(subscription: any Subscription) {
+        if link.accept(subscription, lock) { subscription.request(limit) }
     }
 
     func receive(_ input: Input) -> Subscribers.Demand {
@@ -439,7 +495,7 @@ final class Crowd<S: Subscriber, Input>: Subscriber, Subscription, CustomStringC
         guard demand > 0 else { return }
         let unlimited: [any Subscription] = lock {
             defer { self.demand += demand }
-            return demand == .unlimited && self.demand != .unlimited ? members.sorted { $0.key < $1.key }.compactMap(\.value) : []
+            return demand == .unlimited && self.demand != .unlimited ? inOrder : []
         }
         drain()
         for member in unlimited { member.request(.unlimited) }
@@ -456,18 +512,28 @@ final class Crowd<S: Subscriber, Input>: Subscriber, Subscription, CustomStringC
                 members = [:]
                 held = []
             }
-            return (subscriber, members.values.compactMap(\.self) + [link.take()].compactMap(\.self))
+            return (subscriber, inOrder + [link.take()].compactMap(\.self))
         }
     }
 
+    private var inOrder: [any Subscription] { members.sorted { $0.key < $1.key }.compactMap(\.value) }
+
+    /// Cancels the publishers side by side. The one that supplied them keeps running, as on Apple.
     private func fail(_ completion: Subscribers.Completion<Failure>) {
-        let (subscriber, subscriptions) = close()
+        let (subscriber, subscriptions): (S?, [any Subscription]) = lock {
+            defer {
+                self.subscriber = nil
+                members = [:]
+                held = []
+            }
+            return (self.subscriber, inOrder)
+        }
         for subscription in subscriptions { subscription.cancel() }
         delivery { subscriber?.receive(completion: completion) }
     }
 
     private func finishIfDone() {
-        let done = lock { !link.isLive && members.isEmpty && held.isEmpty && !draining }
+        let done = lock { link.isOver && members.isEmpty && held.isEmpty && !draining }
         guard done, let subscriber = close().0 else { return }
         delivery { subscriber.receive(completion: .finished) }
     }
@@ -530,8 +596,13 @@ final class Crowd<S: Subscriber, Input>: Subscriber, Subscription, CustomStringC
             }
         }
         func receive(completion: Subscribers.Completion<S.Failure>) {
-            guard crowd.lock({ crowd.members.removeValue(forKey: id) }) != nil else { return }
-            if case .failure = completion { return crowd.fail(completion) }
+            var failed = false
+            if case .failure = completion { failed = true }
+            let known = crowd.lock {
+                failed && crowd.together ? crowd.members[id] != nil : crowd.members.removeValue(forKey: id) != nil
+            }
+            guard known else { return }
+            if failed { return crowd.fail(completion) }
             crowd.finishIfDone()
             if crowd.limit != .unlimited { crowd.lock { crowd.link.subscription }?.request(.max(1)) }
         }
@@ -553,7 +624,7 @@ extension Publishers {
             self.transform = transform
         }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            upstream.subscribe(Crowd("FlatMap", subscriber, maxPublishers, transform))
+            Crowd("FlatMap", subscriber, maxPublishers, transform).follow(upstream)
         }
     }
 
@@ -564,8 +635,8 @@ extension Publishers {
         public init(_ upstream: Upstream...) { publishers = upstream }
         public init<S: Swift.Sequence>(_ upstream: S) where Upstream == S.Element { publishers = Array(upstream) }
         public func receive<S: Subscriber>(subscriber: S) where Output == S.Input, Failure == S.Failure {
-            Sequence<[Upstream], Failure>(sequence: publishers)
-                .subscribe(Crowd("Merge", subscriber, .unlimited) { (publisher: Upstream) in publisher })
+            Crowd("Merge", subscriber, .unlimited, together: true) { (publisher: Upstream) in publisher }
+                .follow(Sequence<[Upstream], Failure>(sequence: publishers))
         }
         public func merge(with other: Upstream) -> MergeMany { MergeMany(publishers + [other]) }
     }
@@ -780,8 +851,8 @@ final class Join<S: Subscriber>: Subscription, CustomStringConvertible, @uncheck
 
     private func end(_ completion: Subscribers.Completion<S.Failure>) {
         let (subscriber, live) = close()
-        delivery { subscriber?.receive(completion: completion) }
         for subscription in live { subscription.cancel() }
+        delivery { subscriber?.receive(completion: completion) }
     }
 
     private var isOver: Bool {
@@ -834,7 +905,10 @@ final class Join<S: Subscriber>: Subscription, CustomStringConvertible, @uncheck
         }
 
         func receive(completion: Subscribers.Completion<S.Failure>) {
-            guard join.lock({ slot.link.take() }) != nil else { return }
+            guard join.lock({ slot.link.isLive }) else { return }
+            // Apple's zip also cancels the publisher that failed. combineLatest does not.
+            if case .failure = completion, join.pairs { return join.end(completion) }
+            join.lock { _ = slot.link.take() }
             if case .finished = completion, !join.isOver { return }
             join.end(completion)
         }
