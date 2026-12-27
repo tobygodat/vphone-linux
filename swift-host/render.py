@@ -48,6 +48,34 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
+POINTS = {
+    "topLeading": (0, 0), "top": (0.5, 0), "topTrailing": (1, 0),
+    "leading": (0, 0.5), "center": (0.5, 0.5), "trailing": (1, 0.5),
+    "bottomLeading": (0, 1), "bottom": (0.5, 1), "bottomTrailing": (1, 1),
+}
+
+
+def valid_gradient(g):
+    return (
+        isinstance(g, dict) and g.keys() == {"startPoint", "endPoint", "colors"}
+        and all(isinstance(g[k], str) and g[k] in POINTS for k in ("startPoint", "endPoint"))
+        and g["startPoint"] != g["endPoint"]
+        and isinstance(g["colors"], list) and 2 <= len(g["colors"]) <= 16
+        and all(isinstance(c, str) and c in COLORS for c in g["colors"])
+    )
+
+
+def linear_gradient(g, index, palette):
+    x1, y1 = POINTS[g["startPoint"]]
+    x2, y2 = POINTS[g["endPoint"]]
+    colors = g["colors"]
+    stops = "".join(
+        f'<stop offset="{i / (len(colors) - 1):g}" stop-color="{palette[c]}"/>' for i, c in enumerate(colors)
+    )
+    return (
+        f'<linearGradient id="g{index}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">'
+        f'{stops}</linearGradient>'
+    )
 
 
 def advance(c):
@@ -82,13 +110,24 @@ def wrap(label, ems, field):
     yield label[start:]
 
 
+def font_weight(node, default=400):
+    if "fontWeight" in node:
+        if "bold" in node:
+            return 700 if node["bold"] else 400
+        return node["fontWeight"]
+    return 700 if node.get("bold") or node.get("font") == "headline" else default
+
+
 def phone_width(node):
     kind = node["kind"]
     if kind == "back":
         return 44
     size, line = PHONE_TYPE[node.get("font", "body")]
-    bold = node.get("bold") or node.get("font") == "headline"
-    node.update(size=size, line=line, em=size * (1.04 if bold else 1), weight=700 if bold else 400)
+    if "fontSize" in node:
+        size = node["fontSize"]
+        line = size * 1.3
+    weight = font_weight(node)
+    node.update(size=size, line=line, em=size * (1.04 if weight >= 600 else 1), weight=weight)
     inset = 0
     if kind == "button" and "labelBackground" not in node and ("style" in node or "value" in node):
         inset = 12
@@ -98,6 +137,9 @@ def phone_width(node):
     width = sum(map(advance, node["label"])) * node["em"]
     if kind == "toggle":
         width += 70
+    if "symbol" in node:
+        box = node["symbol"]
+        return box["width"] + (8 + width if "value" in node else 0)
     if kind == "button" and "value" in node:
         width += 16 + 14 * text_width(node["value"])
     return max(44 if kind != "text" else 0, width + 2 * inset)
@@ -167,22 +209,29 @@ def text_width(label):
     return sum(0.34 if c in " i.,l!I" else 0.69 for c in label)
 
 
-def measure(node, parent, phone=False):
+def measure(node, parent, phone, gradients):
     kind = node["kind"]
     pad = node.get("padding", 0)
+    if "font" not in node and "fontSize" in parent:
+        node.update(fontSize=parent["fontSize"], fontWeight=parent["fontWeight"])
     for key in ("font", "bold", "foreground", "tint", "style"):
         if key in parent:
             node.setdefault(key, parent[key])
     if parent.get("disabled"):
         node["disabled"] = True
     if kind == "overlay":
+        if "gradient" in node:
+            if not valid_gradient(node["gradient"]):
+                raise ValueError("Invalid linear gradient")
+            node["gradientIndex"] = len(gradients)
+            gradients.append(linear_gradient(node["gradient"], len(gradients), PHONE_COLORS if phone else COLORS))
         (child,) = node["children"]
-        measure(child, node, phone)
+        measure(child, node, phone, gradients)
         w, h = child["w"], child["h"]
     elif kind in ("row", "column"):
         children = node["children"]
         for child in children:
-            measure(child, node, phone)
+            measure(child, node, phone, gradients)
         gap = node.get("gap", 0) * max(0, len(children) - 1)
         width = [c["w"] for c in children]
         height = [c["h"] for c in children]
@@ -200,10 +249,14 @@ def measure(node, parent, phone=False):
         if phone:
             w, h = phone_width(node), 0
         else:
-            size = SIZES[node.get("font", "body")]
+            size = node.get("fontSize", SIZES[node.get("font", "body")])
             w = size * text_width(node["label"])
             h = size * 1.3
-            if kind == "button" and "value" in node:
+            if "symbol" in node:
+                box = node["symbol"]
+                w = box["width"] + (8 + w if "value" in node else 0)
+                h = max(h, box["height"])
+            elif kind == "button" and "value" in node:
                 w += 16 + 14 * text_width(node["value"])
             if "labelBackground" in node:
                 w, h = max(w, 44 - 2 * pad), max(h, 44 - 2 * pad)
@@ -211,14 +264,14 @@ def measure(node, parent, phone=False):
                 w = max(w + (66 if kind == "toggle" else 32), 44)
                 h = max(h + 16, 44)
     if phone:
-        node["fill"] = (
+        node["fill"] = "frameWidth" not in node and (
             kind in ("field", "toggle", "divider", "overlay")
             or (kind == "button" and "value" in node)
             or node.get("maxWidth") == "infinity"
             or any(c["fill"] or (kind == "row" and c["kind"] == "spacer") for c in node.get("children", []))
         )
-    node["w"] = w + pad * 2
-    node["h"] = h + pad * 2
+    node["w"] = node.get("frameWidth", w + pad * 2)
+    node["h"] = node.get("frameHeight", h + pad * 2)
     if not phone and "maxHeight" in node:
         limit_height(node)
 
@@ -275,9 +328,14 @@ def fit(node, width):
         h = 0.5
     else:
         room = width - 2 * node["inset"] - (70 if kind == "toggle" else 0)
-        node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
+        if "frameHeight" in node and kind != "field":
+            node["lines"] = [node["label"]]
+        else:
+            node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
         h = len(node["lines"]) * node["line"]
-        if "labelBackground" in node:
+        if "symbol" in node:
+            h = max(h, node["symbol"]["height"])
+        elif "labelBackground" in node:
             h = max(h, 44 - 2 * pad)
         elif kind == "button" and "value" in node:
             h = max(44, node["line"] + 12)
@@ -285,7 +343,9 @@ def fit(node, width):
             h += 12
         elif kind == "toggle":
             h = max(h, 28)
-    node["h"] = h + 2 * pad
+    node["h"] = node.get("frameHeight", h + 2 * pad)
+    if "frameHeight" in node:
+        node.pop("springs", None)
     if "maxHeight" in node:
         limit_height(node)
 
@@ -337,7 +397,58 @@ def symbol_label(title, symbol, x, y, width, size, color):
     )
 
 
-def phone_label(node, x, y, width, h, margin, emit):
+def name_tag(name, cx, cy, w, h):
+    parts = name.split(".") if 6 < len(name) <= 64 else [name]
+    lines = [s + "." for s in parts[:-1]] + parts[-1:]
+    em = 0.9 * min(w / max(1, max(map(len, lines))) / 0.61, h / len(lines))
+    if len(lines) == 1:
+        return f'x="{cx:g}" y="{cy + 0.35 * em:g}" font-size="{em:g}"'
+    xs, ys = [], []
+    for row, line in enumerate(lines):
+        for col in range(len(line)):
+            xs.append(f"{cx + (col - (len(line) - 1) / 2) * 0.61 * em:g}")
+            ys.append(f"{cy + (row - (len(lines) - 1) / 2 + 0.35) * em:g}")
+    return f'x="{" ".join(xs)}" y="{" ".join(ys)}" font-size="{em:g}"'
+
+
+def sized_symbol(node, x, y, width, h, emit, phone):
+    palette = PHONE_COLORS if phone else COLORS
+    box = node["symbol"]
+    size = node["size"] if phone else node.get("fontSize", SIZES[node.get("font", "body")])
+    color = palette[node.get("foreground", "primary")]
+    if node["kind"] == "button":
+        dim = ' opacity=".5"' if node.get("disabled") else ""
+        emit(f'<g data-hit="{x:g} {y:g} {width:g} {h:g}"{dim}>')
+        if "labelBackground" in node:
+            emit(background(node, "labelBackground", palette, x, y, width, h))
+    center = y + h / 2
+    w, height = min(width, box["width"]), min(h, box["height"])
+    label = node["title"] if "value" in node else ""
+    gap = min(8, width - w) if label else 0
+    natural = size * text_width(label)
+    title_width = min(width - w - gap, natural)
+    left = x + (width - w - gap - title_width) / 2
+    sx = left if box["leading"] else left + title_width + gap
+    multi = box["mode"] == "multicolor"
+    emit(rect(sx, center - height / 2, w, height, palette["yellow"] if multi else "#edf1ef", min(w, height) / 5))
+    name = node.get("value", node["title"])
+    ink = COLORS["indigo"] if multi else COLORS["primary"]
+    position = name_tag(name, sx + w / 2, center, w, height)
+    symbol = f'{position} fill="{ink}" font-family="monospace" text-anchor="middle"'
+    if label:
+        tx = left + (w + gap if box["leading"] else 0)
+        fit = f' textLength="{title_width:g}" lengthAdjust="spacingAndGlyphs"' if title_width < natural else ""
+        title = f'<tspan x="{tx:g}" y="{center + size * 0.35:g}"{fit}>{printable(label)}</tspan>'
+        tag = f'<tspan {symbol}>{printable(name)}</tspan>'
+        parts = tag + title if box["leading"] else title + tag
+        emit(f'<text fill="{color}" font-size="{size}" font-weight="{font_weight(node)}">{parts}</text>')
+    else:
+        emit(f'<text {symbol}>{printable(name)}</text>')
+    if node["kind"] == "button":
+        emit("</g>")
+
+
+def phone_label(node, x, y, width, h, margin, emit, frame):
     if node["kind"] == "back":
         cx, cy = x + width / 2, y + h / 2
         opacity = ".45" if node.get("disabled") else "1"
@@ -360,12 +471,14 @@ def phone_label(node, x, y, width, h, margin, emit):
             if (kind == "toggle" or "labelBackground" in node) and node.get("disabled")
             else ""
         )
-        emit(f'<g data-hit="{x:g} {center - hit / 2:g} {width:g} {hit:g}"{dim}>')
+        box = frame or f"{x:g} {center - hit / 2:g} {width:g} {hit:g}"
+        emit(f'<g data-hit="{box}"{dim}>')
     if kind == "button":
         if "labelBackground" in node:
             emit(background(node, "labelBackground", PHONE_COLORS, x, y, width, h))
         else:
-            color = PHONE_COLORS[node.get("tint", "blue")]
+            if not frame or "foreground" not in node:
+                color = PHONE_COLORS[node.get("tint", "blue")]
             prominent = node.get("style") == "borderedProminent"
             if node["inset"]:
                 fill = color if prominent and not node.get("disabled") else "#76768024"
@@ -393,7 +506,7 @@ def phone_label(node, x, y, width, h, margin, emit):
         emit(rect(x + width - 62, center - 14, 62, 28, tint if on else "#30303840", 14))
         emit(rect(x + width - (38 if on else 60), center - 12, 36, 24, "#fff", 12))
         width -= 70
-    elif node.get("maxWidth") == "infinity":
+    elif node.get("maxWidth") == "infinity" or "frameWidth" in node:
         anchor, x = "middle", x + width / 2
     if node.get("disabled") and kind != "toggle" and "labelBackground" not in node:
         color = "#30303870"
@@ -434,19 +547,29 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
     if "background" in node:
         palette = PHONE_COLORS if phone else COLORS
         emit(background(node, "background", palette, x, y, width, h))
+    frame = None
+    if "frameWidth" in node or "frameHeight" in node:
+        frame = f"{x:g} {y:g} {width:g} {h:g}"
     pad = 0 if "labelBackground" in node else node.get("padding", 0)
+    if frame:
+        pad = min(pad, width / 2, h / 2)
     if phone:
         pad = min(width / 2, pad)
         margin += pad
     x, y, width, h = x + pad, y + pad, width - pad * 2, h - pad * 2
     if kind == "overlay":
+        if "gradient" in node:
+            emit(rect(x, y, width, h, f'url(#g{node["gradientIndex"]})'))
         (child,) = node["children"]
         w = min(width, child["w"])
         draw(child, x + (width - w) / 2, y + (h - child["h"]) / 2, w, emit, phone, margin)
     elif kind == "column":
         align = {"leading": 0, "center": 0.5, "trailing": 1}[node["alignment"]]
+        if "frameHeight" in node:
+            children = node["children"]
+            y += (h - sum(c["h"] for c in children) - max(0, len(children) - 1) * node["gap"]) / 2
         for child in node["children"]:
-            w = min(child["w"], width) if phone or child["kind"] == "text" else width
+            w = min(child["w"], width) if phone or child["kind"] == "text" or "frameWidth" in child else width
             draw(child, x + (width - w) * align, y, w, emit, phone, node["gap"] / 2)
             y += child["h"] + node["gap"]
     elif kind == "row":
@@ -465,42 +588,50 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             x += w + node["gap"]
     elif kind == "divider":
         emit(rect(x, y, width, 0.5, "#c6c6c8") if phone else rect(x, y, width, 1, "#becac4"))
+    elif "symbol" in node:
+        sized_symbol(node, x, y, width, h, emit, phone)
     elif phone and kind != "spacer":
-        phone_label(node, x, y, width, h, margin, emit)
+        phone_label(node, x, y, width, h, margin, emit, frame)
     elif kind != "spacer":
-        size = SIZES[node.get("font", "body")]
+        size = node.get("fontSize", SIZES[node.get("font", "body")])
         color = COLORS[node.get("foreground", "primary")]
         tint = COLORS[node.get("tint", "green")]
-        weight = 700 if node.get("bold") or node.get("font") == "headline" else 400
+        weight = font_weight(node, 700 if kind == "button" else 400)
         anchor = "start"
         if node.get("disabled"):
             emit('<g opacity="0.44">')
+        if frame and kind != "text":
+            emit(f'<g data-hit="{frame}">')
         if kind == "button":
             if "labelBackground" in node:
                 emit(background(node, "labelBackground", COLORS, x, y, width, h))
-            else:
+            elif not frame or "foreground" not in node:
                 prominent = node.get("style") == "borderedProminent"
                 emit(rect(x, y, width, h, tint if prominent else "#e6eee9", 12))
                 color = "#fff" if prominent else tint
-            weight = 700
             if "value" in node:
                 emit(
                     symbol_label(node["label"], node["value"], x, y + h / 2 + size * 0.35, width, size, color)
                 )
+                if frame:
+                    emit("</g>")
                 if node.get("disabled"):
                     emit("</g>")
                 return
             anchor, x = "middle", x + width / 2
             width -= 2 * node.get("padding", 0) if "labelBackground" in node else 16
         elif kind == "field":
-            emit(rect(x, y, width, h, "#edf1ef", 10))
+            if not frame or "background" not in node:
+                emit(rect(x, y, width, h, "#edf1ef", 10))
+                x, width = x + 12, width - 24
             color = color if node["value"] else COLORS["secondary"]
-            x, width = x + 12, width - 24
         elif kind == "toggle":
             on = node["value"] == "on"
             emit(rect(x + width - 48, y + h / 2 - 14, 48, 28, tint if on else "#b9c5c1", 14))
             emit(f'<circle cx="{x + width - (14 if on else 34):g}" cy="{y + h / 2:g}" r="11" fill="white"/>')
             width -= 56
+        elif "frameWidth" in node:
+            anchor, x = "middle", x + width / 2
         fit = ""
         if len(node["label"]) * size * 0.58 > width:
             fit = f' textLength="{max(1, width):g}" lengthAdjust="spacingAndGlyphs"'
@@ -508,6 +639,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             f'<text x="{x:g}" y="{y + h / 2 + size * 0.35:g}" fill="{color}" font-size="{size}" '
             f'font-weight="{weight}" text-anchor="{anchor}"{fit}>{printable(node["label"])}</text>'
         )
+        if frame and kind != "text":
+            emit("</g>")
         if node.get("disabled"):
             emit("</g>")
 
@@ -516,7 +649,8 @@ def render(tree, *, phone=False):
     if phone and len(tree) == 1 and has_navigation_bar(tree[0]):
         tree = [phone_navigation(tree[0])]
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
-    measure(root, {}, phone)
+    gradients = []
+    measure(root, {}, phone, gradients)
     if phone:
         width, font, paper = 402, "Liberation Sans, sans-serif", "#fff"
         fit(root, width if root["fill"] else min(width, root["w"]))
@@ -539,6 +673,8 @@ def render(tree, *, phone=False):
         ),
         rect(0, 0, width, height, paper),
     ]
+    if gradients:
+        lines.append("<defs>" + "".join(gradients) + "</defs>")
     draw(root, x, y, root["w"], lines.append, phone)
     lines.append("</svg>")
     return "\n".join(lines)
