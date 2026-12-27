@@ -224,6 +224,20 @@ class Windows(unittest.TestCase):
                 run = self.rows(content, {"all": [["tap", "r1 0"], ["scroll", "r50 0"], ["tap", "r50 0"], ["scroll", "r1 1"], ["scroll", "r50 1"], ["expect", "r50 1"]]})["all"]
                 self.assertNotIn("r1", self.names(run["trees"][2]))
 
+    def test_a_grid_settles_when_its_rows_share_lines(self):
+        source = """import SwiftUI
+struct Trio: View { let n: Int; var body: some View { Text("a\\(n)"); Text("b\\(n)"); Color.red.frame(width: 90, height: 60) } }
+struct Root: View {
+    var body: some View {
+        ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 90)), GridItem(.fixed(60))]) {
+            Text("first"); ForEach(0..<25, id: \\.self) { Trio(n: $0) } } }.frame(height: 300)
+    }
+}
+"""
+        steps = [["expect", "first"], *(["scroll", step] for step in ("-150", "2000", "300", "-400", "300"))]
+        run = self.run_app(source, {"all": steps})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+
     def test_widths_match_those_that_are_drawn(self):
         """The app measures without kerning, so its widths differ a little."""
         lines = [line for line in TEXTS if "\n" not in line and line.isascii()]
