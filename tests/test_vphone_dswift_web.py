@@ -16,6 +16,7 @@ FIXTURE = ROOT / "tests/fixtures/web"
 sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
+import packages  # noqa: E402
 import patches  # noqa: E402
 import project  # noqa: E402
 import reports  # noqa: E402
@@ -221,17 +222,30 @@ github "One/Six"
 
         with mock.patch.object(fetch, "read", read), mock.patch.object(fetch, "checkout", return_value=folder), \
                 mock.patch.object(fetch, "revision", return_value="1" * 40) as revision:
-            packages, problems = resolve()
+            found, problems = resolve()
             self.assertEqual(revision.call_args.args[1], {"version": "1.4.0"})
-            target = packages["small"][1]["targets"][0]
+            target = found["small"][1]["targets"][0]
             self.assertEqual((target["name"], target["sources"]), ("Small_Kit", ["Sources/Deep/Two.swift", "Sources/One.swift"]))
             self.assertIn("binary", problems["FirebaseAuth"])
             for change, name, reason in ((({"vendored_frameworks": "A.xcframework"}), "small", "is a binary"),
                                          ({"dependencies": {"Other": []}}, "small", "needs other pods: Other"),
                                          ({"source": {"http": "https://example.com/a.zip"}}, "Small-Kit", "no source repository")):
-                packages, problems = resolve(**change)
-                self.assertEqual(packages, {})
+                found, problems = resolve(**change)
+                self.assertEqual(found, {})
                 self.assertIn(reason, problems[name])
+
+    def test_packages_are_built_again_for_other_modules(self):
+        folder, made = self.work / "Small", []
+        (folder / "Sources/Small").mkdir(parents=True)
+        (folder / "Sources/Small/One.swift").write_text("import CoreData\n")
+        manifest = {"name": "Small", "products": [], "targets": [{"name": "Small", "type": "regular"}]}
+        for library in (["old"], ["old"], ["new"]):
+            builder = packages.Builder({"small": (folder, manifest)}, {}, self.work, [], library)
+            with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
+                builder.build(("small", "Small"))
+        self.assertEqual((made[0] == made[1], made[1] == made[2]), (True, False))
+        copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
+        self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
 
     def test_reports_drawn_frames_and_lenient_steps(self):
         app, checks = self.work / "app", self.work / "checks.json"
