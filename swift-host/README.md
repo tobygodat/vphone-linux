@@ -260,6 +260,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
+| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state). No Combine publishers, projected model bindings or automatic redraws. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
@@ -272,7 +273,7 @@ Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then
 
 `ZStack` accepts a `Color` followed by one foreground view, such as a `VStack`. The host centers the foreground over the color. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Partial edge sets fail the scenario.
 
-`trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
+`trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG accepts `.background(color, in: RoundedRectangle(cornerRadius: 14))` and `.border(color, width: 1)`. It approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
 
 ### Navigate between screens
 
@@ -304,7 +305,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. The buttons run their Swift callbacks.
 
-The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, or a flat `HStack` with at most one of each and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
+The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
 
 An image alone displays its symbol name as text. With both text and an image, the text selects the button and the symbol name is its `value`. The SVG shows both. The recorder exposes the name as the button description and as a check in **Inspect**. The host does not load or validate symbols.
 
@@ -313,6 +314,8 @@ An image alone displays its symbol name as text. With both text and an image, th
 Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` on first access and keeps it for the same lifetime as `@State`. Later initializers for the same view identity do not replace it. `@Published` properties participate in Swift Observation. The host reads the new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
@@ -331,6 +334,8 @@ The label becomes the control's visible title and updates after each action. `To
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
 `.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
+
+`.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height.
 
 ### Preview declarations
 
