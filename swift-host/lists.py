@@ -32,7 +32,6 @@ class Rows(View):
         self.sections = self.read(node["children"])
         self.spots = {}
         self.offset, self.skips = node.get("offset", (0, 0))[1], skips([node])
-        builder.draw.lists.append(self)
 
     def row(self, node):
         traits = node.get("row", {})
@@ -137,6 +136,7 @@ class Rows(View):
 
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
+        draw.lists.append(self)
         margin = self.style.margin
         if not self.node.get("bare"):
             color = "#f2f2f7" if self.style.cards else "#ffffff"

@@ -689,7 +689,6 @@ class Scroll(View):
         self.axes, self.offset = node["axes"], node.get("offset", (0, 0))
         self.skips = lists.skips([node])
         self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
-        draw.lists.append(self)
 
     def inner(self, width, height):
         return tuple(None if scrolls else size for scrolls, size in zip(self.axes, (width, height)))
@@ -703,6 +702,7 @@ class Scroll(View):
 
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
+        draw.lists.append(self)
         with draw.clip(draw.bleed(box), 0):
             self.child.place(x - self.offset[0], y - self.offset[1], *self.inner(width, height), draw)
 
