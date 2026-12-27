@@ -1,0 +1,37 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    objectVersion = 77;
+    objects = {
+        project = {
+            isa = PBXProject;
+            mainGroup = main;
+            developmentRegion = en;
+            targets = (app,);
+            buildConfigurationList = configs;
+        };
+        main = {isa = PBXGroup; children = (log,); sourceTree = "<group>"; };
+        log = {isa = PBXFileSystemSynchronizedRootGroup; path = "Bird Log"; sourceTree = "<group>"; };
+        app = {
+            isa = PBXNativeTarget;
+            name = "Bird Log";
+            productType = "com.apple.product-type.application";
+            fileSystemSynchronizedGroups = (log,);
+            buildConfigurationList = configs;
+            buildPhases = (sources, resources);
+        };
+        sources = {isa = PBXSourcesBuildPhase; files = (); };
+        resources = {isa = PBXResourcesBuildPhase; files = (); };
+        configs = {isa = XCConfigurationList; buildConfigurations = (release,); };
+        release = {
+            isa = XCBuildConfiguration;
+            name = Release;
+            buildSettings = {
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                PRODUCT_BUNDLE_IDENTIFIER = "org.example.bird-log";
+                MARKETING_VERSION = 2.1;
+            };
+        };
+    };
+    rootObject = project;
+}

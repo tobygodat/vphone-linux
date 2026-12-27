@@ -1,9 +1,24 @@
 """Draw an approximate, vertically fitting SVG from a Swift host frame."""
 
+import re
 from functools import lru_cache
 from html import escape
 
-COLORS = {
+class Palette(dict):
+    """Named colors, plus the #rrggbb or #rrggbbaa values an app's asset catalog defines."""
+
+    def __contains__(self, color):
+        return super().__contains__(color) or HEX.fullmatch(color) is not None
+
+    def __missing__(self, color):
+        if not HEX.fullmatch(color):
+            raise KeyError(color)
+        return color
+
+
+HEX = re.compile(r"#[0-9a-f]{6}(?:[0-9a-f]{2})?")
+IMAGE_FILE = re.compile(r"[0-9a-f]{24}\.(?:png|jpg|svg)")
+COLORS = Palette({
     "primary": "#182e28",
     "secondary": "#596b65",
     "green": "#14634a",
@@ -16,7 +31,7 @@ COLORS = {
     "yellow": "#ffda75",
     "white": "#fff",
     "black": "#000",
-}
+})
 SIZES = {
     "caption": 12,
     "subheadline": 14,
@@ -26,7 +41,7 @@ SIZES = {
     "title": 27,
     "largeTitle": 32,
 }
-PHONE_COLORS = {
+PHONE_COLORS = Palette({
     **COLORS,
     "primary": "#000",
     "secondary": "#65656b",
@@ -38,7 +53,7 @@ PHONE_COLORS = {
     "purple": "#af52de",
     "mint": "#00c7b4",
     "yellow": "#ffcc00",
-}
+})
 PHONE_TYPE = {
     "caption": (12, 15),
     "subheadline": (15, 20),
@@ -58,6 +73,13 @@ POINTS = {
     "leading": (0, 0.5), "center": (0.5, 0.5), "trailing": (1, 0.5),
     "bottomLeading": (0, 1), "bottom": (0.5, 1), "bottomTrailing": (1, 1),
 }
+
+
+def is_dark(color):
+    if color is None or not color.startswith("#"):
+        return color in DARK_SURFACES
+    red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    return 0.299 * red + 0.587 * green + 0.114 * blue < 128
 
 
 def valid_gradient(g):
@@ -368,7 +390,7 @@ def fit(node, width):
             node["lines"] = list(wrap(node["label"], max(1, room / node["em"]), kind == "field"))
         h = len(node["lines"]) * node["line"]
         if "symbol" in node:
-            h = max(h, node["symbol"]["height"])
+            h = max(h if "value" in node else 0, node["symbol"]["height"])
         elif "labelBackground" in node:
             h = max(h, 44 - 2 * pad)
         elif kind == "button" and "value" in node:
@@ -445,6 +467,27 @@ def name_tag(name, cx, cy, w, h):
     return f'x="{" ".join(xs)}" y="{" ".join(ys)}" font-size="{em:g}"'
 
 
+def image_tag(box, x, y, w, h, color):
+    """Draw an asset. The run keeps its file in assets/, next to the numbered folders."""
+    if not IMAGE_FILE.fullmatch(box["file"]):
+        raise ValueError("Invalid image file")
+    fit = {"fill": "xMidYMid slice", "stretch": "none"}.get(box.get("fit"), "xMidYMid meet")
+    tint = ""
+    if box.get("template"):
+        name = f"tint-{color[1:]}"
+        tint = f' filter="url(#{name})"'
+    tag = (
+        f'<image href="../assets/{box["file"]}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
+        f'preserveAspectRatio="{fit}"{tint}/>'
+    )
+    if tint:
+        tag = (
+            f'<filter id="{name}"><feFlood flood-color="{color}"/>'
+            f'<feComposite operator="in" in2="SourceAlpha"/></filter>{tag}'
+        )
+    return tag
+
+
 def sized_symbol(node, x, y, width, h, emit, phone):
     palette = PHONE_COLORS if phone else COLORS
     box = node["symbol"]
@@ -464,9 +507,15 @@ def sized_symbol(node, x, y, width, h, emit, phone):
     left = x + (width - w - gap - title_width) / 2
     sx = left if box["leading"] else left + title_width + gap
     multi = box["mode"] == "multicolor"
-    emit(rect(sx, center - height / 2, w, height, palette["yellow"] if multi else "#edf1ef", min(w, height) / 5))
     name = node.get("value", node["title"])
     ink = COLORS["indigo"] if multi else COLORS["primary"]
+    if "file" in box:
+        ink = "none"
+        tint = node.get("foreground", node.get("tint", "blue") if node["kind"] == "button" else "primary")
+        emit(image_tag(box, sx, center - height / 2, w, height, palette[tint]))
+    else:
+        fill = palette["yellow"] if multi else "#edf1ef"
+        emit(rect(sx, center - height / 2, w, height, fill, min(w, height) / 5))
     position = name_tag(name, sx + w / 2, center, w, height)
     symbol = f'{position} fill="{ink}" font-family="monospace" text-anchor="middle"'
     if label:
@@ -510,7 +559,7 @@ def phone_label(node, x, y, width, h, margin, emit, frame):
         box = frame or f"{x:g} {center - hit / 2:g} {hit_width:g} {hit:g}"
         emit(f'<g data-hit="{box}"{dim}>')
     if node.get("disclosure"):
-        ink = "white" if node.get("surface") in DARK_SURFACES else "primary"
+        ink = "white" if is_dark(node.get("surface")) else "primary"
         color = PHONE_COLORS[node.get("foreground", node.get("tint", ink))]
         if node.get("gutter"):
             emit(

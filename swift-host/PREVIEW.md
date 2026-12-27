@@ -12,7 +12,7 @@ Have a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker
 
 This is the [Linux Swift subset](README.md#compatibility), not an iOS runtime. By default, the preview compiles the selected app once. The screen comes from the same approximate SVG renderer as `swift-host/run`. Swift executes the actions and verifies the checks. The browser positions controls over the drawing and records the steps.
 
-Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview uses local fonts and estimated text widths, not device fonts, assets or a native layout engine.
+Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview uses local fonts and estimated text widths, not device fonts or a native layout engine.
 
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.
 
@@ -49,7 +49,7 @@ Pass one [supported project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-pr
 ./vphone swift "My Store.xcodeproj" --checks ~/Downloads/checks.json
 ```
 
-The preview reads the app target's Swift sources. It doesn't build with Xcode, run project scripts, resolve dependencies, apply build settings or load resources. With `--watch`, editing `project.pbxproj` or changing membership in the app's synchronized folder rechecks the recording. If the project becomes invalid, fix it and save again. Use `--view` only with explicit Swift files.
+The preview reads the app target's Swift sources. It doesn't build with Xcode, run project scripts, resolve dependencies, or apply build settings. It [loads images, colors, strings and data files](RESOURCES.md). With `--watch`, editing one of those files, editing `project.pbxproj` or changing membership in the app's synchronized folder rechecks the recording. If the project becomes invalid, fix it and save again. Use `--view` only with explicit Swift files.
 
 ## Recheck on save
 

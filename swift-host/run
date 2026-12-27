@@ -177,6 +177,9 @@ def build(args, *, eventual=False, portable=False):
     host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O"]
     object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
+    from support import Support
+
+    support = Support(sources, getattr(args, "resources", None))
     app_flags = ["-swift-version", args.swift_version, "-O"]
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
@@ -188,7 +191,7 @@ def build(args, *, eventual=False, portable=False):
         ])
     else:
         app_flags.append("-wmo")
-    app_flags.extend(["-Xlinker", "--wrap=main"])
+    app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if portable:
@@ -209,7 +212,8 @@ def build(args, *, eventual=False, portable=False):
         config = ["SwiftUI", host_flags, object_flags, host_objects]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        return cache / host, cache / key(files, [host, args.view, app_flags], version), files, stamps
+        config = [host, args.view, app_flags, *support.identity()]
+        return cache / host, cache / key(files, config, version), files, stamps
 
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -238,22 +242,32 @@ def build(args, *, eventual=False, portable=False):
                     raise ValueError("Host changed during compilation; rerun")
                 staging.rename(library)
             inputs = sources.copy()
+            generated = []
             if args.view:
                 entry = tmp / "HostEntry.swift"
                 entry.write_text(
                     "import SwiftUI\n@main struct HostEntry: App {\n"
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
+                generated.append((entry, args.view))
+            if support.symbols:
+                generated.append((shutil.copyfile(support.symbols, tmp / support.symbols.name), support.symbols_digest))
+            for path, digest in generated:
                 if incremental:
-                    os.utime(entry, (1, 1))
-                    entry = Path(entry.name)
-                    files = [*files, (str(entry), args.view)]
-                inputs.append(entry)
+                    os.utime(path, (1, 1))
+                    path = Path(path.name)
+                    files = [*files, (str(path), digest)]
+                inputs.append(path)
             objects = [library / name for name in host_objects]
             objects.extend(library / source.with_suffix(".o").name for source in native)
+            shared = []
+            if support.inputs():
+                shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
+                support.build(compile_source, flags, clang, library, cache / shared[0], tmp / "support")
+                objects.extend(support.link(cache / shared[0]))
             command = flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o"]
             if incremental:
-                previous = cache / ("objects-" + key([name for name, _ in files], app_flags, library.name))
+                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"])
@@ -264,6 +278,8 @@ def build(args, *, eventual=False, portable=False):
                     previous.rename(tmp / "old")
                     shutil.rmtree(tmp / "old")
                 work.rename(previous)
+            if support:
+                support.install(tmp)
             tmp.rename(target)
         return target / "app", "built"
 
@@ -304,7 +320,7 @@ def scenario(app, output, index, name, steps, timeout):
     result["pid"], error = launch(app, directory, steps, timeout)
     if error:
         return dict(result, error=error)
-    return capture(directory, result)
+    return capture(app, directory, result)
 
 
 def screen(tree):
@@ -469,11 +485,16 @@ def exploration(app, timeout, live):
             signal.alarm(0)
 
 
-def capture(directory, result):
+def capture(app, directory, result):
     path = directory / "trace.json"
     if not path.is_file():
         return dict(result, error="App did not run the Swift host; check @main or use --view")
-    trace = json.loads(path.read_bytes())
+    data = path.read_bytes()
+    if b'"file":"' in data:
+        from support import copy_images
+
+        copy_images(app, data, directory.parent)
+    trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []
     for frame in trace["frames"]:
@@ -509,7 +530,7 @@ def batch(app, output, cases, jobs, timeout):
                 elif status:
                     result["error"] = f"App exited {status}; see app.log"
                 else:
-                    result = capture(directory, result)
+                    result = capture(app, directory, result)
                 results[index - 1] = result
         if parent.returncode == 75 and not any(results):
             return None
@@ -581,6 +602,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
+    parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--portable", action="store_true", help=argparse.SUPPRESS)
     dest = parser.add_mutually_exclusive_group(required=True)

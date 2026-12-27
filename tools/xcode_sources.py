@@ -11,8 +11,9 @@ UNSUPPORTED_SETTINGS = {
     "SWIFT_OBJC_BRIDGING_HEADER", "SWIFT_INCLUDE_PATHS", "SWIFT_EXEC",
 }
 SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2", "5": "5", "5.0": "5", "6": "6", "6.0": "6"}
-RESOURCES = {".plist", ".entitlements", ".strings", ".xcstrings", ".md", ".txt", ".json",
-             ".png", ".jpg", ".jpeg", ".pdf", ".svg"}
+RESOURCES = {".plist", ".entitlements", ".strings", ".stringsdict", ".xcstrings", ".md", ".txt", ".json",
+             ".png", ".jpg", ".jpeg", ".pdf", ".svg", ".gif", ".csv", ".xml", ".html", ".css", ".geojson",
+             ".ttf", ".otf", ".mp3", ".m4a", ".wav", ".mp4", ".mov", ".storekit", ".xcprivacy"}
 
 
 def parse(text):
@@ -114,7 +115,7 @@ def synchronized_files(folder, excluded, observe):
             if path.is_dir():
                 if path.suffix == ".xcassets":
                     continue
-                if "." in path.name:
+                if "." in path.name and path.suffix != ".lproj":
                     raise ValueError(f"unsupported synchronized folder: {path}")
                 pending.append(path)
             elif path.suffix == ".swift":
@@ -290,7 +291,7 @@ class Project:
         return [self.explicit_file(ref) for ref in sources]
 
 
-def resolve(bundle, *, observe=lambda path: None):
+def resolve(bundle, *, observe=lambda path: None, visit=lambda project, target: None):
     """Report paths before inspecting them so a watcher can invalidate the selection."""
     base = bundle.parent.resolve(strict=True)
     file = local_path(base, f"{bundle.name}/project.pbxproj", observe)
@@ -299,6 +300,7 @@ def resolve(bundle, *, observe=lambda path: None):
     project = Project(base, parse(file.read_text(encoding="utf-8")), observe)
     target = project.app_target()
     paths = project.sources(target)
+    visit(project, target)
     if not paths:
         raise ValueError("no Swift sources in app target")
     names, files = set(), set()
