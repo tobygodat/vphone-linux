@@ -341,6 +341,12 @@ def size(node, env, font, resizable=False):
     return tuple(round(max(side / 51 + GROWTH[font.weight] - room, 0.05) * scale * 3) / 3 for side, room in zip(frame, less))
 
 
+def within(node, env, font, box):
+    """The part of a symbol's frame that iOS fills, and reports as the place of the image."""
+    width, height = size(node, env, font, True)
+    return box._replace(x=box.x + (box.w - width) / 2, y=box.y + (box.h - height) / 2, w=width, h=height)
+
+
 def draw(canvas, node, env, box):
     """Draw a symbol on the canvas, unless there is no icon for its name."""
     name = named(node, env)
@@ -354,11 +360,11 @@ def draw(canvas, node, env, box):
     font = canvas.type(env)
     weight, stretch = font.weight, 1
     em = font.size * SCALES[env.get("symbolScale", "medium")]
-    own = size(node, env, font, True)
     if "stretch" in node:
+        own = size(node, env, font, True)
         em, stretch = em * box.h / own[1], box.w / box.h * own[1] / own[0]
     else:
-        box = box._replace(x=box.x + (box.w - own[0]) / 2, y=box.y + (box.h - own[1]) / 2, w=own[0], h=own[1])
+        box = within(node, env, font, box)
     style = env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}
     levels = style.get("levels", ())
     mode = env.get("symbolMode") or ("palette" if levels else "monochrome")

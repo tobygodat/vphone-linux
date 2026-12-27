@@ -1153,7 +1153,8 @@ class Canvas:
 
     @alone
     def symbol(self, node, env, box):
-        self.mark(node, box)
+        own = "stretch" in node or "file" in node.get("symbol", {})
+        self.mark(node, box if own else icons.within(node, env, self.type(env), box))
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
         if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:

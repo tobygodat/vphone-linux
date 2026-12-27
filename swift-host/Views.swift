@@ -407,20 +407,6 @@ public struct SizedImage: View, Primitive {
     }
 }
 
-public struct Label: View, Primitive {
-    public let body: Group
-    @_disfavoredOverload public init(_ title: String, systemImage: String) {
-        self.init { Text(title) } icon: { Image(systemName: systemImage) }
-    }
-    public init(title: () -> Text, icon: () -> Image) {
-        let (title, icon) = (title(), icon())
-        body = HStack {
-            icon
-            title
-        }.body
-    }
-}
-
 private extension Node {
     func controlLabel(for control: String) -> Node? {
         if kind == "text" { return isSymbol && control != "button" ? nil : self }
