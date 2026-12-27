@@ -1,39 +1,3 @@
-public protocol PreferenceKey {
-    associatedtype Value
-    static var defaultValue: Value { get }
-    static func reduce(value: inout Value, nextValue: () -> Value)
-}
-
-extension PreferenceKey where Value: ExpressibleByNilLiteral {
-    public static var defaultValue: Value { nil }
-}
-
-/// The values that views have written so far, joined in view order.
-struct PreferenceValues {
-    private struct Entry {
-        let value: Any
-        let add: (inout PreferenceValues) -> Void
-    }
-    private var values: [ObjectIdentifier: Entry] = [:]
-
-    subscript<Key: PreferenceKey>(key: Key.Type) -> Key.Value? {
-        get { values[ObjectIdentifier(key)]?.value as? Key.Value }
-        set { values[ObjectIdentifier(key)] = newValue.map { value in Entry(value: value) { $0.add(value, for: key) } } }
-    }
-
-    /// Joins what a whole view wrote behind these.
-    mutating func add(_ others: PreferenceValues) {
-        if values.isEmpty { return values = others.values }
-        for entry in others.values.values { entry.add(&self) }
-    }
-
-    mutating func add<Key: PreferenceKey>(_ value: Key.Value, for key: Key.Type) {
-        guard var joined = self[key] else { return self[key] = value }
-        Key.reduce(value: &joined) { value }
-        self[key] = joined
-    }
-}
-
 /// Runs the closure in a body of its own, so that only what the closure reads runs it again.
 private struct PreferenceReader<Value>: View {
     let value: Value
