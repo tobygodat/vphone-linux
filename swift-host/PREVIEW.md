@@ -8,6 +8,8 @@ From the repository root, run:
 
 Open the printed `http://127.0.0.1:…/` URL on the same machine. The command uses [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. The browser needs no extensions or external assets. Press Ctrl+C to stop.
 
+Have a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker)? Run `./vphone-check/preview` instead. It uses the bundled executable without Swift, Docker, or source files. Only the source preview supports `--watch`.
+
 This is the [Linux Swift subset](README.md#compatibility), not an iOS runtime. By default, the preview compiles the selected app once. The screen comes from the same approximate SVG renderer as `swift-host/run`. Swift executes the actions and verifies the checks. The browser positions controls over the drawing and records the steps.
 
 ## Recheck on save

@@ -166,6 +166,25 @@ class PreviewTests(unittest.TestCase):
             self.assertNotIn(b"Traceback", result.stderr)
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_overlay_does_not_hide_the_label_under_the_pointer(self):
+        url = self.serve(HERE / "examples" / "Rally.swift")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            page.goto(url)
+            button = page.get_by_role("button", name="Moss +1", exact=True)
+            button.click()
+            score = page.locator(".label").filter(has_text="Moss 1 : 0 Bay")
+            expect(score).to_be_visible()
+            button.hover()
+            expect(button).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            score.hover()
+            expect(score).to_have_css("fill", "rgb(255, 255, 255)")
+            score.click()
+            expect(page.locator("#message")).to_have_text("1 check passed.")
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_watch_second_source_and_independent_tabs(self):
         root = self.base / "Notebook.swift"
         bar = self.base / "FilterBar.swift"
