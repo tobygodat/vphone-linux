@@ -5,6 +5,8 @@
     /// The pages that have appeared and not disappeared since.
     private(set) var appeared: Set<Int> = []
     private var next: Int?
+    /// Whether a page has a symbol in its `.tabItem`. iOS shows it in place of the dot, which makes the row of dots higher.
+    var hasSymbols = false
 
     private init(_ state: TabState) { self.state = state }
 
@@ -25,6 +27,7 @@
         if look != "never", count > 1 || look == "always" {
             var dots = Node(kind: "dots", value: "\(shown + 1) of \(count)", label: "page dots")
             dots.isProminent = tree.environment[.pageBackground, default: false]
+            dots.isSymbol = hasSymbols
             column.children!.append(dots)
         }
         guard state.found, let action = action(shown) else { return [] }

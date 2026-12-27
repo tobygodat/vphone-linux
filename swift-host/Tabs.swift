@@ -20,7 +20,11 @@
     fileprivate func add(_ tag: AnyHashable?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
         let index = tabs.count
         let select = select
-        var nodes = pages == nil ? tree.render(item, id: index) : []
+        var nodes = tree.render(item, id: index)
+        if let pages {
+            if nodes.contains(where: { $0.leaves().contains(where: \.isSymbol) }) { pages.hasSymbols = true }
+            nodes = []
+        }
         if nodes.isEmpty {
             nodes = [Node(kind: "spacer")]
         } else {
