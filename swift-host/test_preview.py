@@ -270,6 +270,54 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual([i["title"] for i in detail["items"]], ["Back", "Atlas"])
         self.assertEqual(len(ET.fromstring(detail["phone"]).findall(".//{*}text")), 2)
 
+    def test_phone_list_link_uses_only_its_available_row(self):
+        source = self.base / "Index.swift"
+        source.write_text(
+            """import SwiftUI
+            struct Index: View {
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            List {
+                                VStack(alignment: .leading) {
+                                    Text("North")
+                                    NavigationLink("Open") { Text("Chart") }.disabled(true)
+                                }.padding(12).background(.mint)
+                                HStack {
+                                    NavigationLink("Sailing directions for the eastern channel") {
+                                        Text("Channel")
+                                    }.foregroundStyle(.indigo)
+                                    Button("Save") {}
+                                }
+                                NavigationLink("Buy") { Text("Receipt") }.buttonStyle(.borderedProminent)
+                            }
+                            NavigationLink("About") { Text("Credits") }
+                        }.navigationTitle("Atlas")
+                    }
+                }
+            }"""
+        )
+        self.origin = self.serve(source, "--view", "Index")
+        frame = json.loads(self.request(200, path="/initial"))
+        phone = ET.fromstring(frame["phone"])
+        groups = phone.findall(".//{*}g[@data-hit]")
+        first, long, _, buy, _ = groups
+        self.assertEqual([g.find("{*}path") is not None for g in groups], [True, True, False, False, False])
+        hits = [list(map(float, g.get("data-hit").split())) for g in groups]
+        self.assertEqual(hits[0][2], 402 - 2 * (36 + 12))
+        self.assertLess(hits[1][0] + hits[1][2], hits[2][0])
+        self.assertLess(hits[2][2], 100)
+        self.assertEqual(first.find("{*}text").get("text-anchor"), "start")
+        self.assertEqual(long.find("{*}text").get("fill"), "#5856d6")
+        self.assertGreater(len(long.find("{*}text")), 1)
+        self.assertIsNotNone(buy.find("{*}rect"))
+        self.assertNotIn("data-hit", frame["svg"])
+        self.assertEqual(
+            ["".join(t.itertext()) for t in phone.findall(".//{*}text")], [i["title"] for i in frame["items"]]
+        )
+        self.request(422, [["tap", "Open"]])
+        self.request(200, [["tap", "About"], ["tap", "vphone.back"], ["expect", "North"]])
+
     def test_watch_requires_a_current_revision(self):
         source = self.base / "Watch.swift"
         source.write_text(MARKET.read_text())
