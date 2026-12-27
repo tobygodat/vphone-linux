@@ -101,11 +101,11 @@ class SwiftRows(unittest.TestCase):
             for label, frame in apple:
                 there, here = layout.Rect(*frame), ours[label].pop(0)
                 with self.subTest(case=case, page=number, label=label, here=here, there=there):
-                    # Widths of texts and the height of their second and third lines are estimates.
+                    # Widths of texts are estimates.
                     text = there.w not in (402, 370) and there.h < 21
-                    self.assertAlmostEqual(here.h, there.h, delta=3.5 if there.h in (45.67, 72.33, 94.33) else 0.7)
-                    self.assertAlmostEqual(here.w, there.w, delta=6 if text else 0.7)
-                    self.assertAlmostEqual(here.x, there.x, delta=6 if text else 0.7)
+                    self.assertAlmostEqual(here.h, there.h, delta=0.7)
+                    self.assertAlmostEqual(here.w, there.w, delta=2 if text else 0.7)
+                    self.assertAlmostEqual(here.x, there.x, delta=2 if text else 0.7)
                     if before and before[1].y + before[1].h <= there.y + 1:
                         gaps = [box.y - above.y - above.h for box, above in ((here, before[0]), (there, before[1]))]
                         self.assertAlmostEqual(*gaps, delta=0.7)
