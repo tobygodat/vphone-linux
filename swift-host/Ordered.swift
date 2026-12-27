@@ -7,7 +7,7 @@ extension String {
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
             self += "{\"kind\":\"\(node.kind)\""
-            if isRoot { self += ",\"ordered\":true" }
+            if isRoot { self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true" }
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
@@ -59,7 +59,9 @@ extension String {
             if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {
-                self += ",\"presentation\":\"\(presentation.style.rawValue)\",\"backdrop\":"
+                self += ",\"presentation\":\"\(presentation.style.rawValue)\""
+                if let scheme = presentation.scheme { self += ",\"dark\":\(scheme == .dark)" }
+                self += ",\"backdrop\":"
                 try appendOrdered(presentation.backdrop)
                 if let options = node.sheetOptions {
                     if let detent = options.detent { try appendNumber("detent", detent.height) }
@@ -116,7 +118,7 @@ extension String {
             self += "]"
         case .effect(let json): self += json
         case .safeArea(let edges):
-            self += "[\"safeArea\"" + edges.map(\.rawValue).sorted().map { ",\"\($0)\"" }.joined() + "]"
+            self += "[\"safeArea\"" + edges.names.sorted().map { ",\"\($0)\"" }.joined() + "]"
         }
     }
 }
