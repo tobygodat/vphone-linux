@@ -434,6 +434,8 @@ def describe(trace, count, previous):
     reply = {"ok": not failed, "step": step, "items": screen(trees[-1])}
     if frames[-1]["step"] == step and "waited_ms" in frames[-1]:
         reply["waited_ms"] = frames[-1]["waited_ms"]
+    if "unanswered" in trace:
+        reply["unanswered"] = trace["unanswered"].splitlines()
     if failed:
         reply["error"] = trace["failure"]
     return reply, trees
@@ -548,6 +550,8 @@ def capture(app, directory, result):
         elif not (directory / svg).is_file():
             return dict(result, error=f"The engine did not draw {svg}")
         result["frames"].append(svg)
+    if "unanswered" in trace:
+        result["unanswered"] = trace["unanswered"].splitlines()
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -611,6 +615,8 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         elapsed_ms=round((time.monotonic() - start) * 1000),
         output=str(output),
     )
+    if unanswered := sorted({request for result in results for request in result.get("unanswered", ())}):
+        report["unanswered"] = unanswered
     if lenient := sum(len(result.get("lenient", [])) for result in results):
         report["lenient_steps"] = lenient
     with (output / "report.json").open("w") as file:

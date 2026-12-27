@@ -30,13 +30,15 @@ def source_options(parser):
     parser.add_argument("--view", help="root View type for sources without an @main App")
     parser.add_argument("--resources", dest="resource_paths", action="append", type=Path, default=[], metavar="PATH",
                         help="asset catalog, strings, data file or folder for plain Swift files (repeatable)")
+    parser.add_argument("--responses", type=Path, metavar="FILE.json",
+                        help="answer the app's URLSession requests from this file. No network is used")
     parser.add_argument("--language", metavar="CODE", help="language for strings (default: the project's, or en)")
     parser.add_argument("--dark", action="store_true", help="use the dark variants in asset catalogs")
 
 
 def resolve_sources(args):
     args.selection = None
-    if args.resource_paths or any(path.suffix == ".xcodeproj" for path in args.sources):
+    if args.resource_paths or args.responses or any(path.suffix == ".xcodeproj" for path in args.sources):
         from app_resources import Selection
 
         args.selection = Selection(args)
@@ -111,6 +113,8 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         parser.error("pass --output, --jobs, --repeat and --timeout to the extracted worker, not --pack")
     if args.engine == "web" and (args.pack or args.docker):
         parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
+    if args.engine == "web" and args.responses:
+        parser.error("--responses needs the default engine; --engine web can't answer requests yet")
     if args.demo:
         if args.sources or args.checks or args.view:
             parser.error("--demo supplies the sources, app entry point and checks")
@@ -454,6 +458,8 @@ def show(summary):
         print("SHA-256:", summary["sha256"])
         print("Checks not run. Extract in an empty directory, then run ./vphone-check/run")
         return
+    for request in summary.get("unanswered", ()):
+        print("Not in the responses file:", request)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]
