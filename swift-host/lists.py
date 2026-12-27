@@ -3,7 +3,7 @@
 from collections import namedtuple
 
 import paint
-from layout import Rect, View, real, valid_color
+from layout import MAX_HEIGHT, Rect, View, real, valid_color
 
 # Space beside the cards, beside the content of a row, above a section without a header, and between sections.
 # A header or footer takes the place of half of the space between sections. Cards have a color of their own.
@@ -47,7 +47,7 @@ class Rows(View):
         sections, loose = [], []
         for node in [*nodes, None]:
             if node and not node.get("section"):
-                loose.append(self.row(node))
+                loose.append(node)
                 continue
             if loose:
                 sections.append(Section([], loose, [], {}))
@@ -56,8 +56,7 @@ class Rows(View):
                 parts = {"header": [], None: [], "footer": []}
                 for child in node["children"]:
                     parts[child.get("row", {}).get("part")].append(child)
-                sections.append(Section([self.title(n) for n in parts["header"]], [self.row(n) for n in parts[None]],
-                                        [self.title(n, False) for n in parts["footer"]], node.get("row", {})))
+                sections.append(Section(parts["header"], parts[None], parts["footer"], node.get("row", {})))
         return sections
 
     def names(self, nodes):
@@ -81,7 +80,7 @@ class Rows(View):
         return Row(self.builder.view(node, env), insets, {}, self.names([node]) == 1)
 
     def layout(self, width):
-        """Every view with its place in the content, and the height of it all."""
+        """Every view with its place in the content, and the height of it all. A picture never needs more than `MAX_HEIGHT`."""
         if width not in self.spots:
             self.spots[width] = list(self.spread(width))
         return self.spots[width]
@@ -103,15 +102,17 @@ class Rows(View):
                 y += gap * (2 - bool(section.header) - footed) / 2
             else:
                 y += gap + 22 * bool(section.header)
-            for row in section.header:
+            for row in map(self.title, section.header):
                 high = tall(row)
                 yield Spot(row, y, high, None)
                 y += high
-            for index, row in enumerate(section.rows):
+            for index, row in enumerate(map(self.row, section.rows)):
+                if y > MAX_HEIGHT:
+                    break
                 high = tall(row, ROW)
                 yield Spot(row, y, high, (index == 0, index == len(section.rows) - 1))
                 y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1)
-            for row in section.footer:
+            for row in [self.title(node, False) for node in section.footer]:
                 high = tall(row, 0 if style.notes else ROW)
                 yield Spot(row, y, high, None)
                 y += high
@@ -133,8 +134,11 @@ class Rows(View):
             color = "#f2f2f7" if self.style.cards else "#ffffff"
             draw.rect(box, color)
             draw.spill(box, color)
-        with draw.clip(draw.bleed(box, ("bottom",)), 0):
+        seen = draw.bleed(box, ("bottom",))
+        with draw.clip(seen, 0):
             for row, top, tall, place in self.layout(box.w)[:-1]:
+                if y + top >= seen.y + seen.h:
+                    break
                 card = Rect(x + margin, y + top, box.w - 2 * margin, tall)
                 before, leading, after, trailing = row.insets
                 room = max(0, card.w - leading - trailing)
