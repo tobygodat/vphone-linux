@@ -43,7 +43,7 @@ public struct WindowGroup: Scene {
     public func run() throws { try Host.run(root) }
 }
 
-private struct Frame {
+struct Frame {
     let step: Int
     let treeJSON: String
     let waitedMS: Int?
@@ -57,7 +57,7 @@ private struct Frame {
     }
 }
 
-private struct Trace {
+struct Trace {
     var frames: [Frame] = []
     var completed = 0
     var failure: String?
@@ -177,7 +177,7 @@ func loadCodecs() {
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
 
-    fileprivate func leaves(disabled parent: Bool = false) -> [Node] {
+    func leaves(disabled parent: Bool = false) -> [Node] {
         let disabled = parent || self.disabled == true
         if let children { return children.flatMap { $0.leaves(disabled: disabled) } }
         var leaf = self
@@ -192,7 +192,7 @@ extension Node {
     static var unsupported: String?
 
     /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
-    private static func settled(_ root: ViewTree) -> [Node] {
+    static func settled(_ root: ViewTree) -> [Node] {
         var tree = root.nodes
         for _ in 0..<1000 {
             let state = settleResponses(0)
@@ -205,17 +205,12 @@ extension Node {
     }
 
     #if VPHONE_EVENTUALLY
-    private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
-        guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
-            trace.failure = "Invalid eventually timeout"
-            return
-        }
-        let target = step[1]
+    /// Services the main run loop and rebuilds the screen until `done`. Returns false once time is up.
+    static func wait(_ milliseconds: Int, on root: ViewTree, tree: inout [Node], until done: ([Node]) -> Bool) -> Bool {
         let clock = ProcessInfo.processInfo
         let start = clock.systemUptime
         var remaining = Double(milliseconds) / 1000
         let deadline = start + remaining
-        var visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
         #if VPHONE_COMBINE
         let end = CombineClock.shared.start(milliseconds: milliseconds)
         var last: Int?
@@ -223,7 +218,8 @@ extension Node {
         #endif
         var now = 0.0
         var answered = settleResponses(0) == 3
-        while !visible.contains(target) {
+        if done(tree) { return true }
+        while true {
             func turn(_ seconds: Double, until limit: Double) {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
                 now = min(limit, (clock.systemUptime - start) * 1000)
@@ -244,16 +240,28 @@ extension Node {
             #else
             turn(min(remaining, 0.05), until: Double(milliseconds))
             #endif
-            if unsupported != nil { break }
-            visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
+            if unsupported != nil || done(tree) { return true }
             remaining = deadline - clock.systemUptime
             #if VPHONE_COMBINE
             if CombineClock.shared.wait(before: end) != nil { remaining = 0.05; continue }
             #endif
             if now == Double(milliseconds) && !answered {
-                trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
-                break
+                return false
             }
+        }
+    }
+
+    private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
+        guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
+            trace.failure = "Invalid eventually timeout"
+            return
+        }
+        let target = step[1]
+        func visible(_ tree: [Node]) -> [String] { tree.flatMap { $0.leaves() }.compactMap { $0.visibleText } }
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        if !wait(milliseconds, on: root, tree: &tree, until: { visible($0).contains(target) }) {
+            trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible(tree))"
         }
         let elapsed = Int((clock.systemUptime - start) * 1000)
         trace.frames.append(try Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
@@ -367,7 +375,11 @@ extension Node {
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
+            #if VPHONE_FLOW
+            return try Flow.run(root, requests: requests, replies: replies)
+            #else
             return try live(root, requests: requests, replies: replies)
+            #endif
         }
         #endif
         var input = ""
