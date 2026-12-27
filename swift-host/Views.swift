@@ -84,6 +84,25 @@ private enum Identity: Hashable {
     case appear
 }
 
+#if VPHONE_COMBINE
+struct Place {
+    private let path: [Identity]
+    private let depth: Int
+
+    fileprivate init(_ path: [Identity]) {
+        self.path = path
+        depth = path.count { if case .view = $0 { true } else { false } }
+    }
+
+    /// Whether this view's action runs before that of a view built later. A parent's body goes before its child
+    /// views' bodies. In one body the last of several siblings goes first, and a view before its container.
+    func runsBefore(later: Place) -> Bool {
+        if depth != later.depth { return depth < later.depth }
+        return path.count > later.path.count && path.starts(with: later.path)
+    }
+}
+#endif
+
 @MainActor private protocol StateProperty {
     func attach(to previous: AnyObject?) -> AnyObject
 }
@@ -115,14 +134,25 @@ private enum Identity: Hashable {
 
     init(_ root: any View) { self.root = root }
 
-    /// What onReceive still has to subscribe once the views are built. Returns whether an action ran.
-    var receivers: [() -> Bool] = []
+    #if VPHONE_COMBINE
+    let receivers = Receivers()
+
+    /// Where the view being built is, for running view actions in Apple's order.
+    var place: Place { Place(path) }
+    #endif
 
     var nodes: [Node] {
+        #if VPHONE_COMBINE
+        receivers.deliver()
+        #endif
         var nodes = build()
         var cause = ""
         for _ in 0..<100 {
-            let received = subscribeReceivers()
+            #if VPHONE_COMBINE
+            let received = receivers.subscribe(to: nodes)
+            #else
+            let received = false
+            #endif
             guard runAppearing() || received else { return nodes }
             cause = received ? "onReceive gets a new value each time the view is built" : "onAppear shows a new view each time it runs"
             nodes = build()
@@ -162,6 +192,9 @@ private enum Identity: Hashable {
 
     private func rebuild() -> [Node] {
         appearing = []
+        #if VPHONE_COMBINE
+        receivers.reset()
+        #endif
         let nodes = render(root.body.group)
         previous = current
         current = [:]
