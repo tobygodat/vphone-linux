@@ -43,6 +43,7 @@ NODE_KEYS = {
     "navigationTitle",
     "navigationBar",
     "navigationList",
+    "navigationLink",
     "keyboardType",
     "textFieldStyle",
     "autocapitalization",
@@ -248,6 +249,8 @@ def supports_phone(scene):
         if "navigationBar" in node and not has_navigation_bar(node):
             return False
         if "navigationList" in node and (kind != "column" or node["navigationList"] is not True):
+            return False
+        if "navigationLink" in node and (kind != "button" or node["navigationLink"] is not True):
             return False
         width = node.get("maxWidth", "infinity")
         if width != "infinity" and not valid_dimension(width):

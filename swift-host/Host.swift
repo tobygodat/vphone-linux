@@ -93,7 +93,7 @@ private extension String {
         }
     }
 
-    mutating func appendNodes(_ nodes: [Node], inNavigation: Bool = false) throws {
+    mutating func appendNodes(_ nodes: [Node], inNavigation: Bool = false, inList: Bool = false) throws {
         self += "["
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
@@ -103,7 +103,8 @@ private extension String {
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
             if let children = node.children {
                 self += ",\"children\":"
-                try appendNodes(children, inNavigation: inNavigation || node.navigationBar != nil)
+                try appendNodes(children, inNavigation: inNavigation || node.navigationBar != nil,
+                                inList: inList || node.isList)
             }
             if let gap = node.gap { try appendNumber("gap", gap) }
             if let padding = node.padding { try appendNumber("padding", padding) }
@@ -135,6 +136,7 @@ private extension String {
                 self += mode == .inline ? ",\"navigationBar\":\"inline\"" : ",\"navigationBar\":\"large\""
             }
             if inNavigation && node.isList { self += ",\"navigationList\":true" }
+            if inList && node.isNavigationLink { self += ",\"navigationLink\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }

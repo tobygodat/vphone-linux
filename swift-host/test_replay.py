@@ -215,6 +215,34 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("<path", current)
         self.assertEqual(current, render([new], phone=True))
 
+    def test_list_disclosure_needs_a_boolean_link_marker_on_a_button(self):
+        column = {"kind": "column", "gap": 8, "alignment": "leading"}
+        bar = {"kind": "row", "gap": 14, "children": [{"kind": "text", "title": "Index"}, {"kind": "spacer"}]}
+        button = {"kind": "button", "title": "Read"}
+
+        def stack(item):
+            body = dict(column, children=[item], navigationList=True)
+            return [dict(column, navigationBar="large", children=[bar, body])]
+
+        for marker in (
+            {"navigationLink": True},
+            {"navigationLink": 1},
+            {"navigationLink": True, "kind": "text"},
+        ):
+            path = self.record() / "trace.json"
+            trace = json.loads(path.read_text())
+            trace["frames"][0]["tree"] = stack(button)
+            trace["frames"][1]["tree"] = stack(button | marker)
+            path.write_text(json.dumps(trace))
+        payload = self.generate()
+        self.assertTrue(all(len(case["frames"]) == 2 for case in payload["cases"]))
+        self.assertTrue(payload["phone"])
+        phone = phone_data(payload)
+        self.assertEqual(phone["frames"], {"0": [0, 1]})
+        old, new = [base64.b64decode(image).decode() for image in phone["images"]]
+        self.assertNotIn("<path", old)
+        self.assertIn("<path", new)
+
     def test_phone_rejects_unknown_or_excessive_data_without_losing_semantic(self):
         self.record()
         for extra in (
