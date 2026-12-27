@@ -1,0 +1,10 @@
+{
+  "app": [
+    ["tap", "Add own"], ["expect", "Given 0, own 1"],
+    ["tap", "Add state"], ["expect", "State 1"], ["expect", "Given 1, own 1"], ["absent", "More than one"],
+    ["tap", "Add observed"], ["expect", "Observed 1"],
+    ["tap", "Add observed"], ["expect", "Observed 2"],
+    ["tap", "Add published"], ["expect", "Published 1"],
+    ["tap", "Add state"], ["expect", "State 2"], ["expect", "More than one"], ["expect", "Given 2, own 1"]
+  ]
+}
