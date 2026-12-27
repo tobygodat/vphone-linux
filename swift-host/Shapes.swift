@@ -2,14 +2,30 @@ import FoundationEssentials
 import struct Foundation.CGRect
 import struct Foundation.CGSize
 
-protocol Outlined { var outline: Outline { get } }
-
-/// The host draws its own shapes from their names, and others from their path.
 public protocol Shape: View, Sendable {
     nonisolated func path(in rect: CGRect) -> Path
+    nonisolated var _look: _Look { get }
 }
 
-public protocol InsettableShape: Shape {}
+public protocol InsettableShape: Shape {
+    associatedtype InsetShape: InsettableShape
+    nonisolated func inset(by amount: CGFloat) -> InsetShape
+}
+
+/// The host draws its own shapes from their names, and an app's from their path in the room that they get.
+public struct _Look: Sendable {
+    var outline: Outline
+    var own: OwnLook?
+    init(_ outline: Outline) { self.outline = outline }
+}
+
+/// What a shape of the app's needs. The rest is in OwnShapes.swift, which apps without such shapes don't link.
+class OwnLook: @unchecked Sendable {
+    func path(in rect: CGRect) -> Path { Path() }
+    func trimmed(from start: Double, to end: Double) -> OwnLook { self }
+    /// A node with the outline of the path, after the change.
+    @MainActor func drawn(_ change: @escaping (inout Node) -> Void) -> Group { Group([]) }
+}
 
 public struct StrokeStyle: Equatable, Sendable {
     public enum LineCap: String, Sendable { case butt, round, square }
@@ -43,19 +59,16 @@ public struct StrokeStyle: Equatable, Sendable {
 extension Shape {
     public var body: Group { drawn(nil) }
 
-    var outline: Outline {
-        guard let shape = self as? any Outlined else {
-            Host.unsupported = "Custom shapes are not supported."
-            return Outline(kind: .rectangle)
-        }
-        return shape.outline
-    }
-
     /// The shape in this style. Without one it takes the style around it.
-    private func drawn(_ paint: _Paint?, _ change: (inout Outline) -> Void = { _ in }) -> Group {
-        var node = Node(kind: "fill", shape: outline, ordered: true)
-        if let paint { node.style(paint) }
-        change(&node.shape!)
+    private func drawn(_ paint: _Paint?, _ change: @escaping (inout Outline) -> Void = { _ in }) -> Group {
+        func finish(_ node: inout Node) {
+            if let paint { node.style(paint) }
+            change(&node.shape!)
+        }
+        let look = _look
+        if let own = look.own { return own.drawn(finish) }
+        var node = Node(kind: "fill", shape: look.outline, ordered: true)
+        finish(&node)
         return Group([node])
     }
 
@@ -80,24 +93,24 @@ extension Shape {
     public func stroke(style: StrokeStyle) -> some View { lined(nil, style) }
 
     public func trim(from start: Double = 0, to end: Double = 1) -> some Shape {
-        var outline = outline
-        outline.detail += ",\"trim\":[\(min(max(start, 0), 1)),\(min(max(end, 0), 1))]"
-        return EditedShape(outline: outline)
+        var look = _look
+        look.own = look.own?.trimmed(from: start, to: end)
+        look.outline.detail += ",\"trim\":[\(min(max(start, 0), 1)),\(min(max(end, 0), 1))]"
+        return EditedShape(_look: look)
     }
 }
 
 extension InsettableShape {
     public func strokeBorder(_ content: some ShapeStyle, lineWidth: Double = 1) -> some View {
-        lined(content._paint, StrokeStyle(lineWidth: lineWidth), inset: true)
+        bordered(content._paint, StrokeStyle(lineWidth: lineWidth))
     }
-    public func strokeBorder(_ content: some ShapeStyle, style: StrokeStyle) -> some View { lined(content._paint, style, inset: true) }
-    public func strokeBorder(lineWidth: Double = 1) -> some View { lined(nil, StrokeStyle(lineWidth: lineWidth), inset: true) }
-    public func strokeBorder(style: StrokeStyle) -> some View { lined(nil, style, inset: true) }
+    public func strokeBorder(_ content: some ShapeStyle, style: StrokeStyle) -> some View { bordered(content._paint, style) }
+    public func strokeBorder(lineWidth: Double = 1) -> some View { bordered(nil, StrokeStyle(lineWidth: lineWidth)) }
+    public func strokeBorder(style: StrokeStyle) -> some View { bordered(nil, style) }
 
-    public func inset(by amount: Double) -> some InsettableShape {
-        var outline = outline
-        outline.detail += ",\"inset\":\(amount)"
-        return EditedShape(outline: outline)
+    private func bordered(_ paint: _Paint?, _ style: StrokeStyle) -> Group {
+        if _look.own != nil { return inset(by: CGFloat(style.lineWidth / 2)).lined(paint, style) }
+        return lined(paint, style, inset: true)
     }
 }
 
@@ -108,9 +121,19 @@ public struct FillStyle: Equatable, Sendable {
     var detail: String { isEOFilled ? ",\"even\":true" : "" }
 }
 
-struct EditedShape: InsettableShape, Primitive, Outlined {
-    let outline: Outline
-    func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+extension _Look {
+    func path(in rect: CGRect) -> Path { own?.path(in: rect) ?? outline.later(in: rect) }
+    func inset(by amount: CGFloat) -> EditedShape {
+        var look = self
+        look.outline.detail += ",\"inset\":\(Double(amount))"
+        return EditedShape(_look: look)
+    }
+}
+
+public struct EditedShape: InsettableShape, Primitive {
+    nonisolated public let _look: _Look
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
 /// A filled shape that can get more fills and strokes on top.
@@ -144,17 +167,18 @@ extension FilledShape where Content: InsettableShape {
 
 public enum RoundedCornerStyle: Sendable { case circular, continuous }
 
-public struct Rectangle: InsettableShape, Primitive, Outlined {
+public struct Rectangle: InsettableShape, Primitive {
     nonisolated public init() {}
-    nonisolated var outline: Outline { Outline(kind: .rectangle) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .rectangle)) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
-public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
+public struct RoundedRectangle: InsettableShape, Primitive {
     let radius: Double
     private var detail = ""
     nonisolated public init(cornerRadius: Double, style: RoundedCornerStyle = .continuous) { radius = cornerRadius }
-    nonisolated var outline: Outline { Outline(kind: .rounded, radius: radius, detail: detail) }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .rounded, radius: radius, detail: detail)) }
 
     fileprivate nonisolated init(corners width: Double, _ height: Double) {
         radius = width
@@ -164,7 +188,8 @@ public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
         self.init(_width: Double(cornerSize.width), height: Double(cornerSize.height))
     }
     nonisolated public init(_width: Double, height: Double) { self.init(corners: _width, height) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
 extension View {
@@ -173,38 +198,42 @@ extension View {
     }
 }
 
-public struct UnevenRoundedRectangle: InsettableShape, Primitive, Outlined {
+public struct UnevenRoundedRectangle: InsettableShape, Primitive {
     let corners: [Double]
     nonisolated public init(
         topLeadingRadius: Double = 0, bottomLeadingRadius: Double = 0, bottomTrailingRadius: Double = 0,
         topTrailingRadius: Double = 0, style: RoundedCornerStyle = .continuous
     ) { corners = [topLeadingRadius, topTrailingRadius, bottomTrailingRadius, bottomLeadingRadius] }
-    nonisolated var outline: Outline { Outline(kind: .uneven, detail: ",\"corners\":\(corners)") }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .uneven, detail: ",\"corners\":\(corners)")) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
-public struct Circle: InsettableShape, Primitive, Outlined {
+public struct Circle: InsettableShape, Primitive {
     nonisolated public init() {}
-    nonisolated var outline: Outline { Outline(kind: .circle) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .circle)) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
-public struct Capsule: InsettableShape, Primitive, Outlined {
+public struct Capsule: InsettableShape, Primitive {
     nonisolated public init(style: RoundedCornerStyle = .continuous) {}
-    nonisolated var outline: Outline { Outline(kind: .capsule) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .capsule)) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
-public struct Ellipse: InsettableShape, Primitive, Outlined {
+public struct Ellipse: InsettableShape, Primitive {
     nonisolated public init() {}
-    nonisolated var outline: Outline { Outline(kind: .ellipse) }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .ellipse)) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
-public struct AnyShape: Shape, Primitive, Outlined {
-    let outline: Outline
-    public init(_ shape: some Shape) { outline = shape.outline }
-    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+public struct AnyShape: Shape, Primitive {
+    nonisolated public let _look: _Look
+    nonisolated public init(_ shape: some Shape) { _look = shape._look }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
 }
 
 extension Shape where Self == Rectangle { public static var rect: Rectangle { Rectangle() } }
