@@ -15,9 +15,10 @@ FLAGS = ["-swift-version", "6", "-parse-as-library", "-load-plugin-executable", 
 def main(folder):
     module = folder / "module"
     module.mkdir()
-    subprocess.run(
-        ["swiftc", *FLAGS, "-Onone", "-wmo", "-module-name", "SwiftUI", "-emit-module", "-emit-module-path",
-         module / "SwiftUI.swiftmodule", HOST / "Views.swift", HOST / "Host.swift"], check=True, cwd=module)
+    for name, files in ("Combine", [HOST / "Combine/Core.swift"]), ("SwiftUI", sorted(HOST.glob("*.swift"))):
+        subprocess.run(
+            ["swiftc", *FLAGS, "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
+             module / f"{name}.swiftmodule", *files], check=True, cwd=module)
     shared = sorted(folder.glob("shared*.swift"))
     probes = sorted(folder.glob("p*.swift"))
     jobs = len(os.sched_getaffinity(0))
