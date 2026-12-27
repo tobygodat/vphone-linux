@@ -49,10 +49,8 @@ struct Frame {
     let waitedMS: Int?
 
     init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
-        var json = ""
-        try json.appendNodes(tree)
         self.step = step
-        self.treeJSON = json
+        treeJSON = try Node.json(of: tree)
         self.waitedMS = waitedMS
     }
 }
@@ -83,22 +81,25 @@ struct Trace {
 }
 
 extension Node {
-    /// What a screen shows, for telling whether it changed.
-    static func text(of nodes: [Node]) -> String {
+    static func json(of nodes: [Node]) throws -> String {
         var json = ""
-        try? json.appendNodes(nodes)
+        if nodes.contains(where: { $0.needsOrder }) { try json.appendOrdered(nodes, isRoot: true) }
+        else { try json.appendNodes(nodes) }
         return json
     }
+
+    /// What a screen shows, for telling whether it changed.
+    static func text(of nodes: [Node]) -> String { (try? json(of: nodes)) ?? "" }
 }
 
-private func quoted(_ text: String) throws -> String {
+func quoted(_ text: String) throws -> String {
     if text.utf8.allSatisfy({ $0 >= 32 && $0 != 34 && $0 != 92 }) {
         return "\"\(text)\""
     }
     return String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
 }
 
-private extension String {
+extension String {
     mutating func appendObject(_ key: String, _ value: some Encodable) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -114,17 +115,30 @@ private extension String {
         }
     }
 
-    mutating func appendNodes(_ nodes: [Node], inNavigation: Bool = false, inList: Bool = false) throws {
+    mutating func appendFont(_ node: Node) throws {
+        if let font = node.font {
+            self += ",\"font\":\"\(font.rawValue)\""
+            if let (size, weight) = font.exact {
+                try appendNumber("fontSize", size)
+                self += ",\"fontWeight\":\(weight.rawValue)"
+            }
+            if font.design != .default { self += ",\"fontDesign\":\"\(font.design.rawValue)\"" }
+            if font.isItalic { self += ",\"italic\":true" }
+        }
+    }
+
+    fileprivate mutating func appendNodes(_ nodes: [Node], inNavigation: Bool = false, inList: Bool = false) throws {
         self += "["
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
-            self += "{\"kind\":\"\(node.kind)\""
+            let back = node.flatBackdrop
+            self += "{\"kind\":\"\(back == nil ? node.kind : "overlay")\""
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
             if let children = node.children {
                 self += ",\"children\":"
-                try appendNodes(children, inNavigation: inNavigation || node.navigationBar != nil,
+                try appendNodes(back == nil ? children : Array(children.dropFirst()), inNavigation: inNavigation || node.navigationBar != nil,
                                 inList: inList || node.isList)
             }
             if let gap = node.gap { try appendNumber("gap", gap) }
@@ -135,18 +149,10 @@ private extension String {
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
-            if let font = node.font {
-                self += ",\"font\":\"\(font.rawValue)\""
-                if let (size, weight) = font.exact {
-                    try appendNumber("fontSize", size)
-                    self += ",\"fontWeight\":\(weight.rawValue)"
-                }
-                if font.design != .default { self += ",\"fontDesign\":\"\(font.design.rawValue)\"" }
-                if font.isItalic { self += ",\"italic\":true" }
-            }
+            try appendFont(node)
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
-            if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
-            if let gradient = node.gradient { try appendObject("gradient", gradient) }
+            if let background = node.background ?? back?.foreground { self += ",\"background\":\"\(background.rawValue)\"" }
+            if let gradient = node.gradient ?? back?.gradient { try appendObject("gradient", gradient) }
             if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
             if let border = node.border {
                 self += ",\"border\":\"\(border.color.rawValue)\""
@@ -190,10 +196,14 @@ extension Node {
 
     func leaves(disabled parent: Bool = false) -> [Node] {
         let disabled = parent || self.disabled == true
-        if let children { return children.flatMap { $0.leaves(disabled: disabled) } }
+        var behind: [Node] = []
+        if ordered {
+            for case .behind(let nodes, _) in steps.reversed() { behind += nodes.flatMap { $0.leaves(disabled: disabled) } }
+        }
+        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled) } }
         var leaf = self
         leaf.disabled = disabled
-        return [leaf]
+        return behind + [leaf]
     }
 }
 

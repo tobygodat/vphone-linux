@@ -25,11 +25,6 @@ public struct Color: Hashable, Sendable {
     public static let pink = Color(hex: "pink")
     public static let brown = Color(hex: "brown")
 
-    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Color {
-        if edges != .all { Host.unsupported = "Color supports only edgesIgnoringSafeArea(.all)." }
-        return self
-    }
-
     public func cornerRadius(_ radius: Double) -> RoundedColor {
         RoundedColor(color: self, radius: radius)
     }

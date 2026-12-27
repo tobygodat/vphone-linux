@@ -113,12 +113,21 @@ def show(views, folder, docker):
     screens = {}
     for item in report["results"]:
         trace = folder / "out" / item["directory"] / "trace.json"
-        nodes = []
+        nodes, ordered = [], False
         if trace.exists():
             frames = json.loads(trace.read_text())["frames"]
-            nodes = frames[1]["tree"][0]["children"][1:] if len(frames) > 1 else []
-        screens[item["name"]] = item["ok"], item.get("error"), nodes
+            if len(frames) > 1:
+                root = frames[1]["tree"][0]
+                nodes, ordered = root["children"][1:], root.get("ordered", False)
+        screens[item["name"]] = item["ok"], item.get("error"), nodes, ordered
     return screens
+
+
+def same_drawing(nodes, before, ordered):
+    """Draw both screens by the same rules. Two sets of rules can differ without the modifier doing anything."""
+    if ordered:
+        nodes, before = ([{"kind": "column", "children": tree, "ordered": True}] for tree in (nodes, before))
+    return render(nodes) == render(before)
 
 
 def judge(forms, variant, errors, screens):
@@ -136,18 +145,18 @@ def judge(forms, variant, errors, screens):
         unit = probes.unit(form)
         verdict = WORKS, ""
         if f"b{index}" in screens:
-            ok, error, _ = screens[f"b{index}"]
+            ok, error, *_ = screens[f"b{index}"]
             if not ok:
                 verdict = PARTIAL, f"compiles, but the behavior check fails: {error}"
         elif f"v{index}" in screens:
-            ok, error, nodes = screens[f"v{index}"]
+            ok, error, nodes, ordered = screens[f"v{index}"]
             if not ok:
                 verdict = MISSING, f"refused at run time: {error}"
             elif f"c{index}" in screens:
-                before = screens[f"c{index}"][2]
+                _, _, before, control_ordered = screens[f"c{index}"]
                 if nodes == before:
                     verdict = PARTIAL, "compiles with no effect"
-                elif render(nodes) == render(before):
+                elif same_drawing(nodes, before, ordered or control_ordered):
                     verdict = PARTIAL, "recorded in the trace, not drawn"
             elif not nodes:
                 verdict = PARTIAL, "compiles with no effect"
