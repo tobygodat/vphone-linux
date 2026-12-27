@@ -369,6 +369,8 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
+    /// Set once a view uses `preferredColorScheme`.
+    var settleScheme: (@MainActor (ViewTree) -> Bool)?
     weak var focus: FieldFocus? {
         didSet {
             guard oldValue !== focus else { return }
@@ -386,6 +388,7 @@ private final class ViewRecord<V: View>: Record {
     #endif
 
     init(_ root: any View) {
+        if Appearance.scheme == .dark { Appearance.apply(to: self) }
         func record<V: View>(_ view: V) -> Record { ViewRecord(view, key: [], depth: 0, parent: nil, in: self) }
         self.root = record(root)
     }
@@ -564,12 +567,21 @@ private final class ViewRecord<V: View>: Record {
         for index in nodes.indices { nodes[index].cell = Cell(AnyHashable(id), of: nil, in: nodes[index].cell) }
         return nodes
     }
+
+    /// Light or dark for every view that does not choose for itself.
+    func use(_ scheme: ColorScheme) {
+        guard environment.colorScheme != scheme else { return }
+        environment.colorScheme = scheme
+        root?.mark(.result)
+    }
+
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
     private func build() {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
         place(root)
+        if let settleScheme, settleScheme(self) { place(root) }
         if let focus, !Self.contains(focus, in: root.nodes) {
             self.focus = nil
             mark()
