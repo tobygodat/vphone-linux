@@ -80,7 +80,7 @@ Not in the responses file: GET https://api.example.com/birds?day=monday
 
 After each action, the host hands over answers one at a time and lets the app finish its work before it draws the screen. Answers that are due together follow the order of the file. So `["tap", "Load"]` can be followed directly by `["expect", "Heron"]`.
 
-An answer with `wait` arrives only during [`eventually`](README.md#check-a-delayed-update). Use it to check a loading screen:
+An answer with `wait` arrives only during [`eventually`](README.md#check-a-delayed-update), in order with Combine's [timing operators](README.md#combine). Use it to check a loading screen:
 
 ```json
 [["tap", "Load"], ["expect", "Loading…"], ["eventually", "Heron", "1000"]]
@@ -90,7 +90,7 @@ The option works with `explore`, `--live`, recordings and [`./swift-host/preview
 
 ### Limits
 
-- `data(from:)`, `data(for:)`, `dataTask`, uploads, delegates and `Data(contentsOf:)` work, with `URLSession.shared` or your own sessions. Downloads to a file fail and are listed. Web sockets fail as before.
+- `data(from:)`, `data(for:)`, `dataTask`, `dataTaskPublisher`, uploads, delegates and `Data(contentsOf:)` work, with `URLSession.shared` or your own sessions. Downloads to a file fail and are listed. Web sockets fail as before.
 - Redirects reach the app as plain 3xx answers. Cookies aren't stored. `WWW-Authenticate` is refused.
 - An answer with `wait` can't reach code that blocks the main thread for it. The scenario times out.
 - `Task.sleep`, `asyncAfter` and timers use the real clock.

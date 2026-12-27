@@ -4,6 +4,9 @@ import Foundation
 import FoundationEssentials
 #endif
 import Glibc
+#if VPHONE_COMBINE
+import Combine
+#endif
 
 @_silgen_name("swift_host_start") private func startResponses()
 @_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
@@ -211,16 +214,41 @@ extension Node {
         var remaining = Double(milliseconds) / 1000
         let deadline = start + remaining
         var visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
-        _ = settleResponses(0)
+        #if VPHONE_COMBINE
+        let end = CombineClock.shared.start(milliseconds: milliseconds)
+        var last: Int?
+        defer { CombineClock.shared.stop(at: last) }
+        #endif
+        var now = 0.0
+        var answered = settleResponses(0) == 2
         while !visible.contains(target) {
-            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: min(remaining, 0.05)))
-            let elapsed = min(Double(milliseconds), (clock.systemUptime - start) * 1000)
-            let answered = settleResponses(Int32(elapsed)) == 2
-            tree = root.nodes
+            func turn(_ seconds: Double, until limit: Double) {
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                now = min(limit, (clock.systemUptime - start) * 1000)
+                answered = settleResponses(Int32(now)) == 2
+                tree = root.nodes
+            }
+            #if VPHONE_COMBINE
+            let due = CombineClock.shared.wait(before: end)
+            let next = CombineClock.shared.next(before: end).map { Double(milliseconds) - Double(end - $0) / 1_000_000 }
+            last = nil
+            if due == 0, let next {
+                // An answer that is due before Combine's next work arrives before it.
+                answered = settleResponses(Int32(next)) == 2
+                if answered { tree = root.nodes } else { last = CombineClock.shared.fire { turn(0, until: next) } }
+            } else {
+                turn(min(remaining, due ?? 0.05, 0.05), until: next ?? Double(milliseconds))
+            }
+            #else
+            turn(min(remaining, 0.05), until: Double(milliseconds))
+            #endif
             if unsupported != nil { break }
             visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
             remaining = deadline - clock.systemUptime
-            if elapsed == Double(milliseconds) && !answered {
+            #if VPHONE_COMBINE
+            if CombineClock.shared.wait(before: end) != nil { remaining = 0.05; continue }
+            #endif
+            if now == Double(milliseconds) && !answered {
                 trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
                 break
             }

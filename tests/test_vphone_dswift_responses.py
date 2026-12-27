@@ -123,6 +123,50 @@ struct Root: View {
     }
 }
 """
+COMBINE = """
+import Combine
+import Foundation
+import SwiftUI
+
+final class Search: ObservableObject {
+    @Published var query = ""
+    @Published var line = "Idle"
+    private var bag = Set<AnyCancellable>()
+
+    init() {
+        $query.dropFirst().debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
+            .flatMap { self.text("https://one.example/any?q=\\($0)") }
+            .receive(on: DispatchQueue.main).sink { [weak self] in self?.line += " \\($0)" }.store(in: &bag)
+    }
+    func text(_ url: String) -> some Publisher<String, Never> {
+        URLSession.shared.dataTaskPublisher(for: URL(string: url)!).map { String(decoding: $0.data, as: UTF8.self) }
+            .catch { Just("error \\($0.code.rawValue)") }
+    }
+    func load(_ name: String) {
+        text("https://one.example/\\(name)").receive(on: DispatchQueue.main).sink { self.line = $0 }.store(in: &bag)
+    }
+    func race() {
+        line = ""
+        text("https://one.example/slow").receive(on: DispatchQueue.main).sink { self.line += $0 }.store(in: &bag)
+        for (name, delay) in [("before", 290), ("after", 310)] {
+            Just(name).delay(for: .milliseconds(delay), scheduler: DispatchQueue.main).sink { self.line += $0 }.store(in: &bag)
+        }
+    }
+}
+
+struct Finder: View {
+    @StateObject private var search = Search()
+    var body: some View {
+        VStack {
+            Text(search.line)
+            TextField("Query", text: Binding(get: { search.query }, set: { search.query = $0 }))
+            Button("Load") { search.load("a") }
+            Button("Miss") { search.load("nowhere") }
+            Button("Race") { search.race() }
+        }
+    }
+}
+"""
 ANSWERS = {
     "GET https://one.example/a": {"text": "A", "headers": {"X-Kind": "first"}},
     "GET https://one.example/b": {"text": "B"},
@@ -270,6 +314,18 @@ class SwiftResponses(Case):
         orders = {tuple(titles(self.trace(summary, result)["frames"][-1]["tree"]))[:4]
                   for result in self.results(summary) if result["name"] == "together"}
         self.assertEqual(orders, {("Ready", "A", "B", "C")})
+
+    def test_combine_publishers_and_clock(self):
+        (self.work / "Finder.swift").write_text(COMBINE)
+        (self.work / "answers.json").write_text(json.dumps(ANSWERS))
+        (self.work / "steps.json").write_text(json.dumps({
+            "load": [["tap", "Load"], ["expect", "A"], ["tap", "Miss"], ["expect", "error -1003"]],
+            "search": [["enter", "Query", "o"], ["enter", "Query", "os"], ["expect", "Idle"], ["eventually", "Idle any", "200"]],
+            "race": [["tap", "Race"], ["eventually", "beforeSafter", "1000"]],
+        }))
+        summary = self.swift("Finder.swift", "--view", "Finder", "--responses", "answers.json", "--checks", "steps.json",
+                             "--repeat", "20", "--jobs", "8")
+        self.assertEqual(summary["unanswered"], ["GET https://one.example/nowhere"])
 
     def test_what_is_not_supported_says_so(self):
         steps = {

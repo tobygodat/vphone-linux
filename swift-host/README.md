@@ -294,11 +294,12 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color-backed `ZStack`](#color-backed-stacks), rounded color backgrounds | One color or linear gradient behind one foreground view. No arbitrary overlapping controls or safe-area insets. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
-| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. No Combine publishers, projected model bindings or automatic redraws. |
+| `@StateObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. No projected model bindings or automatic redraws. |
+| [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | See [Views.swift](Views.swift) for available values. Modifiers set attributes, not ordered layers. |
-| [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline. No PDF images or custom fonts. |
+| [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
@@ -365,13 +366,31 @@ Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket
 
 The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
-`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not subscribe to a change stream.
+`@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does. The host reads new values on the next rebuild after an action or during `eventually`. It does not redraw because of `objectWillChange`.
 
 **The host redraws more than Apple does.** Every action rebuilds every visible view. SwiftUI reevaluates a view when something it depends on changes. If a parent's text reads a global, a static counter or a plain class, Apple can keep showing the old value until that parent updates. Linux shows the new value at once, so a check on such text can pass here and fail on Apple. Keep values you check in `@State`, `@StateObject` or `@Observable`.
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+
+### Combine
+
+Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.
+
+`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A view whose publisher sends something new after every rebuild fails the scenario.
+
+**Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. The wait still takes real time. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
+
+```json
+[["tap", "Search"], ["eventually", "Results Oslo", "2000"]]
+```
+
+`Date()`, `Task.sleep` and `asyncAfter` keep using the real clock.
+
+As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject` and `@Published`. Every other Combine name needs `import Combine`. Apps that never name Combine compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
+
+The order of values, completions and cancellations matches [a recording from an iPhone simulator](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CombineOrder.main.json) for subjects, `@Published`, `combineLatest`, `zip`, `merge`, `tryMap`, `catch`, `prefix` and `receive(on:)`. The rest, including every timing operator and `.onReceive`, follows Apple's documentation and [OpenCombine's](https://github.com/OpenCombine/OpenCombine) tests. The module sends nothing for requests of zero values, where Apple stops the app.
 
 ### Forms
 
