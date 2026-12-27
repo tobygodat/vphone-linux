@@ -92,3 +92,53 @@ extension Color {
         return text.count == 1 ? "0" + text : text
     }
 }
+
+/// The system colors apps reach with `Color(.systemBackground)`, in light mode. Not the rest of UIKit.
+public struct UIColor: Hashable, Sendable {
+    let color: Color
+    private init(_ value: String) { color = Color(hex: value) }
+
+    public static let label = UIColor("primary")
+    public static let secondaryLabel = UIColor("#3c3c4399")
+    public static let tertiaryLabel = UIColor("#3c3c434d")
+    public static let quaternaryLabel = UIColor("#3c3c432e")
+    public static let placeholderText = UIColor("#3c3c434d")
+    public static let systemBackground = UIColor("white")
+    public static let secondarySystemBackground = UIColor("#f2f2f7")
+    public static let tertiarySystemBackground = UIColor("white")
+    public static let systemGroupedBackground = UIColor("#f2f2f7")
+    public static let secondarySystemGroupedBackground = UIColor("white")
+    public static let tertiarySystemGroupedBackground = UIColor("#f2f2f7")
+    public static let systemFill = UIColor("#78788033")
+    public static let secondarySystemFill = UIColor("#78788029")
+    public static let tertiarySystemFill = UIColor("#7676801f")
+    public static let quaternarySystemFill = UIColor("#74748014")
+    public static let separator = UIColor("#3c3c434a")
+    public static let opaqueSeparator = UIColor("#c6c6c8")
+    public static let systemGray = UIColor("gray")
+    public static let systemGray2 = UIColor("#aeaeb2")
+    public static let systemGray3 = UIColor("#c7c7cc")
+    public static let systemGray4 = UIColor("#d1d1d6")
+    public static let systemGray5 = UIColor("#e5e5ea")
+    public static let systemGray6 = UIColor("#f2f2f7")
+    public static let systemRed = UIColor("red")
+    public static let systemOrange = UIColor("orange")
+    public static let systemYellow = UIColor("yellow")
+    public static let systemGreen = UIColor("green")
+    public static let systemMint = UIColor("mint")
+    public static let systemTeal = UIColor("teal")
+    public static let systemCyan = UIColor("cyan")
+    public static let systemBlue = UIColor("blue")
+    public static let systemIndigo = UIColor("indigo")
+    public static let systemPurple = UIColor("purple")
+    public static let systemPink = UIColor("pink")
+    public static let systemBrown = UIColor("brown")
+    public static let clear = UIColor("clear")
+    public static let white = UIColor("white")
+    public static let black = UIColor("black")
+}
+
+extension Color {
+    public init(_ color: UIColor) { self = color.color }
+    public init(uiColor color: UIColor) { self = color.color }
+}
