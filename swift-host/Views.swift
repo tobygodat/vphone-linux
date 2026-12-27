@@ -537,7 +537,7 @@ public struct Toggle: View, Primitive {
             guard tree.environment.hidesLabels else { return nodes }
             return nodes.map { node in
                 var node = node
-                node.text.set("labelHidden", "true")
+                node.text.append(TextSetting(key: "labelHidden", value: "true"))
                 node.ordered = true
                 return node
             }
