@@ -87,7 +87,7 @@ class SessionPool(unittest.TestCase):
         self.record = self.work / "checks.json"
         self.ledger = self.work / "ledger"
         self.marker = self.work / "marker"
-        self.env = dict(os.environ, LEDGER=str(self.ledger), MARKER=str(self.marker),
+        self.env = dict(os.environ, LEDGER=str(self.ledger), MARKER=str(self.marker), VPHONE_REBUILD="1",
                         TMPDIR=str(self.work), XDG_CACHE_HOME=str(self.base / "cache"))
 
     def start(self, n=2, timeout=3, source=None, **env):
