@@ -68,12 +68,12 @@ public enum Axis: String, Sendable, CaseIterable {
 
 /// The outline of a fill node. Its color, gradient or line width are on the node.
 struct Outline: Hashable {
-    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven }
+    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven, path }
     var kind: Kind
     var radius: Double = 0
     var line: Double?
     var isInset = false
-    /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim` and `dash`.
+    /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim`, `stroke`, `even`, `path` and `outer`.
     var detail = ""
 }
 
