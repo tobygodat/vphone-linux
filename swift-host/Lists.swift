@@ -1,0 +1,461 @@
+public enum VerticalEdge: Int8, Hashable, Sendable, CaseIterable {
+    case top, bottom
+
+    public struct Set: OptionSet, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public static let top = Set(rawValue: 1)
+        public static let bottom = Set(rawValue: 2)
+        public static let all: Set = [.top, .bottom]
+    }
+}
+
+public enum HorizontalEdge: Int8, Hashable, Sendable, CaseIterable { case leading, trailing }
+public enum Visibility: Hashable, Sendable, CaseIterable { case automatic, visible, hidden }
+public enum Prominence: Hashable, Sendable { case standard, increased }
+
+public struct EdgeInsets: Equatable, Sendable {
+    public var top, leading, bottom, trailing: Double
+    public init(top: Double, leading: Double, bottom: Double, trailing: Double) {
+        (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing)
+    }
+    public init() { self.init(top: 0, leading: 0, bottom: 0, trailing: 0) }
+}
+
+/// What a view asks of the list row that it is in. The innermost request wins.
+struct RowTraits {
+    enum Part: String { case header, footer }
+
+    var part: Part?
+    var isProminent = false
+    var insets: [Double?] = [nil, nil, nil, nil]
+    var separators: [VerticalEdge: Visibility] = [:]
+    var separatorTints: [VerticalEdge: Color] = [:]
+    var background: [Node]?
+    var spacing: Double?
+    /// Names the row while it shows its swipe actions.
+    var place: [Identity] = []
+    var actions: [HorizontalEdge: [Node]] = [:]
+    /// The side on which the row shows its actions now.
+    var opened: HorizontalEdge?
+    var edits: (rows: RowEdits, offset: Int)?
+    var staysPut = false
+    var keeps = false
+}
+
+struct ListTraits {
+    var style: String?
+    var isForm = false
+    var hidesBackground = false
+    var rowSpacing: Double?
+    var sectionSpacing: Double?
+}
+
+/// Holds rare values outside the node, so that other nodes stay small.
+final class Kept<Value> {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+}
+
+/// What a `ForEach` can do with its rows. Rows can move only among those that share this object.
+final class RowEdits {
+    var delete: (([Int]) -> Void)?
+    var move: (([Int], Int) -> Void)?
+
+    fileprivate init(_ other: RowEdits?) { (delete, move) = (other?.delete, other?.move) }
+
+    func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] {
+        nodes.enumerated().map { index, node in
+            var node = node
+            node.changeRow { row in
+                row.edits = row.edits ?? (self, offset)
+                if row.place.isEmpty { row.place = place + [.position(index)] }
+                guard let delete, !row.keeps, row.actions[.trailing] == nil else { return }
+                row.actions[.trailing] = [Node(kind: "button", title: "Delete", tint: .red, tap: { delete([offset]) })]
+            }
+            return node
+        }
+    }
+}
+
+extension Node {
+    mutating func changeRow(_ change: (inout RowTraits) -> Void) {
+        var traits = row?.value ?? RowTraits()
+        change(&traits)
+        row = Kept(traits)
+    }
+
+    /// Changes this list, or the lists inside this view that the app put the modifier around.
+    fileprivate mutating func changeLists(_ change: (inout ListTraits) -> Void) {
+        if isList {
+            var traits = list?.value ?? ListTraits()
+            change(&traits)
+            list = Kept(traits)
+        } else if let children {
+            self.children = children.map {
+                var child = $0
+                child.changeLists(change)
+                return child
+            }
+        }
+    }
+
+    /// The rows of the lists inside, without headers and footers.
+    fileprivate func rows(inList: Bool = false) -> [Node] {
+        guard let children else { return inList ? [self] : [] }
+        if isList || inList && isSection { return children.filter { $0.row?.value.part == nil }.flatMap { $0.rows(inList: true) } }
+        return inList ? [self] : children.flatMap { $0.rows() }
+    }
+
+    fileprivate func opening(_ place: [Identity]?, _ edge: HorizontalEdge) -> Node {
+        if isSection {
+            var section = self
+            section.children = children?.map { $0.opening(place, edge) }
+            return section
+        }
+        guard let place, let row = row?.value, row.place == place, let actions = row.actions[edge] else { return self }
+        var content = self
+        content.row = nil
+        var opened = Node(kind: "row", children: edge == .leading ? actions + [content] : [content] + actions, ordered: true)
+        opened.changeRow {
+            $0 = row
+            $0.opened = edge
+        }
+        return opened
+    }
+}
+
+/// The one row that shows its swipe actions. Any other action closes it, as a touch does.
+@MainActor final class OpenRow: Source {
+    private var place: [Identity]?
+    private var edge = HorizontalEdge.trailing
+
+    func close() { if place != nil { set(nil, .trailing) } }
+
+    private func set(_ place: [Identity]?, _ edge: HorizontalEdge) {
+        (self.place, self.edge) = (place, edge)
+        changed()
+    }
+
+    fileprivate func show(in rows: [Node]) -> [Node] {
+        read()
+        return place == nil ? rows : rows.map { $0.opening(place, edge) }
+    }
+
+    private static func row(with target: String, in tree: [Node]) throws(ListFailure) -> Node {
+        let found = tree.flatMap { $0.rows() }.filter { row in
+            row.leaves().contains { $0.identifier == target || $0.shows(target) || $0.title == target }
+        }
+        guard found.count == 1 else { throw ListFailure("Expected one list row with \(target.debugDescription), found \(found.count)") }
+        return found[0]
+    }
+
+    /// Runs `["swipe", row, "left" or "right"]` or `["move", row, other row]`. Returns why it can't.
+    func perform(_ step: [String], in tree: [Node]) -> String? {
+        do throws(ListFailure) {
+            let row = try Self.row(with: step[1], in: tree).row?.value
+            guard step[0] == "move" else {
+                let edge = step[2] == "left" ? HorizontalEdge.trailing : .leading
+                guard let row, row.actions[edge]?.isEmpty == false else {
+                    return "\(step[1].debugDescription) has no actions when swiped \(step[2])"
+                }
+                set(row.place, edge)
+                return nil
+            }
+            let other = try Self.row(with: step[2], in: tree).row?.value
+            guard let edits = row?.edits, let end = other?.edits, edits.rows === end.rows, let move = edits.rows.move, row?.staysPut != true else {
+                return "\(step[1].debugDescription) can't move to \(step[2].debugDescription). Both need the same ForEach with onMove"
+            }
+            close()
+            if edits.offset != end.offset { move([edits.offset], end.offset > edits.offset ? end.offset + 1 : end.offset) }
+            return nil
+        } catch {
+            return error.text
+        }
+    }
+}
+
+private struct ListFailure: Error {
+    let text: String
+    init(_ text: String) { self.text = text }
+}
+
+public struct List: View, Primitive {
+    public let body: Group
+
+    public init(@ViewBuilder content: () -> Group) { body = Self.make(content()) }
+
+    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
+        self.init { ForEach(data, content: rowContent) }
+    }
+
+    public init<Data: RandomAccessCollection>(
+        _ data: Data, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init { ForEach(data, content: rowContent) }
+    }
+
+    public init<Data: RandomAccessCollection, ID: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) {
+        self.init { ForEach(data, id: id, content: rowContent) }
+    }
+
+    fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
+        Group { tree in
+            var rows = tree.render(content)
+            if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = tree.openRow.show(in: rows) }
+            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true)
+            if isForm { list.changeLists { $0.isForm = true } }
+            return [list]
+        }
+    }
+}
+
+public struct Form: View, Primitive {
+    public let body: Group
+    public init(@ViewBuilder content: () -> Group) { body = List.make(content(), isForm: true) }
+}
+
+/// In a list, its rows with a header above and a footer below. Elsewhere, all of them one after another.
+public struct Section: View, Primitive {
+    public let body: Group
+
+    private init(_ content: Group, _ header: Group? = nil, _ footer: Group? = nil) {
+        body = Group { tree in
+            @MainActor func part(_ group: Group?, _ part: RowTraits.Part) -> [Node] {
+                guard let group else { return [] }
+                return tree.render(group, at: .position(part == .header ? 1 : 2)).map { node in
+                    var node = node
+                    node.changeRow { $0.part = part }
+                    return node
+                }
+            }
+            let header = part(header, .header)
+            let rows = tree.render(content, at: .position(0))
+            return [Node(kind: "column", children: header + rows + part(footer, .footer), alignment: .leading, isSection: true, ordered: true)]
+        }
+    }
+
+    public init(@ViewBuilder content: () -> Group) { self.init(content()) }
+    @_disfavoredOverload public init(_ title: String?, @ViewBuilder content: () -> Group) {
+        self.init(content(), title.map { Text($0).body })
+    }
+    public init(_ title: Text, @ViewBuilder content: () -> Group) { self.init(content(), title.body) }
+    public init(@ViewBuilder content: () -> Group, @ViewBuilder header: () -> Group) { self.init(content(), header()) }
+    public init(@ViewBuilder content: () -> Group, @ViewBuilder footer: () -> Group) { self.init(content(), nil, footer()) }
+    public init(@ViewBuilder content: () -> Group, @ViewBuilder header: () -> Group, @ViewBuilder footer: () -> Group) {
+        self.init(content(), header(), footer())
+    }
+    public init(header: some View, footer: some View, @ViewBuilder content: () -> Group) {
+        self.init(content(), header.group, footer.group)
+    }
+    public init(header: some View, @ViewBuilder content: () -> Group) { self.init(content(), header.group) }
+    public init(footer: some View, @ViewBuilder content: () -> Group) { self.init(content(), nil, footer.group) }
+}
+
+public protocol ListStyle: Sendable { var _name: String { get } }
+public struct DefaultListStyle: ListStyle { public init() {}; public var _name: String { "insetGrouped" } }
+public struct PlainListStyle: ListStyle { public init() {}; public var _name: String { "plain" } }
+public struct InsetListStyle: ListStyle { public init() {}; public var _name: String { "inset" } }
+public struct GroupedListStyle: ListStyle { public init() {}; public var _name: String { "grouped" } }
+public struct InsetGroupedListStyle: ListStyle { public init() {}; public var _name: String { "insetGrouped" } }
+public struct SidebarListStyle: ListStyle { public init() {}; public var _name: String { "sidebar" } }
+
+extension ListStyle where Self == DefaultListStyle { public static var automatic: Self { Self() } }
+extension ListStyle where Self == PlainListStyle { public static var plain: Self { Self() } }
+extension ListStyle where Self == InsetListStyle { public static var inset: Self { Self() } }
+extension ListStyle where Self == GroupedListStyle { public static var grouped: Self { Self() } }
+extension ListStyle where Self == InsetGroupedListStyle { public static var insetGrouped: Self { Self() } }
+extension ListStyle where Self == SidebarListStyle { public static var sidebar: Self { Self() } }
+
+public struct ListSectionSpacing: Sendable {
+    let points: Double?
+    public static let `default` = Self(points: nil)
+    public static let compact = Self(points: 16)
+    public static func custom(_ spacing: Double) -> Self { Self(points: spacing) }
+}
+
+public struct ScrollContentBackground: Sendable {}
+
+extension View {
+    private func lists(_ change: @escaping (inout ListTraits) -> Void) -> Group { modify { $0.changeLists(change) } }
+    /// Traits of a section are those of its rows.
+    fileprivate func rows(_ change: @escaping (inout RowTraits) -> Void) -> Group {
+        modify { node in
+            if node.isSection, let children = node.children {
+                node.children = children.map {
+                    var child = $0
+                    if child.row?.value.part == nil { child.changeRow(change) }
+                    return child
+                }
+            } else {
+                node.changeRow(change)
+            }
+        }
+    }
+
+    public func listStyle(_ style: some ListStyle) -> some View {
+        let name = style._name
+        return lists { $0.style = $0.style ?? name }
+    }
+    public func scrollContentBackground(_ visibility: Visibility) -> some View {
+        lists { $0.hidesBackground = $0.hidesBackground || visibility == .hidden }
+    }
+    public func listRowSpacing(_ spacing: Double?) -> some View { lists { $0.rowSpacing = $0.rowSpacing ?? spacing } }
+
+    public func listRowInsets(_ insets: EdgeInsets?) -> some View {
+        rows { row in
+            guard let insets, row.insets.allSatisfy({ $0 == nil }) else { return }
+            row.insets = [insets.top, insets.leading, insets.bottom, insets.trailing]
+        }
+    }
+    public func listRowInsets(_ edges: Edge.Set = .all, _ length: Double?) -> some View {
+        rows { row in
+            for (index, edge) in [Edge.top, .leading, .bottom, .trailing].enumerated() where edges.contains(edge) {
+                row.insets[index] = row.insets[index] ?? length
+            }
+        }
+    }
+
+    public func listRowSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View {
+        rows { row in edges.forEach { row.separators[$0] = row.separators[$0] ?? visibility } }
+    }
+    public func listRowSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View {
+        rows { row in edges.forEach { row.separatorTints[$0] = row.separatorTints[$0] ?? color } }
+    }
+    public func listRowBackground(_ view: (some View)?) -> some View {
+        guard let view else { return group }
+        return ViewBuilder.pair(group, view.group) { nodes, back in
+            Group(nodes).rows { $0.background = $0.background ?? back }.finished
+        }
+    }
+    public func listSectionSpacing(_ spacing: ListSectionSpacing) -> some View {
+        modify { node in
+            if node.isSection { node.changeRow { $0.spacing = $0.spacing ?? spacing.points } }
+            else { node.changeLists { $0.sectionSpacing = $0.sectionSpacing ?? spacing.points } }
+        }
+    }
+    public func listSectionSpacing(_ spacing: Double) -> some View { listSectionSpacing(.custom(spacing)) }
+    public func headerProminence(_ prominence: Prominence) -> some View {
+        modify { node in
+            node.children = node.children?.map {
+                var child = $0
+                if child.row?.value.part == .header { child.changeRow { $0.isProminent = prominence == .increased } }
+                return child
+            }
+        }
+    }
+
+    public func deleteDisabled(_ isDisabled: Bool) -> some View { rows { $0.keeps = $0.keeps || isDisabled } }
+    public func moveDisabled(_ isDisabled: Bool) -> some View { rows { $0.staysPut = $0.staysPut || isDisabled } }
+
+    /// `["swipe", row, "left"]` shows the actions on the trailing side, and `"right"` those on the leading side.
+    public func swipeActions(
+        edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> Group
+    ) -> some View {
+        let (group, actions) = (group, content())
+        return Group { tree in
+            let place = tree.path
+            let nodes = tree.render(group, at: .position(0))
+            let buttons = tree.render(actions, at: .position(1))
+            return nodes.enumerated().map { index, node in
+                var node = node
+                node.changeRow {
+                    if $0.place.isEmpty { $0.place = place + [.position(index)] }
+                    $0.actions[edge, default: []] += buttons
+                }
+                return node
+            }
+        }
+    }
+
+    public func padding(_ insets: EdgeInsets) -> some View {
+        modify { $0.order(.padding([insets.top, insets.leading, insets.bottom, insets.trailing])) }
+    }
+}
+
+private extension Group {
+    /// The nodes of a group that needs no tree.
+    var finished: [Node] { if case .ready(let nodes) = content { nodes } else { [] } }
+}
+
+private extension VerticalEdge.Set {
+    func forEach(_ body: (VerticalEdge) -> Void) {
+        if contains(.top) { body(.top) }
+        if contains(.bottom) { body(.bottom) }
+    }
+}
+
+extension ForEach {
+    /// Takes the offsets as an array, so that only apps that name an IndexSet load full Foundation.
+    public func _deleting(_ action: (([Int]) -> Void)?) -> ForEach { editing { $0.delete = action } }
+    public func _moving(_ action: (([Int], Int) -> Void)?) -> ForEach { editing { $0.move = action } }
+
+    private func editing(_ change: (RowEdits) -> Void) -> ForEach {
+        var copy = self
+        copy.edits = RowEdits(edits)
+        change(copy.edits!)
+        return copy
+    }
+
+    @_alwaysEmitIntoClient public func onDelete(perform action: ((IndexSet) -> Void)?) -> ForEach {
+        _deleting(action.map { action in { action(IndexSet($0)) } })
+    }
+    @_alwaysEmitIntoClient public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> ForEach {
+        _moving(action.map { action in { action(IndexSet($0), $1) } })
+    }
+}
+
+extension RangeReplaceableCollection where Self: MutableCollection {
+    @_alwaysEmitIntoClient public mutating func remove(atOffsets offsets: IndexSet) {
+        var offset = -1
+        removeAll { _ in
+            offset += 1
+            return offsets.contains(offset)
+        }
+    }
+}
+
+extension MutableCollection {
+    /// Puts the chosen elements, in their order, before the one that was at `destination`.
+    @_alwaysEmitIntoClient public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let all = Array(self)
+        let chosen = source.map { all[$0] }
+        let before = all.indices.filter { $0 < destination && !source.contains($0) }.map { all[$0] }
+        let after = all.indices.filter { $0 >= destination && !source.contains($0) }.map { all[$0] }
+        for (index, element) in zip(Array(indices), before + chosen + after) { self[index] = element }
+    }
+}
+
+extension String {
+    mutating func appendList(_ list: ListTraits) {
+        self += ",\"listStyle\":\"\(list.style ?? "insetGrouped")\""
+        if list.isForm { self += ",\"form\":true" }
+        if list.hidesBackground { self += ",\"bare\":true" }
+        if let spacing = list.rowSpacing { self += ",\"rowSpacing\":\(spacing)" }
+        if let spacing = list.sectionSpacing { self += ",\"sectionSpacing\":\(spacing)" }
+    }
+
+    mutating func appendRow(_ row: RowTraits) throws {
+        var parts: [String] = []
+        if let part = row.part { parts.append("\"part\":\"\(part.rawValue)\"") }
+        if row.isProminent { parts.append("\"prominent\":true") }
+        if row.insets.contains(where: { $0 != nil }) {
+            parts.append("\"insets\":[\(row.insets.map { $0.map { "\($0)" } ?? "null" }.joined(separator: ","))]")
+        }
+        for (edge, name) in [(VerticalEdge.top, "top"), (.bottom, "bottom")] {
+            if let visibility = row.separators[edge], visibility != .automatic { parts.append("\"\(name)\":\(visibility == .visible)") }
+            if let color = row.separatorTints[edge] { parts.append("\"\(name)Tint\":\"\(color.rawValue)\"") }
+        }
+        if let spacing = row.spacing { parts.append("\"spacing\":\(spacing)") }
+        if let edge = row.opened { parts.append("\"opened\":\"\(edge == .leading ? "leading" : "trailing")\"") }
+        if row.edits?.rows.move != nil, !row.staysPut { parts.append("\"moves\":true") }
+        if let background = row.background {
+            var nodes = ""
+            try nodes.appendOrdered(background)
+            parts.append("\"background\":" + nodes)
+        }
+        if !parts.isEmpty { self += ",\"row\":{" + parts.joined(separator: ",") + "}" }
+    }
+}

@@ -196,7 +196,7 @@ func loadCodecs() {
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
 
-    fileprivate func shows(_ text: String) -> Bool { visibleText == text || label == text }
+    func shows(_ text: String) -> Bool { visibleText == text || label == text }
 
     func leaves(disabled parent: Bool = false) -> [Node] {
         if isHidden { return [] }
@@ -314,6 +314,14 @@ extension Node {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
                     break
                 }
+            } else if op == "swipe" || op == "move" {
+                if let failure = root.openRow.perform(step, in: tree) {
+                    trace.failure = failure
+                    break
+                }
+                tree = settled(root)
+                trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                if unsupported != nil { break }
             } else {
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
@@ -348,6 +356,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
+                    root.openRow.close()
                     tree = settled(root)
                     trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
@@ -387,7 +396,7 @@ extension Node {
             guard let op = step.first else { throw POSIXError(.EINVAL) }
             let current = settled(root)
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

@@ -166,6 +166,8 @@ struct Node {
     var steps: [LayoutStep] = []
     var ordered = false
     var isHidden = false
+    var row: Kept<RowTraits>?
+    var list: Kept<ListTraits>?
 }
 
 extension View {
@@ -520,10 +522,14 @@ public struct Divider: View, Primitive {
 public struct ForEach: View, Primitive {
     fileprivate let rows: [(AnyHashable, Group)]
     fileprivate var tagsAreOffsets = false
+    var edits: RowEdits?
 
     public var body: Group {
         return Group { tree in
-            rows.flatMap { key, row in tree.render(row, at: .item(key)) }
+            rows.enumerated().flatMap { offset, item in
+                let nodes = tree.render(item.1, at: .item(item.0))
+                return edits?.mark(nodes, offset, at: tree.path + [.item(item.0)]) ?? nodes
+            }
         }
     }
 
@@ -553,30 +559,6 @@ public struct ForEach: View, Primitive {
             rows.append((AnyHashable(key), content(element)))
         }
         self.rows = rows
-    }
-}
-
-public struct List: View, Primitive {
-    public let body: Group
-
-    public init(@ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "column", children: $0, gap: 8, alignment: .leading, isList: true)] }
-    }
-
-    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
-        self.init { ForEach(data, content: rowContent) }
-    }
-
-    public init<Data: RandomAccessCollection>(
-        _ data: Data, @ViewBuilder rowContent: (Data.Element) -> Group
-    ) where Data.Element: Identifiable {
-        self.init { ForEach(data, content: rowContent) }
-    }
-
-    public init<Data: RandomAccessCollection, ID: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Data.Element) -> Group
-    ) {
-        self.init { ForEach(data, id: id, content: rowContent) }
     }
 }
 
@@ -775,32 +757,6 @@ extension View {
             HStack(content: content)
             self
         }.modify { $0.isToolbar = true }
-    }
-}
-
-public struct Form: View, Primitive {
-    public let body: Group
-
-    public init(@ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "column", children: $0, gap: 24, alignment: .leading, isList: true)] }
-    }
-}
-
-public struct Section: View, Primitive {
-    public let body: Group
-
-    @_disfavoredOverload public init(_ title: String? = nil, @ViewBuilder content: () -> Group) {
-        body = content().map { rows in
-            var children: [Node] = []
-            if let title {
-                children.append(Node(kind: "text", title: title, font: .subheadline, bold: true, foreground: .secondary))
-            }
-            for (index, row) in rows.enumerated() {
-                if index > 0 { children.append(Node(kind: "divider")) }
-                children.append(row)
-            }
-            return [Node(kind: "column", children: children, gap: 10, alignment: .leading, isSection: true)]
-        }
     }
 }
 

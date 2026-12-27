@@ -48,6 +48,8 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            if node.isList { appendList(node.list?.value ?? ListTraits()) }
+            if let row = node.row?.value { try appendRow(row) }
             if !node.steps.isEmpty {
                 self += ",\"steps\":["
                 for (index, step) in node.steps.enumerated() {
