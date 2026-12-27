@@ -773,6 +773,40 @@ class PreviewTests(unittest.TestCase):
             browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_form_toolbar_keeps_the_active_field(self):
+        source = self.base / "Quote.swift"
+        source.write_text(r"""import SwiftUI
+struct Quote: View {
+    @State private var cost = 0.0
+    @FocusState private var editing: Bool
+    var body: some View {
+        Form {
+            TextField("Price", value: $cost, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))
+                .focused($editing)
+            Text("Pair: \(cost * 2)")
+        }.toolbar {
+            if editing { Button("Apply") { editing = false } }
+        }
+    }
+}
+""")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            page.goto(self.serve(source, "--view", "Quote"))
+            field = page.get_by_role("textbox", name="Price")
+            field.fill("8")
+            apply = page.get_by_role("button", name="Apply")
+            expect(apply).to_be_visible()
+            expect(field).to_be_focused()
+            page.keyboard.type(".5")
+            expect(page.locator("#picture")).to_contain_text("Pair: 17.0")
+            apply.click()
+            expect(field).to_have_value("$8.50")
+            expect(apply).to_have_count(0)
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_phone_targets_follow_reordered_rows(self):
         trail = HERE / "examples/TrailKit"
         with sync_playwright() as api:

@@ -139,7 +139,7 @@ function drawScreen({svg, phone: light, items, failed}) {
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
   const counts = controlCounts(items);
-  let editing = live ? controls.querySelector("input:focus") : null;
+  let editing = controls.querySelector("input:focus");
   let index = 0;
   items.forEach(({kind, title, target, value, disabled}, i) => {
     const label = labels[i];
