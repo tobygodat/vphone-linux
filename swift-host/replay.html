@@ -19,7 +19,7 @@ body { overflow-wrap: anywhere; }
 ::selection { background: #c1e2ca; color: var(--ink); }
 main {
   max-width: 990px; margin: auto; padding: 32px;
-  display: grid; grid-template-columns: minmax(320px, 390px) 1fr;
+  display: grid; grid-template-columns: minmax(320px, 402px) 1fr;
   grid-template-rows: auto auto 1fr; column-gap: clamp(32px, 5vw, 72px);
 }
 header, section { grid-column: 2; }
@@ -31,7 +31,7 @@ p, summary, #position { color: var(--muted); font-size: .875rem; }
 .failed { color: var(--error); }
 .passed { color: var(--accent); }
 header > p:last-child { width: 100%; }
-select, button, summary {
+select, button, summary, label {
   touch-action: manipulation; cursor: pointer; min-height: 44px;
   -webkit-tap-highlight-color: transparent;
 }
@@ -48,6 +48,7 @@ button:disabled { cursor: default; opacity: .48; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) {
   button:enabled:hover, summary:hover { background: var(--tint); }
+  li button:enabled:not([aria-current]):hover { background: #e4ebe3; }
 }
 button:enabled:active, summary:active { background: #ccdbd0; }
 #verdict { margin-top: 22px; }
@@ -61,14 +62,21 @@ button:enabled:active, summary:active { background: #ccdbd0; }
 pre { font: .8125rem/1.55 ui-monospace, monospace; white-space: pre-wrap; max-height: 14rem; overflow: auto; }
 summary { line-height: 44px; color: var(--accent); font-weight: 600; }
 figure { grid-column: 1; grid-row: 1 / 4; align-self: start; }
-figcaption, nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-figcaption { margin-bottom: 12px; }
-figcaption p { white-space: pre-wrap; }
-#compare { display: flex; border-radius: 10px; background: var(--tint); padding: 3px; flex-shrink: 0; }
+.layouts, nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.layouts { flex-wrap: wrap; }
+label {
+  display: flex; align-items: center; gap: 7px;
+  font-size: .875rem; font-weight: 600; color: var(--accent);
+}
+input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+input:focus-visible { outline-offset: 3px; }
+figcaption { margin-bottom: 10px; }
+#description { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-top: 8px; }
+#action { white-space: pre-wrap; }
+#compare { display: flex; border-radius: 10px; background: var(--tint); padding: 3px; flex-shrink: 0; margin-left: auto; }
 [hidden] { display: none !important; }
-#compare button { min-height: 38px; }
 #compare button[aria-pressed=true] { background: var(--paper); }
-img { width: 100%; border-radius: 16px; border: 1px solid var(--rule); }
+img { display: block; width: 100%; border-radius: 16px; border: 1px solid var(--rule); }
 #missing { margin: 24px 0; border-block: 1px solid var(--rule); padding: 24px 0; }
 nav { margin-top: 18px; border-block: 1px solid var(--rule); padding-block: 4px; }
 nav button { color: var(--accent); }
@@ -81,6 +89,9 @@ li button[aria-current] { background: var(--tint); }
 li button.failed[aria-current] { background: #f6e1d6; }
 li button[aria-current] span { font-weight: 650; }
 li button:disabled { opacity: 1; color: var(--muted); }
+@media (min-width: 791px) {
+  img.phone { max-width: clamp(300px, calc((100svh - 166px) * .46), 402px); margin: auto; }
+}
 @media (max-width: 790px) {
   main { max-width: 458px; grid-template-columns: 1fr; padding: 20px 16px; }
   header, section, figure { grid-column: 1; grid-row: auto; }
@@ -88,7 +99,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
   #verdict, #message, nav, figure { margin-top: 12px; }
   #timeline { order: 1; }
   figcaption { margin-bottom: 8px; }
-  #compare button { min-height: 44px; }
+  #compare button { padding-inline: 10px; }
 }
 </style>
 <main>
@@ -99,7 +110,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
   </header>
   <section id="verdict">
     <div id="picker">
-      <select id="run" aria-label="Recorded run"></select>
+      <select id="run" aria-label="Recorded run" disabled></select>
       <button id="jump" hidden>Next failure</button>
     </div>
     <div aria-live="polite">
@@ -107,17 +118,23 @@ li button:disabled { opacity: 1; color: var(--muted); }
       <div id="message"></div>
     </div>
     <nav aria-label="Recorded steps">
-      <button id="previous">Previous</button>
+      <button id="previous" disabled>Previous</button>
       <strong id="position" aria-live="polite"></strong>
-      <button id="next">Next</button>
+      <button id="next" disabled>Next</button>
     </nav>
   </section>
   <figure>
     <figcaption>
-      <div><strong id="caption"></strong><p id="action"></p></div>
-      <div id="compare" role="group" aria-label="Compare recorded screens">
-        <button id="before">Before</button>
-        <button id="after">After</button>
+      <div class="layouts">
+        <label hidden><input id="phone" type="checkbox">Phone layout</label>
+        <div id="compare" role="group" aria-label="Compare recorded screens" hidden>
+          <button id="before">Before</button>
+          <button id="after">After</button>
+        </div>
+      </div>
+      <p id="layoutNote" role="status"></p>
+      <div id="description" aria-live="polite" aria-atomic="true">
+        <strong id="caption"></strong><p id="action"></p>
       </div>
     </figcaption>
     <img hidden alt="Recorded Swift screen">
@@ -131,15 +148,18 @@ li button:disabled { opacity: 1; color: var(--muted); }
 <script id="report" type="application/json">REPORT_JSON</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {cases, images, runs, failed} = JSON.parse($("#report").textContent);
+const {cases, images, runs, failed, phone} = JSON.parse($("#report").textContent);
 $("#report").remove();
 const run = $("#run");
 const list = $("ol");
 const message = $("#message");
 const image = $("img");
+const layout = $("#phone");
 const verbs = {tap: "Tap", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
                expect: "Expect", absent: "Expect absent", eventually: "Wait for"};
-let current, selected, last;
+let current, selected, last, layouts, variants;
+let unavailable = phone === null ? "Phone layout omitted to keep this replay within 16 MiB." :
+  "Phone layout needs a complete, supported trace.";
 
 function add(parent, tag, text, type = "") {
   const node = document.createElement(tag);
@@ -159,7 +179,8 @@ function describe(i) {
 }
 
 function showScreen(before) {
-  const frames = (current.frames || []).filter(frame => frame.step <= selected);
+  const gap = current.missing?.filter(i => i <= selected).at(-1) ?? -1;
+  const frames = (current.frames || []).filter(frame => frame.step > gap && frame.step <= selected);
   $("#compare").hidden = frames.length < 2;
   $("#before").setAttribute("aria-pressed", String(before));
   $("#after").setAttribute("aria-pressed", String(!before));
@@ -169,10 +190,17 @@ function showScreen(before) {
   $("#caption").textContent = !frame ? "Screen unavailable" :
     frame.step ? `Screen after step ${frame.step}` : "Launch screen";
   $("#action").textContent = frame?.step ? describe(frame.step) : "";
-  if (!frame) return;
+  if (!frame) {
+    image.removeAttribute("src");
+    return;
+  }
   if (frame.wait !== null) $("#action").textContent += ` (waited ${frame.wait} ms)`;
-  image.alt = `${$("#caption").textContent}: ${$("#action").textContent}`;
-  image.src = `data:image/svg+xml;base64,${images[frame.image]}`;
+  const usePhone = !!variants && layout.checked;
+  image.classList.toggle("phone", usePhone);
+  image.alt = [usePhone ? "Phone layout" : "Semantic layout", $("#caption").textContent,
+               $("#action").textContent].filter(Boolean).join(": ");
+  const svg = usePhone ? layouts.images[variants[current.frames.indexOf(frame)]] : images[frame.image];
+  image.src = `data:image/svg+xml;base64,${svg}`;
 }
 
 function selectStep(i) {
@@ -189,6 +217,9 @@ function selectStep(i) {
 
 function selectRun() {
   current = cases[runs[run.selectedIndex]];
+  variants = layouts?.frames[runs[run.selectedIndex]];
+  layout.parentElement.hidden = !variants;
+  $("#layoutNote").textContent = variants ? "" : unavailable;
   const {steps, ok, completed, failed_step: failure, warning, log, error} = current;
   last = failure ?? completed ?? -1;
   $("#name").hidden = current.name.length <= 16;
@@ -210,11 +241,11 @@ function selectRun() {
   if (!ok) {
     const target = current.text?.length ? add(message, "details", "") : message;
     if (target !== message) add(target, "summary", "Host message");
-    add(target, "pre", error);
+    add(target, "pre", error).tabIndex = 0;
   }
   if (log !== undefined) {
     add(message, "p", log ? "End of app.log (up to 4 KiB)" : "No app log available.");
-    if (log) add(message, "pre", log);
+    if (log) add(message, "pre", log).tabIndex = 0;
   }
   list.replaceChildren();
   $("nav").hidden = last < 0;
@@ -249,7 +280,6 @@ runs.forEach((id, i) => {
 run.append(options);
 run.selectedIndex = failed ? runs.findIndex(id => !cases[id].ok) : 0;
 run.onchange = selectRun;
-$("#jump").hidden = failed < 2;
 $("#jump").onclick = () => {
   let next = run.selectedIndex;
   do {
@@ -258,10 +288,26 @@ $("#jump").onclick = () => {
   run.selectedIndex = next;
   selectRun();
 };
+layout.onchange = () => showScreen($("#before").getAttribute("aria-pressed") === "true");
 $("#before").onclick = () => showScreen(true);
 $("#after").onclick = () => showScreen(false);
 $("#previous").onclick = () => selectStep(selected - 1);
 $("#next").onclick = () => selectStep(selected + 1);
-selectRun();
+async function openReplay() {
+  if (phone) {
+    try {
+      const bytes = Uint8Array.from(atob(phone), c => c.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+      layouts = await new Response(stream).json();
+      layout.checked = true;
+    } catch {
+      unavailable = "This browser could not open Phone layout. Showing the semantic layout.";
+    }
+  }
+  run.disabled = false;
+  $("#jump").hidden = failed < 2;
+  selectRun();
+}
+openReplay();
 </script>
 </html>

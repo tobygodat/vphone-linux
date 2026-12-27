@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from render import render
@@ -20,6 +21,10 @@ ATTACK = '</script><img src="https://example.invalid/x" onerror="alert(1)"><scri
 
 def frame(step, title):
     return {"step": step, "tree": [{"kind": "text", "title": title}]}
+
+
+def phone_data(payload):
+    return json.loads(zlib.decompress(base64.b64decode(payload["phone"])))
 
 
 class ReplayTests(unittest.TestCase):
@@ -86,9 +91,53 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(payload["runs"], [0, 1] * 64)
         self.assertEqual(len(payload["cases"]), 2)
         self.assertEqual(len(payload["images"]), 3)
+        self.assertEqual(len(phone_data(payload)["images"]), 3)
         self.assertEqual(payload["cases"][1]["text"], ["Still pending"])
         self.assertLess(self.output.stat().st_size, 32 * 1024)
         self.generate(status=2)
+
+    def test_layout_hints_survive_semantically_identical_screens(self):
+        worker = self.record()
+        trace = json.loads((worker / "trace.json").read_text())
+        plain = {"kind": "field", "title": "Name", "value": "Mira"}
+        rounded = dict(plain, textFieldStyle="roundedBorder")
+        for capture, node in zip(trace["frames"], [plain, rounded]):
+            capture["tree"] = [node]
+        (worker / "trace.json").write_text(json.dumps(trace))
+        payload = self.generate()
+        self.assertEqual(len(payload["images"]), 1)
+        phone = phone_data(payload)
+        self.assertEqual(phone["frames"]["0"], [0, 1])
+        for svg, node in zip(phone["images"], [plain, rounded]):
+            self.assertEqual(base64.b64decode(svg).decode(), render([node], phone=True))
+
+    def test_phone_rejects_unknown_or_excessive_data_without_losing_semantic(self):
+        self.record()
+        for extra in (
+            {"maxWidth": ["infinity"]},
+            {"textFieldStyle": "unknown"},
+            {"springs": [{"h": 1}]},
+            {"children": [{"kind": "text", "title": "hidden"}]},
+            {"title": "a" * 65536},
+        ):
+            path = self.record() / "trace.json"
+            trace = json.loads(path.read_text())
+            trace["frames"][0]["tree"][0].update(extra)
+            path.write_text(json.dumps(trace))
+        payload = self.generate()
+        self.assertEqual(list(phone_data(payload)["frames"]), ["0"])
+        self.assertTrue(all(len(c["frames"]) == 2 for c in payload["cases"]))
+
+    def test_wrapping_cannot_crowd_out_the_original_replay(self):
+        for i in range(8):
+            path = self.record() / "trace.json"
+            trace = json.loads(path.read_text())
+            trace["frames"][1]["tree"] = [{"kind": "text", "padding": 200, "title": f"{i}" + "W" * 32000}]
+            path.write_text(json.dumps(trace))
+        payload = self.generate()
+        self.assertIsNone(payload["phone"])
+        self.assertEqual(len(payload["images"]), 9)
+        self.assertTrue(all("warning" not in c for c in payload["cases"]))
 
     def test_markup_is_data_and_only_known_evidence_is_read(self):
         worker = self.record(ATTACK)
@@ -105,6 +154,10 @@ class ReplayTests(unittest.TestCase):
         svg = base64.b64decode(payload["images"][1]).decode()
         self.assertEqual(svg, render(frame(1, ATTACK)["tree"]))
         self.assertNotIn("<script", svg)
+        phone = phone_data(payload)
+        svg = base64.b64decode(phone["images"][1]).decode()
+        self.assertEqual(svg, render(frame(1, ATTACK)["tree"], phone=True))
+        self.assertNotIn("<script", svg)
 
     def test_partial_and_invalid_trace(self):
         for value in ("{", "[]", '{"frames":null}', '{"completed":3,"frames":[{"step":0,"tree":[{}]}]}'):
@@ -113,10 +166,13 @@ class ReplayTests(unittest.TestCase):
         trace = json.loads((worker / "trace.json").read_text())
         trace["frames"].pop()
         (worker / "trace.json").write_text(json.dumps(trace))
-        cases = self.generate()["cases"]
+        payload = self.generate()
+        self.assertFalse(payload["phone"])
+        cases = payload["cases"]
         self.assertTrue(all("warning" in case for case in cases))
         self.assertNotIn("text", cases[-1])
         self.assertEqual([f["step"] for f in cases[-1]["frames"]], [0])
+        self.assertEqual(cases[-1]["missing"], [1])
 
     def test_no_symlinks_hardlinks_or_special_files(self):
         target = self.root / "private"
@@ -154,8 +210,15 @@ class ReplayTests(unittest.TestCase):
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "requires Playwright and Chromium")
     def test_offline_navigation(self):
         self.record()
-        self.record(ATTACK)
+        injected = self.record(ATTACK) / "trace.json"
+        trace = json.loads(injected.read_text())
+        trace["frames"][-1]["tree"].append({"kind": "field", "title": "Name", "value": ATTACK})
+        injected.write_text(json.dumps(trace))
         (self.record("exit", crash=True) / "app.log").write_text(ATTACK)
+        bad = self.record() / "trace.json"
+        trace = json.loads(bad.read_text())
+        trace["frames"][-1]["tree"] = [{"kind": "unknown"}]
+        bad.write_text(json.dumps(trace))
         self.generate()
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
@@ -164,21 +227,57 @@ class ReplayTests(unittest.TestCase):
             page.on("request", lambda req: requests.append(req.url))
             page.on("pageerror", lambda error: self.fail(str(error)))
             page.goto(self.output.as_uri())
+            phone = page.get_by_role("checkbox", name="Phone layout")
+            phone.wait_for()
+            self.assertTrue(phone.is_checked())
             self.assertEqual(page.locator("h2").inner_text(), "Step 2 failed")
             self.assertIn("Still pending", page.locator("#message").inner_text())
-            self.assertGreater(page.locator("img").evaluate("img => img.naturalWidth"), 0)
+            screen = page.locator("img")
+            screen.evaluate("img => img.decode()")
+            self.assertEqual(page.locator("script").count(), 1)
+            self.assertEqual(screen.count(), 1)
+            self.assertGreater(screen.evaluate("img => img.naturalWidth"), 0)
+            self.assertEqual(screen.evaluate("img => img.naturalWidth"), 402)
+            self.assertIn("Not run", page.locator("ol button:disabled").inner_text())
             page.click("#before")
             self.assertEqual(page.locator("#caption").inner_text(), "Launch screen")
+            phone.press("Space")
+            self.assertEqual(
+                screen.evaluate("async img => {await img.decode(); return img.naturalWidth}"), 390
+            )
+            self.assertEqual(page.locator("#caption").inner_text(), "Launch screen")
+            self.assertEqual(page.locator("#before").get_attribute("aria-pressed"), "true")
             page.click("#after")
             self.assertIn("step 1", page.locator("#caption").inner_text())
             page.click("#previous")
             self.assertEqual(page.locator("#position").inner_text(), "Step 1 of 3")
             page.select_option("#run", index=0)
             self.assertEqual(page.locator("h2").inner_text(), "All 3 steps passed")
+            self.assertFalse(phone.is_checked())
+            phone.check()
             page.select_option("#run", index=2)
-            self.assertTrue(page.locator("img").is_hidden())
+            self.assertTrue(screen.is_hidden())
+            self.assertIsNone(screen.get_attribute("src"))
             self.assertIn(ATTACK, page.locator("#message").inner_text())
+            page.select_option("#run", index=3)
+            self.assertTrue(phone.is_hidden())
+            self.assertTrue(screen.is_hidden())
+            self.assertIn("Incomplete trace", page.locator("#message").inner_text())
+            self.assertIn("Phone layout", page.locator("#layoutNote").inner_text())
+            page.click("ol li:first-child button")
+            self.assertEqual(
+                screen.evaluate("async img => {await img.decode(); return img.naturalWidth}"), 390
+            )
+            page.select_option("#run", index=1)
+            self.assertTrue(phone.is_checked())
             self.assertEqual(requests, [self.output.as_uri()])
+            page.add_init_script("window.DecompressionStream = undefined")
+            page.reload()
+            self.assertIn("browser", page.locator("#layoutNote").inner_text())
+            self.assertEqual(
+                screen.evaluate("async img => {await img.decode(); return img.naturalWidth}"), 390
+            )
+            self.assertEqual(page.locator("h2").inner_text(), "Step 2 failed")
             browser.close()
 
 
