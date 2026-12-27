@@ -78,6 +78,12 @@ private func quoted(_ text: String) throws -> String {
 }
 
 private extension String {
+    mutating func appendObject(_ key: String, _ value: some Encodable) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        self += ",\"\(key)\":" + String(decoding: try encoder.encode(value), as: UTF8.self)
+    }
+
     mutating func appendNumber(_ key: String, _ value: Double) throws {
         self += ",\"\(key)\":"
         if let integer = Int(exactly: value) {
@@ -105,9 +111,7 @@ private extension String {
             if node.shadowRadius > 0 { try appendNumber("shadowRadius", node.shadowRadius) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
-            if let symbol = node.symbol {
-                self += ",\"symbol\":" + String(decoding: try JSONEncoder().encode(symbol), as: UTF8.self)
-            }
+            if let symbol = node.symbol { try appendObject("symbol", symbol) }
             if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
             if let font = node.font {
                 self += ",\"font\":\"\(font.rawValue)\""
@@ -118,9 +122,7 @@ private extension String {
             }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let background = node.background { self += ",\"background\":\"\(background.rawValue)\"" }
-            if let gradient = node.gradient {
-                self += ",\"gradient\":" + String(decoding: try JSONEncoder().encode(gradient), as: UTF8.self)
-            }
+            if let gradient = node.gradient { try appendObject("gradient", gradient) }
             if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
             if let border = node.border {
                 self += ",\"border\":\"\(border.color.rawValue)\""
