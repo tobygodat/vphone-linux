@@ -1,0 +1,20 @@
+{
+  "controls": [
+    ["value", "Speed", "2"],
+    ["enter", "Speed", "7"],
+    ["expect", "Speed is 7"],
+    ["tap", "Guests, Increment"],
+    ["expect", "2 guests"],
+    ["tap", "Guests, Decrement"],
+    ["expect", "1 guests"],
+    ["value", "Size", "Small"],
+    ["tap", "Size"],
+    ["tap", "Large"],
+    ["expect", "Large, One"],
+    ["tap", "Two"],
+    ["expect", "Large, Two"],
+    ["expect", "$24.00"],
+    ["expect", "Jul 20, 1970"],
+    ["eventually", "Loaded", "3000"]
+  ]
+}

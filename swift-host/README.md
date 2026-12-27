@@ -452,6 +452,42 @@ Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView(
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 
+## Run apps the default host can't compile
+
+`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI than this host. It is opt-in and needs Docker:
+
+```sh
+./vphone swift --demo --engine web
+```
+
+The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+
+Use the same steps for more controls:
+
+| Control | Steps |
+|---|---|
+| Slider | `["enter", "Speed", "7"]`, then `["value", "Speed", "7"]` |
+| Stepper | `["tap", "Guests, Increment"]` or `["tap", "Guests, Decrement"]` |
+| Menu picker | `["tap", "Size"]`, then `["tap", "Large"]`. Check it with `["value", "Size", "Large"]` |
+| Segmented picker | `["tap", "Two"]` |
+
+**Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
+
+### Differences between the engines
+
+| | Default host | `--engine web` |
+|---|---|---|
+| `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
+| `Darkroom` example | Passes | Passes, with 6 lenient steps: list titles and rows are drawn but not exposed as controls |
+| Picker over a bare range, such as `ForEach(2..<100)` | A selection of `2` picks the option at position 2 | A selection of `2` picks the option `2` |
+| Trace | Nested tree | Flat list with a `rect` for each element |
+| [Images, colors, strings and data files](RESOURCES.md) | Loaded | Not loaded yet. The command says so |
+| Fonts | SVG text, measured approximately | DejaVu Sans outlines, so line breaks differ from an iPhone |
+
+`--pack`, `--docker`, `explore` and the recorder use the default host only.
+
+App and engine code run without a network, as your user, on a read-only root. No engine source is in this repository. Read the engine's `LICENSE` and `NOTICE` before you share a binary built with it.
+
 ## Verify the host
 
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.

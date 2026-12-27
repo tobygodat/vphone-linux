@@ -93,6 +93,7 @@ The option works with `explore`, `--live`, recordings and [`./swift-host/preview
 - `data(from:)`, `data(for:)`, `dataTask`, `dataTaskPublisher`, uploads, delegates and `Data(contentsOf:)` work, with `URLSession.shared` or your own sessions. Downloads to a file fail and are listed. Web sockets fail as before.
 - Redirects reach the app as plain 3xx answers. Cookies aren't stored. `WWW-Authenticate` is refused.
 - An answer with `wait` can't reach code that blocks the main thread for it. The scenario times out.
+- `--engine web` refuses the option.
 - `Task.sleep`, `asyncAfter` and timers use the real clock.
 - An app that never stops loading fails with "its screen never settles".
 
