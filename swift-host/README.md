@@ -433,6 +433,9 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 | reads `@FocusState` or a `@Binding` | the value changes |
 | reads a property of an `@Observable` model | that property changes |
 | belongs to a view with `@StateObject` or `@ObservedObject` | the object sends `objectWillChange`, whichever property changed |
+| belongs to a view with `@Environment` | that value changes, also if the body doesn't use it |
+| belongs to a view with `@EnvironmentObject` | the object sends `objectWillChange`, or a view further out passes another object |
+| belongs to a view with `@AppStorage` or `@SceneStorage` | its parent ran again, or the stored value changes, also through `UserDefaults` itself |
 | belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one. Another first value for its `@State` also counts, although the state keeps its value |
 
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
