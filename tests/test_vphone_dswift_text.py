@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "swift-host"
 APPLE = json.loads((ROOT / "tests/fixtures/text.json").read_text())
 with patch.object(sys, "path", [str(HOST), *sys.path]):
+    import layout
     import text
     from render import render
 
@@ -89,8 +90,8 @@ class SwiftText(unittest.TestCase):
 
     def test_the_drawing_uses_the_measured_lines_and_font(self):
         string = "The ferry leaves the harbor at a quarter past seven"
-        for node in ({"kind": "text", "title": string}, {"kind": "text", "title": string, "ordered": True, "steps": []}):
-            svg = ET.fromstring(render([node], phone=True))
+        for draw in (render, layout.draw):
+            svg = ET.fromstring(draw([{"kind": "text", "title": string}], phone=True))
             self.assertTrue(svg.get("font-family").startswith("Inter,"))
             spans = list(svg.iter("{http://www.w3.org/2000/svg}tspan"))
             self.assertGreaterEqual(len(spans), 1)

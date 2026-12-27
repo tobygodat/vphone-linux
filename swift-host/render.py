@@ -20,8 +20,15 @@ class Palette(dict):
         name, faded, alpha = color.partition("@")
         if not faded:
             return color
-        solid = self[name]
-        return solid + alpha if len(solid) == 7 else "#" + "".join(2 * c for c in solid[1:]) + alpha
+        return fade(self[name], int(alpha, 16) / 255)
+
+
+def fade(color, opacity):
+    """A #rgb, #rrggbb or #rrggbbaa color with its opacity multiplied."""
+    if len(color) == 4:
+        color = "#" + "".join(2 * c for c in color[1:])
+    alpha = round(int(color[7:] or "ff", 16) * opacity)
+    return color[:7] + ("" if alpha == 255 else f"{alpha:02x}")
 
 
 ALPHA = re.compile(r"[0-9a-f]{2}")
@@ -62,18 +69,19 @@ SIZES = {
     "largeTitle": 32,
 }
 PHONE_COLORS = Palette({
+    # Apple's own values in light mode, from the ColorValues recording in swiftui-reference.
     **COLORS,
     "primary": "#000",
-    "secondary": "#65656b",
-    "green": "#32c65b",
-    "indigo": "#5856d6",
-    "blue": "#0785f5",
-    "red": "#f43b32",
-    "orange": "#ff9500",
-    "purple": "#af52de",
-    "mint": "#00c7b4",
+    "secondary": "#3c3c4399",
+    "green": "#34c759",
+    "indigo": "#6155f5",
+    "blue": "#0088ff",
+    "red": "#ff383c",
+    "orange": "#ff8d28",
+    "purple": "#cb30e0",
+    "mint": "#00c8b3",
     "yellow": "#ffcc00",
-    "accentColor": "#0785f5",
+    "accentColor": "#0088ff",
     "teal": "#00c3d0",
     "cyan": "#00c0e8",
     "pink": "#ff2d55",
@@ -766,6 +774,8 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
 def leaves(tree, disabled=False):
     """Every text and control with whether it is disabled, in drawing order."""
     for node in tree:
+        if node.get("hidden"):
+            continue
         blocked = disabled or node.get("disabled", False)
         for step in reversed(node.get("steps", ())):
             if step[0] == "behind":
@@ -774,6 +784,9 @@ def leaves(tree, disabled=False):
             yield from leaves(node["children"], blocked)
         elif "title" in node:
             yield node, blocked
+        for step in node.get("steps", ()):
+            if step[0] == "front":
+                yield from leaves(step[2], blocked)
 
 
 def render(tree, *, phone=False):

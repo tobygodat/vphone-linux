@@ -146,7 +146,7 @@ class Ranking(unittest.TestCase):
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Measured(unittest.TestCase):
     FORMS = [
-        ".bold()", ".fontWeight(_:)", ".frame(maxWidth: .infinity)", ".resizable()", ".rotationEffect(_:)", "Button(_:) {}",
+        ".bold()", ".fontWeight(_:)", ".frame(maxWidth: .infinity)", ".resizable()", ".blendMode(_:)", "Button(_:) {}",
         "Image(systemName:)", "Text(_:)", "Foundation names through SwiftUI", "ZStack {}",
     ]
 
@@ -181,19 +181,19 @@ class Measured(unittest.TestCase):
                          {".bold()", ".fontWeight(_:)", "Button(_:) {}", "Text(_:)", "Foundation names through SwiftUI", "ZStack {}",
                           ".resizable()"})
         self.assertEqual(status[".frame(maxWidth: .infinity)"], "partial")
-        self.assertEqual(before["status"][".rotationEffect(_:)"], ["missing", "not declared"])
+        self.assertEqual(before["status"][".blendMode(_:)"], ["missing", "not declared"])
         self.assertEqual(before["groups"]["held out"]["works"]["projects covered"], 1)
-        self.assertIn(".rotationEffect", [row["api"] for row in before["ranking"]])
+        self.assertIn(".blendMode", [row["api"] for row in before["ranking"]])
         self.assertEqual(before["outside"]["frameworks"]["Combine"]["apps"], 1)
         with tempfile.TemporaryDirectory() as temp:
             host = Path(temp) / "swift-host"
             shutil.copytree(ROOT / "swift-host", host, ignore=shutil.ignore_patterns("__pycache__"))
             views = host / "Views.swift"
-            views.write_text(views.read_text() + "\npublic struct Angle { public static func degrees(_ value: Double) -> Self { Self() } }\n"
-                             "extension View { public func rotationEffect(_ angle: Angle) -> some View { self } }\n")
+            views.write_text(views.read_text() + "\npublic enum BlendMode { case multiply }\n"
+                             "extension View { public func blendMode(_ mode: BlendMode) -> some View { self } }\n")
             after, _ = self.measure(host)
-        self.assertEqual(after["status"][".rotationEffect(_:)"], ["partial", "compiles with no effect"])
-        self.assertNotIn(".rotationEffect", [row["api"] for row in after["ranking"]])
+        self.assertEqual(after["status"][".blendMode(_:)"], ["partial", "compiles with no effect"])
+        self.assertNotIn(".blendMode", [row["api"] for row in after["ranking"]])
 
     def test_a_batch_the_compiler_abandons_is_finished(self):
         with tempfile.TemporaryDirectory() as temp:
