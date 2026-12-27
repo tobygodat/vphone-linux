@@ -4,6 +4,21 @@ import Glibc
 @_spi(SwiftUI) import Observation
 #endif
 
+/// Apple lets any thread use a view's state. Here it belongs to the main thread, and an app that uses it from another
+/// one stops, because that could show an old value or crash now and then.
+enum MainThread {
+    private static let main = pthread_self()
+
+    /// Call this on the main thread first.
+    static func note() { _ = main }
+
+    static func require(for what: StaticString) {
+        if pthread_equal(main, pthread_self()) == 0 {
+            fatalError("\(what) from a background thread. This host needs the main thread for it. Use DispatchQueue.main.async or @MainActor.")
+        }
+    }
+}
+
 /// What a view on screen is doing while the tree is built. Reads made now belong to it.
 @MainActor enum Reading {
     /// A view's body, or the host placing what that body returned.
@@ -118,6 +133,7 @@ final class Changes: @unchecked Sendable {
     private var limit = 8
 
     final func read() {
+        MainThread.require(for: "View state was read")
         guard let reader = Reading.record?.reader(for: Reading.part), readers.last !== reader else { return }
         if readers.count >= limit {
             readers.removeAll { $0.record == nil }
@@ -127,6 +143,7 @@ final class Changes: @unchecked Sendable {
     }
 
     final func changed() {
+        MainThread.require(for: "View state was changed")
         let current = Reading.record?.reader(for: Reading.part)
         let readers = readers
         self.readers = []

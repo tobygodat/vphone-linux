@@ -3,12 +3,12 @@ import FoundationInternationalization
 import func Glibc.getenv
 @_exported import Observation
 
-@MainActor public protocol View {
+@preconcurrency @MainActor public protocol View {
     associatedtype Body: View
     @ViewBuilder var body: Body { get }
 }
 
-@MainActor public protocol PreviewProvider {
+@preconcurrency @MainActor public protocol PreviewProvider {
     associatedtype Previews: View
     @ViewBuilder static var previews: Previews { get }
 }
@@ -17,7 +17,7 @@ import func Glibc.getenv
 public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> Group) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
-@MainActor @resultBuilder public enum ViewBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildExpression(_ view: some View) -> Group { view.group }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
@@ -751,7 +751,7 @@ public struct NavigationLink: View, Primitive {
 
 public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigationBarTrailing }
 
-@MainActor public struct ToolbarItemGroup {
+@preconcurrency @MainActor public struct ToolbarItemGroup {
     fileprivate let placement: ToolbarItemPlacement
     fileprivate let content: Group
 
@@ -761,7 +761,7 @@ public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigati
     }
 }
 
-@MainActor @resultBuilder public enum ToolbarContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
     public static func buildExpression(_ group: ToolbarItemGroup) -> [ToolbarItemGroup] { [group] }
     public static func buildExpression(_ button: Button) -> [ToolbarItemGroup] {
         [ToolbarItemGroup(placement: .navigationBarTrailing) { button.padding(8) }]
@@ -857,7 +857,7 @@ extension TextField {
     }
 }
 
-@MainActor @propertyWrapper public final class FocusState: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public final class FocusState: StateProperty {
     private let field = State(wrappedValue: FieldFocus())
 
     public init() {}
