@@ -563,7 +563,9 @@ def play(app, folder, seed, steps):
                 done.append(step)
                 a, b = ours.send(step), full.send(step)
                 continue
-            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)]
+            # A row of a ForEach may refuse, which ends the app, so these come up less often.
+            kind = r"\.\d*s\d+(r\d+)?$" if rng.random() < 0.2 else r"\.\d*s\d+$"
+            rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(kind, title)]
             if rows and rng.random() < 0.3:
                 row = rng.choice(rows)
                 # Rows of one ForEach differ only in their last number. Any other move is refused.
