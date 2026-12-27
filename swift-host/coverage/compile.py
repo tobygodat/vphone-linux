@@ -31,9 +31,9 @@ def main(folder):
     last.write_text('let last: Int = ""\n')
 
     def once(files):
-        # An app that names @AppStorage gets this module without an import of its own.
-        storage = ["-Xfrontend", "-import-module", "-Xfrontend", "VPhoneStorage"]
-        result = subprocess.run(["swiftc", *FLAGS, "-typecheck", "-wmo", "-suppress-warnings", "-I", module, *storage, *shared, *files, last],
+        # An app that names @AppStorage or one of its assets gets these modules without an import of its own.
+        support = [flag for name in ("VPhoneStorage", "VPhoneAssets") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        result = subprocess.run(["swiftc", *FLAGS, "-typecheck", "-wmo", "-suppress-warnings", "-I", module, *support, *shared, *files, last],
                                 capture_output=True, text=True, check=False)
         found = re.findall(r"^([^:\n]+\.swift):\d+:\d+: error: ([^\n]+)", result.stderr, re.M)
         if result.returncode != 1 or not found:
