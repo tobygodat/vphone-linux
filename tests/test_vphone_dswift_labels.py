@@ -99,14 +99,17 @@ class Labels(unittest.TestCase):
                             .onTapGesture { log = "card" }
                             .overlay(alignment: .bottom) { Text("After") }
                         Rectangle().frame(width: 60, height: 20).onTapGesture { log = "shape" }.accessibilityIdentifier("bar")
+                        Button("Both") { log = "button" }.onTapGesture { log = "gesture" }
+                        Text("Twice").onTapGesture { log = "first" }.onTapGesture { log = "second" }
                     }
                 }
             }
         """, [["tap", "Card"], ["expect", "Log card"], ["tap", "Inner"], ["expect", "Log inner"], ["tap", "Deep"], ["expect", "Log deep"],
-              ["tap", "Over"], ["expect", "Log card"], ["tap", "bar"], ["expect", "Log shape"]])
+              ["tap", "Over"], ["expect", "Log card"], ["tap", "bar"], ["expect", "Log shape"],
+              ["tap", "Both"], ["expect", "Log button"], ["tap", "Twice"], ["expect", "Log first"]])
         found = self.named(trees[0])
         self.assertEqual({title: node["kind"] for title, node in found.items() if title != "Log none"},
-                         {"Card": "button", "Inner": "button", "Deep": "button", "Over": "button", "After": "text"})
+                         {"Card": "button", "Inner": "button", "Deep": "button", "Over": "button", "After": "text", "Both": "button", "Twice": "button"})
 
     def test_a_control_in_a_label_is_refused(self):
         failure, _ = self.exercise("""
