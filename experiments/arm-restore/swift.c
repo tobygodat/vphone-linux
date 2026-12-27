@@ -1,10 +1,11 @@
 #define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
-#include <termios.h>
 #include <unistd.h>
 
 static void fail(const char *what)
@@ -55,12 +56,18 @@ static void replay(const char *steps, unsigned sequence)
 
 int main(void)
 {
-    struct termios tty;
-    if (tcgetattr(0, &tty))
-        fail("console");
-    cfmakeraw(&tty);
-    if (tcsetattr(0, TCSANOW, &tty) || mount("proc", "/proc", "proc", 0, ""))
+    if (mount("proc", "/proc", "proc", 0, "") || mount("devtmpfs", "/dev", "devtmpfs", 0, ""))
         fail("init");
+    int port;
+    for (unsigned attempt = 0; (port = open("/dev/vport0p1", O_RDWR)) < 0; ++attempt) {
+        if (errno != ENOENT || attempt == 300)
+            fail("open virtio port");
+        usleep(10000);
+    }
+    if (umount2("/dev", MNT_DETACH) || dup2(port, STDIN_FILENO) < 0 || dup2(port, STDOUT_FILENO) < 0)
+        fail("virtio port");
+    if (port > STDOUT_FILENO)
+        close(port);
     puts("READY");
     fflush(stdout);
     char steps[32768 + 2];
