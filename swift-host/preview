@@ -118,33 +118,33 @@ class Live:
         self.owner = None
         self.stopped = False
         self.cleanup = ExitStack()
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, self.stop)
+
+    def stop(self, signum, frame):
+        self.stopped = True
+        with suppress(OSError):
+            self.server.socket.shutdown(socket.SHUT_RDWR)
+
+    def serve(self):
+        self.server.timeout = 0.5
+        try:
+            while not self.stopped:
+                self.server.handle_request()
+                self.expire()
+        finally:
+            self.stopped = True
+            with self.server.lock:
+                self.close()
+                self.worker.shutdown()
 
     def start(self):
         self.ticket = secrets.token_hex(16)
         self.count = 0
         self.size = 2
         self.owner = Owner()
-        directory = self.cleanup.enter_context(tempfile.TemporaryDirectory(prefix="swift-preview-"))
-        self.channel, peer = socket.socketpair()
-        self.cleanup.enter_context(self.channel)
-        with peer, peer.dup() as output:
-            fds = peer.fileno(), output.fileno()
-            self.app = subprocess.Popen(
-                [self.server.app, "--swift-host-live", *map(str, fds), str(os.getpid())],
-                cwd=directory,
-                pass_fds=fds,
-                start_new_session=True,
-                env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        self.cleanup.callback(self.kill)
-
-    def kill(self):
-        with suppress(ProcessLookupError):
-            os.killpg(self.app.pid, signal.SIGKILL)
-        self.app.wait()
+        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app))
+        os.set_blocking(self.send.fileno(), False)
 
     def close(self):
         self.revision = None
@@ -164,21 +164,25 @@ class Live:
         if self.stopped or select.select([client], [], [], 0)[0]:
             raise ValueError("Live request cancelled.")
         if step:
-            self.channel.sendall(step + b"\n")
             self.count += 1
             self.size += len(step) + int(self.count > 1)
+            pending = step + b"\n"
         else:
             self.start()
+            pending = b""
         line = bytearray()
         while not line.endswith(b"\n"):
             remaining = limit - time.monotonic()
             if remaining <= 0:
                 raise ValueError(f"Swift timed out after {self.server.deadline} seconds.")
-            ready, _, _ = select.select([self.channel, client], [], [], min(0.1, remaining))
+            read, write = ([client], [self.send]) if pending else ([client, self.receive], [])
+            ready, writable, _ = select.select(read, write, [], min(0.1, remaining))
             if self.stopped or self.owner.cancelled.is_set() or client in ready:
                 raise ValueError("Live request cancelled.")
-            if self.channel in ready:
-                chunk = self.channel.recv(65536)
+            if writable:
+                pending = pending[os.write(self.send.fileno(), pending) :]
+            elif self.receive in ready:
+                chunk = os.read(self.receive.fileno(), 65536)
                 if not chunk:
                     raise ValueError("Swift exited before returning a screen.")
                 line.extend(chunk)
@@ -237,12 +241,6 @@ class Live:
                 handler.reply(422, {"error": str(error)})
         finally:
             self.server.lock.release()
-
-    def shutdown(self):
-        self.stopped = True
-        with self.server.lock:
-            self.close()
-            self.worker.shutdown()
 
 
 def stamp(path):
@@ -543,9 +541,6 @@ def serve(app):
             if args.live:
                 server.initial = {"name": server.name}
                 server.live = Live(server)
-                server.service_actions = server.live.expire
-                for sig in (signal.SIGTERM, signal.SIGHUP):
-                    signal.signal(sig, signal.default_int_handler)
             else:
                 server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
         server.daemon_threads = False
@@ -556,13 +551,13 @@ def serve(app):
             else "Each interaction replays all steps in Swift."
         )
         print(f"{mode} Press Ctrl+C to stop.", file=sys.stderr)
+        if server.live:
+            return server.live.serve()
         try:
             server.serve_forever()
         finally:
             if server.watch:
                 server.watch.stopped = True
-            if server.live:
-                server.live.shutdown()
 
 
 def main(app=None):

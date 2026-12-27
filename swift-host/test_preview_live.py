@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -129,7 +130,7 @@ class LivePreviewTests(unittest.TestCase):
     def stopped(self):
         for line in self.ledger.read_text().splitlines():
             self.assertFalse(Path("/proc", line.split()[0]).exists(), line)
-        self.assertFalse(list(self.work.glob("swift-preview-*")))
+        self.assertFalse(list(self.work.glob("swift-explore-*")))
 
     def test_private_once_only_and_terminal_failure(self):
         self.serve()
@@ -201,6 +202,44 @@ class LivePreviewTests(unittest.TestCase):
         self.serve(self.source, "--timeout", "1")
         self.assertIn("timed out", self.launch(422)["error"])
         self.stopped()
+
+    def test_partial_write_to_stopped_app_times_out(self):
+        self.serve(self.source, "--timeout", "1")
+        revision = self.launch()["revision"]
+        pid = int(self.ledger.read_text().split()[0])
+        os.kill(pid, signal.SIGSTOP)
+        failure = self.request("/live/step", [["enter", "Note", "x" * 32000]], revision, 422)
+        self.assertIn("timed out", failure["error"])
+        self.stopped()
+
+    def test_shutdown_during_request_thread_start(self):
+        interrupt = """
+import runpy, signal, threading
+start = threading.Thread.start
+def interrupt(thread):
+    signal.raise_signal(signal.SIGINT)
+    start(thread)
+threading.Thread.start = interrupt
+runpy.run_path('preview')['main']()
+"""
+        with subprocess.Popen(
+            [sys.executable, "-c", interrupt, "--live", self.source],
+            cwd=HERE,
+            env=self.env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as server:
+            origin = server.stdout.readline().strip().rstrip("/")
+            connection = http.client.HTTPConnection(origin[7:], timeout=5)
+            try:
+                connection.request("GET", "/")
+                _, err = server.communicate(timeout=5)
+            finally:
+                connection.close()
+                server.kill()
+            self.assertEqual(server.returncode, 0, err)
+            self.assertNotIn("Traceback", err)
 
     def test_limits_and_disabled_controls(self):
         for flags in [["--watch"], ["--checks", "unused.json"]]:
