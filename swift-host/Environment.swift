@@ -22,7 +22,6 @@ extension EnvironmentValues {
         storage = Storage(values)
     }
 
-    public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
     public var colorSchemeContrast: ColorSchemeContrast { self[.colorSchemeContrast, default: .standard] }
     public var font: Font? { get { self[.font, default: nil] } set { self[.font, default: nil] = newValue } }
     public var lineLimit: Int? { get { self[.lineLimit, default: nil] } set { self[.lineLimit, default: nil] = newValue } }
@@ -69,7 +68,6 @@ extension EnvironmentValues {
     }
 }
 
-public enum ColorScheme: Hashable, Sendable, CaseIterable { case light, dark }
 public enum ColorSchemeContrast: Hashable, Sendable, CaseIterable { case standard, increased }
 public enum LayoutDirection: Hashable, Sendable, CaseIterable { case leftToRight, rightToLeft }
 public enum UserInterfaceSizeClass: Hashable, Sendable { case compact, regular }

@@ -1,0 +1,35 @@
+"""The colors of dark mode: Apple's own from the ColorValues and UIColorValues recordings, and those of the host's own drawing."""
+
+from render import COLORS, PHONE_COLORS, Palette
+
+DARK_COLORS = Palette({
+    **PHONE_COLORS,
+    "primary": "#fff", "secondary": "#ebebf599", "accentColor": "#0091ff", "red": "#ff4245", "orange": "#ff9230",
+    "yellow": "#ffd600", "green": "#30d158", "mint": "#00dac3", "teal": "#00d2e0", "cyan": "#3cd3fe", "blue": "#0091ff",
+    "indigo": "#6d7cff", "purple": "#db34f2", "pink": "#ff375f", "brown": "#b78a66",
+}, dark=True)
+
+# What the drawing code writes for light mode, and what takes its place in the dark.
+DARK = {
+    "#fff": "#1c1c1e",  # a sheet, a row on a card
+    "#ffffff": "#000",  # a plain list
+    "#fffefa": "#000",
+    "#f2f2f7": "#000",  # behind cards
+    "#f7f7f9": "#2c2c2e",  # an alert
+    "#fbfbfd": "#2c2c2e",  # a menu
+    "#c6c6c8": "#38383a",  # a separator
+    "#3c3c434d": "#ebebf54c",  # third level, placeholder
+    "#3c3c432e": "#ebebf528",
+    "#3c3c4316": "#ebebf514",
+    "#76768018": "#76768030",
+    "#fdfdfd": "#1c1c1e",  # tool bar buttons and the tab bar
+    "#76768024": "#7676803d",  # the selected tab
+    "#76768029": "#76768052",
+    "#78788033": "#7878805b",  # behind a progress bar
+    "#30303840": "#78788052",  # a switch that is off
+    "#000": "#fff",
+}
+
+
+def palette(phone, dark):
+    return DARK_COLORS if dark else PHONE_COLORS if phone else COLORS

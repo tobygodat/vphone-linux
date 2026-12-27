@@ -74,7 +74,7 @@ public struct Group: View, Primitive {
     public var body: Group { return self }
 }
 
-public enum PreviewLayout: Sendable { case fixed(width: Double, height: Double) }
+public enum PreviewLayout: Sendable { case device, sizeThatFits, fixed(width: Double, height: Double) }
 public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public struct RoundedColor: Sendable {
     let color: Color
@@ -92,19 +92,24 @@ public struct RoundedBorderTextFieldStyle: Sendable {
     public init() {}
     public static var roundedBorder: Self { Self() }
 }
-public enum Edge: String, Sendable {
-    case top, bottom, leading, trailing
-    public typealias Set = Swift.Set<Edge>
-}
+public enum Edge: Int8, Hashable, Sendable, CaseIterable {
+    case top, leading, bottom, trailing
 
-extension Set where Element == Edge {
-    public static var top: Self { [.top] }
-    public static var bottom: Self { [.bottom] }
-    public static var leading: Self { [.leading] }
-    public static var trailing: Self { [.trailing] }
-    public static var horizontal: Self { [.leading, .trailing] }
-    public static var vertical: Self { [.top, .bottom] }
-    public static var all: Self { [.top, .bottom, .leading, .trailing] }
+    public struct Set: OptionSet, Hashable, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public init(_ edge: Edge) { rawValue = 1 << edge.rawValue }
+        public static let top = Set(.top)
+        public static let leading = Set(.leading)
+        public static let bottom = Set(.bottom)
+        public static let trailing = Set(.trailing)
+        public static let horizontal: Set = [.leading, .trailing]
+        public static let vertical: Set = [.top, .bottom]
+        public static let all: Set = [.horizontal, .vertical]
+
+        func contains(_ edge: Edge) -> Bool { contains(Set(edge)) }
+        var names: [String] { Edge.allCases.filter(contains).map { "\($0)" } }
+    }
 }
 
 struct Node {
@@ -250,13 +255,15 @@ extension View {
             $0.font = $0.font ?? font
         }
     }
-    public func fontWeight(_ weight: Font.Weight) -> some View {
+    /// The choice closest to the text wins, whether it is a weight, `nil` or `bold`.
+    public func fontWeight(_ weight: Font.Weight?) -> some View {
         modify {
-            $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
-            $0.weight = weight
+            guard $0.bold == nil else { return }
+            ($0.bold, $0.weight) = (weight.isBold, weight)
+            if weight.needsOrder { $0.ordered = true }
         }
     }
-    public func bold() -> some View { modify { ($0.bold, $0.weight) = (true, nil) } }
+    public func bold() -> some View { modify { $0.bold = $0.bold ?? true } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -292,17 +299,18 @@ extension View {
         modify { node in
             node.steps.append(.padding([Edge.top, .leading, .bottom, .trailing].map { edges.contains($0) ? length : 0 }))
             var padding = node.edgePadding ?? [:]
-            for edge in edges { padding[edge.rawValue] = length }
+            for edge in edges.names { padding[edge] = length }
             node.edgePadding = padding
         }
     }
-    public func cornerRadius(_ radius: Double) -> some View {
+    public func cornerRadius(_ radius: Double, antialiased: Bool = true) -> some View {
         modify {
             $0.steps.append(.corners(radius))
             $0.radius = radius
         }
     }
-    public func tint(_ color: Color) -> some View { modify { $0.tint = color } }
+    /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
+    public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
     @ViewBuilder public func accentColor(_ color: Color?) -> some View {
         if let color { tint(color) } else { self }
     }
@@ -435,20 +443,6 @@ public struct SizedImage: View, Primitive {
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
                            frameWidth: box.width, frameHeight: box.height)])
-    }
-}
-
-public struct Label: View, Primitive {
-    public let body: Group
-    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String) {
-        self.init { Text(String(title)) } icon: { Image(systemName: systemImage) }
-    }
-    public init(title: () -> Text, icon: () -> Image) {
-        let (title, icon) = (title(), icon())
-        body = HStack {
-            icon
-            title
-        }.body
     }
 }
 

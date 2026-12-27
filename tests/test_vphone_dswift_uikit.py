@@ -139,9 +139,9 @@ func about(_ font: UIFont) -> String { "\\(font.fontName) \\(font.familyName) " 
 
     def test_colors_and_fonts_reach_the_drawing(self):
         cases = {
-            "Color(.systemBackground)": "white", "Color(UIColor.systemRed)": "red", "Color(uiColor: .label)": "primary",
-            "Color(uiColor: .systemRed.withAlphaComponent(0.5))": "red@80", "Color(UIColor.secondarySystemFill)": "#78788029",
-            "Color(UIColor { $0.userInterfaceStyle == .dark ? .red : .systemBlue })": "blue",
+            "Color(.systemBackground)": "white|black", "Color(UIColor.systemRed)": "red", "Color(uiColor: .label)": "primary",
+            "Color(uiColor: .systemRed.withAlphaComponent(0.5))": "red@80", "Color(UIColor.secondarySystemFill)": "#78788029|#78788052",
+            "Color(UIColor { $0.userInterfaceStyle == .dark ? .red : .systemBlue })": "blue|#ff0000",
             "Color(cgColor: UIColor(red: 1, green: 0, blue: 0, alpha: 1).cgColor)": "#ff0000",
         }
         body = "\n".join(f'Text("{i}").foregroundColor({code})' for i, code in enumerate(cases))
