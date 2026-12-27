@@ -6,9 +6,87 @@ import os
 import select
 import signal
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 
 MAX_REPLY = 1024 * 1024
+
+
+@contextmanager
+def compact_pool(app, timeout, count):
+    import resource
+    import socket
+    import struct
+    import subprocess
+    import tempfile
+
+    if any(os.environ.get(k) for k in ("LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH")):
+        raise ValueError("--compact requires the system libraries without loader overrides")
+    limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if limit != resource.RLIM_INFINITY and limit < 3 * count + 12:
+        raise ValueError("Not enough open file descriptors for --compact. Reduce --sessions")
+
+    def call(index, fds=()):
+        try:
+            socket.send_fds(control, [struct.pack("i", index)], fds)
+            data = control.recv(4)
+            if len(data) != 4:
+                raise ValueError("Compact launcher exited")
+            return struct.unpack("i", data)[0]
+        except BaseException:
+            control.close()
+            raise
+
+    class Child:
+        returncode = None
+
+        def __init__(self, index, fds):
+            self.index = index
+            self.pid = call(-index, fds)
+
+        def wait(self):
+            if self.returncode is None:
+                self.returncode = os.waitstatus_to_exitcode(call(self.index))
+            return self.returncode
+
+    @contextmanager
+    def launch(index):
+        with ExitStack() as stack:
+            def pipe():
+                read, write = os.pipe()
+                return stack.enter_context(os.fdopen(read, "rb")), stack.enter_context(os.fdopen(write, "wb"))
+
+            folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="swift-explore-"))
+            requests, send = pipe()
+            receive, replies = pipe()
+            directory = os.open(folder, os.O_DIRECTORY)
+            try:
+                child = Child(index, [requests.fileno(), replies.fileno(), directory])
+            finally:
+                os.close(directory)
+            requests.close()
+            replies.close()
+            try:
+                yield child, send, receive
+            finally:
+                if control.fileno() >= 0:
+                    child.wait()
+
+    control, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with control, peer, subprocess.Popen(
+        [app, "--swift-host-fork", f"{peer.fileno():010}", "0000000000", f"{os.getpid():010}"],
+        env=dict(os.environ, HOME="", TMPDIR="", XDG_CACHE_HOME=""),
+        pass_fds=(peer.fileno(),), start_new_session=True, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as launcher:
+        peer.close()
+        control.settimeout(timeout)
+        try:
+            yield launch
+            control.close()
+            if launcher.wait(timeout=timeout):
+                raise ValueError("Compact launcher failed")
+        finally:
+            launcher.kill()
 
 
 class Session:
@@ -61,7 +139,7 @@ class Session:
         return reply
 
 
-def multiplex(app, timeout, runner, histories, append, check_revision, max_bytes):
+def multiplex(app, timeout, runner, histories, append, check_revision, max_bytes, compact=False):
     if not hasattr(os, "pidfd_open"):
         raise ValueError("--sessions requires Linux pidfd support")
 
@@ -145,8 +223,9 @@ def multiplex(app, timeout, runner, histories, append, check_revision, max_bytes
     with ExitStack() as stack:
         for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
             stack.callback(signal.signal, sig, signal.signal(sig, cancel))
+        launch = stack.enter_context(compact_pool(app, timeout, len(histories))) if compact else None
         for i, history in histories.items():
-            active[i] = Session(stack, runner["live_app"](app), history, timeout)
+            active[i] = Session(stack, launch(i) if launch else runner["live_app"](app), history, timeout)
 
         while active or outgoing:
             poll = select.poll()

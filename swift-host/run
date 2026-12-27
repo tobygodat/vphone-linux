@@ -128,6 +128,7 @@ def build(args, *, eventual=False, portable=False):
     sources = [p.resolve(strict=True) for p in args.sources]
     module = [HERE / "Views.swift", HERE / "Host.swift"]
     batch = HERE / "Batch.c"
+    native = [batch, HERE / "LivePool.c"] if portable else [batch]
     plugin = HERE / "preview_macro.py"
     flags = [
         compiler, "-swift-version", "6", "-parse-as-library",
@@ -151,7 +152,7 @@ def build(args, *, eventual=False, portable=False):
 
     def entries():
         version = toolchain(compiler, clang)
-        host = key([*module, batch, plugin], ["SwiftUI", host_flags, object_flags, host_objects], version)
+        host = key([*module, *native, plugin], ["SwiftUI", host_flags, object_flags, host_objects], version)
         return cache / host, cache / key(sources, [host, args.view, app_flags], version)
 
     with (cache / "lock").open("a") as lock:
@@ -165,7 +166,8 @@ def build(args, *, eventual=False, portable=False):
                 staging = tmp / "module"
                 interface = staging / "include" / "SwiftUI.swiftmodule"
                 interface.parent.mkdir(parents=True)
-                compile_source([clang, "-O2", "-c", batch, "-o", staging / "Batch.o"])
+                for source in native:
+                    compile_source([clang, "-O2", "-c", source, "-o", staging / source.with_suffix(".o").name])
                 emit = [
                     "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
                     "-working-directory", staging, *module,
@@ -186,7 +188,8 @@ def build(args, *, eventual=False, portable=False):
                     "    var body: some Scene { WindowGroup { " + args.view + "() } }\n}\n"
                 )
                 inputs.append(entry)
-            objects = [library / name for name in [*host_objects, "Batch.o"]]
+            objects = [library / name for name in host_objects]
+            objects.extend(library / source.with_suffix(".o").name for source in native)
             compile_source(flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o", tmp / "app"])
             if (library, target) != entries():
                 raise ValueError("Source changed during compilation; rerun")

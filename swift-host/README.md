@@ -143,6 +143,16 @@ PY
 
 For a newly packed Market worker, use `["./vphone-check/run", "explore", "--live", "--sessions", "2", "--record", "buyers.json"]` and verify with `./vphone-check/run --checks buyers.json`.
 
+To save memory on a newly packed x86-64 Linux worker, add `--compact`. For example:
+
+```sh
+./vphone-check/run explore --live --sessions 128 --compact --record orders.json
+```
+
+This opt-in mode accepts 1–256 sessions. It starts a single-threaded launcher before Swift, the app, or its global initializers run. Each child gets the loaded executable pages by copy-on-write, then initializes Swift and the app independently. The children share the initial address layout, not writable app state. They use private pipes and directories. As with regular sessions, use only trusted apps.
+
+Use the system libraries without `LD_PRELOAD`, `LD_AUDIT`, or `LD_LIBRARY_PATH`. The launcher refuses to fork if another executable initializer ran first or glibc reports threads. Allow at least `3 × sessions + 12` open files and room for two supervisors in addition to your apps. Start with a small count. Screens, histories, and app data also consume memory. Without `--compact`, the 64-session limit and separate executable launches still apply.
+
 - Each screen adds `session` (1 through N). Read step 0 before sending the first command for that session. Replies across sessions may arrive in any order.
 - Send `[session, next_step, check_step]` followed by a newline. For example, `[2,1,["tap","more"]]` sends the first action to session 2. Wait for its reply before sending step 2 to that session. You can steer another session during a wait.
 - An app failure ends that session. You can keep using the others until EOF. A malformed command, wrong step number, or changed input file ends the whole command with `session: null`. Any failure prevents export.
