@@ -92,6 +92,35 @@ Live mode keeps app state, **including globals**, until EOF or the first error. 
 
 `--verify` needs `--live`, `--record`, and a directory that does not exist. After EOF, the command stops the live app, saves the recording, then runs the saved steps **once** in a new process of the same build. The directory has the same files as an ordinary check, so `./swift-host/replay boxes` works. Without `--verify`, nothing runs again. To check later or more than once, pass the recording to `./vphone swift swift-host/examples/Market.swift --checks boxes.json`.
 
+### Edit the app while it runs
+
+Add `--hot` to `explore --live`. Edit the sources, then send `["reload"]`. When only the bodies of functions or computed properties changed, the running app loads the new code and keeps its state:
+
+```sh
+./vphone swift explore --live --hot MyApp/*.swift --record checks.json --verify results
+```
+
+```json
+["reload"]
+{"ok":true,"step":3,"items":[…],"reload":"patched","ms":130}
+```
+
+`reload` in the reply says what happened:
+
+- `patched`: the app runs the new code. The step number and `@State` stay.
+- `restarted`: the edit needed a normal rebuild. `reason` says why. The new app starts at step 0 and the recording starts again.
+- `unchanged`: only comments or spacing changed. The reply has no `items`.
+- `failed`: the code does not compile, and `error` has the message. The old app keeps running, but takes no steps until you fix the code and reload.
+- `needed`: you sent a step after saving a file, without a `reload`. The step did not run.
+
+**A patched app keeps values that the old code computed.** Change `count += 1` to `count += 5` after one tap, and the count stays at 1 until the next tap. A value that your code caches while drawing also stays. `--record` and `--verify` use a fresh build of the saved files, so verify before you rely on a result.
+
+These edits rebuild: a stored property or its initial value, a type, a signature, an import, a new function or file, project settings, and resources. So do functions that may call themselves, have overloads, use a macro, contain a local type, return `some View` with an explicit `return`, or may have run to create the first state, and changes to the actions of `.onAppear`, `.onReceive`, `.task` and `.onPreferenceChange`. **An edit that moves a child view with its own state also rebuilds**, for example a new `Text` above it or a view in its `.background`, because the app finds that state by position. So does an edit inside your own `extension View`. So does an edit to a value that decides whether such a child exists: a helper, local constant or argument behind an `if`, `switch` or `ForEach`. Lines below the child are fine. If a view makes a model object for its child or its environment, each reload restarts the app, because a redraw would replace the model. So does an edit after which an action would run again, for example a new value in `.onChange(of:)`. The check goes by name, so it sometimes rebuilds an edit that was safe.
+
+After a patch, every body runs once, also those whose inputs did not change. So a patch can refresh text that [stays old in a normal run](#what-redraws), for example from a model that the view does not observe.
+
+Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
+
 ### JSON lines protocol
 
 `explore` emits one JSON object at startup (`step: 0`) and one per input line. Each input is a single [check step](#check-your-own-code), not a scenario or command wrapper. For example:
@@ -203,7 +232,7 @@ Pass one or more trusted `.swift` files. Include one `@main App` with `WindowGro
 
 To select files from a [single-app Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project), use `./vphone swift App.xcodeproj --checks checks.json` or [record in the browser](PREVIEW.md#open-a-local-xcode-app-project) with `./swift-host/preview App.xcodeproj --watch`. The host runs Swift source without rewriting files, resolving packages, or invoking Xcode.
 
-Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, or `eventually` assertion.
+Write a JSON object with a nonempty list of steps per scenario. Each scenario needs at least one `expect`, `value`, `eventually` or [`did`](UIKIT.md#see-what-the-app-did) assertion.
 
 ```json
 {
@@ -221,6 +250,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
+- `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
@@ -315,14 +345,16 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbol names, not artwork. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
+| [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values and services only. No `UIView`, view controllers, delegates or representables. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
-Unsupported APIs normally fail at compile time. No UIKit, frames between animated states, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
+Unsupported APIs normally fail at compile time. No frames between animated states, other lifecycle callbacks, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
 
@@ -354,10 +386,11 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 - `.resizable()` without a width and height
 - `.layoutPriority`
 - `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
-- a `List` with a height
+- a `List`, `Form` or `Section`
+- `Spacer(minLength:)`
 - a `ScrollView`
 
-[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. Navigation bars, controls and list styles were not compared.
+[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. `tests/fixtures/lists` has those for [lists](#lists-and-forms). Navigation bars and controls were not compared.
 
 Other screens keep the simpler drawing described in the rest of this file.
 
@@ -403,6 +436,7 @@ A screen with one of these is an [ordered screen](#layers-frames-and-shapes). Wh
 
 - The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `lineLimit(nil)` lifts a limit around it.
 - `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
+- `lineLimit` and `@Environment(\.lineLimit)` don't know about each other yet: reading the value gives nil, and setting it doesn't shorten text.
 - `lineSpacing` starts from the height of a line. Body lines are 20.33 points high and normally 22 apart, so `lineSpacing(6)` puts them 26.33 apart.
 - `HStack(alignment: .firstTextBaseline)` puts a view without text on the line with its lower edge.
 
@@ -452,17 +486,51 @@ Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack.
 
 In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height unless `.frame(height:)` sets its own. This approximates the initial layout, not scrolling or title collapse.
 
-New captures mark the stack with `navigationBar` (`large` or `inline`) and its lists with `navigationList` (`true`). Without those hints, older recordings keep the original row layout. The 390-wide drawing and selectors stay the same in both cases.
+New captures mark the stack with `navigationBar` (`large` or `inline`). Recordings made before lists had [styles](#lists-and-forms) mark their lists with `navigationList` or not at all, and replay with the row layout of their time.
 
 In Phone layout, a plain text `NavigationLink` in a `List` takes the available row width, with a trailing disclosure mark when it fits. The label and mark share one target. Other controls keep their own targets. A list under a navigation bar groups these rows and separates them with fine lines. Links with explicit button styles, backgrounds, frames or symbols keep their own presentation. New traces distinguish links inside lists with `navigationLink: true` on the existing button; older traces never infer links from button names.
 
 The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, path or value routing, deep links, programmatic dismissal and system gestures are unsupported.
 
+### Lists and forms
+
+```swift
+List {
+    Section("People") {
+        ForEach(names, id: \.self) { Text($0) }
+            .onDelete { names.remove(atOffsets: $0) }
+            .onMove { names.move(fromOffsets: $0, toOffset: $1) }
+    }
+    Section {
+        Text("Mail").swipeActions { Button("Flag") { flagged = true } }
+    } footer: {
+        Text("Swipe to flag")
+    }
+}
+.listStyle(.plain)
+```
+
+A check deletes, moves and swipes these rows by any text or identifier in them:
+
+```json
+[["swipe", "Bo", "left"], ["tap", "Delete"], ["absent", "Bo"],
+ ["move", "Ada", "Cy"],
+ ["swipe", "Mail", "left"], ["tap", "Flag"]]
+```
+
+- A swipe shows the row's actions as buttons until the next tap, text entry, swipe or move. It never runs one by itself. A row without actions on that side fails the step.
+- `onDelete` adds **Delete**, unless the row has trailing `swipeActions` or `deleteDisabled`.
+- `move` needs two rows of one `ForEach` with `onMove`. The first row takes the place of the second. A row with `moveDisabled` can't be moved.
+
+Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
+
+A list makes its whole screen an [ordered one](#layers-frames-and-shapes), so modifiers count in the order you wrote them.
+
 ### List rows and taps
 
 Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then **Reverse**. In **Inspect**, choose `channel-0 = "speaker.slash"`. Tap **Vocals** again and check `channel-0 = "speaker.wave.2"`. Checking the channel title alone would miss a broken tap.
 
-`List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. The host draws a static column. There is no virtualization, scrolling model, selection, or swipe action.
+`List` and `ForEach` accept an integer range (`0..<n`), `Identifiable` elements, or an explicit `id:` key path. `List { ... }` also accepts a view builder. See [Lists and forms](#lists-and-forms) for sections, styles and editing.
 
 `.toolbar` puts leading and trailing `ToolbarItemGroup` controls above the content. A plain `Button`, or either one inside `if`, also works. Plain buttons go on the trailing side. The buttons run their Swift callbacks.
 
@@ -492,6 +560,9 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 | reads `@FocusState` or a `@Binding` | the value changes |
 | reads a property of an `@Observable` model | that property changes |
 | belongs to a view with `@StateObject` or `@ObservedObject` | the object sends `objectWillChange`, whichever property changed |
+| belongs to a view with `@Environment` | that value changes, also if the body doesn't use it |
+| belongs to a view with `@EnvironmentObject` | the object sends `objectWillChange`, or a view further out passes another object |
+| belongs to a view with `@AppStorage` or `@SceneStorage` | its parent ran again, or the stored value changes, also through `UserDefaults` itself |
 | belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one. Another first value for its `@State` also counts, although the state keeps its value |
 
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
@@ -505,6 +576,39 @@ Unlike Apple, the host builds every row of a list, not only the visible ones.
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
 Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+
+### State shared between views
+
+```swift
+@main struct Shop: App {
+    @StateObject private var cart = Cart()
+    var body: some Scene { WindowGroup { ContentView().environmentObject(cart) } }
+}
+```
+
+These follow [recordings of Apple's simulator](conformance/README.md):
+
+- `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` can be read and set, but the drawing stays light. `editMode` is always nil.
+- `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
+- `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
+- `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
+- `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
+- `@AppStorage`. Each scenario starts with empty `UserDefaults`. `@SceneStorage` lasts as long as the process.
+
+`.onChange` runs after the new screen is built: first the last sibling, then the view that holds it, and at the end what an `if` or `ForEach` holds. The older one-argument form still sees the values from before the change, as on iOS.
+
+**`.task` runs in plain checks, but clocks don't.** After each step the host lets tasks run until they all wait for something. `Task.sleep` and other timers then need [`eventually`](#check-your-own-code). A `Task { ... }` started by a button also waits for `eventually`, unless a `.task` is still running. A task is cancelled when its view goes away or its `id` changes.
+
+### Sheets, alerts and dialogs
+
+`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
+
+- `dismiss`, `presentationMode` and the binding all close a sheet. `onDismiss` runs before the content's `onDisappear`. A sheet for a new item closes the old one first.
+- An alert's button runs its action and then clears the binding. The older `Alert` clears it first. An alert without buttons gets **OK**, and one with only destructive buttons gets **Cancel**.
+- A confirmation dialog shows neither its Cancel button nor, unless `titleVisibility` is `.visible`, its title. iOS 27 does the same.
+- `["tap", "vphone.dismiss"]` stands for swiping a sheet down or tapping outside a dialog. It runs a dialog's Cancel action, and fails for an alert, a cover or a sheet with `interactiveDismissDisabled()`.
+
+Order, elements and places follow recordings of Apple's simulator. A sheet below its full height is drawn at 96% of its size, as there. Its grabber is drawn but is no button here. An alert with a field stands higher, above the keyboard.
 
 ### Combine
 
@@ -586,7 +690,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other system `UIColor` names work, with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own, in light mode. `Color(.systemBackground)` and other [`UIColor`s](UIKIT.md) are drawn with their light-mode values. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The host has no dark mode, except for [catalog colors](RESOURCES.md).
 
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
 
@@ -600,24 +704,41 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 
 ## Run apps the default host can't compile
 
-`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI than this host. It is opt-in and needs Docker:
+`--engine web` runs your checks on a pinned build of [swiftui-web](https://github.com/iamcgn/swiftui-web) (Apache-2.0), which covers far more of SwiftUI and UIKit than this host. It is opt-in and needs Docker:
 
 ```sh
 ./vphone swift --demo --engine web
+./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
-Use the same steps for more controls:
+### Xcode projects
+
+With this engine an `.xcodeproj` may have several targets, linked frameworks, Swift packages and Core Data models. The app target with the most Swift files is used, or name one with `--target`. The command copies the sources, makes these changes to the copy, and leaves yours alone:
+
+- `os(iOS)` and `targetEnvironment(simulator)` are true, and `@UIApplicationMain` becomes `@main`.
+- `#selector`, `@objc`, `@NSManaged` and delegate classes work through generated Swift, because Linux has no Objective-C runtime. A selector that no generated code can call stops the app and says so.
+- Core Data classes are generated from the model.
+
+[Images, colors, strings and data files](RESOURCES.md) load as they do for the default host.
+
+**Swift packages** are fetched once, at the commits in `Package.resolved`, or at the lowest version the project allows. They are then built offline and never copied into your project. Only packages with a permissive license are used. Packages with binaries, macros or Objective-C sources are not, nor are CocoaPods and Carthage. If the app imports one, the build error gives the reason.
+
+**Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. Mail and message composers report that they can't send, and stop the app if it opens one anyway. Requests stay offline, and `--responses` isn't supported yet.
+
+### More controls
 
 | Control | Steps |
 |---|---|
 | Slider | `["enter", "Speed", "7"]`, then `["value", "Speed", "7"]` |
 | Stepper | `["tap", "Guests, Increment"]` or `["tap", "Guests, Decrement"]` |
 | Menu picker | `["tap", "Size"]`, then `["tap", "Large"]`. Check it with `["value", "Size", "Large"]` |
-| Segmented picker | `["tap", "Two"]` |
+| Segmented picker, tab bar | `["tap", "Two"]` |
 
 **Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
+
+Before each check, the engine finishes animations, such as a navigation push, and work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. A screen that another one covers gets `onDisappear`, and its `.task` is cancelled until it shows again. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
 
 ### Differences between the engines
 
@@ -626,13 +747,15 @@ Use the same steps for more controls:
 | `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
 | `Darkroom` example | Passes | Passes, with 6 lenient steps: list titles and rows are drawn but not exposed as controls |
 | Picker over a bare range, such as `ForEach(2..<100)` | A selection of `2` picks the option at position 2 | A selection of `2` picks the option `2` |
+| A button with a picture and text | Named by its text. The picture is its value | Named by both, such as `Icons/feather Add one` |
 | Trace | Nested tree | Flat list with a `rect` for each element |
-| [Images, colors, strings and data files](RESOURCES.md) | Loaded | Not loaded yet. The command says so |
-| Fonts | SVG text, measured approximately | DejaVu Sans outlines, so line breaks differ from an iPhone |
+| An asset that is missing or damaged | Fails the scenario | Draws nothing |
+| Fonts | SVG text, measured approximately | DejaVu Sans outlines, with fallbacks for Chinese, Japanese, Korean and emoji. Line breaks differ from an iPhone |
+| Optimization | `-O` | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.
 
-App and engine code run without a network, as your user, on a read-only root. No engine source is in this repository. Read the engine's `LICENSE` and `NOTICE` before you share a binary built with it.
+App, package and engine code run without a network, as your user, on a read-only root. No engine or package source is in this repository. `web/patches.py` lists every change to the engine. It uses this host's own [Combine](Combine) module. Read the engine's `LICENSE` and `NOTICE`, and each package's license, before you share a binary built with them.
 
 ## Verify the host
 

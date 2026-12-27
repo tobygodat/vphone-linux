@@ -1,6 +1,7 @@
 @_exported import Foundation
 import FoundationInternationalization
 import func Glibc.getenv
+@_exported import Observation
 
 @MainActor public protocol View {
     associatedtype Body: View
@@ -165,15 +166,33 @@ struct Node {
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
+    var role: ButtonRole?
+    /// A dialog points at this view.
+    var isAnchor = false
+    var sheetOptions: SheetOptions?
+    var presentation: Presentation?
     var isHidden = false
-    /// Text settings that the views inside inherit, as JSON keys and values for `layout.py`.
-    var text: [String: String] = [:]
+    /// Settings that the texts inside inherit.
+    var text: [TextSetting] = []
+    var weight: Font.Weight?
     var hasCase = false
-    /// The parts of a joined text, each with its own style.
-    var runs: [Node]?
-    /// The label and the value label of a progress view, and how much is done.
+    /// The label and the value label of a progress view, or one list with the parts of a joined text.
     var parts: [[Node]]?
-    var fraction: Double?
+    /// What Lists.swift knows about a list and its rows.
+    var row: Note?
+    var list: Note?
+}
+
+/// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
+/// so that apps without a list do not link Lists.swift.
+class Note {
+    /// JSON keys, each after a comma.
+    func json() throws -> String { "" }
+}
+protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol RowActing: AnyObject {
+    func close()
+    func perform(_ step: [String], in tree: [Node]) -> String?
 }
 
 extension View {
@@ -196,7 +215,9 @@ extension View {
     public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
     /// Every view is in the trace either way, so this changes nothing there.
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
-    public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
+    public func disabled(_ flag: Bool) -> some View {
+        group.environment { $0.isEnabled = $0.isEnabled && !flag }.modify { $0.disabled = flag || $0.disabled == true }
+    }
     public func font(_ font: Font) -> some View {
         modify {
             if let size = font.exact?.size, !(1...1024).contains(size) {
@@ -209,10 +230,10 @@ extension View {
     public func fontWeight(_ weight: Font.Weight) -> some View {
         modify {
             $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
-            $0.text["weight"] = "\(weight.rawValue)"
+            $0.weight = weight
         }
     }
-    public func bold() -> some View { bold(true) }
+    public func bold() -> some View { modify { ($0.bold, $0.weight) = (true, nil) } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -426,8 +447,9 @@ private extension Node {
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
-            label.text.merge(text.text) { _, own in own }
-            label.runs = text.runs
+            label.weight = text.weight ?? label.weight
+            label.text += text.text
+            label.parts = text.parts
             if text.foreground != nil || text.paint != nil { (label.foreground, label.paint) = (text.foreground, text.paint) }
         }
         if label.title == nil { label.title = symbol }
@@ -470,6 +492,7 @@ public struct Button: View, Primitive {
     public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
         body = label().control("button", tap: action)
     }
+    init(body: Group) { self.body = body }
 }
 
 public struct Toggle: View, Primitive {
@@ -517,8 +540,18 @@ public struct HStack: View, Primitive {
 }
 
 public struct Spacer: View, Primitive {
+    let minLength: Double?
+    public init(minLength: Double? = nil) { self.minLength = minLength }
+    public var body: Group {
+        var node = Node(kind: "spacer")
+        if let minLength { (node.gap, node.isSpaced, node.ordered) = (minLength, true, true) }
+        return Group([node])
+    }
+}
+
+public struct EmptyView: View, Primitive {
     public init() {}
-    public var body: Group { return Group([Node(kind: "spacer")]) }
+    public var body: Group { return Group([]) }
 }
 
 public struct Divider: View, Primitive {
@@ -529,10 +562,14 @@ public struct Divider: View, Primitive {
 public struct ForEach: View, Primitive {
     fileprivate let rows: [(AnyHashable, Group)]
     fileprivate var tagsAreOffsets = false
+    var edits: RowMarking?
 
     public var body: Group {
         return Group { tree in
-            rows.flatMap { key, row in tree.render(row, at: .item(key)) }
+            rows.enumerated().flatMap { offset, item in
+                let nodes = tree.render(item.1, at: .item(item.0))
+                return edits?.mark(nodes, offset, at: tree.path + [.item(item.0)]) ?? nodes
+            }
         }
     }
 
@@ -565,30 +602,6 @@ public struct ForEach: View, Primitive {
     }
 }
 
-public struct List: View, Primitive {
-    public let body: Group
-
-    public init(@ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "column", children: $0, gap: 8, alignment: .leading, isList: true)] }
-    }
-
-    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
-        self.init { ForEach(data, content: rowContent) }
-    }
-
-    public init<Data: RandomAccessCollection>(
-        _ data: Data, @ViewBuilder rowContent: (Data.Element) -> Group
-    ) where Data.Element: Identifiable {
-        self.init { ForEach(data, content: rowContent) }
-    }
-
-    public init<Data: RandomAccessCollection, ID: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Data.Element) -> Group
-    ) {
-        self.init { ForEach(data, id: id, content: rowContent) }
-    }
-}
-
 public enum NavigationBarItem {
     public enum TitleDisplayMode: Sendable { case automatic, inline, large }
 }
@@ -603,8 +616,9 @@ struct NavigationScreen {
     let selections: Binding<[[Identity]]>
 }
 
-/// A pushed screen. It runs the link's closure in its own body, so that only what the closure reads runs it again.
-private struct Destination: View {
+/// A pushed or presented screen. It runs the app's closure in its own body, so that only what the closure reads runs it
+/// again.
+struct Destination: View {
     let content: () -> Group
     var body: Group { content() }
 }
@@ -649,7 +663,8 @@ private extension ViewTree {
             // Only the top screen is on show, so going Back makes the one below appear again.
             reports.removeAppearing(since: start)
             depth += 1
-            content = Destination(content: link.destination).group
+            let below = Array(keys.prefix(depth - 1))
+            content = Destination(content: link.destination).group.closing { selections.wrappedValue = below }
         }
     }
 
@@ -784,32 +799,6 @@ extension View {
             HStack(content: content)
             self
         }.modify { $0.isToolbar = true }
-    }
-}
-
-public struct Form: View, Primitive {
-    public let body: Group
-
-    public init(@ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "column", children: $0, gap: 24, alignment: .leading, isList: true)] }
-    }
-}
-
-public struct Section: View, Primitive {
-    public let body: Group
-
-    @_disfavoredOverload public init(_ title: String? = nil, @ViewBuilder content: () -> Group) {
-        body = content().map { rows in
-            var children: [Node] = []
-            if let title {
-                children.append(Node(kind: "text", title: title, font: .subheadline, bold: true, foreground: .secondary))
-            }
-            for (index, row) in rows.enumerated() {
-                if index > 0 { children.append(Node(kind: "divider")) }
-                children.append(row)
-            }
-            return [Node(kind: "column", children: children, gap: 10, alignment: .leading, isSection: true)]
-        }
     }
 }
 

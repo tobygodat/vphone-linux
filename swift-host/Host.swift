@@ -21,27 +21,27 @@ import Combine
 extension App {
     public static func main() throws {
         startResponses()
-        try Self().body.run()
+        Host.buildingRoot = true
+        let app = Self()
+        Host.buildingRoot = false
+        try Host.run(AppRoot(app: app))
     }
 }
 
 @MainActor public protocol Scene {
-    func run() throws
+    /// The views of the scene's window.
+    var content: Group { get }
 }
 
 public struct WindowGroup: Scene {
-    private let root: any View
-    public init<Root: View>(content: () -> Root) {
-        Host.buildingRoot = true
-        let view = content()
-        Inputs.forEachProperty(of: view) { _, property, address in property.install(address) }
-        root = view
-        Host.buildingRoot = false
-        if root is any Primitive {
-            Host.unsupported = "WindowGroup needs a custom root View, not an eagerly built control or stack"
-        }
-    }
-    public func run() throws { try Host.run(root) }
+    public let content: Group
+    public init(@ViewBuilder content: () -> Group) { self.content = content() }
+}
+
+/// The app at the root of the tree, so that it can have state of its own.
+private struct AppRoot<Content: App>: View {
+    let app: Content
+    var body: Group { app.body.content }
 }
 
 struct Frame {
@@ -56,7 +56,7 @@ struct Frame {
     }
 }
 
-struct Trace {
+@MainActor struct Trace {
     var frames: [Frame] = []
     var completed = 0
     var failure: String?
@@ -75,6 +75,7 @@ struct Trace {
             let note = responsesNote(1).map { ". Requests " + String(cString: $0) } ?? ""
             json += ",\"failure\":" + (try quoted(failure + note))
         }
+        if let effects = try SideEffects.json() { json += ",\"effects\":" + effects }
         if let requests = responsesNote(0) { json += ",\"unanswered\":" + (try quoted(String(cString: requests))) }
         json += "}"
         return json
@@ -128,7 +129,7 @@ extension String {
         }
     }
 
-    fileprivate mutating func appendNodes(_ nodes: [Node], inNavigation: Bool = false, inList: Bool = false) throws {
+    fileprivate mutating func appendNodes(_ nodes: [Node]) throws {
         self += "["
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
@@ -140,8 +141,7 @@ extension String {
             if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
             if let children = node.children {
                 self += ",\"children\":"
-                try appendNodes(back == nil ? children : Array(children.dropFirst()), inNavigation: inNavigation || node.navigationBar != nil,
-                                inList: inList || node.isList)
+                try appendNodes(back == nil ? children : Array(children.dropFirst()))
             }
             if let gap = node.gap { try appendNumber("gap", gap) }
             if let padding = node.padding { try appendNumber("padding", padding) }
@@ -166,8 +166,6 @@ extension String {
             if let mode = node.navigationBar {
                 self += mode == .inline ? ",\"navigationBar\":\"inline\"" : ",\"navigationBar\":\"large\""
             }
-            if inNavigation && node.isList { self += ",\"navigationList\":true" }
-            if inList && node.isNavigationLink { self += ",\"navigationLink\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
@@ -196,7 +194,7 @@ func loadCodecs() {
 extension Node {
     fileprivate var visibleText: String? { kind == "field" && value != "" ? value : title }
 
-    fileprivate func shows(_ text: String) -> Bool {
+    func shows(_ text: String) -> Bool {
         visibleText == text || label == text || parts?.joined().contains { $0.leaves().contains { $0.shows(text) } } == true
     }
 
@@ -219,6 +217,8 @@ extension Node {
     static var buildingRoot = false
     static var buildingBody = false
     static var unsupported: String?
+    /// Keeps the views until the process ends, so that nothing is released after the last step.
+    private static var last: ViewTree?
 
     /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
     static func settled(_ root: ViewTree) -> [Node] {
@@ -310,13 +310,43 @@ extension Node {
                 continue
             }
             #endif
+            if op == "did" {
+                if let failure = SideEffects.missing(target, step[2]) {
+                    trace.failure = failure
+                    break
+                }
+                trace.completed += 1
+                continue
+            }
             let leaves = tree.flatMap { $0.leaves() }
             if op == "expect" || op == "absent" {
                 if leaves.contains(where: { $0.shows(target) }) != (op == "expect") {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
                     break
                 }
+            } else if op == "swipe" || op == "move" {
+                SideEffects.begin(step: trace.completed + 1)
+                if let failure = root.rowActions.map({ $0.perform(step, in: tree) }) ?? "Nothing to \(op): this screen has no list with actions" {
+                    trace.failure = failure
+                    break
+                }
+                tree = settled(root)
+                trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                if unsupported != nil { break }
             } else {
+                if op == "tap", target == "vphone.dismiss" {
+                    guard let dismiss = tree.first?.presentation?.dismiss else {
+                        trace.failure = "No sheet or dialog can be dismissed"
+                        break
+                    }
+                    dismiss()
+                    root.rowActions?.close()
+                    tree = settled(root)
+                    trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                    if unsupported != nil { break }
+                    trace.completed += 1
+                    continue
+                }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
@@ -337,6 +367,7 @@ extension Node {
                         trace.failure = "\(target) is disabled"
                         break
                     }
+                    SideEffects.begin(step: trace.completed + 1)
                     if op == "tap", let tap = control.tap {
                         tap()
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
@@ -350,6 +381,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
+                    root.rowActions?.close()
                     tree = settled(root)
                     trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
@@ -387,13 +419,22 @@ extension Node {
             guard trace.failure == nil, let line else { throw POSIXError(.EIO) }
             let step = try JSONDecoder().decode([String].self, from: Data(bytes: line, count: size))
             guard let op = step.first else { throw POSIXError(.EINVAL) }
+            #if VPHONE_HOT
+            let isPatched = op == "redraw"
+            let current = isPatched ? root.redrawing { settled(root) } : settled(root)
+            #else
             let current = settled(root)
+            #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
+                #if VPHONE_HOT
+                try apply([isPatched ? ["absent", "\0"] : step], on: root, tree: &tree, trace: &trace)
+                #else
                 try apply([step], on: root, tree: &tree, trace: &trace)
+                #endif
             }
             if trace.frames.isEmpty {
                 trace.frames.append(try Frame(step: trace.completed, tree: current))
@@ -404,6 +445,7 @@ extension Node {
 
     static func run(_ view: any View) throws {
         let root = ViewTree(view)
+        last = root
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",

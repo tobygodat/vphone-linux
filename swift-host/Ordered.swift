@@ -23,12 +23,9 @@ extension String {
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
             else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
             try appendFont(node)
-            if node.font?.hasEqualDigits == true, node.text["monospacedDigit"] == nil { self += ",\"monospacedDigit\":true" }
-            for (key, value) in node.text.sorted(by: { $0.key < $1.key }) { self += ",\"\(key)\":\(value)" }
-            if let runs = node.runs {
-                self += ",\"runs\":"
-                try appendOrdered(runs)
-            }
+            if node.font?.hasEqualDigits == true { self += ",\"monospacedDigit\":true" }
+            if let weight = node.weight { self += ",\"weight\":\(weight.rawValue)" }
+            for setting in node.text { self += ",\"\(setting.key)\":\(setting.value)" }
             if let parts = node.parts {
                 self += ",\"parts\":["
                 for (index, part) in parts.enumerated() {
@@ -36,7 +33,6 @@ extension String {
                     try appendOrdered(part)
                 }
                 self += "]"
-                if let fraction = node.fraction { try appendNumber("fraction", fraction) }
             }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
@@ -57,12 +53,26 @@ extension String {
             if let axes = node.scrollAxes {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
+            if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
+            if node.isAnchor { self += ",\"anchor\":true" }
+            if let presentation = node.presentation {
+                self += ",\"presentation\":\"\(presentation.style.rawValue)\",\"backdrop\":"
+                try appendOrdered(presentation.backdrop)
+                if let options = node.sheetOptions {
+                    if let detent = options.detent { try appendNumber("detent", detent.height) }
+                    if let color = options.background { self += ",\"background\":\"\(color.rawValue)\"" }
+                    if let radius = options.cornerRadius { try appendNumber("radius", radius) }
+                    if let shows = options.showsIndicator { self += ",\"indicator\":\(shows)" }
+                }
+            }
             if let shape = node.shape {
                 self += ",\"shape\":\"\(shape.kind.rawValue)\""
                 if shape.radius > 0 { try appendNumber("radius", shape.radius) }
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            if let list = node.list { self += try list.json() }
+            if let row = node.row { self += try row.json() }
             if !node.steps.isEmpty {
                 self += ",\"steps\":["
                 for (index, step) in node.steps.enumerated() {

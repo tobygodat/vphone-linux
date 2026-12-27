@@ -10,12 +10,21 @@ HERE = Path(__file__).resolve().parent
 NEEDS = {
     "VPhoneAssets": re.compile(r"\b(?:Color|Image)\(\s*(?:decorative\s*:|(?!\w+\s*:)[^\s)])|\b(?:Color|Image)Resource\b"),
     "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:"),
+    "VPhoneStorage": re.compile(r"\bAppStorage\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
+    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
+    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b)[A-Z]\w+"
+                        r"|\bui(?:Color|Image)\s*:|\b[cC][gG]Color\b|\bColor\(\s*\."),
 }
+# What a module needs, and its source files if they are not one file in support/.
+BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets")}
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/Strings.swift", "VPhoneStorage": "support/Storage.swift",
+           "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
+           "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift"}
 
 
 class Support:
@@ -30,6 +39,9 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+        for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
+            if name not in self.modules:
+                self.modules.append(name)
         self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
@@ -39,13 +51,15 @@ class Support:
     def __bool__(self):
         return bool(self.modules or self.compiled)
 
+    def built(self):
+        """The modules to compile and their files, each after what it is built on."""
+        return [(name, sorted(HERE.glob(pattern))) for name, pattern in SOURCES.items() if name in self.modules]
+
     def inputs(self):
-        names = {"VPhoneAssets": "Assets.swift", "VPhoneStrings": "Strings.swift", "FoundationNetworking": "Offline.c",
-                 "VPhoneResponses": "Responses.swift"}
-        return [HERE / "support" / file for name, file in names.items() if name in self.modules]
+        return [path for _, files in self.built() for path in files]
 
     def identity(self):
-        files = [(path.name, path) for path in self.inputs()]
+        files = [(str(path.relative_to(HERE)), path) for path in self.inputs()]
         if self.compiled:
             files += [(str(p.relative_to(self.compiled)), p) for p in sorted(self.compiled.rglob("*")) if p.is_file()]
         return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files]
@@ -55,18 +69,36 @@ class Support:
         if target.exists():
             return
         work.mkdir()
-        for source in self.inputs():
-            output = work / f"{source.stem}.o"
-            if source.suffix == ".c":
-                run([clang, "-O2", "-c", source, "-o", output])
-            else:
-                name = f"VPhone{source.stem}"
-                run([*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-module-name", name,
-                     "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", source, "-o", output])
+        for name, files in self.built():
+            if files[0].suffix == ".c":
+                run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
+                continue
+            options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
+                       "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+            if len(files) == 1:
+                run([*options, "-o", work / f"{name}.o"])
+                continue
+            # One object per file, so that the linker takes only the files that the app uses.
+            objects = [work / name / f"{path.stem}.o" for path in files]
+            (work / name).mkdir()
+            run([*options, "-num-threads", "2", "-working-directory", work / name])
+            archiver = shutil.which("ar") or shutil.which("llvm-ar")
+            if archiver:
+                run([archiver, "rcs", work / f"{name}.a", *objects])
         work.rename(target)
 
-    def link(self, built):
-        return ["-I", built, *(built / f"{source.stem}.o" for source in self.inputs())]
+    def link(self, built, whole=False):
+        """Newest first: the linker reads an archive once, so a module comes before those it is built on.
+        A --hot patch may need any part of a module, so those apps get all of it."""
+        found = ["-I", built]
+        for name, files in reversed(self.built()):
+            if len(files) == 1:
+                found.append(built / f"{name}.o")
+            elif not whole and (built / f"{name}.a").exists():
+                found.append(built / f"{name}.a")
+            else:
+                found += [built / name / f"{path.stem}.o" for path in files]
+        return found
 
     def install(self, target):
         """Put the executable beside its files, where Bundle.main looks, and leave a link in its usual place."""
@@ -79,13 +111,15 @@ class Support:
 IMAGE_NAME = re.compile(rb'"file":"([0-9a-f]{24}\.(?:png|jpg|svg))"')
 
 
-def copy_images(app, trace, output):
-    """Copy the images one trace shows into the run's assets folder, once each."""
+def copy_images(app, trace, directory):
+    """Copy the images one trace shows into the run's assets folder, once each. The app wrote those it made itself."""
+    output = directory.parent
     names = {match.decode() for match in IMAGE_NAME.findall(trace)}
     for name in names:
         target = output / "assets" / name
         if not target.exists():
             target.parent.mkdir(exist_ok=True)
             part = target.with_name(f"{name}.{os.getpid()}.{id(trace)}")
-            shutil.copyfile(Path(app).resolve().parent / "vphone-assets" / name, part)
+            made = directory / "vphone-assets" / name
+            shutil.copyfile(made if made.is_file() else Path(app).resolve().parent / "vphone-assets" / name, part)
             part.rename(target)

@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
@@ -94,10 +94,18 @@ def select_sources(args):
         raise ValueError("pass only Swift files or one .xcodeproj without --view")
     if args.resource_paths:
         raise ValueError("--resources is for plain Swift files. An .xcodeproj lists its own")
-    from xcode_sources import resolve
-
     bundle = args.sources[0]
-    args.sources, args.project = resolve(bundle, visit=args.selection.visit)
+    if getattr(args, "engine", "host") == "web":
+        sys.path.insert(0, str(HOST / "web"))
+        import project
+
+        args.reader, info, args.project = project.read(bundle, args.target)
+        args.sources = [args.reader.root / name for name in args.reader.sources]
+        args.selection.adopt(args.reader, info)
+    else:
+        from xcode_sources import resolve
+
+        args.sources, args.project = resolve(bundle, visit=args.selection.visit)
     args.swift_version = args.project["swift_version"]
     args.default_isolation = args.project["default_isolation"]
     return bundle
@@ -140,6 +148,8 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.4.4 (pulls 1.35 GB if missing)")
     parser.add_argument("--engine", choices=("host", "web"), default="host",
                         help="web: draw with pinned swiftui-web in Docker, for apps the default host can't compile")
+    parser.add_argument("--target", metavar="NAME", help="with --engine web, the app target of an .xcodeproj "
+                        "(default: the iOS app with the most Swift files)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
                         help="build a private x86-64 Linux worker instead of running the suite")
     run_options(parser)
@@ -148,6 +158,8 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         parser.error("pass --output, --jobs, --repeat and --timeout to the extracted worker, not --pack")
     if args.engine == "web" and (args.pack or args.docker):
         parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
+    if args.target and args.engine != "web":
+        parser.error("--target needs --engine web; the default host accepts projects with one app target")
     if args.engine == "web" and args.responses:
         parser.error("--responses needs the default engine; --engine web can't answer requests yet")
     if args.demo:
@@ -178,6 +190,8 @@ def explore_options(worker):
     if not worker:
         source_options(parser)
         parser.add_argument("--demo", action="store_true", help="explore Market from its initial screen")
+        parser.add_argument("--hot", action="store_true", help="with --live, edit the sources and send [\"reload\"]: "
+                            "edited function bodies go into the running app, which keeps its state. Other edits restart it")
     else:
         parser.add_argument("--compact", action="store_true", help="with --live --sessions, fork before Swift "
                             "initialization to share loaded pages (1–256 sessions)")
@@ -219,7 +233,7 @@ def explore(worker):
         return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, paths)]
 
     def check_revision():
-        if initial != revision():
+        if initial is not None and initial != revision():
             raise ValueError("Stale input: files changed. Restart exploration.")
 
     def emit(message):
@@ -278,6 +292,7 @@ def explore(worker):
 
     steps = []
     index = 0
+    initial = None  # --hot compares files itself while it runs
     verifying = False
     try:
         if not 1 <= args.timeout <= 86400:
@@ -286,6 +301,8 @@ def explore(worker):
         if compact and not args.sessions:
             raise ValueError("Use --compact with --live --sessions")
         limit = 256 if compact else 64
+        if not worker and args.hot and (not args.live or args.sessions is not None):
+            raise ValueError("Use --hot with --live, without --sessions")
         if args.sessions is not None and (not args.live or not 1 <= args.sessions <= limit):
             raise ValueError(f"Use --sessions with --live and 1 to {limit} sessions")
         if args.verify and (not args.live or not args.record or args.sessions is not None):
@@ -303,13 +320,28 @@ def explore(worker):
                 if args.sources or args.view:
                     raise ValueError("--demo supplies the sources and app entry point")
                 args.sources = [HOST / "examples/Market.swift"]
+            opened = args.sources
             bundle = resolve_sources(args)
+        if not worker and args.hot:
+            from hot import explore as explore_hot
+
+            def refresh():
+                args.sources = opened
+                resolve_sources(args)
+
+            status, steps = explore_hot(args, runner, build, refresh, emit, append, max_bytes)
+            if status or not args.record:
+                return status
         inputs = [worker / "app"] if worker else args.sources
 
         initial = revision()
         app = inputs[0] if worker else build(args, runner)
         check_revision()
-        if args.sessions is None:
+        if not worker and args.hot:
+            # The recording ran on patched code. Its checks are saved, and verified, against a fresh build.
+            cases = [("Recording", steps)]
+            counts = {"step": len(steps)}
+        elif args.sessions is None:
             status = single()
             cases = [("Recording", steps)]
             counts = {"step": len(steps)}
@@ -369,7 +401,7 @@ def docker(inputs, output):
     return [*command, *mount(cache.resolve(), target="/cache"), *mount(output), IMAGE]
 
 
-def host_command(args, output, resources):
+def host_command(args, output, resources, project=None):
     sources = [p.resolve(strict=True) for p in args.sources]
     flow = args.flow_file != args.checks
     checks = args.flow_file.resolve(strict=True)
@@ -382,15 +414,23 @@ def host_command(args, output, resources):
         sys.path.insert(0, str(HOST / "web"))
         import engine as web
 
+        if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
+            raise ValueError("--engine web has no \"did\" step yet")
         image, root = web.prepare()
         apps = root.with_name(root.name + "-apps")
         apps.mkdir(mode=0o700, exist_ok=True)
-        command = [*web.container(root), *mount(apps, target="/cache"), *mount(HOST, readonly=True)]
-        for path in dict.fromkeys([*sources, checks]):
+        command = [*web.container((root, "/engine")), *mount(apps, target="/cache"), *mount(HOST, readonly=True)]
+        inputs = [*sources, checks, *([resources] if resources else [])]
+        if args.project:
+            file, folders, problems = project.enter_context(web.project(args.reader, image))
+            args.problems += [f"package {name}: {why}" for name, why in problems.items()]
+            inputs += folders
+            engine = ["--web-project", file]
+        for path in dict.fromkeys(inputs):
             if not path.is_relative_to(HOST):
                 command.extend(mount(path, readonly=True))
         command.extend([*mount(output), image])
-        engine = ["--web", web.NAME]
+        engine += ["--web", web.NAME]
     elif args.docker:
         extra = [HOST.parent / "LICENSE", Path(__file__).resolve()] if args.pack else []
         command = docker([*sources, checks, *extra, *([resources] if resources else [])], output)
@@ -447,26 +487,27 @@ def run(args, worker):
     if worker:
         return execute(args, worker)
     with compiled(args) as (resources, report):
-        if resources and args.engine == "web":
-            resources, report = None, {"files": 0, "colors": 0, "images": 0, "strings": 0,
-                                       "skipped": ["app resources: --engine web doesn't read them yet"]}
         return execute(args, worker, resources, report)
 
 
 def execute(args, worker, resources=None, report=None):
     output = args.output or Path("runs") / f"swift-{time.time_ns()}"
-    if worker:
-        command = [sys.executable, "-B", worker / "swift-host/run", "--portable", "--binary", worker / "app",
-                   "--checks", args.checks.resolve(strict=True)]
-    else:
-        command = host_command(args, output.resolve(), resources)
-    output.mkdir(parents=True, mode=0o700)
-    status, summary = invoke([
-        *command, "--output", output.resolve() / "swift-host",
-        "--jobs", str(2 if args.parallel is None else args.parallel),
-        "--repeat", str(1 if args.repeat is None else args.repeat),
-        "--timeout", str(10 if args.timeout is None else args.timeout),
-    ], args.project, report)
+    with ExitStack() as project:
+        args.problems = []
+        if worker:
+            command = [sys.executable, "-B", worker / "swift-host/run", "--portable", "--binary", worker / "app",
+                       "--checks", args.checks.resolve(strict=True)]
+        else:
+            command = host_command(args, output.resolve(), resources, project)
+        output.mkdir(parents=True, mode=0o700)
+        status, summary = invoke([
+            *command, "--output", output.resolve() / "swift-host",
+            "--jobs", str(2 if args.parallel is None else args.parallel),
+            "--repeat", str(1 if args.repeat is None else args.repeat),
+            "--timeout", str(10 if args.timeout is None else args.timeout),
+        ], args.project, report)
+    if args.problems:
+        summary["left_out"] = args.problems
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return status, summary
 
@@ -491,6 +532,10 @@ def show(summary):
         print("Resources:", describe(resources))
         for problem in resources["skipped"]:
             print("Not loaded:", problem)
+    for problem in summary.get("left_out", ()):
+        print("Not used:", problem)
+    if modules := summary.get("stand_ins"):
+        print("Compiled, but nothing real behind them:", ", ".join(modules))
     if "error" in summary:
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
         return
@@ -501,6 +546,8 @@ def show(summary):
         return
     for request in summary.get("unanswered", ()):
         print("Not in the responses file:", request)
+    for call in summary.get("ignored", ()):
+        print("Ignored:", call)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]

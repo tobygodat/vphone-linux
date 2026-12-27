@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from support import Support
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WORKER = b"""#!/usr/bin/env python3
@@ -36,8 +38,8 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "paint.py", "typeset.py", "text.py", "font/metrics.json", "font/fitted.json",
-    "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
+    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "typeset.py", "text.py", "font/metrics.json", "font/serif.json",
+    "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
@@ -82,7 +84,8 @@ def digest(path):
 def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
-            *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()))
+            *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
+            *(f"{name}/{path.name}" for name in ("CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
     if folder := args.resources:
         resources["resources"] = {str(p.relative_to(folder)): digest(p) for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -144,13 +147,15 @@ def write_bundle(app, args, inputs):
             "notices/Foundation.txt": HERE / "notices/Foundation.txt",
             "notices/ICU.txt": HERE / "notices/ICU.txt",
             "notices/Inter.txt": HERE / "font/OFL.txt",
+            "notices/SourceSerif.txt": HERE / "font/OFL-SourceSerif.txt",
         }
         folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/swift-host/font",
                    "vphone-check/notices"]
+        if app.is_symlink() or "UIKit" in Support(args.sources).modules:
+            files["swift-host/support.py"] = HERE / "support.py"
         if app.is_symlink():
             contents = app.resolve().parent
             files["App.app/app"] = files.pop("app")
-            files["swift-host/support.py"] = HERE / "support.py"
             folders.append("vphone-check/App.app")
             for path in sorted(contents.rglob("*")):
                 name = f"App.app/{path.relative_to(contents)}"

@@ -1,8 +1,9 @@
 """Measure text and break it into lines, as close to iOS as an open font gets.
 
-Widths are Inter's own advances and kerning (font/metrics.json) with a small correction toward the widths of whole strings
-recorded on an iPhone: a scale for each weight, a spacing for each size and one value for digits (font/fitted.json). See
-font/README.md for how they were made, how close they are and what happens to text that Inter lacks.
+Widths are an open font's own advances and kerning with a small correction toward the widths of whole strings recorded on an
+iPhone: a scale for each weight, a spacing for each size, and values for digits and word spaces (font/fitted.json). The font is
+Inter (font/metrics.json), or Source Serif for the serif design (font/serif.json). See font/README.md for how these were made,
+how close they are and what happens to text that Inter lacks.
 """
 
 import json
@@ -15,7 +16,10 @@ from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent / "font"
+INTER, SERIF = "metrics.json", "serif.json"
 PIXEL = 1 / 3
+# How much of Inter's cut for large text goes into its advances, by text size.
+CUT = ((22, 0), (24, 1))
 RATIO = 1.19336
 ASCENT = 0.951
 PITCH = {"largeTitle": 41, "title": 34, "title2": 28, "title3": 25, "headline": 22, "body": 22, "callout": 21, "subheadline": 20,
@@ -52,43 +56,50 @@ def between(points, at):
 
 
 class Metrics:
-    """Inter's numbers, in units of the font."""
+    """The numbers of an open font, in units of the font."""
 
-    def __init__(self):
-        data = json.loads((HERE / "metrics.json").read_text())
+    def __init__(self, name):
+        data = json.loads((HERE / name).read_text())
         self.em, self.first, self.second, self.pairs = data["em"], data["first"], data["second"], data["pairs"]
         self.place = {char: index for index, char in enumerate(data["chars"])}
-        self.weights = [(int(weight), advances) for weight, advances in data["advances"].items()]
+        self.cuts = [[(int(weight), advances) for weight, advances in data[key].items()] for key in ("advances", "large") if key in data]
 
 
-@lru_cache(maxsize=1)
-def metrics():
-    return Metrics()
+@lru_cache(maxsize=2)
+def metrics(name):
+    return Metrics(name)
 
 
 @lru_cache(maxsize=1)
 def fitted():
     data = json.loads((HERE / "fitted.json").read_text())
-    for key in ("scale", "spacing", "emoji"):
-        data[key] = [(float(place), value) for place, value in data[key].items()]
+    for part in (data["default"], data["serif"], data):
+        for key in {"scale", "spacing", "digit", "emoji"} & part.keys():
+            part[key] = [(float(place), value) for place, value in part[key].items()]
     return data
 
 
-class Inter(dict):
-    """The advance and the two kerning classes of each character at one weight, in ems, worked out on first use."""
+class Advances(dict):
+    """The advance and the two kerning classes of each character in one design, weight and cut, in ems, worked out on first use."""
 
-    def __init__(self, weight):
-        inter = metrics()
-        for (low, light), (high, heavy) in zip(inter.weights, inter.weights[1:]):
-            if weight <= high:
-                break
-        self.light, self.heavy, self.part = light, heavy, max(0, min(1, (weight - low) / (high - low)))
+    def __init__(self, design, weight, cut):
+        self.font = font = metrics(SERIF if design == "serif" else INTER)
+        weights = [place for place, _ in font.cuts[0]]
+        index = max(1, min(bisect_left(weights, weight), len(weights) - 1))
+        low, high = weights[index - 1 : index + 1]
+        part = max(0, min(1, (weight - low) / (high - low)))
+        shares = [(font.cuts[0], 1 - cut)] + ([(font.cuts[1], cut)] if cut else [])
+        self.parts = [(table[place][1], share * side / font.em)
+                      for table, share in shares for place, side in ((index - 1, 1 - part), (index, part)) if share * side]
+        self.other = Advances("default", weight, cut) if design == "serif" else None
 
     def __missing__(self, char):
-        inter = metrics()
-        index = inter.place[char]
-        advance = self.light[index] + (self.heavy[index] - self.light[index]) * self.part
-        self[char] = result = advance / inter.em, inter.pairs[inter.first[index]], inter.second[index]
+        font, index = self.font, self.font.place.get(char)
+        if index is None:
+            result = self.other[char][0], font.pairs[font.first[font.place[" "]]], font.second[font.place[" "]]
+        else:
+            result = sum(table[index] * share for table, share in self.parts), font.pairs[font.first[index]], font.second[index]
+        self[char] = result
         return result
 
 
@@ -96,25 +107,37 @@ class Corrected(dict):
     """The same for one font, in points and with the correction toward iOS."""
 
     def __init__(self, font):
-        fit = fitted()
-        size, design = font.size, "italic" if font.italic and font.design == "default" else font.design
-        stretch, extra = fit["designs"].get(design, (1, 0))
-        scale, spacing = between(fit["scale"], font.weight) * stretch, between(fit["spacing"], size) * stretch + extra
-        digit = spacing + fit["digit"] * stretch
-        if design == "monospaced":
-            scale, spacing, digit = 0, fit["monospaced"], fit["monospaced"]
-        self.inter, self.scale, self.spacing, self.digit = inter_at(font.weight), scale * size, spacing * size, digit * size
-        self.kerning = self.scale / metrics().em
+        fit, size = fitted(), font.size
+        self.plain = advances(font)
+        if font.design == "monospaced":
+            scale, spacing, digit, space = 0, fit["monospaced"], 0, 0
+        else:
+            own = fit.get(font.design, fit["default"])
+            scale, spacing = between(own["scale"], font.weight), between(own["spacing"], size)
+            digit, space = between(own["digit"], size), own["space"]
+            design = fit["designs"].get("italic" if font.italic and font.design == "default" else font.design)
+            if design:
+                scale, spacing, digit = scale * design.get("scale", 1), spacing + design["spacing"], design.get("digit", digit)
+        self.scale, self.spacing, self.digit, self.space = scale * size, spacing * size, digit * size, space * size
+        self.kerning = self.scale / self.plain.font.em
         self.added = {name: ems * size for name, ems in fit["scripts"].items()} | {"emoji": between(fit["emoji"], size) * size, "mark": 0}
 
     def __missing__(self, char):
-        advance, after, second = self.inter[char]
-        self[char] = result = advance * self.scale + (self.digit if char.isdigit() else self.spacing), after, second
+        advance, after, second = self.plain[char]
+        extra = self.digit if char.isdigit() else self.space if char == " " else 0
+        self[char] = result = advance * self.scale + self.spacing + extra, after, second
         return result
 
 
-inter_at = lru_cache(maxsize=16)(Inter)
+advances_of = lru_cache(maxsize=16)(Advances)
 corrected = lru_cache(maxsize=64)(Corrected)
+
+
+def advances(font):
+    """The advances to use for a font. The rounded design is closest to Inter's cut for large text at every size."""
+    if font.design == "serif":
+        return advances_of("serif", font.weight, 0)
+    return advances_of("default", font.weight, 1 if font.design == "rounded" else between(CUT, font.size))
 
 
 def script(char):
@@ -124,7 +147,7 @@ def script(char):
 
 def kinds(text):
     """What each character is: in Inter, a mark that takes no room, the start of an emoji, or of a script that Inter lacks."""
-    inter = metrics().place
+    inter = metrics(INTER).place
     pictures = {found.start(): found.end() for found in re.finditer(PICTURE, text)}
     end = 0
     for index, char in enumerate(text):
@@ -144,7 +167,7 @@ def edges(text, font):
     """Where each character starts, with the kerning before it apart, and where the last one ends, in points."""
     known = corrected(font)
     here, at, kerns, row = 0, [0], [], None
-    if all(map(metrics().place.__contains__, text)):
+    if all(map(metrics(INTER).place.__contains__, text)):
         for char in text:
             wide, after, second = known[char]
             kern = row[second] * known.kerning if row else 0
@@ -184,7 +207,7 @@ def breaks(text):
     return [found.end() for found in re.finditer(ASCII_BREAK if text.isascii() else BREAK, text)]
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=8192)
 def lines(text, room, font, most=None):
     """Break the text into lines that fit the room. A word longer than the room breaks anywhere, and text beyond the last
     allowed line ends in an ellipsis. Lines keep their trailing spaces, which take no room."""
