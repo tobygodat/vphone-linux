@@ -170,6 +170,10 @@ struct Demo: View {
             fills = [node["path"] for node in walk(tree) if node.get("shape") == "path"]
             self.assertEqual([max(part[1] for part in fill if len(part) > 1) for fill in fills], [50 * count, 20 * count])
 
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_canvases_match_apple(self):
+        self.compare_pixels("CanvasPixels")
+
     def test_scaling_the_outline_of_a_stroke_is_reported(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "App.swift").write_text("""import SwiftUI

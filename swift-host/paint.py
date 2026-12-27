@@ -199,18 +199,18 @@ def even(stops):
     return result
 
 
-def stop_list(stops, place=lambda at: at):
-    """SVG stops. Many between two colors, because SVG mixes them in another way."""
+def stop_list(stops, place=lambda at: at, flat=False):
+    """SVG stops. Many between two colors, because SVG mixes them in another way, unless it is the one of a Canvas."""
     result = []
     for (a, one), (b, two) in zip(stops, stops[1:]):
         result.append((a, one))
-        if b > a and channels(one)[:3] != channels(two)[:3]:
+        if not flat and b > a and channels(one)[:3] != channels(two)[:3]:
             result += [(a + (b - a) * i / 24, mix(one, two, i / 24)) for i in range(1, 24)]
     result.append(stops[-1])
     return "".join(f'<stop offset="{place(at):g}" stop-color="{color}"/>' for at, color in result)
 
 
-def color_at(stops, at):
+def color_at(stops, at, flat=False):
     before = after = stops[0]
     for stop in stops:
         after = stop
@@ -219,7 +219,10 @@ def color_at(stops, at):
         before = stop
     if after[0] <= at or after[0] <= before[0]:
         return after[1] if after[0] <= at else before[1]
-    return mix(before[1], after[1], (at - before[0]) / (after[0] - before[0]))
+    share = (at - before[0]) / (after[0] - before[0])
+    if flat:
+        return "#" + "".join(f"{round(a + (b - a) * share):02x}" for a, b in zip(channels(before[1]), channels(after[1])))
+    return mix(before[1], after[1], share)
 
 
 def gradient(paint, stops, name, box, spill=0):
@@ -229,7 +232,7 @@ def gradient(paint, stops, name, box, spill=0):
     """
     x, y, w, h = box
     kind = paint["kind"]
-    stops = even(stops)
+    stops, flat = even(stops), paint.get("flat", False)
     if kind == "linear":
         (x1, y1), (x2, y2) = [(x + px * w, y + py * h) for px, py in (paint["from"], paint["to"])]
         if (x1, y1) == (x2, y2):
@@ -239,7 +242,7 @@ def gradient(paint, stops, name, box, spill=0):
         ends = [(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) for t in (low, high)]
         spots = "x1=\"{:g}\" y1=\"{:g}\" x2=\"{:g}\" y2=\"{:g}\"".format(*ends[0], *ends[1])
         return (f'<linearGradient id="{name}" gradientUnits="userSpaceOnUse" {spots}>'
-                f'{stop_list(stops, lambda at: (at - low) / (high - low))}</linearGradient>') if length else None
+                f'{stop_list(stops, lambda at: (at - low) / (high - low), flat)}</linearGradient>') if length else None
     cx, cy = x + paint["center"][0] * w, y + paint["center"][1] * h
     if kind in ("radial", "elliptical"):
         start, end = paint["radii"]
@@ -250,7 +253,7 @@ def gradient(paint, stops, name, box, spill=0):
             return None
         return (f'<radialGradient id="{name}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="{end:g}" '
                 f'gradientTransform="translate({cx:g} {cy:g}) scale({across:g} {down:g})">'
-                f'{stop_list(stops, lambda at: (start + (end - start) * at) / end)}</radialGradient>')
+                f'{stop_list(stops, lambda at: (start + (end - start) * at) / end, flat)}</radialGradient>')
     first, last = paint["angles"]
     reach = 2 * (w + h + 4 * spill) + 1
     pieces = []
@@ -261,7 +264,7 @@ def gradient(paint, stops, name, box, spill=0):
         if share > 1:
             share = 1 if 2 * step + 1 < last - first + (360 - (last - first)) / 2 else 0
         ends = [f"{cx + reach * math.cos(a):.6g} {cy + reach * math.sin(a):.6g}" for a in (turn, next_turn)]
-        pieces.append(f'<path d="M{cx:g} {cy:g}L{ends[0]}L{ends[1]}z" fill="{color_at(stops, share)}"/>')
+        pieces.append(f'<path d="M{cx:g} {cy:g}L{ends[0]}L{ends[1]}z" fill="{color_at(stops, share, flat)}"/>')
     if w <= 0 or h <= 0:
         return None
     x, y, w, h = x - spill, y - spill, w + 2 * spill, h + 2 * spill
@@ -281,7 +284,7 @@ def valid_paint(paint, colors, depth=0):
     if not isinstance(paint, dict) or not isinstance(paint.get("kind"), str) or paint["kind"] not in KINDS or depth > 1:
         return False
     kind = paint["kind"]
-    if paint.keys() - {"kind", "opacity", "shadow", "levels"} != KINDS[kind]:
+    if paint.keys() - {"kind", "opacity", "shadow", "levels", "flat"} != KINDS[kind]:
         return False
 
     def color(value):
@@ -294,6 +297,8 @@ def valid_paint(paint, colors, depth=0):
             good = color(value)
         elif key == "level":
             good = type(value) is int and value in FADE
+        elif key == "flat":
+            good = value is True
         elif key == "opacity":
             good = real(value, 0, 1)
         elif key == "shadow":
