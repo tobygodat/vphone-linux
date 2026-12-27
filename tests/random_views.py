@@ -21,6 +21,22 @@ MODELS = """import SwiftUI
 import Combine
 import Observation
 
+struct Slope: Shape {
+    var rise: Double
+    func path(in rect: CGRect) -> Path {
+        Path {
+            $0.move(to: rect.origin)
+            $0.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rise))
+            $0.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        }
+    }
+}
+func dots(_ context: GraphicsContext, _ size: CGSize, _ count: Double, _ color: Color) {
+    for index in 0..<Int(count) {
+        context.fill(Path(ellipseIn: CGRect(x: Double(index) * 9, y: 0, width: 8, height: size.height)), with: .color(color))
+    }
+}
+
 struct Pair: Equatable { var left = 0; var right = "r" }
 struct Loose { var number = 0; var words = ["w"] }
 struct Entry: Identifiable, Equatable { let id: Int; var count = 0 }
@@ -299,6 +315,9 @@ class Writer:
             f"background {{ {inside()} }}", f"overlay {{ Circle().trim(from: 0, to: {number} / 8).stroke({gradient}, lineWidth: {number}) }}",
             f"overlay {{ Path {{ $0.addArc(center: .zero, radius: 9, startAngle: .zero, endAngle: .degrees({number}), clockwise: {flag}) }}.stroke({color}) }}",
             f"clipShape(Path(CGRect(x: 0, y: 0, width: {number}, height: 9)))",
+            f"overlay {{ Slope(rise: {number}).stroke({color}, lineWidth: 2) }}", f"background({color}, in: Slope(rise: {number}))",
+            f"clipShape(Slope(rise: {number}))", f"mask {{ Slope(rise: {number}).rotation(.degrees({number})) }}",
+            f"background {{ Canvas {{ context, size in dots(context, size, {number}, {color}) }} }}",
             f"overlay {{ RoundedRectangle(cornerRadius: {number}).strokeBorder({color}, style: StrokeStyle(lineWidth: 2, dash: [{number} + 1])) }}",
         ])
 
