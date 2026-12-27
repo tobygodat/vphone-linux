@@ -156,7 +156,7 @@ public struct GraphicsContext {
             return
         }
         var node = node
-        if matrix != .identity || opacity != 1 || blendMode != .normal || !filters.isEmpty || !clips.isEmpty {
+        if node.kind != "fill" || matrix != .identity || opacity != 1 || blendMode != .normal || !filters.isEmpty || !clips.isEmpty {
             node.order(.effect("[\"draw\",\(numbers),\(min(max(opacity.isFinite ? opacity : 1, 0), 1)),\"\(blendMode.name)\","
                                + "[\(filters.joined(separator: ","))],[\(clips.joined(separator: ","))]]"))
         }

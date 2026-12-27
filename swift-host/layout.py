@@ -1135,7 +1135,7 @@ class Canvas:
                 yield
             return
         if kind == "draw":
-            with self.leaf(), self.drawing(box, *values):
+            with self.leaf(), self.aside(), self.drawing(box, *values):
                 yield
             return
         if kind in ("opacity", "shadow"):
@@ -1366,7 +1366,8 @@ class Canvas:
         """Marks text that is no element of its own. The preview page expects one other `<text>` for each element."""
         start = len(self.lines)
         yield
-        self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
+        self.lines[start:] = [
+            line if "<text data-aside" in line else line.replace("<text ", '<text data-aside="" ') for line in self.lines[start:]]
 
     @contextmanager
     def single(self, titled):
