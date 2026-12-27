@@ -69,6 +69,42 @@ struct Root: View {
 extension View { var lineLimits: some View { frame(maxWidth: 200, alignment: .leading) } }
 """
 
+STYLED = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Root: View {
+    var body: some View {
+        List(0..<48, id: \\.self) { n in
+            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 16) }
+        }
+    }
+    @ViewBuilder func sample(_ n: Int) -> some View {
+        if n < 8 {
+            switch n {
+            case 0: Text(long).lineLimit(2)
+            case 1: Text("Short").lineLimit(3, reservesSpace: true)
+            case 2: Text(long).lineSpacing(9)
+            case 3: Text(long).lineLimit(1).minimumScaleFactor(0.5)
+            case 4: Text(long).tracking(3).textCase(.uppercase)
+            case 5: Text(long).fontWeight(.black).fontDesign(.monospaced)
+            case 6: Text("Up").baselineOffset(6) + Text(" and " + long).font(.title2)
+            default: Text(long).font(.title).fontWeight(.light).frame(height: 70)
+            }
+        } else {
+            switch n {
+            case 8: HStack(alignment: .firstTextBaseline) { Text("Big").font(.largeTitle); Text(long).font(.caption) }
+            case 9: HStack(alignment: .lastTextBaseline) { Text(long).padding(4); VStack { Text("a"); Text("b") }; Color.red.frame(width: 9, height: 50) }
+            case 10: ProgressView("Loading")
+            case 11: ProgressView(value: 0.3) { Text("Copying") } currentValueLabel: { Text("30%") }
+            case 12: ProgressView().controlSize(.large)
+            case 13: ProgressView("Bar", value: 1, total: 4).progressViewStyle(.circular)
+            case 14: VStack { Text(long); Text(long).lineLimit(nil) }.lineLimit(1)
+            default: HStack(alignment: .firstTextBaseline) { Toggle("On", isOn: .constant(true)); ZStack { Text(long).font(.footnote) } }
+            }
+        }
+    }
+}
+"""
+
 
 TEXTS = [
     "Short", "Notifications are off, so you will not hear about new messages.", "Kjøkken og bad", "12:45 to 18:30 on 24/12/2026",
@@ -203,7 +239,12 @@ class Windows(unittest.TestCase):
 
     def test_places_match_those_that_are_drawn(self):
         """The app measures the rows it leaves out, and layout.py the ones it shows. A row must not move by a scroll."""
-        source = LINES.replace("TEXTS", json.dumps(TEXTS, ensure_ascii=False))
+        self.places_match(LINES.replace("TEXTS", json.dumps(TEXTS, ensure_ascii=False)))
+
+    def test_places_of_styled_texts_match_those_that_are_drawn(self):
+        self.places_match(STYLED)
+
+    def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 12]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
         known = {}

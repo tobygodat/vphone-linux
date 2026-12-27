@@ -164,6 +164,13 @@ class SwiftRows(unittest.TestCase):
                     for text, title in zip(texts, titles, strict=True):
                         self.assertIn(re.sub("<[^>]*>", "", text), ("", title))
 
+    def test_lists_in_rows_out_of_view_are_not_drawn(self):
+        inner = {"kind": "column", "list": True, "listStyle": "plain", "steps": [["frame", None, 300, ["center", "center"]]],
+                 "children": [{"kind": "text", "title": "row"}]}
+        tree = [{"kind": "column", "ordered": True, "list": True, "listStyle": "plain", "children": [inner] * 6}]
+        for phone in (False, True):
+            layout.draw(tree, phone=phone)
+
     def test_unsafe_saved_lists_are_refused(self):
         row = {"kind": "text", "title": "A", "row": {"insets": [None, 1, 2, 3], "top": True, "topTint": "red"}}
         good = {"kind": "column", "list": True, "listStyle": "plain", "rowSpacing": 4, "children": [row]}

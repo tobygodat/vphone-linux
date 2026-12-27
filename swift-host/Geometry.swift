@@ -7,14 +7,25 @@ public struct GeometryReader: View, Primitive {
 
     public init(@ViewBuilder content: @escaping (GeometryProxy) -> Group) {
         body = Group { tree in
-            let geometry = Geometry.of(tree)
-            return tree.keep({ $0 ?? Located() }) { (spot: Located) in
-                let inside = tree.child(ReaderContent(content: content, proxy: GeometryProxy(spot: spot)), after: spot) { geometry.hold(spot) }
+            tree.placed(content) { inside in
                 var node = Node(kind: "layers", children: inside, layerAlignment: .topLeading)
                 node.order(.limits([0, 10, .infinity, 0, 10, .infinity], .topLeading))
-                node.steps.append(.place(spot))
-                return [node]
+                return node
             }
+        }
+    }
+}
+
+extension ViewTree {
+    /// A view whose content is built once its place is known, and again when it reads a place that changed. The size of
+    /// `around` must not depend on that content.
+    func placed(_ content: @escaping (GeometryProxy) -> Group, in around: ([Node]) -> Node) -> [Node] {
+        let geometry = Geometry.of(self)
+        return keep({ $0 ?? Located() }) { (spot: Located) in
+            let inside = child(ReaderContent(content: content, proxy: GeometryProxy(spot: spot)), after: spot) { geometry.hold(spot) }
+            var node = around(inside)
+            node.steps.append(.place(spot))
+            return [node]
         }
     }
 }

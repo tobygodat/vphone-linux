@@ -22,16 +22,46 @@ struct Typeface {
     var isBold: Bool?
     var style: ButtonStyle?
     var isInRow = false
+    var exactWeight: Font.Weight?
+    /// What modifiers such as `lineLimit` set for the texts inside.
+    var settings: [String: String] = [:]
+    /// How much `minimumScaleFactor` shrinks the text.
+    var scale = 1.0
 
-    var size: Double { font?.exact?.size ?? style(of: font).size }
+    /// Takes what a node sets for itself and the views in it.
+    mutating func take(_ node: Node) {
+        if let font = node.font { self.font = font }
+        if node.bold != nil || node.weight != nil { exactWeight = node.weight }
+        isBold = node.bold ?? isBold
+        style = node.style ?? style
+        for setting in node.text { settings[setting.key] = setting.value }
+    }
+    func number(_ key: String) -> Double? { settings[key].flatMap { Double($0) } }
+    func name(_ key: String) -> String? { settings[key].map { String($0.dropFirst().dropLast()) } }
+    /// The fewest and most lines.
+    var limits: (Int?, Int?) {
+        guard let parts = settings["lines"]?.dropFirst().dropLast().split(separator: ","), parts.count == 2 else { return (nil, nil) }
+        return (Int(parts[0]), Int(parts[1]))
+    }
+    var design: Font.Design {
+        if let font, font.design != .default { return font.design }
+        return name("design").flatMap { Font.Design(rawValue: $0) } ?? .default
+    }
+
+    var size: Double { (font?.exact?.size ?? style(of: font).size) * scale }
     var weight: Double {
+        if let exactWeight { return Double(exactWeight.rawValue) }
         if let exact = font?.exact { return isBold.map { $0 ? 700 : 400 } ?? Double(exact.weight.rawValue) }
         return isBold == true || font?.rawValue == "headline" ? 700 : 400
     }
     /// The distance between baselines. Text styles keep lines further apart than other fonts of the same size.
     var pitch: Double {
+        let spacing = number("lineSpacing") ?? 0
+        return spacing == 0 ? ownPitch : max(ownPitch, roundedUp(size * 1.19336) + spacing)
+    }
+    private var ownPitch: Double {
         let style = style(of: font)
-        guard size == style.size else { return size * 1.19336 }
+        guard size == style.size, scale == 1 else { return size * 1.19336 }
         return switch style {
         case .largeTitle: 41
         case .title: 34
@@ -68,7 +98,7 @@ final class Ruler {
     init(_ face: Typeface) {
         em = face.size
         let spacing = between(advanceSpacing, em) * em
-        if face.font?.design == .monospaced {
+        if face.design == .monospaced {
             ascii = Array(repeating: advanceMonospaced * em, count: 95)
             return
         }
@@ -89,11 +119,12 @@ final class Ruler {
         }
     }
 
-    /// The width of the longest line and the number of lines.
-    func lines(_ text: String, room: Double) -> (Double, Int) {
+    /// The width of the longest line and the number of lines of texts that follow each other.
+    static func lines(_ texts: [(title: String, ruler: Ruler, spacing: Double)], room: Double) -> (Double, Int) {
         var (widest, count) = (0.0, 0)
-        for paragraph in text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false) {
-            let characters = Array(paragraph)
+        let all = texts.flatMap { text in text.title.unicodeScalars.map { ($0, text.ruler.width($0) + text.spacing) } }
+        for paragraph in all.split(omittingEmptySubsequences: false, whereSeparator: { $0.0 == "\n" }) {
+            let characters = paragraph.map(\.0), widths = paragraph.map(\.1)
             // The line so far, up to the last place where it may break, and the word after that.
             var (line, ink, word, gap) = (0.0, 0.0, 0.0, 0.0)
             count += 1
@@ -110,12 +141,12 @@ final class Ruler {
                 (word, gap) = (0, 0)
             }
             for (index, character) in characters.enumerated() {
-                let wide = width(character)
+                let wide = widths[index]
                 if character == " " || character == "\t" {
                     gap += wide
                     continue
                 }
-                if gap > 0 || Self.breaks(characters, before: index) { endWord() }
+                if gap > 0 || breaks(characters, before: index) { endWord() }
                 if word + wide > room + 0.01, word > 0 {
                     // A word longer than the room breaks anywhere.
                     endWord()
@@ -154,6 +185,9 @@ final class Ruler {
 
     func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 10, height: height ?? 10) }
     func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {}
+
+    /// From the top to the baseline of the first or last text inside, or nil without one.
+    func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? { nil }
 
     /// The IDs of the node, for a scroll reader that looks for one.
     var cell: Cell?
@@ -272,23 +306,70 @@ private final class ImageBox: Sized {
 }
 
 final class TextBox: Sized {
-    let title: String, face: Typeface, limit: Int?, ruler: Ruler
-    init(_ title: String, _ face: Typeface, limit: Int?, in measurer: Measurer) {
-        (self.title, self.face, self.limit, ruler) = (title, face, limit, measurer.ruler(face))
+    private let runs: [(title: String, face: Typeface)], limits: (Int?, Int?), least: Double
+    /// The face with the largest font, which decides the height of the lines.
+    private let face: Typeface
+    private let (lift, drop): (Double, Double)
+    private let measurer: Measurer
+
+    init(_ runs: [(title: String, face: Typeface)], _ face: Typeface, limit: Int?, in measurer: Measurer) {
+        (self.runs, self.measurer) = (runs, measurer)
+        limits = limit == nil ? face.limits : (nil, limit)
+        least = face.number("minimumScale") ?? 1
+        let offsets = runs.map { $0.face.number("baselineOffset") ?? 0 }
+        (lift, drop) = (max(0, offsets.max() ?? 0), max(0, -(offsets.min() ?? 0)))
+        var largest = runs.reduce(runs[0].face) { $1.face.size > $0.size ? $1.face : $0 }
+        largest.settings["lineSpacing"] = face.settings["lineSpacing"]
+        self.face = largest
         super.init()
         isText = true
     }
-    override func measure(_ width: Double?, _ height: Double?) -> Size {
-        let room = width.map { max($0, face.size * 0.2) }
-        var (wide, count) = ruler.lines(title, room: room ?? .infinity)
-        var most = limit
-        if let height, height < 20_000, most.map({ height < face.height($0) }) ?? true {
-            most = max(1, Int((height + 0.5 - face.height(1)) / face.pitch) + 1)
-        }
-        if let most { count = min(count, most) }
-        if let room { wide = min(wide, room) }
-        return Size(width: wide, height: face.height(count))
+
+    private func height(_ lines: Int, _ face: Typeface) -> Double { face.height(lines) + lift + drop }
+
+    /// The size at one scale, the number of lines, and whether some had to be left out.
+    private func attempt(_ scale: Double, _ room: Double, _ height: Double?) -> (width: Double, lines: Int, face: Typeface, isCut: Bool) {
+        var face = face
+        face.scale = scale
+        let (wide, count) = Ruler.lines(runs.map { run in
+            var face = run.face
+            face.scale = scale
+            return (run.title, measurer.ruler(face), face.number("tracking") ?? face.number("kerning") ?? 0)
+        }, room: room)
+        var most = limits.1 ?? .max
+        if let height, height < 1e6 { most = min(most, max(1, Int((height + 0.5 - self.height(1, face)) / face.pitch) + 1)) }
+        return (wide, min(count, most), face, count > most)
     }
+
+    private func fit(_ width: Double?, _ height: Double?) -> (width: Double, lines: Int, face: Typeface, isCut: Bool) {
+        let room = width.map { max(0, $0) } ?? .infinity
+        var best = attempt(1, room, height)
+        guard best.isCut, least < 1 else { return best }
+        var (low, high) = (least, 1.0)
+        best = attempt(low, room, height)
+        guard !best.isCut else { return best }
+        for _ in 0..<8 {
+            let middle = (low + high) / 2, tried = attempt(middle, room, height)
+            if tried.isCut { high = middle } else { (low, best) = (middle, tried) }
+        }
+        return best
+    }
+
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let best = fit(width, height)
+        return Size(width: width.map { min(best.width, max($0, best.face.size * 0.2)) } ?? best.width,
+                    height: self.height(max(best.lines, limits.0 ?? 1), best.face))
+    }
+
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        let best = fit(width, height)
+        return best.face.size * 0.951 + lift + (last ? Double(best.lines - 1) * best.face.pitch : 0)
+    }
+}
+
+/// The bar of a progress view.
+private final class BarBox: Sized {
+    override func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 100, height: 4) }
 }
 
 /// A symbol and a title in a button.
@@ -299,6 +380,10 @@ private final class PairBox: Sized {
         let own = label.size(width.map { max(0, $0 - icon.width - 8) }, height)
         return Size(width: own.width + icon.width + 8, height: max(own.height, icon.height))
     }
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        let room = width.map { max(0, $0 - icon.width - 8) }
+        return label.baseline(room, height, last: last).map { (size(width, height).height - label.size(room, height).height) / 2 + $0 }
+    }
 }
 
 private final class ToggleBox: Sized {
@@ -308,6 +393,10 @@ private final class ToggleBox: Sized {
         let own = label.size(width.map { max(0, $0 - 70) }, nil)
         return Size(width: width ?? own.width + 70, height: max(28, own.height))
     }
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        let own = size(width, height), room = max(0, own.width - 70)
+        return label.baseline(room, nil, last: last).map { (own.height - label.size(room, nil).height) / 2 + $0 }
+    }
 }
 
 private final class FieldBox: Sized {
@@ -315,6 +404,9 @@ private final class FieldBox: Sized {
     init(_ label: Sized, _ pad: Double) { (self.label, self.pad) = (label, pad) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         Size(width: width ?? label.size(nil, nil).width + 2 * pad, height: pad == 0 ? 22 : 34)
+    }
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        label.baseline(nil, nil, last: false).map { (size(width, height).height - label.size(nil, nil).height) / 2 + $0 }
     }
 }
 
@@ -336,6 +428,15 @@ private class Around: Sized {
         let own = size(width, height), (w, h) = inner(width, height)
         center(child, in: Box(x: x, y: y, width: own.width, height: own.height), w, h, alignment, scene)
     }
+    /// How far the child starts below the top.
+    func above(_ width: Double?, _ height: Double?) -> Double {
+        let (w, h) = inner(width, height)
+        return (size(width, height).height - child.size(w, h).height) * alignment.1
+    }
+    override final func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        let (w, h) = inner(width, height)
+        return child.baseline(w, h, last: last).map { $0 + above(width, height) }
+    }
 }
 
 private final class PaddingBox: Around {
@@ -355,6 +456,7 @@ private final class PaddingBox: Around {
         let (w, h) = inner(width, height)
         child.put(x + leading, y + top, w, h, in: scene)
     }
+    override func above(_ width: Double?, _ height: Double?) -> Double { top }
 }
 
 private final class FrameBox: Around {
@@ -519,10 +621,12 @@ private final class ButtonBox: Around {
 
 final class StackBox: Sized {
     let isRow: Bool, children: [Sized], gaps: [Double], alignment: Double
+    /// Whether a row aligns the first or the last baselines of its texts instead of a side.
+    let last: Bool?
     private var plans: [[Double?]: [Double?]] = [:]
 
-    init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double) {
-        (self.isRow, self.children, self.alignment) = (isRow, children, alignment)
+    init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil) {
+        (self.isRow, self.children, self.alignment, self.last) = (isRow, children, alignment, last)
         gaps = zip(children, children.dropFirst()).map { first, second in
             gap ?? (isRow || !(first.isText || second.isText) ? 8 : first.isText && second.isText ? 2 : first.isText ? 10.66 : 6.43)
         }
@@ -561,21 +665,48 @@ final class StackBox: Sized {
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let (along, across) = isRow ? (width, height) : (height, width)
         var (long, wide) = (gaps.reduce(0, +), 0.0)
-        for (child, share) in zip(children, proposals(along, across)) {
-            let size = ask(child, share, across)
-            (long, wide) = (long + size.0, max(wide, size.1))
+        let shares = proposals(along, across), sizes = zip(children, shares).map { ask($0, $1, across) }
+        for size in sizes { (long, wide) = (long + size.0, max(wide, size.1)) }
+        if last != nil, !sizes.isEmpty {
+            let bases = bases(shares, across, sizes)
+            wide = bases.max()! + zip(sizes, bases).map { $0.1 - $1 }.max()!
         }
         return isRow ? Size(width: long, height: wide) : Size(width: wide, height: long)
     }
 
+    /// The baseline of each child in a row, or its lower edge if it has no text.
+    private func bases(_ shares: [Double?], _ across: Double?, _ sizes: [(Double, Double)]) -> [Double] {
+        children.indices.map { children[$0].baseline(shares[$0], across, last: last!) ?? sizes[$0].1 }
+    }
+
+    /// How far each child starts from the top of a row or the leading edge of a column.
+    private func tops(_ shares: [Double?], _ across: Double?, _ sizes: [(Double, Double)], _ own: Size) -> [Double] {
+        guard last != nil else { return sizes.map { ((isRow ? own.height : own.width) - $0.1) * alignment } }
+        let bases = bases(shares, across, sizes)
+        return bases.map { (bases.max() ?? 0) - $0 }
+    }
+
+    /// The highest first baseline, or the lowest last one.
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        let (along, across) = isRow ? (width, height) : (height, width)
+        let shares = proposals(along, across), sizes = zip(children, shares).map { ask($0, $1, across) }
+        let tops = isRow ? tops(shares, across, sizes, size(width, height)) : []
+        var (at, found) = (0.0, [Double]())
+        for (index, child) in children.enumerated() {
+            let base = isRow ? child.baseline(shares[index], across, last: last) : child.baseline(across, shares[index], last: last)
+            if let base { found.append(base + (isRow ? tops[index] : at)) }
+            at += sizes[index].0 + (index < gaps.count ? gaps[index] : 0)
+        }
+        return last ? found.max() : found.min()
+    }
+
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let (along, across) = isRow ? (width, height) : (height, width)
-        let own = size(width, height)
-        let room = isRow ? own.height : own.width
+        let shares = proposals(along, across), sizes = zip(children, shares).map { ask($0, $1, across) }
+        let tops = tops(shares, across, sizes, size(width, height))
         var at = isRow ? x : y
-        for (index, (child, share)) in zip(children, proposals(along, across)).enumerated() {
-            let size = ask(child, share, across)
-            let aside = (room - size.1) * alignment
+        for (index, child) in children.enumerated() {
+            let (share, size, aside) = (shares[index], sizes[index], tops[index])
             if isRow { child.put(at, y + aside, share, across, in: scene) } else { child.put(x + aside, at, across, share, in: scene) }
             at += size.0 + (index < gaps.count ? gaps[index] : 0)
         }
@@ -598,6 +729,13 @@ private final class LayersBox: Sized {
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
         for child in children { center(child, in: Box(x: x, y: y, width: own.width, height: own.height), width, height, alignment, scene) }
+    }
+    override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
+        let own = size(width, height).height
+        let found = children.compactMap { child in
+            child.baseline(width, height, last: last).map { $0 + (own - child.size(width, height).height) * alignment.1 }
+        }
+        return last ? found.max() : found.min()
     }
 }
 
@@ -716,7 +854,7 @@ extension Alignment {
     private var rulers: [String: Ruler] = [:]
 
     func ruler(_ face: Typeface) -> Ruler {
-        let key = "\(face.size) \(face.weight) \(face.font?.design.rawValue ?? "")"
+        let key = "\(face.size) \(face.weight) \(face.design.rawValue)"
         if let ruler = rulers[key] { return ruler }
         let ruler = Ruler(face)
         rulers[key] = ruler
@@ -736,9 +874,7 @@ extension Alignment {
 
     private func unnamed(_ node: Node, _ outer: Typeface, isRow: Bool?) -> Sized {
         var face = outer
-        if let font = node.font { face.font = font }
-        face.isBold = node.bold ?? face.isBold
-        face.style = node.style ?? face.style
+        face.take(node)
         guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...], face) }
         let count = min(node.labelSteps ?? 0, node.steps.count)
         let label = steps(label(node, face), node.steps[..<count], face)
@@ -759,17 +895,42 @@ extension Alignment {
         node.symbol.map { Size(width: $0.width, height: $0.height) } ?? Size(width: face.size * 1.2, height: face.height(1))
     }
 
+    /// The texts that `+` joined, or the only one.
+    private func runs(_ title: String?, _ parts: [[Node]]?, _ face: Typeface) -> [(String, Typeface)] {
+        let joined = parts?.first?.filter { $0.title?.isEmpty == false }.map { run in
+            var inner = face
+            inner.take(run)
+            return (run.title!, inner)
+        }
+        return joined?.isEmpty == false ? joined! : [(title ?? "", face)]
+    }
+
+    /// The label of a bar is above it and its value below. A spinner has both below it.
+    private func progress(_ node: Node, _ face: Typeface) -> Sized {
+        guard let parts = node.parts, parts.count == 2 else { return BarBox() }
+        var small = face
+        small.font = .caption
+        let isBar = node.text.contains { $0.key == "fraction" }
+        if face.name("progressStyle") ?? (isBar ? "linear" : "circular") == "linear" {
+            return StackBox(isRow: false, views(parts[0], face, isRow: false) + [BarBox()] + views(parts[1], small, isRow: false), gap: 4, alignment: 0)
+        }
+        let side = ["large", "extraLarge"].contains(face.name("controlSize")) ? 37.0 : 20
+        let spinner = ImageBox(Size(width: side, height: side), stretches: false)
+        return StackBox(isRow: false, [spinner] + views(parts[0], face, isRow: false) + views(parts[1], small, isRow: false), gap: 6.39, alignment: 0.5)
+    }
+
     private func label(_ node: Node, _ face: Typeface) -> Sized {
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"
         let title = isField ? node.value.flatMap { $0.isEmpty ? nil : $0 } ?? node.title : node.title
-        let text = TextBox(title ?? "", face, limit: isField ? 1 : nil, in: self)
+        let text = TextBox(runs(title, isField ? nil : node.parts, face), face, limit: isField ? 1 : nil, in: self)
         return node.kind == "button" && node.value != nil ? PairBox(text, icon(node, face)) : text
     }
 
     private func plain(_ node: Node, _ face: Typeface, isRow: Bool?) -> Sized {
         switch node.kind {
-        case "text": return node.isSymbol ? image(node, face) : TextBox(node.title ?? "", face, limit: nil, in: self)
+        case "text": return node.isSymbol ? image(node, face) : TextBox(runs(node.title, node.parts, face), face, limit: nil, in: self)
+        case "progress": return progress(node, face)
         case "fill": return node.shape?.kind == .circle ? CircleBox() : Sized()
         case "spacer": return SpacerBox(isRow, node.gap ?? 8)
         case "divider": return DividerBox(isRow ?? false)
@@ -790,7 +951,8 @@ extension Alignment {
         let isRow = node.kind == "row"
         let alignment = isRow ? Alignment(horizontal: .center, vertical: node.rowAlignment ?? .center).part.1
             : Alignment(horizontal: node.alignment ?? .center, vertical: .center).part.0
-        return StackBox(isRow: isRow, views(children, face, isRow: isRow), gap: node.isSpaced ? node.gap : nil, alignment: alignment)
+        return StackBox(isRow: isRow, views(children, face, isRow: isRow), gap: node.isSpaced ? node.gap : nil, alignment: alignment,
+                        last: !isRow ? nil : node.rowAlignment == .firstTextBaseline ? false : node.rowAlignment == .lastTextBaseline ? true : nil)
     }
 
     func stack(_ nodes: [Node], _ face: Typeface) -> Sized {

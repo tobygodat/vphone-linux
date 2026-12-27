@@ -90,7 +90,7 @@ final class ListBox: ScrollBox {
                 for (index, id) in run.ids.enumerated() {
                     if index > 0 { y += traits.rowSpacing ?? 0 }
                     let length = rows.length(of: id)
-                    spots.append((Spot(content: .skipped(rows, id), start: y, end: y + length), nil, usual, 0))
+                    spots.append((Spot(content: .skipped(rows, id), start: y, end: y + length, outer: node.cell), nil, usual, 0))
                     y += length
                 }
                 return
