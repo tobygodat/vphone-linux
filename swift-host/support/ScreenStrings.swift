@@ -1,0 +1,71 @@
+import Foundation
+import SwiftUI
+
+// Localized titles of alerts, dialogs and tabs. In a file of their own, so that other apps don't link those.
+
+extension Button {
+    public init(_ key: LocalizedStringKey, role: ButtonRole?, action: @escaping () -> Void) {
+        self.init(key.resolved(), role: role, action: action)
+    }
+    public init(_ key: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(key.resolved(), systemImage: systemImage, role: role, action: action)
+    }
+}
+
+extension View {
+    public func alert(_ key: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group) -> some View {
+        alert(Text(key), isPresented: isPresented, actions: actions)
+    }
+    public func alert(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group,
+        @ViewBuilder message: @escaping () -> Group
+    ) -> some View {
+        alert(Text(key), isPresented: isPresented, actions: actions, message: message)
+    }
+    public func alert<Value>(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: Value?, @ViewBuilder actions: @escaping (Value) -> Group
+    ) -> some View {
+        alert(Text(key), isPresented: isPresented, presenting: data, actions: actions)
+    }
+    public func alert<Value>(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: Value?, @ViewBuilder actions: @escaping (Value) -> Group,
+        @ViewBuilder message: @escaping (Value) -> Group
+    ) -> some View {
+        alert(Text(key), isPresented: isPresented, presenting: data, actions: actions, message: message)
+    }
+
+    public func confirmationDialog(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: @escaping () -> Group
+    ) -> some View {
+        confirmationDialog(Text(key), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions)
+    }
+    public func confirmationDialog(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic,
+        @ViewBuilder actions: @escaping () -> Group, @ViewBuilder message: @escaping () -> Group
+    ) -> some View {
+        confirmationDialog(Text(key), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions, message: message)
+    }
+    public func confirmationDialog<Value>(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
+        @ViewBuilder actions: @escaping (Value) -> Group
+    ) -> some View {
+        confirmationDialog(Text(key), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions)
+    }
+    public func confirmationDialog<Value>(
+        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
+        @ViewBuilder actions: @escaping (Value) -> Group, @ViewBuilder message: @escaping (Value) -> Group
+    ) -> some View {
+        confirmationDialog(
+            Text(key), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions, message: message)
+    }
+}
+
+extension Tab {
+    public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
+        self.init(key.resolved(), systemImage: systemImage, content: content)
+    }
+    public init(_ key: LocalizedStringKey, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group) {
+        self.init(key.resolved(), systemImage: systemImage, value: value, content: content)
+    }
+}
