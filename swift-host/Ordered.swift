@@ -62,6 +62,7 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }
             if !node.steps.isEmpty {

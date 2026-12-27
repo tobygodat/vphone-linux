@@ -345,9 +345,10 @@ extension Node {
                     trace.failure = "\(op) \(target.debugDescription); visible: \(leaves.compactMap { $0.visibleText ?? $0.label })"
                     break
                 }
-            } else if op == "swipe" || op == "move" {
+            } else if op == "swipe" || op == "move" || op == "scroll" {
                 SideEffects.begin(step: trace.completed + 1)
-                if let failure = root.rowActions.map({ $0.perform(step, in: tree) }) ?? "Nothing to \(op): this screen has no list with actions" {
+                let answer = op == "scroll" ? root.windowing.map { $0.perform(step, on: root) } : root.rowActions.map { $0.perform(step, in: tree) }
+                if let failure = answer ?? "Nothing to \(op): this screen has no list" {
                     trace.failure = failure
                     break
                 }
@@ -448,7 +449,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "swipe", "move", "scroll"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
