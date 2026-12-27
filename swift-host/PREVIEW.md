@@ -8,7 +8,13 @@ From the repository root, run:
 
 Open the printed `http://127.0.0.1:…/` URL on the same machine. The command uses [Swift for Linux](https://www.swift.org/install/linux/) and Python 3.10+. The browser needs no extensions or external assets. Press Ctrl+C to stop.
 
+Have a new [packed worker](../docs/HEADLESS.md#pack-checks-for-an-offline-worker)? Run `./vphone-check/preview` instead. It uses the bundled executable without Swift, Docker, or source files. Only the source preview supports `--watch`.
+
 This is the [Linux Swift subset](README.md#compatibility), not an iOS runtime. By default, the preview compiles the selected app once. The screen comes from the same approximate SVG renderer as `swift-host/run`. Swift executes the actions and verifies the checks. The browser positions controls over the drawing and records the steps.
+
+Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview uses local fonts and estimated text widths, not device fonts, assets or a native layout engine.
+
+Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default view, CLI captures, packed runs and offline HTML replay keep the 390-wide semantic drawing.
 
 ## Recheck on save
 
