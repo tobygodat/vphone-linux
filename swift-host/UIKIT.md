@@ -22,7 +22,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 }
 ```
 
-`did` passes if it happened since the last `tap` or `enter`. `report.json` lists everything under `effects`, with its step.
+`did` passes if it happened since the last `tap`, `enter`, `swipe` or `move`. `report.json` lists everything under `effects`, with its step.
 
 | Step | Recorded by |
 | --- | --- |
