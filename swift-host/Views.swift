@@ -128,6 +128,8 @@ struct Node {
     var bold: Bool?
     var isSymbol = false
     var symbol: SymbolBox?
+    /// How to draw the symbols in this view. See Symbols.swift.
+    var look: Note?
     var isList = false
     var isSection = false
     var isNavigationLink = false
@@ -337,6 +339,7 @@ public struct Image: View, Primitive {
 
     fileprivate let name: String
     fileprivate var picture: SymbolBox?
+    fileprivate var look: SymbolLook?
     public init(systemName: String) { name = systemName }
 
     @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
@@ -347,13 +350,16 @@ public struct Image: View, Primitive {
     public func resizable() -> ResizableImage { ResizableImage(image: self) }
     public func renderingMode(_ mode: TemplateRenderingMode?) -> Image {
         var image = self
-        if let mode { image.picture?.template = mode == .template ? true : nil }
+        if let mode {
+            if picture == nil { image.look = SymbolLook(mode: mode == .template ? .monochrome : .multicolor) }
+            else { image.picture?.template = mode == .template ? true : nil }
+        }
         return image
     }
-    public var body: Group { return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture)]) }
+    public var body: Group {
+        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
+    }
 }
-
-public enum SymbolRenderingMode: String, Sendable, Encodable { case monochrome, multicolor }
 
 struct SymbolBox: Encodable {
     var width: Double
@@ -380,7 +386,10 @@ public struct ResizableImage: View, Primitive {
 
     public func frame(width: Double? = nil, height: Double? = nil) -> SizedImage {
         guard var box = image.picture else {
-            return SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
+            var symbol = SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
+            symbol.steps = (fit.map { [.aspect(nil, $0)] } ?? []) + [.frame(width, height, .center)]
+            symbol.look = image.look
+            return symbol
         }
         let ratio = fit == nil ? nil : box.width / box.height
         box.fit = fit == nil ? .stretch : fit == .fill ? .fill : nil
@@ -394,7 +403,7 @@ public struct ResizableImage: View, Primitive {
     public var body: Group {
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
         guard let box = image.picture else {
-            return Group([Node(kind: "text", title: image.name, isSymbol: true, stretch: (20.67, 20), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
         }
         return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
             nodes.map { node in
@@ -410,17 +419,16 @@ public struct ResizableImage: View, Primitive {
 public struct SizedImage: View, Primitive {
     fileprivate let name: String
     fileprivate var box: SymbolBox
-
-    public func symbolRenderingMode(_ mode: SymbolRenderingMode) -> Self {
-        var image = self
-        image.box.mode = mode
-        return image
-    }
+    fileprivate var steps: [LayoutStep]?
+    fileprivate var look: SymbolLook?
 
     public var body: Group {
         guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
             Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
+        }
+        if let steps {
+            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, stretch: (0, 0), steps: steps, ordered: true)])
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
                            frameWidth: box.width, frameHeight: box.height)])
@@ -454,6 +462,8 @@ private extension Node {
                 guard symbol == nil else { return nil }
                 symbol = child.title
                 label.symbol = child.symbol
+                label.look = child.look ?? label.look
+                label.ordered = label.ordered || child.ordered
                 label.symbol?.leading = label.title == nil
             } else {
                 guard label.title == nil else { return nil }
