@@ -238,7 +238,7 @@ def reals(value, count, low=-1e6, high=1e6):
 
 
 def valid_paint(paint, colors, depth=0):
-    if not isinstance(paint, dict) or paint.get("kind") not in KINDS or depth > 1:
+    if not isinstance(paint, dict) or not isinstance(paint.get("kind"), str) or paint["kind"] not in KINDS or depth > 1:
         return False
     kind = paint["kind"]
     if paint.keys() - {"kind", "opacity", "shadow", "levels"} != KINDS[kind]:

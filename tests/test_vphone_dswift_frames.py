@@ -106,7 +106,7 @@ class SwiftFrames(unittest.TestCase):
                 stops = gradient.findall("{*}stop")
                 self.assertEqual([float(s.get("offset")) for s in stops], [0, 1] if step else [0, 0.5, 1])
                 self.assertEqual(stops[-1].get("stop-color"), "#000" if step else (
-                    "#32c65b" if svg.get("width") == "402" else "#14634a"
+                    "#34c759" if svg.get("width") == "402" else "#14634a"
                 ))
                 fill = svg.find(f'.//{{*}}rect[@fill="url(#{gradient.get("id")})"]')
                 self.assertEqual([fill.get(k) for k in ("width", "height")], [svg.get("width"), svg.get("height")])
@@ -129,7 +129,7 @@ class SwiftFrames(unittest.TestCase):
             field, assign, unset = svg.findall(".//{*}text")
             self.assertEqual("".join(field.itertext()), "9")
             self.assertEqual((assign.get("font-size"), assign.get("font-weight"), assign.get("fill")), ("19", "600", "#fff"))
-            self.assertIn(unset.get("fill"), ("#bf3f26", "#f43b32"))
+            self.assertIn(unset.get("fill"), ("#bf3f26", "#ff383c"))
             hits = [list(map(float, g.get("data-hit").split())) for g in svg.findall(".//{*}g[@data-hit]")]
             self.assertEqual(hits[0][2:], [286, 48])
             self.assertEqual(hits[1][2:], [190, 46])

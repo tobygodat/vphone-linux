@@ -154,6 +154,12 @@ public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
     nonisolated public init(_width: Double, height: Double) { self.init(corners: _width, height) }
 }
 
+extension View {
+    public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
+        background(color.cornerRadius(shape.radius))
+    }
+}
+
 public struct UnevenRoundedRectangle: InsettableShape, Primitive, Outlined {
     let corners: [Double]
     nonisolated public init(

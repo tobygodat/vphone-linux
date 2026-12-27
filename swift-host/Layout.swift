@@ -41,6 +41,17 @@ enum LayoutStep {
     case effect(String)
 }
 
+public enum Axis: String, Sendable, CaseIterable {
+    case horizontal, vertical
+
+    public struct Set: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let horizontal = Set(rawValue: 1)
+        public static let vertical = Set(rawValue: 2)
+    }
+}
+
 /// The outline of a fill node. Its color, gradient or line width are on the node.
 struct Outline: Hashable {
     enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven }
@@ -177,15 +188,4 @@ public struct ZStack: View, Primitive {
     public init(alignment: Alignment = .center, @ViewBuilder content: () -> Group) {
         body = content().map { [Node(kind: "layers", children: $0, layerAlignment: alignment)] }
     }
-}
-
-/// Drawn as a flat translucent color, without blur.
-public struct Material: Sendable {
-    let color: Color
-    public static let ultraThinMaterial = Material(color: Color(white: 0.97, opacity: 0.6))
-    public static let thinMaterial = Material(color: Color(white: 0.97, opacity: 0.7))
-    public static let regularMaterial = Material(color: Color(white: 0.97, opacity: 0.8))
-    public static let thickMaterial = Material(color: Color(white: 0.97, opacity: 0.9))
-    public static let ultraThickMaterial = Material(color: Color(white: 0.97, opacity: 0.95))
-    public static let bar = Material(color: Color(white: 0.97, opacity: 0.9))
 }

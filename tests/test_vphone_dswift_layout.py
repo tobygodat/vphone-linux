@@ -170,7 +170,7 @@ class SwiftLayout(unittest.TestCase):
             }
         """, [["tap", "Add"], ["expect", "Behind 1"], ["tap", "Under"], ["expect", "Behind 11"]])
         self.assertEqual([node["title"] for node, _ in leaves(trees[-1])], ["Under", "Behind 11", "Card", "Add"])
-        for phone, colors in ((True, ["#ffcc00", "#f43b32", "#00c7b4", "#0785f5"]), (False, None)):
+        for phone, colors in ((True, ["#ffcc00", "#ff383c", "#00c8b3", "#0088ff"]), (False, None)):
             svg = ET.fromstring(render(trees[-1], phone=phone))
             texts = ["".join(text.itertext()) for text in svg.findall(".//{*}text")]
             self.assertEqual(texts, ["Under", "Behind 11", "Card", "Add"])
@@ -180,7 +180,7 @@ class SwiftLayout(unittest.TestCase):
                 self.assertEqual(fills, colors)
                 back = next(r for r in svg.findall(".//{*}rect") if r.get("fill") == colors[0])
                 self.assertEqual([back.get(k) for k in ("x", "y", "width", "height")], ["0", "0", "402", "874"])
-                ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#32c65b")
+                ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#34c759")
                 self.assertEqual([ring.get(k) for k in ("width", "height", "stroke-width")], ["37", "37", "3"])
 
     def test_padding_keeps_its_place_among_backgrounds(self):
@@ -192,7 +192,7 @@ class SwiftLayout(unittest.TestCase):
             }
         """, [["expect", "end"]])
         svg = ET.fromstring(render(tree, phone=True))
-        red = [r.get("width") for r in svg.findall(".//{*}rect") if r.get("fill") == "#f43b32"]
+        red = [r.get("width") for r in svg.findall(".//{*}rect") if r.get("fill") == "#ff383c"]
         self.assertEqual(red, ["20", "10"])
 
     def test_resizable_symbol_needs_no_frame(self):

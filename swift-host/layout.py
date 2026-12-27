@@ -839,7 +839,7 @@ class Canvas:
 
     def mark(self, node, box):
         if "place" in node:
-            self.boxes.setdefault(node["place"], box)
+            self.boxes.setdefault(node["place"], self.seen(box))
 
     @property
     def safe(self):
@@ -1187,7 +1187,10 @@ def positions(tree):
         for node in nodes:
             blocked = disabled or node.get("disabled", False)
             node = dict(node)
-            node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] == "behind" else s for s in node.get("steps", [])]
+            if node.get("hidden"):
+                result.append(node)
+                continue
+            node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
             if "children" in node:
                 node["children"] = number(node["children"], blocked)
             elif "title" in node or "label" in node:

@@ -21,7 +21,6 @@ public protocol ShapeStyle: Sendable {
 }
 
 extension Color: ShapeStyle { public var _paint: _Paint { .color(self) } }
-extension Material: ShapeStyle { public var _paint: _Paint { .color(color) } }
 
 extension ShapeStyle where Self == Color {
     @_alwaysEmitIntoClient public static var red: Color { .red }
@@ -43,15 +42,6 @@ extension ShapeStyle where Self == Color {
     @_alwaysEmitIntoClient public static var accentColor: Color { .accentColor }
 }
 
-extension ShapeStyle where Self == Material {
-    @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThinMaterial }
-    @_alwaysEmitIntoClient public static var thinMaterial: Material { .thinMaterial }
-    @_alwaysEmitIntoClient public static var regularMaterial: Material { .regularMaterial }
-    @_alwaysEmitIntoClient public static var thickMaterial: Material { .thickMaterial }
-    @_alwaysEmitIntoClient public static var ultraThickMaterial: Material { .ultraThickMaterial }
-    @_alwaysEmitIntoClient public static var bar: Material { .bar }
-}
-
 /// A fainter form of the style around it: `.secondary` in a red stack is a faint red, and `Color.secondary` is gray.
 public struct HierarchicalShapeStyle: ShapeStyle {
     let level: Int
@@ -70,51 +60,6 @@ extension ShapeStyle where Self == HierarchicalShapeStyle {
     public static var tertiary: Self { .tertiary }
     public static var quaternary: Self { .quaternary }
     public static var quinary: Self { .quinary }
-}
-
-public struct TintShapeStyle: ShapeStyle {
-    public init() {}
-    public var _paint: _Paint { .json("{\"kind\":\"tint\"}") }
-}
-public struct BackgroundStyle: ShapeStyle {
-    public init() {}
-    public var _paint: _Paint { .color(.white) }
-}
-public struct ForegroundStyle: ShapeStyle {
-    public init() {}
-    public var _paint: _Paint { .json("{\"kind\":\"level\",\"level\":1}") }
-}
-public struct SeparatorShapeStyle: ShapeStyle {
-    public init() {}
-    public var _paint: _Paint { .color(Color(.separator)) }
-}
-
-extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
-extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
-extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
-extension ShapeStyle where Self == SeparatorShapeStyle { public static var separator: Self { Self() } }
-
-public struct AnyShapeStyle: ShapeStyle {
-    public let _paint: _Paint
-    public init(_ style: some ShapeStyle) { _paint = style._paint }
-}
-
-public struct ShadowStyle: Sendable {
-    let json: String
-    public static func drop(
-        color: Color = Color(white: 0, opacity: 0.33), radius: Double, x: Double = 0, y: Double = 0
-    ) -> Self { Self(json: "\"shadow\":[\"\(color.rawValue)\",\(radius),\(x),\(y)]") }
-}
-
-extension ShapeStyle {
-    @_disfavoredOverload public func opacity(_ opacity: Double) -> some ShapeStyle {
-        AnyShapeStyle(paint: _paint.adding("\"opacity\":\(min(max(opacity, 0), 1))"))
-    }
-    public func shadow(_ style: ShadowStyle) -> some ShapeStyle { AnyShapeStyle(paint: _paint.adding(style.json)) }
-}
-
-private extension AnyShapeStyle {
-    init(paint: _Paint) { _paint = paint }
 }
 
 extension Node {
@@ -144,25 +89,5 @@ extension View {
             $0.paint = paint
             if style.level > 2 { $0.ordered = true } else { $0.foreground = style.level == 1 ? .primary : .secondary }
         }
-    }
-
-    public func foregroundStyle(_ primary: some ShapeStyle, _ secondary: some ShapeStyle) -> some View {
-        let paint = primary._paint.adding("\"levels\":[\(secondary._paint.json)]")
-        return modify { $0.style(paint) }
-    }
-
-    public func foregroundStyle(
-        _ primary: some ShapeStyle, _ secondary: some ShapeStyle, _ tertiary: some ShapeStyle
-    ) -> some View {
-        let paint = primary._paint.adding("\"levels\":[\(secondary._paint.json),\(tertiary._paint.json)]")
-        return modify { $0.style(paint) }
-    }
-
-    public func background(_ style: some ShapeStyle, in shape: some Shape) -> some View {
-        background(alignment: .center) { shape.fill(style) }
-    }
-    public func background(in shape: some Shape) -> some View { background(BackgroundStyle(), in: shape) }
-    public func background(_ style: some ShapeStyle) -> some View {
-        background(alignment: .center) { Rectangle().fill(style) }
     }
 }

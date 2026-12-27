@@ -491,9 +491,6 @@ extension View {
             $0.background = color
         }
     }
-    public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
-        background(color.cornerRadius(shape.radius))
-    }
     public func border(_ color: Color, width: Double = 1) -> some View {
         modify {
             $0.steps.append(.border(color, width))
