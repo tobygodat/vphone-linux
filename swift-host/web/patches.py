@@ -405,6 +405,83 @@ options: CFDictionary?) -> CGColor? {
 options: Any?) -> CGColor? {
         if space.numberOfComponents != 1, space.name != CGColorSpace.sRGB { _vphoneReport("CGColor.converted", "colors stay in sRGB") }
 """),
+    ("Sources/WebCoreData/Model.swift", "open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {\n", """\
+/// An index only makes Core Data's fetches faster, so it is kept and not used.
+public enum NSFetchIndexElementType: UInt, Sendable { case binary, rTree }
+
+open class NSFetchIndexElementDescription: @unchecked Sendable {
+    public let property: NSPropertyDescription?
+    public var collationType: NSFetchIndexElementType
+    public var isAscending = true
+    public init(property: NSPropertyDescription, collationType: NSFetchIndexElementType) { (self.property, self.collationType) = (property, collationType) }
+}
+
+open class NSFetchIndexDescription: @unchecked Sendable {
+    public var name: String
+    public var elements: [NSFetchIndexElementDescription]
+    public var partialIndexPredicate: NSPredicate?
+    public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []) }
+}
+
+open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Sendable {
+    public var indexes: [NSFetchIndexDescription] = []
+"""),
+    # Nothing plays, but a graph of audio nodes knows its connections.
+    ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
+     "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
+     "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n"),
+    ("Sources/AVFAudio/AVAudio.swift", "public class AVAudioNode {\n", """\
+public class AVAudioConnectionPoint {
+    public private(set) weak var node: AVAudioNode?
+    public let bus: AVAudioNodeBus
+    public init(node: AVAudioNode, bus: AVAudioNodeBus) { (self.node, self.bus) = (node, bus) }
+}
+
+public class AVAudioNode: Hashable {
+    public static func == (a: AVAudioNode, b: AVAudioNode) -> Bool { a === b }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public override init() { super.init() }\n}\n", """\
+    public override init() { super.init() }
+    public var nextAvailableInputBus: AVAudioNodeBus {
+        (0...).first { engine?.inputConnectionPoint(for: self, inputBus: $0) == nil }!
+    }
+}
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func detach(_ node: AVAudioNode) { node.engine = nil }\n", """\
+    public func detach(_ node: AVAudioNode) {
+        disconnectNodeInput(node)
+        disconnectNodeOutput(node)
+        node.engine = nil
+    }
+
+    private var connections: [(from: AVAudioConnectionPoint, to: AVAudioConnectionPoint)] = []
+    public func connect(_ sourceNode: AVAudioNode, to destNodes: [AVAudioConnectionPoint], fromBus sourceBus: AVAudioNodeBus, format: AVAudioFormat?) {
+        connections.removeAll { $0.from.node === sourceNode && $0.from.bus == sourceBus }
+        for place in destNodes {
+            connections.removeAll { $0.to.node === place.node && $0.to.bus == place.bus }
+            connections.append((AVAudioConnectionPoint(node: sourceNode, bus: sourceBus), place))
+        }
+    }
+    public func outputConnectionPoints(for node: AVAudioNode, outputBus bus: AVAudioNodeBus) -> [AVAudioConnectionPoint] {
+        connections.filter { $0.from.node === node && $0.from.bus == bus && $0.to.node != nil }.map(\\.to)
+    }
+    public func inputConnectionPoint(for node: AVAudioNode, inputBus bus: AVAudioNodeBus) -> AVAudioConnectionPoint? {
+        connections.first { $0.to.node === node && $0.to.bus == bus && $0.from.node != nil }?.from
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "to node2: AVAudioNode, format: AVAudioFormat?) {}\n", """\
+to node2: AVAudioNode, format: AVAudioFormat?) {
+        connect(node1, to: node2, fromBus: 0, toBus: (node2 as? AVAudioMixerNode)?.nextAvailableInputBus ?? 0, format: format)
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {}\n", """\
+toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {
+        connect(node1, to: [AVAudioConnectionPoint(node: node2, bus: bus2)], fromBus: bus1, format: format)
+    }
+"""),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func disconnectNodeInput(_ node: AVAudioNode) {}\n", "    public func disconnectNodeInput(_ node: AVAudioNode) { connections.removeAll { $0.to.node === node } }\n"),
+    ("Sources/AVFAudio/AVAudio.swift", "    public func disconnectNodeOutput(_ node: AVAudioNode) {}\n", "    public func disconnectNodeOutput(_ node: AVAudioNode) { connections.removeAll { $0.from.node === node } }\n"),
     # The views of a label stand side by side.
     ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
      """\
