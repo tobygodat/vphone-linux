@@ -1,0 +1,301 @@
+"""Outlines, gradients and styles for `layout.py`: what a shape's path is and what fills it."""
+
+import math
+
+from render import fade
+
+CURVE = 0.5522847498
+FADE = {1: 1, 2: 0.5, 3: 0.25, 4: 0.2, 5: 0.15}
+LABELS = {1: "primary", 2: "secondary", 3: "#3c3c434d", 4: "#3c3c432e", 5: "#3c3c4329"}
+SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven"}
+KINDS = {
+    "color": {"color"}, "soft": {"color"}, "level": {"level"}, "tint": set(),
+    "linear": {"stops", "from", "to"}, "radial": {"stops", "center", "radii"},
+    "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
+}
+DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke"}
+
+
+def channels(color):
+    color = fade(color, 1)
+    return [int(color[i:i + 2] or "ff", 16) for i in (1, 3, 5, 7)]
+
+
+def lab(color):
+    """A color in OKLab, where SwiftUI mixes the colors of a gradient."""
+    red, green, blue = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in channels(color)[:3])]
+    l, m, s = (math.cbrt(a * red + b * green + c * blue) for a, b, c in (
+        (0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566),
+        (0.0883024619, 0.2817188376, 0.6299787005)))
+    return (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s)
+
+
+def unlab(l, a, b):
+    l, m, s = (v ** 3 for v in (l + 0.3963377774 * a + 0.2158037573 * b, l - 0.1055613458 * a - 0.0638541728 * b,
+                                l - 0.0894841775 * a - 1.291485548 * b))
+    values = (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+              -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+    return [min(255, max(0, round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)))) for v in values]
+
+
+def mix(a, b, share):
+    """A color between two others. Color weighs as much as it is opaque, so red to clear stays red."""
+    first, last = channels(a)[3], channels(b)[3]
+    alpha = first + (last - first) * share
+    if not alpha:
+        return (a if share < 0.5 else b)[:7] + "00"
+    mixed = [(p * first * (1 - share) + q * last * share) / alpha for p, q in zip(lab(a), lab(b))]
+    return "#%02x%02x%02x%02x" % (*unlab(*mixed), round(alpha))
+
+
+def corners(shape, x, y, w, h):
+    """Radii of the top left, top right, bottom right and bottom left corners, across and down."""
+    kind = shape["shape"]
+    if kind == "uneven":
+        radii = [(r, r) for r in shape["corners"]]
+    else:
+        across, down = shape.get("cornerSize", (shape.get("radius", 0),) * 2)
+        if kind in ("circle", "ellipse"):
+            across, down = w / 2, h / 2
+        elif kind == "capsule":
+            across = down = min(w, h) / 2
+        radii = [(across, down)] * 4
+    if kind == "rectangle":
+        radii = [(0, 0)] * 4
+    return [(max(0, min(a, w / 2)), max(0, min(d, h / 2))) for a, d in radii]
+
+
+def outline(shape, box):
+    """The path as lines and curves, clockwise. Trimming and dashes start where Apple's path starts."""
+    x, y, w, h = box
+    inset = shape.get("inset", 0)
+    if shape["shape"] == "circle":
+        x, y, w, h = x + (w - min(w, h)) / 2, y + (h - min(w, h)) / 2, min(w, h), min(w, h)
+    x, y, w, h = x + inset, y + inset, max(0, w - 2 * inset), max(0, h - 2 * inset)
+    if inset and shape.get("radius"):
+        shape = {**shape, "radius": max(0, shape["radius"] - inset)}
+    tl, tr, br, bl = corners(shape, x, y, w, h)
+    r, b, k = x + w, y + h, 1 - CURVE
+    if shape["shape"] == "rectangle":
+        points = [(x, y), (r, y), (r, b), (x, b), (x, y)]
+        return [pair for pair in zip(points, points[1:])]
+    middle = (r, y + h / 2)
+    parts = [
+        (middle, (r, b - br[1])),
+        ((r, b - br[1]), (r, b - br[1] * k), (r - br[0] * k, b), (r - br[0], b)),
+        ((r - br[0], b), (x + bl[0], b)),
+        ((x + bl[0], b), (x + bl[0] * k, b), (x, b - bl[1] * k), (x, b - bl[1])),
+        ((x, b - bl[1]), (x, y + tl[1])),
+        ((x, y + tl[1]), (x, y + tl[1] * k), (x + tl[0] * k, y), (x + tl[0], y)),
+        ((x + tl[0], y), (r - tr[0], y)),
+        ((r - tr[0], y), (r - tr[0] * k, y), (r, y + tr[1] * k), (r, y + tr[1])),
+        ((r, y + tr[1]), middle),
+    ]
+    return [part for part in parts if part[0] != part[-1]]
+
+
+def point(part, t):
+    points = list(part)
+    while len(points) > 1:
+        points = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(points, points[1:])]
+    return points[0]
+
+
+def cut(part, start, end):
+    """The piece of a line or curve between two positions along it."""
+    if len(part) == 2:
+        return point(part, start), point(part, end)
+
+    def blossom(*ts):
+        points = list(part)
+        for t in ts:
+            points = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(points, points[1:])]
+        return points[0]
+
+    return blossom(start, start, start), blossom(start, start, end), blossom(start, end, end), blossom(end, end, end)
+
+
+def trim(parts, start, end):
+    """The share of a path from start to end, by length."""
+    tables = []
+    for part in parts:
+        spots = [point(part, i / 24) for i in range(25)] if len(part) == 4 else [part[0], part[1]]
+        lengths = [0]
+        for a, b in zip(spots, spots[1:]):
+            lengths.append(lengths[-1] + math.dist(a, b))
+        tables.append(lengths)
+    total = sum(table[-1] for table in tables)
+
+    def position(table, length):
+        for i, (a, b) in enumerate(zip(table, table[1:])):
+            if length <= b:
+                return (i + (length - a) / (b - a or 1)) / (len(table) - 1)
+        return 1
+
+    pieces, at = [], 0
+    for part, table in zip(parts, tables):
+        low, high = max(0, start * total - at), min(table[-1], end * total - at)
+        if high > low:
+            pieces.append(cut(part, position(table, low), position(table, high)))
+        at += table[-1]
+    return pieces
+
+
+def path(shape, box):
+    """The `d` of a shape's path."""
+    parts = outline(shape, box)
+    whole = not any(shape.get("stroke", [0, 0, 0, ()])[3])
+    if "trim" in shape and shape["trim"] != [0, 1]:
+        parts, whole = trim(parts, *shape["trim"]), False
+    if not parts:
+        return ""
+    text = [f"M{parts[0][0][0]:g} {parts[0][0][1]:g}"]
+    for part in parts:
+        text.append(("L" if len(part) == 2 else "C") + " ".join(f"{x:g} {y:g}" for x, y in part[1:]))
+    return "".join(text) + ("Z" if whole else "")
+
+
+def even(stops):
+    """Stops in order: each no earlier than the one before."""
+    result, last = [], -math.inf
+    for at, color in stops:
+        last = max(last, at)
+        result.append((last, color))
+    return result
+
+
+def stop_list(stops, place=lambda at: at):
+    """SVG stops. Many between two colors, because SVG mixes them in another way."""
+    result = []
+    for (a, one), (b, two) in zip(stops, stops[1:]):
+        result.append((a, one))
+        if b > a and channels(one)[:3] != channels(two)[:3]:
+            result += [(a + (b - a) * i / 24, mix(one, two, i / 24)) for i in range(1, 24)]
+    result.append(stops[-1])
+    return "".join(f'<stop offset="{place(at):g}" stop-color="{color}"/>' for at, color in result)
+
+
+def color_at(stops, at):
+    before = after = stops[0]
+    for stop in stops:
+        after = stop
+        if stop[0] >= at:
+            break
+        before = stop
+    if after[0] <= at or after[0] <= before[0]:
+        return after[1] if after[0] <= at else before[1]
+    return mix(before[1], after[1], (at - before[0]) / (after[0] - before[0]))
+
+
+def gradient(paint, stops, name, box, spill=0):
+    """An SVG definition for a gradient over this box, or None if it draws nothing.
+
+    What it colors may reach `spill` points outside the box, as a stroke does.
+    """
+    x, y, w, h = box
+    kind = paint["kind"]
+    stops = even(stops)
+    if kind == "linear":
+        (x1, y1), (x2, y2) = [(x + px * w, y + py * h) for px, py in (paint["from"], paint["to"])]
+        if (x1, y1) == (x2, y2):
+            return None
+        length = math.hypot(x2 - x1, y2 - y1)
+        low, high = min(0, stops[0][0]), max(1, stops[-1][0])
+        ends = [(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) for t in (low, high)]
+        spots = "x1=\"{:g}\" y1=\"{:g}\" x2=\"{:g}\" y2=\"{:g}\"".format(*ends[0], *ends[1])
+        return (f'<linearGradient id="{name}" gradientUnits="userSpaceOnUse" {spots}>'
+                f'{stop_list(stops, lambda at: (at - low) / (high - low))}</linearGradient>') if length else None
+    cx, cy = x + paint["center"][0] * w, y + paint["center"][1] * h
+    if kind in ("radial", "elliptical"):
+        start, end = paint["radii"]
+        if start > end:
+            start, end, stops = end, start, [(1 - at, color) for at, color in reversed(stops)]
+        across, down = (w, h) if kind == "elliptical" else (1, 1)
+        if end <= 0 or not across or not down:
+            return None
+        return (f'<radialGradient id="{name}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="{end:g}" '
+                f'gradientTransform="translate({cx:g} {cy:g}) scale({across:g} {down:g})">'
+                f'{stop_list(stops, lambda at: (start + (end - start) * at) / end)}</radialGradient>')
+    first, last = paint["angles"]
+    reach = 2 * (w + h + 4 * spill) + 1
+    pieces = []
+    for step in range(180):
+        turn = math.radians(first + 2 * step)
+        next_turn = math.radians(first + min(360, 2 * step + 30))
+        share = (2 * step + 1) / (last - first) if last > first else 1
+        if share > 1:
+            share = 1 if 2 * step + 1 < last - first + (360 - (last - first)) / 2 else 0
+        ends = [f"{cx + reach * math.cos(a):.6g} {cy + reach * math.sin(a):.6g}" for a in (turn, next_turn)]
+        pieces.append(f'<path d="M{cx:g} {cy:g}L{ends[0]}L{ends[1]}z" fill="{color_at(stops, share)}"/>')
+    if w <= 0 or h <= 0:
+        return None
+    x, y, w, h = x - spill, y - spill, w + 2 * spill, h + 2 * spill
+    return (f'<pattern id="{name}" patternUnits="userSpaceOnUse" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
+            f'viewBox="{x:g} {y:g} {w:g} {h:g}">{"".join(pieces)}</pattern>')
+
+
+def real(value, low=-1e6, high=1e6):
+    return type(value) in (int, float) and low <= value <= high
+
+
+def reals(value, count, low=-1e6, high=1e6):
+    return isinstance(value, list) and len(value) == count and all(real(v, low, high) for v in value)
+
+
+def valid_paint(paint, colors, depth=0):
+    if not isinstance(paint, dict) or not isinstance(paint.get("kind"), str) or paint["kind"] not in KINDS or depth > 1:
+        return False
+    kind = paint["kind"]
+    if paint.keys() - {"kind", "opacity", "shadow", "levels"} != KINDS[kind]:
+        return False
+
+    def color(value):
+        return isinstance(value, str) and value in colors
+
+    for key, value in paint.items():
+        if key == "kind":
+            good = True
+        elif key == "color":
+            good = color(value)
+        elif key == "level":
+            good = type(value) is int and value in FADE
+        elif key == "opacity":
+            good = real(value, 0, 1)
+        elif key == "shadow":
+            good = isinstance(value, list) and len(value) == 4 and color(value[0]) and reals(value[1:], 3) and value[1] >= 0
+        elif key == "levels":
+            good = isinstance(value, list) and 1 <= len(value) <= 2 and all(valid_paint(v, colors, depth + 1) for v in value)
+        elif key == "stops":
+            good = isinstance(value, list) and 1 <= len(value) <= 256 and all(
+                isinstance(stop, list) and len(stop) == 2 and real(stop[0]) and color(stop[1]) for stop in value)
+        else:
+            good = reals(value, 2)
+        if not good:
+            return False
+    return True
+
+
+def valid_detail(key, value):
+    """The parts of an outline that `clip` steps and fill nodes share."""
+    if key == "shape":
+        return isinstance(value, str) and value in SHAPES
+    if key == "radius":
+        return real(value, 0)
+    if key == "corners":
+        return reals(value, 4)
+    if key == "cornerSize":
+        return reals(value, 2)
+    if key == "inset":
+        return real(value)
+    if key == "trim":
+        return reals(value, 2, 0, 1)
+    return (key == "stroke" and isinstance(value, list) and len(value) == 5 and value[0] in ("butt", "round", "square")
+            and value[1] in ("miter", "round", "bevel") and real(value[2], 0) and isinstance(value[3], list)
+            and len(value[3]) <= 64 and all(real(v, 0) for v in value[3]) and real(value[4]))
+
+
+def valid_shape(shape):
+    return isinstance(shape, dict) and "shape" in shape and shape.keys() <= DETAILS and all(
+        valid_detail(key, value) for key, value in shape.items()) and (shape["shape"] != "uneven" or "corners" in shape)
+

@@ -168,14 +168,14 @@ class PreviewTests(unittest.TestCase):
     def test_phone_overlay_and_bound_labels(self):
         self.origin = self.serve(HERE / "examples/Rally.swift")
         steps = []
-        for button, index, color in [("Bay +1", 1, "#0785f5"), ("Moss +1", 0, "#32c65b")]:
+        for button, index, color in [("Bay +1", 1, "#0088ff"), ("Moss +1", 0, "#34c759")]:
             steps.append(["tap", button])
             phone = ET.fromstring(json.loads(self.request(200, steps))["phone"])
             court = phone.findall("{*}rect")[1]
             self.assertEqual([court.get(k) for k in ("x", "y", "width", "height")], ["0", "0", "402", "874"])
             self.assertEqual(court.get("fill"), color)
             labels = phone.findall(".//{*}g[@data-hit]")
-            self.assertEqual(labels[1 - index].find("{*}rect").get("fill"), "#00c7b4")
+            self.assertEqual(labels[1 - index].find("{*}rect").get("fill"), "#00c8b3")
             active = labels[index]
             rect = active.find("{*}rect")
             self.assertEqual(rect.get("fill"), color)
@@ -311,7 +311,7 @@ class PreviewTests(unittest.TestCase):
         self.assertLess(hits[1][0] + hits[1][2], hits[2][0])
         self.assertLess(hits[2][2], 100)
         self.assertEqual(first.find("{*}text").get("text-anchor"), "start")
-        self.assertEqual(long.find("{*}text").get("fill"), "#5856d6")
+        self.assertEqual(long.find("{*}text").get("fill"), "#6155f5")
         self.assertGreater(len(long.find("{*}text")), 1)
         self.assertIsNotNone(buy.find("{*}rect"))
         self.assertNotIn("data-hit", frame["svg"])
@@ -396,7 +396,7 @@ class PreviewTests(unittest.TestCase):
                 source.write_text(template.replace("OTHER", other))
                 self.origin = self.serve(source, "--view", "Shelf")
                 phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
-                fixed = phone.find(".//{*}rect[@fill='#00c7b4']")
+                fixed = phone.find(".//{*}rect[@fill='#00c8b3']")
                 self.assertEqual(float(fixed.get("height")), 300)
                 bottom = float(fixed.get("y")) + 300
                 end = float(phone.findall(".//{*}text")[-1][0].get("y"))

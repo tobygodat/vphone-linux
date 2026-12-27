@@ -200,7 +200,8 @@ DECIDERS = {
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).disabled(false).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
-        ".layoutPriority(1).accessibilityElement()")
+        ".layoutPriority(1).accessibilityElement().border(Color.red, width: 2).opacity(0.9).shadow(radius: 2).offset(x: 1)"
+        ".scaleEffect(0.9).rotationEffect(.degrees(3)).clipShape(Circle()).clipped().zIndex(1).blur(radius: 1).position(x: 9)")
 ROW = '            Row(value: count) { Text("inner \\(count)") }'
 BEFORE = [["tap", "Add"], ["enter", "Note", "kept"], ["tap", "Toggle row"]]
 AFTER = [["tap", "Add"], ["tap", "Toggle row"], ["enter", "Note", "later"]]
@@ -251,6 +252,10 @@ REBUILT = {
                                         "            if count > 0 { Row(value: count) { Text(\"inner \\(count)\") } }",
                                         "moves a child view that may have its own state"),
     "child with state gets a background view": (ROW, ROW + ".background(Circle())", "moves a child view that may have its own state"),
+    "child with state gets a style behind it": (ROW, ROW + ".background(.tint)", "moves a child view that may have its own state"),
+    "child with state gets a styled border": (ROW, ROW + ".border(.tint)", "moves a child view that may have its own state"),
+    "child with state gets an overlay": (ROW, ROW + ".overlay { Circle() }", "moves a child view that may have its own state"),
+    "child with state ignores a safe area": (ROW, ROW + ".ignoresSafeArea(.container)", "moves a child view that may have its own state"),
     "child with state gets a toolbar": (ROW, ROW + ".toolbar { Button(\"More\") {} }", "moves a child view that may have its own state"),
     "child with state gets an optional color": (ROW, ROW + ".foregroundColor(.red)", "moves a child view that may have its own state"),
     "modifier of the app": ("{ self.padding(2) }", "{ HStack { self.padding(2); Text(\"side\") } }",
@@ -385,6 +390,25 @@ class HotTests(unittest.TestCase):
                          ["Title", "New text", "Fixed 2", "Milk"])
         self.finish(process)
 
+    def test_a_patch_can_use_host_code_that_the_app_did_not_use(self):
+        app = self.work / "Redraws.swift"
+        app.write_text(base := REDRAWS.replace("MADE", ""))
+        process, _ = self.start([app], "--hot")
+        app.write_text(base.replace('Text("Fixed text")', """ScrollView {
+            Toggle("New toggle", isOn: .constant(true)).rotationEffect(.degrees(5))
+            Capsule().fill(AngularGradient(colors: [.red, .blue], center: .center))
+        }"""))
+        reply = self.send(process, "reload")
+        self.assertEqual(reply["reload"], "patched", reply)
+        self.assertEqual(reply["items"], self.fresh_screen(app))
+        self.assertIn("New toggle", [item["title"] for item in reply["items"]])
+        self.finish(process)
+
+    def fresh_screen(self, app):
+        process, first = self.start([app])
+        self.finish(process)
+        return first["items"]
+
     def test_a_model_made_by_a_parent_is_not_lost_silently(self):
         app = self.work / "Redraws.swift"
         app.write_text(base := REDRAWS.replace("MADE", "Holder(model: Model())"))
@@ -449,6 +473,8 @@ class HotTests(unittest.TestCase):
         for app in plain:
             self.assertFalse((app.parent / "app.swiftmodule").exists())
             self.assertFalse(b'["reload",' in app.read_bytes())
+        # A normal app holds only the host files that it uses. This one draws no gradient.
+        self.assertFalse(all(b"AngularGradient" in app.read_bytes() for app in plain))
 
     def test_nothing_is_left_behind(self):
         process, _ = self.start(self.write(), "--hot")

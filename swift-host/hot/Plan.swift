@@ -77,10 +77,11 @@ let implicit: Set<String> = [
 
 /// Host modifiers that leave the state of the views below them in place. Any other modifier may move it.
 let still: Set<String> = [
-    "accessibilityElement", "accessibilityIdentifier", "accessibilityLabel", "aspectRatio", "autocapitalization", "bold", "border", "buttonStyle", "cornerRadius", "disabled",
-    "edgesIgnoringSafeArea", "fixedSize", "focused", "font", "fontWeight", "foregroundStyle", "frame", "ignoresSafeArea",
-    "keyboardType", "layoutPriority", "navigationBarTitle", "navigationBarTitleDisplayMode", "navigationTitle", "onTapGesture", "padding",
-    "previewLayout", "scaledToFill", "scaledToFit", "textFieldStyle", "tint",
+    "accessibilityElement", "accessibilityIdentifier", "accessibilityLabel", "aspectRatio", "autocapitalization", "blur", "bold",
+    "buttonStyle", "clipShape", "clipped", "cornerRadius", "disabled", "edgesIgnoringSafeArea", "fixedSize", "focused", "font",
+    "fontWeight", "foregroundStyle", "frame", "hidden", "keyboardType", "layoutPriority", "navigationBarTitle",
+    "navigationBarTitleDisplayMode", "navigationTitle", "offset", "onTapGesture", "opacity", "padding", "position", "previewLayout",
+    "rotationEffect", "scaleEffect", "scaledToFill", "scaledToFit", "shadow", "textFieldStyle", "tint", "zIndex",
 ]
 
 func compact(_ node: some SyntaxProtocol, skipping cuts: [Range<AbsolutePosition>] = []) -> String {
@@ -152,14 +153,18 @@ final class Contents: SyntaxVisitor {
         }
         return .visitChildren
     }
+    private static let color = #/(Color\.\w+|\.(red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|white|gray|black|clear))(\.opacity\([\d.]+\))?|Color\([^()]*\)/#
     /// What a call like `.background(Card())` adds to the place of the view before the dot.
     private func move(_ node: MemberAccessExprSyntax) -> String? {
         let name = node.declName.baseName.text
         guard node.base != nil, !still.contains(name), let call = node.parent?.as(FunctionCallExprSyntax.self),
               call.calledExpression.id == node.id else { return nil }
         let values = compact(call.arguments)
-        let isColor = values.wholeMatch(of: #/(Color)?\.\w+(\.opacity\([\d.]+\))?|Color\([^()]*\)/#) != nil
-        if name == "background", isColor { return nil }
+        // Other styles, such as `.tint`, are drawn by a second view beside this one.
+        let first = call.arguments.first.map { compact($0.expression) } ?? ""
+        let isColor = first.wholeMatch(of: Self.color) != nil && call.arguments.dropFirst().allSatisfy { $0.label?.text == "width" }
+        if ["background", "border"].contains(name), isColor { return nil }
+        if name == "ignoresSafeArea", call.arguments.allSatisfy({ $0.label?.text == "edges" }) { return nil }
         return "." + name + (name == "foregroundColor" && isColor ? "" : values)
     }
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {

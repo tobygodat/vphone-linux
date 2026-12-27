@@ -69,7 +69,7 @@ class SwiftValues(unittest.TestCase):
         self.assertEqual([label["foreground"] for label in labels], [value for _, value in cases])
         for texts, palette in zip(drawings, (COLORS, PHONE_COLORS), strict=True):
             self.assertEqual([text.get("fill") for text in texts], [palette[value] for _, value in cases])
-        self.assertEqual((PHONE_COLORS["red@80"], PHONE_COLORS["white@80"]), ("#f43b3280", "#ffffff80"))
+        self.assertEqual((PHONE_COLORS["red@80"], PHONE_COLORS["white@80"]), ("#ff383c80", "#ffffff80"))
         for bad in ("mauve", "red@", "red@8", "@80", "mauve@80", "red@80@80", '"><script>'):
             self.assertNotIn(bad, COLORS)
         self.assertEqual([is_dark(c) for c in ("black", "black@ff", "black@20", "clear", "#00000010", "#000000")],

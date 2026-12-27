@@ -294,6 +294,8 @@ def build(args, *, eventual=False, portable=False, flow=False):
                     compile_source(flags + host_flags + ["-wmo"] + emit)
                 if not interface.is_file():
                     raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
+                if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
+                    compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
                 if initial != entries():
                     raise ValueError("Host changed during compilation; rerun")
                 staging.rename(library)
@@ -314,8 +316,10 @@ def build(args, *, eventual=False, portable=False, flow=False):
                     path = Path(path.name)
                     files = [*files, (str(path), digest)]
                 inputs.append(path)
-            objects = [library / name for name in [*host_objects, "Combine.o"]]
-            objects.extend(library / source.with_suffix(".o").name for source in native)
+            # The linker takes from an archive only the files that the app uses. A --hot patch may need any of them.
+            archive = library / "SwiftUI.a"
+            host = [archive] if archive.exists() and not hot else [library / name for name in host_objects]
+            objects = [library / source.with_suffix(".o").name for source in native]
             shared = []
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
@@ -324,7 +328,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             if hot:
                 includes = [library / "include", *(cache / name for name in shared)]
                 objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
-            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, "-o"]
+            command = flags + app_flags + ["-I", library / "include", *objects, *inputs, *host, library / "Combine.o", "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
