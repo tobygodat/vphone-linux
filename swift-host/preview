@@ -256,6 +256,7 @@ class Watch:
         self.bundle = bundle
         self.sources = [path.resolve(strict=True) for path in args.sources]
         self.view = args.view
+        self.language = {"swift_version": args.swift_version, "default_isolation": args.default_isolation}
         self.session = secrets.token_hex(16)
         self.scan_lock = threading.Lock()
         self.observed = {}
@@ -274,16 +275,17 @@ class Watch:
                 if path not in observed:
                     observed[path] = stamp(path)
 
-            sources = self.sources
+            sources, language = self.sources, self.language
             metadata = error = None
             if self.bundle:
                 from xcode_sources import resolve
 
-                project = self.bundle / "project.pbxproj"
-                observe(project)
-                metadata = observed[project]
+                bundle = self.bundle / "project.pbxproj"
+                observe(bundle)
+                metadata = observed[bundle]
                 try:
-                    sources, _ = resolve(self.bundle, observe=observe)
+                    sources, project = resolve(self.bundle, observe=observe)
+                    language = {key: project[key] for key in language}
                 except (OSError, RuntimeError, ValueError) as problem:
                     sources = []
                     error = diagnostic(problem)
@@ -295,13 +297,13 @@ class Watch:
                 self.previous = inputs
                 self.generation += 1
             self.observed = observed
-            self.current = f"{self.session}:{self.generation}", sources, error
+            self.current = f"{self.session}:{self.generation}", sources, language, error
             return self.current
 
     def revision(self):
         return self.scan()[0]
 
-    def build_snapshot(self, sources):
+    def build_snapshot(self, sources, language):
         cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "vphone-swift-preview"
         with ExitStack() as cleanup:
             for slot in itertools.count():
@@ -320,18 +322,19 @@ class Watch:
                 with copy.open("xb") as snapshot:
                     cleanup.callback(copy.unlink)
                     snapshot.write(source.read_bytes())
+                os.utime(copy, (1, 1))
                 copies.append(copy)
-            return RUN["build"](argparse.Namespace(sources=copies, view=self.view), eventual=True)[0]
+            return RUN["build"](argparse.Namespace(sources=copies, view=self.view, **language), eventual=True)[0]
 
     def replay(self, revision, steps, timeout):
-        current, sources, error = self.scan()
+        current, sources, language, error = self.scan()
         if revision != current:
             return None
         if error:
             return {"buildError": error}
         if revision != self.built:
             try:
-                self.app = self.build_snapshot(sources)
+                self.app = self.build_snapshot(sources, language)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 print(error, file=sys.stderr)
                 return {"buildError": diagnostic(error)}
