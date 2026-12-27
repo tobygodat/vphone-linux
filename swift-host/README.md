@@ -318,7 +318,7 @@ NavigationStack {
 
 Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `NavigationView` supports one root. Without links it keeps its previous title metadata only.
 
-In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height. This approximates the initial layout, not scrolling or title collapse.
+In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height unless `.frame(height:)` sets its own. This approximates the initial layout, not scrolling or title collapse.
 
 New captures mark the stack with `navigationBar` (`large` or `inline`) and its lists with `navigationList` (`true`). Without those hints, older recordings keep the original row layout. The 390-wide drawing and selectors stay the same in both cases.
 

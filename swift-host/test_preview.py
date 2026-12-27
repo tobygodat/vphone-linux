@@ -377,6 +377,37 @@ class PreviewTests(unittest.TestCase):
         _, y, _, hit = map(float, phone.find(".//{*}g[@data-hit]").get("data-hit").split())
         self.assertAlmostEqual(top + height / 2, y + hit / 2, delta=1)
 
+    def test_phone_fixed_height_list_leaves_spare_space_to_other_lists(self):
+        source = self.base / "Shelf.swift"
+        template = """import SwiftUI
+            struct Shelf: View {
+                var body: some View {
+                    NavigationStack {
+                        VStack(spacing: 10) {
+                            List { Text("Atlas") }.frame(height: 300).background(.mint)
+                            OTHER
+                            Text("End")
+                        }.navigationTitle("Shelf")
+                    }
+                }
+            }"""
+        for other in ("", 'List { Text("Maps") }.background(.yellow)'):
+            with self.subTest(other=other):
+                source.write_text(template.replace("OTHER", other))
+                self.origin = self.serve(source, "--view", "Shelf")
+                phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
+                fixed = phone.find(".//{*}rect[@fill='#00c7b4']")
+                self.assertEqual(float(fixed.get("height")), 300)
+                bottom = float(fixed.get("y")) + 300
+                end = float(phone.findall(".//{*}text")[-1][0].get("y"))
+                if other:
+                    filled = phone.find(".//{*}rect[@fill='#ffcc00']")
+                    self.assertAlmostEqual(float(filled.get("y")), bottom + 10, delta=0.01)
+                    self.assertGreater(float(filled.get("height")), 200)
+                    self.assertGreater(end, 800)
+                else:
+                    self.assertLess(end - bottom, 40)
+
     def test_watch_requires_a_current_revision(self):
         source = self.base / "Watch.swift"
         source.write_text(MARKET.read_text())
