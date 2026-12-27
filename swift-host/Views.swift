@@ -251,6 +251,10 @@ public protocol ObservableObject: AnyObject {}
         setValue = set
     }
 
+    public static func constant(_ value: Value) -> Self {
+        Self(get: { value }, set: { _ in })
+    }
+
     public var wrappedValue: Value {
         get { getValue() }
         nonmutating set { setValue(newValue) }
@@ -534,6 +538,9 @@ public struct Toggle: View, Primitive {
 
 public struct TextField: View, Primitive {
     private let node: Node
+    public init(text: Binding<String>, label: () -> Text) {
+        self.init(label().title, text: text)
+    }
     public init(_ title: String, text: Binding<String>) {
         node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 })
     }
