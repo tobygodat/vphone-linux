@@ -16,6 +16,30 @@ Select **Phone layout** by the view name for a light, 402 × 874 preview with ce
 
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.
 
+## Run each action once
+
+Use `--live` to record in one running Swift app. Open the printed loopback URL in one tab.
+
+```sh
+./swift-host/preview --live swift-host/examples/Darkroom/*.swift
+```
+
+1. Enter `Mira` in **Your name**. Open **Night ferry** and select **Proof 18** to check the title.
+2. Tap **Add copy**, enter `Matte` in **Paper finish**, and tap **Queue prints**.
+3. Tap **Back** and select **Frame 18  ·  2 × Matte** to check the saved order.
+4. Choose **Export JSON**. To verify the download in a fresh app, run:
+
+```sh
+./vphone swift swift-host/examples/Darkroom/*.swift --checks ~/Downloads/checks.json
+```
+
+A live check describes the running app, not a fresh test. The command above runs all the recorded actions again. Use only trusted code and test data. With a newly packed worker, use `./vphone-check/preview --live`, then `./vphone-check/run --checks ~/Downloads/checks.json` for the same app.
+
+- Each edit runs once and gets its own step, including each keystroke that changes a field. Paste longer values as one edit. A later tap doesn't repeat earlier waits. **Wait for text** still drives the Swift run loop.
+- **End session** stops the app and keeps the recording in the tab. **New recording** starts a fresh app and clears the steps. Export first. Closing or reloading the tab discards the recording. The server stops the app after two minutes without an action, even if the tab disappears.
+- A failed check ends the session. You can export the failed step. After a crash, timeout, or lost connection, only steps with a Swift response remain. An interrupted action may have run. The recorder never retries it or replays the prefix.
+- `--timeout` applies per live response. The same 128-step and 32 KiB limits apply to the recording. Use the default mode for **Undo** and **Replay**. Use `--watch` instead of `--live` to reload sources or import checks.
+
 ## Open a local Xcode app project
 
 Pass one [supported project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) with a trusted, deterministic app. Record a flow, select **Export JSON**, then replay the download unchanged:
@@ -112,7 +136,7 @@ Type a new note, choose **Save note**, then select its text. Use those same sour
 
 ## Limits and privacy
 
-- Use deterministic, side-effect-free samples. Each update replays the entire recording in a new process, including previous button actions. File writes or network calls can repeat. **This is not a sandbox.**
+- Use deterministic, side-effect-free samples. Without `--live`, each update replays the entire recording in a new process, including previous button actions. File writes or network calls can repeat. **This is not a sandbox.**
 - With explicit files, watch mode follows only those paths, not directories or imports. It detects replacements and waits briefly for rapid saves to settle. It compiles private copies of the files, so `#filePath` differs. The [build cache](README.md#check-your-own-code) reuses the host and unchanged app builds. A change to any selected source rebuilds the app as one module.
 - The server binds only to `127.0.0.1`. `--port NUMBER` picks a port instead of requesting a free one. The browser cannot change the app, supply paths, or upload code. Host and origin checks guard against unrelated websites, not other local programs. Don't expose or proxy the server.
 - A recording supports 128 steps and a 32 KiB request body. `--timeout SECONDS` changes the five-second limit per replay. Use unique control titles or accessibility identifiers. **Inspect** lists the visible text and controls, not arbitrary Swift variables.
@@ -124,4 +148,5 @@ Run `python3 swift-host/test_preview.py -v` for the API tests. With the Python P
 
 ```sh
 uv run --with playwright python swift-host/test_preview.py -v
+uv run --with playwright python swift-host/test_preview_live.py -v
 ```

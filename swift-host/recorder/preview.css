@@ -227,7 +227,8 @@ pre { font: .8125rem/1.75 ui-monospace, monospace; padding: 16px 4px; }
   border-top: 1px solid var(--rule);
   padding-top: 12px;
 }
-.tools button, #export { display: flex; gap: 7px; align-items: center; justify-content: center; }
+.tools button:not([hidden]), #export { display: flex; gap: 7px; align-items: center; justify-content: center; }
+#stop:not([hidden]) ~ #reset { margin-left: auto; }
 #replay { margin-left: auto; }
 #message { min-height: 21px; margin: 18px 0 10px; overflow-wrap: anywhere; }
 #storage { margin-bottom: 10px; }
