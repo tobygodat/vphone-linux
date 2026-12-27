@@ -7,7 +7,7 @@ ideal size. Recorded frames are in tests/fixtures/layout. text.py measures the t
 import math
 import re
 from collections import namedtuple
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import paint
 import text as fonts
@@ -680,6 +680,106 @@ class Screen(View):
             put_bars(lambda: [bar.place(x, top, w, None, draw) for bar, top in bars])
 
 
+class TopBar(View):
+    """The top row of a navigation screen. Its middle keeps clear of both sides. A sheet's starts lower."""
+
+    def __init__(self, leading, middle, trailing, drop):
+        super().__init__()
+        self.sides, self.middle, self.drop = (leading, trailing), middle, drop
+
+    def measure(self, width, height):
+        return 0 if width is None else width, 54 + self.drop
+
+    def place(self, x, y, width, height, draw):
+        y += self.drop
+        ends = [x + 16, x + width - 16]
+        for side, views in enumerate(self.sides):
+            for view in views if side == 0 else reversed(views):
+                w, h = view.size(None, None)
+                view.place(ends[0] if side == 0 else ends[1] - w, y, None, None, draw)
+                ends[side] += -w - 8 if side else w + 8
+        if self.middle:
+            room = max(0, ends[1] - ends[0])
+            w, h = self.middle.size(room, None)
+            at = max(ends[0], min(x + (width - w) / 2, ends[1] - w))
+            self.middle.place(at, y + 22 - h / 2, room, None, draw)
+
+
+class Dock(View):
+    """A bar at the bottom of the screen, over what is left for the content."""
+
+    def __init__(self, content, bar, tabs, free):
+        super().__init__()
+        self.content, self.bar, self.tabs, self.free = content, bar, tabs, free
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        close = self.free or not self.tabs and draw.bottom > 34
+        room = 48 if close else (49 if self.tabs else 52) if draw.bottom else 66
+        draw.bottom += room
+        cw, ch = self.content.size(w, h - room)
+        self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
+        draw.bottom -= room
+        bw, bh = self.bar.size(w - 32, None)
+        self.bar.place(x + (w - bw) / 2, y + h - room + (0 if self.tabs else 2 if close else 12), w - 32, None, draw)
+
+
+class Glass(View):
+    """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
+
+    def __init__(self, items, prominent):
+        super().__init__()
+        self.items, self.prominent = items, prominent
+        self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
+
+    def measure(self, width, height):
+        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 8, 44
+
+    def place(self, x, y, width, height, draw):
+        box = Rect(x, y, *self.size(width, height))
+        draw.rect(box, draw.color("accentColor") if self.prominent else "#fdfdfd", 22, 6)
+        at = x + 4
+        for item, gap in zip(self.items, [*self.gaps, 0]):
+            w, h = item.size(None, None)
+            item.place(at, y + (44 - h) / 2, None, None, draw)
+            at += w + gap
+
+
+class TabBar(View):
+    """Tabs as wide as recorded for three. With more, they share the width of the screen."""
+
+    TAB, STEP, HIGH = 94, 86, 54
+
+    def __init__(self, tabs):
+        super().__init__()
+        self.tabs = tabs
+
+    def step(self, width):
+        return min(self.STEP, (width - 8 - self.TAB) / max(1, len(self.tabs) - 1))
+
+    def measure(self, width, height):
+        return self.step(width) * (len(self.tabs) - 1) + self.TAB + 8, self.HIGH + 8
+
+    def place(self, x, y, width, height, draw):
+        draw.rect(Rect(x, y, *self.size(width, height)), "#fdfdfd", 31, 8)
+        for index, (node, icon, name) in enumerate(self.tabs):
+            if node["kind"] != "button":
+                continue
+            box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
+            with draw.control(node, {"disabled": node.get("disabled")}, box, False):
+                if node.get("selected"):
+                    draw.rect(box, "#76768024", 27)
+                top = box.y + (box.h - (28 if icon else 0) - (name.line if name else 0)) / 2
+                if icon:
+                    w, h = icon.size(None, None)
+                    with draw.aside() if name else nullcontext():
+                        draw.symbol(icon.node, icon.env, Rect(box.x + (box.w - w) / 2, top + (28 - h) / 2, w, h))
+                    top += 28
+                if name:
+                    w = min(box.w - 8, name.size(None, None)[0])
+                    draw.label(name, name.setting.set(None, None), Rect(box.x + (box.w - w) / 2, top, w, name.line))
+
+
 class Scroll(View):
     """Gives its content its ideal length along the scrolling axes and shows the start of it."""
 
@@ -864,6 +964,11 @@ class Builder:
             return Scroll(node["axes"], self.views(nodes, env, 1), self.draw)
         if node.get("list"):
             return lists.Rows(node, self, env)
+        if node.get("docked") or node.get("tabs"):
+            *content, bar = nodes
+            views = self.views(content, env, 1)
+            content = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+            return Dock(content, self.tab_bar(bar, env) if node.get("tabs") else self.bottom_bar(bar, env), node.get("tabs"), node.get("free"))
         if "navigationBar" in node or node.get("toolbar"):
             bar, *content = nodes
             content = self.views(content, env, 1)
@@ -889,21 +994,76 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Control(Label(n, {**env, "foreground": env.get("tint", "accentColor")}, self.draw), n, env) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
-        if not back and not title:
+        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing")}
+        if not back and not title and not any(groups.values()):
             return []
         inline = node["navigationBar"] == "inline"
-        row = [Frame(view, 44, 44, ("center", "center")) for view in back]
-        if title and inline:
-            name = Label({**title[0]}, {**env, "font": "headline"}, self.draw, lines=1)
-            row = [Limits(name, [None, None, math.inf, None, None, None], ("center", "center"))]
-            if back:
-                row = [Frame(back[0], 44, 44, ("center", "center")), *row, Frame(View(), 44, 44, ("center", "center"))]
-        bars = [Limits(Padding(Stack(0, [*row, Spacer(0)] if len(row) < 2 and not (title and inline) else row, 0, 0.5), 0, 16, 0, 16),
-                       [None, None, math.inf, 52, None, None], ("center", "center"))]
+        middle = None
+        if groups["title"]:
+            shown = groups["title"][0]["children"]
+            views = self.views(shown, {**env, "fontWeight": 500}, 0)
+            middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
+        elif title and inline:
+            middle = Label(title[0], {**env, "font": "headline"}, self.draw, lines=1)
+        leading = [Frame(view, 44, 44, ("center", "center")) for view in back] + [self.glass(n, env) for n in groups["leading"]]
+        trailing = groups["trailing"]
+        bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "bold": True}, self.draw, lines=1)
-            bars.append(Limits(Padding(name, 5, 16, 8, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
+            bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         return bars
+
+    def glass(self, node, env):
+        """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
+        env = {key: value for key, value in env.items() if key not in ("style", "row")}
+        color = "white" if node.get("prominent") else "primary"
+        env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
+        shown = [item for item in node["children"] if item["kind"] != "spacer"]
+        items = []
+        for index, item in enumerate(shown):
+            is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
+            own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
+            if is_button:
+                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", color)))
+                view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
+            else:
+                view = self.view(item, env, 0)
+            if not is_symbol:
+                view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
+            view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
+            if is_button:
+                view = Control(view, item, {"disabled": own.get("disabled")})
+            view.titled = not is_symbol
+            items.append(view)
+        return Glass(items, node.get("prominent"))
+
+    def bottom_bar(self, bar, env):
+        """Spacers part the groups. Without one, everything is in the middle."""
+        parts = []
+        for group in bar["children"]:
+            run = []
+            for item in [*group["children"], None]:
+                if item is None or item["kind"] == "spacer":
+                    if run:
+                        parts.append(self.glass({**group, "children": run}, env))
+                    if item:
+                        parts.append(Spacer(0))
+                    run = []
+                else:
+                    run.append(item)
+        return Stack(0, parts, 8, 0.5)
+
+    def tab_bar(self, bar, env):
+        tabs = []
+        for node in bar["children"]:
+            color = env.get("tint", "accentColor") if node.get("selected") else "primary"
+            own = {"foreground": color, "disabled": node.get("disabled")}
+            icon = Label({**node, "kind": "text", "title": node.get("value", node.get("title", "")), "isSymbol": True}, own, self.draw) \
+                if node.get("isSymbol") or "value" in node else None
+            name = None if node.get("isSymbol") or not node.get("title") else Label(
+                node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
+            tabs.append((node, icon, name))
+        return TabBar(tabs)
 
     def steps(self, view, steps, env):
         for step in steps:
@@ -1474,10 +1634,11 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "tabs", "docked", "free", "selected", "prominent"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog"}, "role": {"destructive", "cancel", "confirm", "close"},
+    "presentation": {"sheet", "cover", "alert", "dialog"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
+    "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {"bordered", "borderedProminent"},
     "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
@@ -1601,7 +1762,8 @@ def valid_node(node):
     if node["kind"] == "scroll":
         return "axes" in node and "children" in node
     if node["kind"] in ("row", "column", "layers"):
-        return "children" in node and (("navigationBar" not in node and "toolbar" not in node) or bool(node["children"]))
+        barred = node.keys() & {"navigationBar", "toolbar", "tabs", "docked"}
+        return "children" in node and (not barred or bool(node["children"]))
     if node["kind"] == "progress":
         return "parts" in node
     if node["kind"] == "toggle" and node.get("value") not in ("on", "off"):

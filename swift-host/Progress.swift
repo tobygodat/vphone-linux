@@ -16,7 +16,7 @@ public struct ProgressView: View, Primitive {
 
     public init() { self.init(nil, Group([]), Group([])) }
     public init(@ViewBuilder label: () -> Group) { self.init(nil, label(), Group([])) }
-    @_disfavoredOverload public init(_ title: String) { self.init { Text(title) } }
+    @_disfavoredOverload public init(_ title: some StringProtocol) { self.init { Text(String(title)) } }
 
     public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) {
         self.init(Self.share(value, total), Group([]), Group([]))

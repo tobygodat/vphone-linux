@@ -509,15 +509,6 @@ extension Button {
     public init(_ key: LocalizedStringKey, action: @escaping () -> Void) { self.init(action: action) { key.text() } }
 }
 
-extension Button {
-    public init(_ key: LocalizedStringKey, role: ButtonRole?, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { key.text() }
-    }
-    public init(_ key: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { Label(key, systemImage: systemImage) }
-    }
-}
-
 extension Label {
     public init(_ key: LocalizedStringKey, systemImage: String) { self.init { key.text() } icon: { Image(systemName: systemImage) } }
 }
@@ -545,7 +536,7 @@ extension Section {
 }
 
 extension Picker {
-    public init(_ key: LocalizedStringKey, selection: Binding<Selection>, content: () -> ForEach) {
+    public init(_ key: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
         self.init(key.text().plain, selection: selection, content: content)
     }
 }
@@ -553,6 +544,9 @@ extension Picker {
 extension View {
     public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.text()) }
     public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.text()) }
+    public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
+        navigationBarTitle(key.text(), displayMode: displayMode)
+    }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
 }
 
@@ -560,56 +554,5 @@ extension ProgressView {
     public init(_ key: LocalizedStringKey) { self.init { key.text() } }
     public init<V: BinaryFloatingPoint>(_ key: LocalizedStringKey, value: V?, total: V = 1.0) {
         self.init(value: value, total: total) { key.text() }
-    }
-}
-
-extension View {
-    public func alert(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group
-    ) -> some View {
-        alert(key.text(), isPresented: isPresented, actions: actions)
-    }
-    public func alert(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group,
-        @ViewBuilder message: @escaping () -> Group
-    ) -> some View {
-        alert(key.text(), isPresented: isPresented, actions: actions, message: message)
-    }
-    public func alert<Value>(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: Value?,
-        @ViewBuilder actions: @escaping (Value) -> Group
-    ) -> some View {
-        alert(key.text(), isPresented: isPresented, presenting: data, actions: actions)
-    }
-    public func alert<Value>(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: Value?,
-        @ViewBuilder actions: @escaping (Value) -> Group,
-        @ViewBuilder message: @escaping (Value) -> Group
-    ) -> some View {
-        alert(key.text(), isPresented: isPresented, presenting: data, actions: actions, message: message)
-    }
-    public func confirmationDialog(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> Group
-    ) -> some View {
-        confirmationDialog(key.text(), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions)
-    }
-    public func confirmationDialog(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> Group,
-        @ViewBuilder message: @escaping () -> Group
-    ) -> some View {
-        confirmationDialog(key.text(), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions, message: message)
-    }
-    public func confirmationDialog<Value>(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
-        @ViewBuilder actions: @escaping (Value) -> Group
-    ) -> some View {
-        confirmationDialog(key.text(), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions)
-    }
-    public func confirmationDialog<Value>(
-        _ key: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
-        @ViewBuilder actions: @escaping (Value) -> Group,
-        @ViewBuilder message: @escaping (Value) -> Group
-    ) -> some View {
-        confirmationDialog(key.text(), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions, message: message)
     }
 }

@@ -126,7 +126,15 @@ def show(views, folder, docker):
 
 def same_drawing(nodes, before, ordered):
     """Draw both screens by the same rules. Two sets of rules can differ without the modifier doing anything."""
+    def places(node):
+        """A flat screen names one alignment, an ordered one a pair."""
+        node = {**node, "children": [places(child) for child in node["children"]]} if "children" in node else node
+        if isinstance(node.get("alignment"), str):
+            node = {**node, "alignment": ["center", node["alignment"]] if node["kind"] == "row" else [node["alignment"], "center"]}
+        return node
+
     if ordered:
+        nodes, before = ([places(node) for node in tree] for tree in (nodes, before))
         nodes, before = ([{"kind": "column", "children": tree, "ordered": True}] for tree in (nodes, before))
     return render(nodes) == render(before)
 

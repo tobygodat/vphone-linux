@@ -9,10 +9,10 @@ extension Button {
             }
         })
     }
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, role: ButtonRole?, action: @escaping () -> Void) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, role: ButtonRole?, action: @escaping () -> Void) {
         self.init(role: role, action: action) { Text(String(title)) }
     }
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
         self.init(role: role, action: action) { Label(title, systemImage: systemImage) }
     }
 }
@@ -93,21 +93,21 @@ extension View {
     }
 
     @_disfavoredOverload
-    public func alert<S: StringProtocol>(_ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group) -> some View {
+    public func alert(_ title: some StringProtocol, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group) -> some View {
         alert(Text(String(title)), isPresented: isPresented, actions: actions)
     }
-    @_disfavoredOverload public func alert<S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group, @ViewBuilder message: @escaping () -> Group
+    @_disfavoredOverload public func alert(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group, @ViewBuilder message: @escaping () -> Group
     ) -> some View {
         alert(Text(String(title)), isPresented: isPresented, actions: actions, message: message)
     }
-    @_disfavoredOverload public func alert<Value, S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, presenting data: Value?, @ViewBuilder actions: @escaping (Value) -> Group
+    @_disfavoredOverload public func alert<Value>(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, presenting data: Value?, @ViewBuilder actions: @escaping (Value) -> Group
     ) -> some View {
         alert(Text(String(title)), isPresented: isPresented, presenting: data, actions: actions)
     }
-    @_disfavoredOverload public func alert<Value, S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, presenting data: Value?, @ViewBuilder actions: @escaping (Value) -> Group,
+    @_disfavoredOverload public func alert<Value>(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, presenting data: Value?, @ViewBuilder actions: @escaping (Value) -> Group,
         @ViewBuilder message: @escaping (Value) -> Group
     ) -> some View {
         alert(Text(String(title)), isPresented: isPresented, presenting: data, actions: actions, message: message)
@@ -148,25 +148,25 @@ extension View {
         }
     }
 
-    @_disfavoredOverload public func confirmationDialog<S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> Group
+    @_disfavoredOverload public func confirmationDialog(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> Group
     ) -> some View {
         confirmationDialog(Text(String(title)), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions)
     }
-    @_disfavoredOverload public func confirmationDialog<S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> Group,
+    @_disfavoredOverload public func confirmationDialog(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: @escaping () -> Group,
         @ViewBuilder message: @escaping () -> Group
     ) -> some View {
         confirmationDialog(Text(String(title)), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions, message: message)
     }
-    @_disfavoredOverload public func confirmationDialog<Value, S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
+    @_disfavoredOverload public func confirmationDialog<Value>(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
         @ViewBuilder actions: @escaping (Value) -> Group
     ) -> some View {
         confirmationDialog(Text(String(title)), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions)
     }
-    @_disfavoredOverload public func confirmationDialog<Value, S: StringProtocol>(
-        _ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
+    @_disfavoredOverload public func confirmationDialog<Value>(
+        _ title: some StringProtocol, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: Value?,
         @ViewBuilder actions: @escaping (Value) -> Group, @ViewBuilder message: @escaping (Value) -> Group
     ) -> some View {
         confirmationDialog(Text(String(title)), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions, message: message)
