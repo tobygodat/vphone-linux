@@ -43,6 +43,41 @@ open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
     }
 }
 
+/// Foundation's own is unavailable on Linux.
+open class _VphoneMeasurementFormatter: Formatter, @unchecked Sendable {
+    public struct UnitOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let providedUnit = Self(rawValue: 1), naturalScale = Self(rawValue: 2), temperatureWithoutUnit = Self(rawValue: 4)
+    }
+
+    open var unitOptions: UnitOptions = []
+    open var unitStyle = Formatter.UnitStyle.medium
+    open var locale: Locale! = .autoupdatingCurrent { didSet { numberFormatter.locale = locale } }
+    open var numberFormatter: NumberFormatter! = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter
+    }()
+
+    public override init() { super.init() }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+
+    open func string(from unit: Unit) -> String { name(unit) }
+
+    open func string<UnitType: Unit>(from measurement: Measurement<UnitType>) -> String {
+        let number = numberFormatter.string(from: NSNumber(value: measurement.value)) ?? "\(measurement.value)"
+        if measurement.unit is UnitTemperature { return number + (unitOptions.contains(.temperatureWithoutUnit) ? "°" : name(measurement.unit)) }
+        return "\(number) \(name(measurement.unit))"
+    }
+
+    private func name(_ unit: Unit) -> String {
+        unit is UnitDuration && unit.symbol == "s" ? "sec" : unit.symbol
+    }
+
+    open override func string(for obj: Any?) -> String? { nil }
+}
+
 extension URL {
     public func startAccessingSecurityScopedResource() -> Bool { true }
     public func stopAccessingSecurityScopedResource() {}

@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack, contextmanager, suppress
+from html import unescape
 from pathlib import Path
 
 from render import leaves, render
@@ -587,15 +588,22 @@ def capture(app, directory, result):
     trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []
+    symbols = {"without_icon": set(), "missing_on_ios": set()}
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
             data = render(frame["tree"]).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
+            for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):
+                if f'data-{attribute}="'.encode() in data:
+                    names.update(re.findall(f'data-{attribute}="([^"]*)"', data.decode()))
         elif not (directory / svg).is_file():
             return dict(result, error=f"The engine did not draw {svg}")
         result["frames"].append(svg)
+    for key, names in symbols.items():
+        if names:
+            result[f"symbols_{key}"] = sorted(map(unescape, names))
     if "unanswered" in trace:
         result["unanswered"] = trace["unanswered"].splitlines()
     if "effects" in trace:
@@ -673,6 +681,9 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
         report["ignored"] = ignored
+    for key in ("symbols_without_icon", "symbols_missing_on_ios"):
+        if names := sorted({name for result in results for name in result.get(key, ())}):
+            report[key] = names
     if reached := sorted({call for result in results for call in result.get("reached", ())}):
         report["reached"] = reached
     if lenient := sum(len(result.get("lenient", [])) for result in results):
