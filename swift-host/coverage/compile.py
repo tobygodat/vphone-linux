@@ -16,7 +16,8 @@ def main(folder):
     module = folder / "module"
     module.mkdir()
     for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))), \
-            ("VPhoneStorage", [HOST / "support/Storage.swift"]):
+            ("VPhoneStorage", [HOST / "support/Storage.swift"]), ("CoreGraphics", sorted(HOST.glob("CoreGraphics/*.swift"))), \
+            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))):
         subprocess.run(
             ["swiftc", *FLAGS, "-D", "VPHONE_COMBINE", "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
              module / f"{name}.swiftmodule", *files], check=True, cwd=module)
