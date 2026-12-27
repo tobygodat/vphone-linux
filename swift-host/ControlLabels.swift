@@ -58,6 +58,8 @@ extension Group {
                 }
             }
             return nodes.map { node in
+                // A button takes the touch from a gesture on it, as recorded.
+                if node.kind == "button" { return node }
                 guard !node.isControl else {
                     Host.unsupported = "Two actions on one \(node.kind) are unsupported. Keep one, or put onTapGesture on a view in its label."
                     return node
