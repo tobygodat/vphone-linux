@@ -252,7 +252,7 @@ class Lazy(View):
             if kind != "fixed":
                 share = max(0, left / waiting)
                 if kind == "adaptive":
-                    count = max(1, int((share + gap) / (least + gap)))
+                    count = 1 if share == math.inf else max(1, int((share + gap) / (least + gap)))
                 width = max(least, min(math.inf if most == "infinity" else most, (share - (count - 1) * gap) / count))
                 left -= width * count + (count - 1) * gap
                 waiting -= 1

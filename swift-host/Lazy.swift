@@ -50,7 +50,7 @@ public struct GridItem: Sendable {
             var (width, count) = (least, 1)
             if kind != "fixed" {
                 let share = max(0, left / waiting)
-                if kind == "adaptive" { count = max(1, Int((share + gap) / (least + gap))) }
+                if kind == "adaptive" { count = share == .infinity ? 1 : max(1, Int((share + gap) / (least + gap))) }
                 width = max(least, min(most, (share - Double(count - 1) * gap) / Double(count)))
                 left -= width * Double(count) + Double(count - 1) * gap
                 waiting -= 1
