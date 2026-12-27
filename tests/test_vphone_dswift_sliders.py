@@ -122,7 +122,7 @@ class Controls(unittest.TestCase):
                 DatePicker("Limited", selection: $date, in: Date(timeIntervalSince1970: 1_790_050_000)..., displayedComponents: .date)
                 ColorPicker("Color", selection: $color)
             }.padding(.horizontal)
-            DatePicker("Calendar", selection: $date, displayedComponents: .date).datePickerStyle(.graphical).frame(width: 370)
+            DatePicker("Calendar", selection: $date, displayedComponents: .date).datePickerStyle(.graphical).frame(width: 370).tint(.green)
         """, [
             ["value", "Both", "Sep 21, 2026 2:13\u202fPM"], ["value", "Limited", "Sep 22, 2026"], ["pick", "Day", "1790300000"],
             ["value", "Both", "Sep 25, 2026 1:33\u202fAM"], ["pick", "Limited", "2026-09-02"], ["expect", "1790050000.0"],
@@ -135,6 +135,7 @@ class Controls(unittest.TestCase):
         self.near(found["Sep 21, 2026"][2:], (124.33, 36))
         self.near(found["2:13\u202fPM"], (299.67, found["2:13\u202fPM"][1], 86.33, 36))
         self.near(found["Tuesday, September 1"][3:], (45.67,))
+        self.assertRegex(render(trees[0], phone=True), '<text fill="#34c759"[^>]*><tspan[^>]*>21</tspan>')
         self.assertAlmostEqual(found["Monday, September 21"][1] - found["Tuesday, September 1"][1], 3 * 45.67, delta=0.1)
 
     def test_what_a_step_cannot_do(self):
