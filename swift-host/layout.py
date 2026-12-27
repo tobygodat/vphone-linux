@@ -23,6 +23,7 @@ INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "
              "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
+CHROME = {"bordered", "borderedProminent"}
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
 
@@ -269,13 +270,14 @@ class Control(Wrapper):
     def __init__(self, child, node, env):
         super().__init__(child)
         self.node, self.env = node, env
-        self.chrome = (12, 7) if node["kind"] == "button" and "style" in env else (0, 0)
+        self.chrome = (12, 7) if node["kind"] == "button" and not node.get("gesture") and env.get("style") in CHROME else (0, 0)
         if self.chrome[1]:
             self.ends = BOX, BOX
         self.full = node.get("navigationLink") and env.get("row") and not self.chrome[0]
 
     def inner(self, width, height):
         pad = [2 * p for p in self.chrome]
+        pad[0] += 20 if self.full else 0
         return [None if v is None else max(0, v - p) for v, p in zip((width, height), pad)]
 
     def above(self, width, height):
@@ -289,7 +291,8 @@ class Control(Wrapper):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         with draw.control(self.node, self.env, box, bool(self.chrome[0])):
-            self.child.place(x + self.chrome[0], y + self.chrome[1], *self.inner(width, height), draw)
+            with draw.untitled() if "content" in self.node else nullcontext():
+                self.child.place(x + self.chrome[0], y + self.chrome[1], *self.inner(width, height), draw)
             if self.full:
                 draw.chevron(box)
 
@@ -928,6 +931,14 @@ class Message(View):
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
 
 
+class Tapped(Wrapper):
+    """A text in a view with a tap gesture."""
+
+    def place(self, x, y, width, height, draw):
+        with draw.tapped(Rect(x, y, *self.size(width, height))):
+            super().place(x, y, width, height, draw)
+
+
 class Builder:
     def __init__(self, draw):
         self.draw = draw
@@ -957,16 +968,26 @@ class Builder:
         if node.get("anchor"):
             return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
+        outer = env.get("taps")
         env = self.surroundings(node, env)
         if env.get("tint") == "automatic":
             del env["tint"]
         steps = node.get("steps", [])
+        if node.get("taps") and not outer:
+            count = node.get("labelSteps", 0)
+            inside = {**env, "taps": True}
+            return self.steps(self.steps(self.tappable(node, inside, axis), steps[:count], inside), steps[count:], env)
         if kind in ("button", "toggle", "field"):
+            env = {key: value for key, value in env.items() if key != "taps"}
             count = node.get("labelSteps", 0)
             view = self.steps(self.label(node, env), steps[:count], env)
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env), steps[count:], env)
-        return self.steps(self.plain(node, env, axis), steps, env)
+        return self.steps(self.tappable(node, env, axis), steps, env)
+
+    def tappable(self, node, env, axis):
+        view = self.plain(node, env, axis)
+        return Tapped(view) if env.get("taps") and node["kind"] == "text" else view
 
     @staticmethod
     def style(own, env):
@@ -985,17 +1006,22 @@ class Builder:
         return {**own, "paint": {**around, "opacity": opacity}}
 
     def label(self, node, env):
-        if node["kind"] == "button":
+        if node["kind"] == "button" and not node.get("gesture"):
             level = (env.get("paint") or {}).get("level")
             tint = env.get("tint", "accentColor")
             if env.get("style") == "borderedProminent":
                 env = {**env, "foreground": "secondary" if env.get("disabled") else "white", "paint": None}
-            elif env.get("row") and node.get("navigationLink"):
+            elif env.get("style") == "plain" or env.get("row") and node.get("navigationLink"):
                 env = {"foreground": "primary", **env}
             elif level:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
             else:
                 env = {"foreground": tint, **env}
+        if "content" in node:
+            if node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
+                env = {"textAlignment": "center", **env}
+            views = self.views(node["content"], env, 0)
+            return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
         if node.get("isSymbol"):
             return Picture(node, env, self.draw) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
         label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" else None)
@@ -1431,7 +1457,7 @@ class Canvas:
 
     @contextmanager
     def control(self, node, env, box, chrome):
-        self.cell = None if chrome else self.cell
+        self.cell = None if chrome or "style" in env else self.cell
         box = self.cell or box
         self.mark(node, box)
         disabled = env.get("disabled")
@@ -1532,6 +1558,28 @@ class Canvas:
         self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
 
     @contextmanager
+    def untitled(self):
+        """Draws a label of many views as one element. Its first text stands for it, unless an effect holds that text."""
+        start, depth, title = len(self.lines), 0, None
+        yield
+        for index in range(start, len(self.lines)):
+            line = self.lines[index]
+            if title is None and depth == 0 and line.startswith("<text ") and 'xml:space="preserve"' in line:
+                title = index
+            else:
+                self.lines[index] = line.replace("<text ", '<text data-aside="" ')
+            depth += len(re.findall(r"<g[ >]", line)) - line.count("</g>")
+        if title is None:
+            self.lines.append("<text />")
+
+    @contextmanager
+    def tapped(self, box):
+        hit = self.seen(box)
+        with self.aside():
+            yield
+        self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"><text /></g>')
+
+    @contextmanager
     def single(self, titled):
         """Counts everything drawn inside as one element with a title, or as none."""
         start = len(self.lines)
@@ -1553,7 +1601,7 @@ class Canvas:
         node, env, (text, lines) = view.node, view.env, placed
         self.texts.append(box.x)
         self.mark(node, box)
-        centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
+        centered = node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         side = typeset.SIDES[view.setting.side or ("center" if centered else "leading")]
         looks = []
         for run in text.runs:
@@ -1715,7 +1763,7 @@ def positions(tree):
             if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
                 found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol") if key in node},
-                              "disabled": blocked})
+                              "disabled": blocked, **({"kind": "text"} if node.get("gesture") else {})})
             result.append(node)
         return result
 
@@ -1725,12 +1773,12 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent", "taps", "gesture"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
     "role": {"destructive", "cancel", "confirm", "close"},
-    "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {"bordered", "borderedProminent"},
+    "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
     "symbolMode": SYMBOL_MODES, "symbolScale": {"small", "medium", "large"},
@@ -1845,6 +1893,8 @@ def valid_node(node):
             good = lists.valid_row(value)
         elif key == "children":
             good = node["kind"] in ("row", "column", "layers", "scroll", "presentation") and isinstance(value, list)
+        elif key == "content":
+            good = node["kind"] in ("button", "toggle") and isinstance(value, list)
         elif key == "backdrop":
             good = node["kind"] == "presentation" and isinstance(value, list)
         else:
@@ -1873,7 +1923,7 @@ def checked(tree):
         for step in node.get("steps", ()):
             if step[0] in ("behind", "front", "mask"):
                 yield from checked(step[2])
-        for part in (node.get("backdrop", ()), node.get("row", {}).get("background", ()), node.get("children", ()), *node.get("parts", ())):
+        for part in (node.get("backdrop", ()), node.get("row", {}).get("background", ()), node.get("children", ()), node.get("content", ()), *node.get("parts", ())):
             yield from checked(part)
         yield node
 

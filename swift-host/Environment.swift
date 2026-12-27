@@ -159,6 +159,9 @@ public struct PresentationMode {
         isSame = { $0.object(type) === $1.object(type) }
     }
 
+    private init(copying other: Environment) { (path, read, isSame) = (other.path, other.read, other.isSame) }
+    func fresh() -> Environment { Environment(copying: self) }
+
     func isSame(as other: Environment) -> Bool { path == other.path }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
@@ -187,6 +190,7 @@ public struct PresentationMode {
     private var reader: Reader?
 
     public init() {}
+    func fresh() -> EnvironmentObject { EnvironmentObject() }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let reader = previous as? Reader ?? Reader()
