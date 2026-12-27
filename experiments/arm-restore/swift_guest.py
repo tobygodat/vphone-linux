@@ -25,6 +25,7 @@ class ReplayError(ValueError):
 
 
 def build():
+    Path("dev").mkdir()
     Path("proc").mkdir()
     Path("tmp").mkdir()
     shutil.copy(HERE / "aarch64", "app")
@@ -47,7 +48,7 @@ def build():
         subprocess.run(
             ["cpio", "--quiet", "-o", "-H", "newc"],
             check=True,
-            input=b"init\nproc\ntmp\napp\n",
+            input=b"init\ndev\nproc\ntmp\napp\n",
             stdout=archive,
         )
 
@@ -102,7 +103,7 @@ def replay(guest, sequence, steps, reference):
 
 def snapshot(start):
     build()
-    with vm.machine(boot=True, ram=f"{restore.BASE},share=on") as guest:
+    with vm.machine(boot=True, ram=f"{restore.BASE},share=on", virtio_serial=True) as guest:
         bench.expect(guest.receive("READY"), ())
         if start:
             status, reference = native(start)
@@ -119,7 +120,7 @@ def worker(case, sequence):
     steps = case["steps"]
     status, reference = native(steps)
     result = dict(case, ok=False, native_match=False, native_exit=status, sequence=sequence)
-    with restore.worker("cow") as (guest, *_):
+    with restore.worker("cow", virtio_serial=True) as (guest, *_):
         result["qemu_pid"] = guest.proc.pid
         try:
             trace = replay(guest, sequence, steps, reference)

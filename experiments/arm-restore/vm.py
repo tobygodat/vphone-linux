@@ -1,11 +1,11 @@
 import contextlib
 import json
 import os
-from pathlib import Path
 import signal
 import socket
 import subprocess
 import time
+from pathlib import Path
 
 RAM_MB = 256
 WINDOW_MB = 16
@@ -87,10 +87,10 @@ class Guest:
 
 
 @contextlib.contextmanager
-def machine(*, boot=False, ram="memory-backend-memfd,share=on,seal=on"):
+def machine(*, boot=False, ram="memory-backend-memfd,share=on,seal=on", virtio_serial=False):
     with contextlib.ExitStack() as stack:
         monitor, child = map(stack.enter_context, socket.socketpair())
-        serial, uart = map(stack.enter_context, socket.socketpair())
+        serial, channel = map(stack.enter_context, socket.socketpair())
         args = [
             "qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
             "-accel", "tcg,tb-size=32", "-smp", "1", "-m", str(RAM_MB + WINDOW_MB),
@@ -99,17 +99,22 @@ def machine(*, boot=False, ram="memory-backend-memfd,share=on,seal=on"):
             "-numa", "node,nodeid=0,cpus=0,memdev=main", "-numa", "node,nodeid=1,memdev=box",
             "-nodefaults", "-no-reboot", "-display", "none", "-nic", "none",
             "-chardev", f"socket,id=qmp,fd={child.fileno()}", "-mon", "chardev=qmp,mode=control",
-            "-chardev", f"socket,id=uart,fd={uart.fileno()}", "-serial", "chardev:uart",
+            "-chardev", f"socket,id=channel,fd={channel.fileno()}",
         ]
+        if virtio_serial:
+            args.extend(["-device", "virtio-serial-pci,max_ports=2",
+                         "-device", "virtserialport,nr=1,chardev=channel"])
+        else:
+            args.extend(["-serial", "chardev:channel"])
         if boot:
             args.extend(["-kernel", "/Image", "-initrd", "root.cpio", "-append",
                          "console=ttyAMA0 quiet loglevel=0 panic=1"])
         else:
             args.extend(["-S", "-incoming", "defer"])
-        proc = subprocess.Popen(args, pass_fds=(child.fileno(), uart.fileno()),
+        proc = subprocess.Popen(args, pass_fds=(child.fileno(), channel.fileno()),
                                 stdin=subprocess.DEVNULL, start_new_session=True)
         child.close()
-        uart.close()
+        channel.close()
         monitor.settimeout(30)
         serial.settimeout(30)
         try:

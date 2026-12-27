@@ -87,7 +87,7 @@ def frame(app, steps, timeout):
     if "failure" in trace and trace["completed"] >= len(steps):
         raise ValueError(trace["failure"])
     tree = trace["frames"][-1]["tree"]
-    result = {"items": list(leaves(tree)), "svg": render(tree)}
+    result = {"items": list(leaves(tree)), "svg": render(tree), "phone": render(tree, phone=True)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1
