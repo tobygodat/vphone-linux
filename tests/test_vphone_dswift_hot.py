@@ -296,6 +296,56 @@ DECIDERS = {
     "argument of a child view": ("depth: level", "depth: level + 20", "Screen.body"),
     "value given to a function": ("Int { count + 3 }", "Int { count + 30 }", "Screen.amount"),
 }
+PRESENTED = '''import SwiftUI
+
+@main struct Presented: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var shown = false
+    @State private var other = false
+    @State private var asks = false
+    @State private var count = 0
+    private var heading: String { "Sheet" }
+    private var question: String { "Sure?" }
+    private var isAllowed: Bool { count >= 0 }
+
+    var body: some View {
+        Text("Behind \\(count)")
+        Button("Open") { shown = true }
+            .sheet(isPresented: $shown, onDismiss: { count += 1 }) {
+                Text(heading)
+                if isAllowed { Counter() }
+                Button("Ask") { asks = true }
+                    .alert(question, isPresented: $asks) {
+                        Button("Yes") { count += 10 }
+                        Button("No", role: .cancel) {}
+                    }
+            }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+# Edits while the sheet is open, and the steps to try afterwards.
+PRESENTED_PATCHED = {
+    "text on the sheet": ('"Sheet"', '"Page"'),
+    "text behind the sheet": ('"Behind ', '"Below '),
+    "alert title": ('"Sure?"', '"Certain?"'),
+    "alert action": ("count += 10", "count += 100"),
+    "child view": ('"Counter ', '"Clicks '),
+}
+# Without a rebuild, the counter on the sheet would start again or the sheet would be another one.
+PRESENTED_REBUILT = {
+    "child on the sheet moves": ("Text(heading)\n", "", "moves a child view that may have its own state"),
+    "condition on the sheet": ("Bool { count >= 0 }", "Bool { count > 0 }", "decides which child views exist"),
+    "other kind of screen": (".sheet(", ".fullScreenCover(", "moves a child view that may have its own state"),
+    "action after the sheet": ("count += 1 }", "count += 2 }", "moves a child view that may have its own state"),
+    "other binding": ("$shown", "$other", "moves a child view that may have its own state"),
+    "sheet on another view": ("            .sheet(", "            .padding().id(1).sheet(", "moves a child view that may have its own state"),
+}
 KEPT = (".padding().padding(.top, 4).frame(height: 90).frame(maxWidth: .infinity).font(.body).bold().foregroundStyle(.red)"
         ".background(Color.blue).background(.green).border(.red).cornerRadius(4).tint(.red).fixedSize()"
         ".aspectRatio(contentMode: .fit).scaledToFit().ignoresSafeArea().buttonStyle(.bordered)"
@@ -596,6 +646,44 @@ class HotTests(unittest.TestCase):
                 for step in SHARED_STEPS:
                     self.send(process, *step)
                 app.write_text(SHARED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
+                self.assertIn(reason, reply["reason"])
+                self.assertEqual(reply["items"], self.fresh_screen(app))
+                self.finish(process)
+
+    def test_edits_while_a_sheet_or_an_alert_is_open(self):
+        app, other = self.work / "Presented.swift", self.work / "fresh" / "Presented.swift"
+        other.parent.mkdir()
+        opened = [["tap", "Open"], ["tap", "Counter 0"]]
+        for name, (old, new) in PRESENTED_PATCHED.items():
+            for steps in (opened, [*opened, ["tap", "Ask"]]):
+                with self.subTest(name, steps=len(steps)):
+                    self.assertEqual(PRESENTED.count(old), 1)
+                    app.write_text(PRESENTED)
+                    process, _ = self.start([app], "--hot")
+                    for step in steps:
+                        self.send(process, *step)
+                    app.write_text(text := PRESENTED.replace(old, new))
+                    reply = self.send(process, "reload")
+                    self.assertEqual((reply["reload"], reply["step"]), ("patched", len(steps)), reply)
+                    after = [*([] if len(steps) == 2 else [["tap", "Yes"]]), ["tap", "vphone.dismiss"], ["tap", "Open"]]
+                    screens = [reply["items"], *(self.send(process, *step)["items"] for step in after)]
+                    self.finish(process)
+                    other.write_text(text)
+                    process, _ = self.start([other])
+                    title = "Clicks 0" if name == "child view" else "Counter 0"
+                    fresh = [self.send(process, *(["tap", title] if step == opened[1] else step))["items"] for step in [*steps, *after]]
+                    self.finish(process)
+                    self.assertEqual(screens, fresh[len(steps) - 1:])
+        for name, (old, new, reason) in PRESENTED_REBUILT.items():
+            with self.subTest(name):
+                self.assertEqual(PRESENTED.count(old), 1)
+                app.write_text(PRESENTED)
+                process, _ = self.start([app], "--hot")
+                for step in opened:
+                    self.send(process, *step)
+                app.write_text(PRESENTED.replace(old, new))
                 reply = self.send(process, "reload")
                 self.assertEqual(reply["reload"], "restarted", [item["title"] for item in reply["items"]])
                 self.assertIn(reason, reply["reason"])

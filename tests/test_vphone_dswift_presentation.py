@@ -1,0 +1,224 @@
+"""Sheets, covers, alerts and dialogs. Expected lines and places come from recordings of Apple's simulator."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import layout
+from render import render
+
+
+class Presentation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory(prefix="vphone-present-")
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = {**os.environ, "VPHONE_DATA_DIR": str(cls.base / "data")}
+
+    def exercise(self, source, steps, error=None):
+        """Run the steps. Returns what the app printed and the tree after each step."""
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text("import SwiftUI\n" + source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=180,
+        )
+        self.assertEqual(result.returncode, int(error is not None), result.stdout + result.stderr)
+        out = work / "out/swift-host"
+        if error:
+            self.assertIn(error, json.loads((out / "report.json").read_text())["results"][0]["error"])
+        frames = json.loads((out / "0001/trace.json").read_text())["frames"]
+        return (out / "0001/app.log").read_text().splitlines(), {frame["step"]: frame["tree"] for frame in frames}
+
+    def places(self, tree):
+        list(layout.checked(tree))
+        return {item["title"]: item["rect"] for item in layout.positions(tree)}
+
+    def near(self, found, expected):
+        self.assertEqual(list(found), list(expected))
+        for title, rect in expected.items():
+            for mine, apple in zip(found[title], rect):
+                self.assertAlmostEqual(mine, apple, delta=1, msg=title)
+
+    def test_sheet_hides_the_screen_and_starts_again(self):
+        log, trees = self.exercise("""
+            struct Page: View {
+                @State private var count = 0
+                @Environment(\\.dismiss) private var dismiss
+                var body: some View {
+                    VStack { Text("Page \\(count)"); Button("Add") { count += 1 }; Button("Close") { dismiss() } }
+                        .onAppear { print("page appear") }.onDisappear { print("page disappear") }.task { print("page task") }
+                }
+            }
+            struct Root: View {
+                @State private var shown = false
+                var body: some View {
+                    Button("Open") { shown = true }
+                        .sheet(isPresented: $shown, onDismiss: { print("onDismiss \\(shown)") }) { Page() }
+                        .onChange(of: shown) { print("shown \\(shown)") }
+                }
+            }
+        """, [["tap", "Open"], ["absent", "Open"], ["tap", "Add"], ["expect", "Page 1"], ["tap", "Close"], ["absent", "Page 1"],
+              ["tap", "Open"], ["expect", "Page 0"], ["tap", "vphone.dismiss"], ["expect", "Open"]])
+        self.assertEqual(log, ["shown true", "page appear", "page task", "shown false", "onDismiss false", "page disappear"] * 2)
+        self.assertIn(">Open</tspan>", render(trees[1], phone=True))
+        self.assertEqual(render(trees[1], phone=True).count("data-hit"), 2)
+
+    def test_new_item_replaces_the_sheet(self):
+        log, _ = self.exercise("""
+            struct Item: Identifiable { let id: Int }
+            struct Page: View {
+                let id: Int
+                @Binding var item: Item?
+                @State private var count = 0
+                @State private var nested = false
+                var body: some View {
+                    VStack {
+                        Text("Item \\(id) count \\(count)"); Button("Add") { count += 1 }
+                        Button("Next") { item = Item(id: 2) }; Button("Nested") { nested = true }
+                    }
+                    .sheet(isPresented: $nested) { Button("Back to \\(id)") { nested = false } }
+                    .onAppear { print("appear \\(id)") }.onDisappear { print("disappear \\(id)") }
+                }
+            }
+            struct Root: View {
+                @State private var item: Item?
+                var body: some View {
+                    Button("Open") { item = Item(id: 1) }
+                        .sheet(item: $item, onDismiss: { print("onDismiss") }) { Page(id: $0.id, item: $item) }
+                }
+            }
+        """, [["tap", "Open"], ["tap", "Add"], ["tap", "Next"], ["expect", "Item 2 count 0"], ["tap", "Add"], ["tap", "Nested"],
+              ["absent", "Add"], ["tap", "Back to 2"], ["expect", "Item 2 count 1"]])
+        self.assertEqual(log, ["appear 1", "onDismiss", "disappear 1", "appear 2"])
+
+    def test_a_screen_that_had_to_wait_comes_when_the_other_is_gone(self):
+        # Nothing that Waits reads changes, so it has to hear of the free place.
+        self.exercise("""
+            struct First: View {
+                @State private var shown = true
+                var body: some View { Text("first").sheet(isPresented: $shown) { Button("Close first") { shown = false } } }
+            }
+            struct Waits: View { var body: some View { Text("waits").sheet(isPresented: .constant(true)) { Text("Second") } } }
+            struct Root: View { var body: some View { VStack { First(); Waits() } } }
+        """, [["absent", "Second"], ["tap", "Close first"], ["expect", "Second"]])
+
+    def test_alert(self):
+        log, trees = self.exercise("""
+            struct Root: View {
+                @State private var ask = false
+                @State private var only = false
+                @State private var old = false
+                var body: some View {
+                    VStack {
+                        Button("Ask") { ask = true }.alert("Really?", isPresented: $ask) {
+                            Button("Cancel", role: .cancel) {}
+                            Button("Delete", role: .destructive) { print("delete \\(ask)") }
+                            Button("Keep") {}
+                        } message: { Text("It cannot be undone.") }
+                        Button("Only") { only = true }.alert("Only", isPresented: $only) { Button("Remove", role: .destructive) {} }
+                        Button("Old") { old = true }.alert(isPresented: $old) {
+                            Alert(title: Text("Old title"), dismissButton: .default(Text("Got it")) { print("got it \\(old)") })
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Ask"], ["expect", "Really?"], ["absent", "Ask"], ["tap", "Delete"], ["tap", "Only"], ["tap", "Cancel"], ["tap", "Old"], ["tap", "Got it"],
+              ["tap", "Ask"], ["tap", "vphone.dismiss"]], error="No sheet or dialog can be dismissed")
+        self.assertEqual(log, ["delete true", "got it false"])
+        self.near(self.places(trees[1]), {
+            "Really?": [71, 341, 260, 20.33], "It cannot be undone.": [71, 368.67, 260, 18],
+            "Delete": [57, 407, 288, 48], "Keep": [57, 463, 288, 48], "Cancel": [57, 519, 288, 48]})
+        self.near(self.places(trees[5]), {
+            "Only": [71, 409.67, 260, 20.33], "Cancel": [57, 450, 140, 48], "Remove": [205, 450, 140, 48]})
+
+    def test_partial_sheets_and_alert_fields_stand_where_apple_puts_them(self):
+        _, trees = self.exercise("""
+            struct Page: View {
+                @Environment(\\.dismiss) private var dismiss
+                var body: some View { VStack(spacing: 0) { Text("Page"); Color.blue; Button("Close") { dismiss() } } }
+            }
+            struct Root: View {
+                @State private var medium = false
+                @State private var low = false
+                @State private var rename = false
+                @State private var name = "Ann"
+                var body: some View {
+                    VStack {
+                        Button("Medium") { medium = true }.sheet(isPresented: $medium) { Page().presentationDetents([.large, .medium]) }
+                        Button("Low") { low = true }.sheet(isPresented: $low) { Page().presentationDetents([.height(200)]) }
+                        Button("Rename") { rename = true }.alert("Two", isPresented: $rename) {
+                            TextField("Name", text: $name); TextField("Note", text: $name); Button("Done") { print(name) }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Medium"], ["expect", "Page"], ["tap", "Close"], ["tap", "Low"], ["tap", "Close"], ["tap", "Rename"],
+              ["enter", "Name", "Bo"], ["tap", "Done"]])
+        for step, top in ((1, 415.03), (4, 641.31)):
+            found = self.places(trees[step])
+            self.assertAlmostEqual(found["Page"][1], top, delta=0.1)
+            self.assertAlmostEqual(found["Close"][1], 813.83, delta=0.1)
+            self.assertAlmostEqual(found["Page"][3], 19.52, delta=0.1)
+        self.near(self.places(trees[6]), {
+            "Two": [71, 206.67, 260, 20.33], "Name": [71, 250, 260, 35], "Note": [71, 298, 260, 35], "Done": [57, 359, 288, 48]})
+
+    def test_preferences_come_before_other_actions(self):
+        log, _ = self.exercise("""
+            struct Amount: PreferenceKey {
+                static let defaultValue = 0
+                static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+            }
+            struct Root: View {
+                @State private var value = 1
+                var body: some View {
+                    VStack {
+                        Text("\\(value)").preference(key: Amount.self, value: value).onChange(of: value) { print("change text") }
+                            .onPreferenceChange(Amount.self) { print("text \\($0)") }.onAppear { print("appear text") }
+                        Button("Add") { value += 1 }
+                    }
+                    .onPreferenceChange(Amount.self) { print("parent \\($0)") }.onChange(of: value) { print("change parent") }
+                }
+            }
+        """, [["tap", "Add"], ["expect", "2"]])
+        self.assertEqual(log, ["parent 1", "text 1", "appear text", "parent 2", "text 2", "change text", "change parent"])
+
+    def test_dialog_points_at_its_view(self):
+        log, trees = self.exercise("""
+            struct Root: View {
+                @State private var choose = false
+                var body: some View {
+                    Button("Choose") { choose = true }.confirmationDialog("Hidden", isPresented: $choose) {
+                        Button("Cancel", role: .cancel) { print("cancel \\(choose)") }
+                        Button("Copy") { print("copy \\(choose)") }
+                        Button("Delete", role: .destructive) {}
+                    }
+                }
+            }
+        """, [["tap", "Choose"], ["absent", "Hidden"], ["absent", "Cancel"], ["tap", "Copy"], ["tap", "Choose"], ["tap", "vphone.dismiss"],
+              ["expect", "Choose"]])
+        self.assertEqual(log, ["copy true", "cancel true"])
+        button = self.places(trees[0])["Choose"] if trees[0][0].get("ordered") else [172, 440.83, 58, 20.33]
+        top = button[1] - 29 - 104
+        self.near(self.places(trees[1]), {"Copy": [97, top, 208, 48], "Delete": [97, top + 56, 208, 48]})
+
+    def test_unsafe_presentation_is_refused(self):
+        good = {"kind": "presentation", "presentation": "sheet", "backdrop": [], "children": []}
+        list(layout.checked([good]))
+        for bad in ({"presentation": "window"}, {"backdrop": 1}, {"backdrop": [{"kind": "script"}]}, {"background": "url(x)"},
+                    {"detent": -1}, {"indicator": "x"}):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                list(layout.checked([{**good, **bad}]))
+
+
+if __name__ == "__main__":
+    unittest.main()
