@@ -65,14 +65,15 @@ extension String {
             if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }
-            if !node.steps.isEmpty {
+            let steps = node.steps.contains(where: \.isPlace) ? node.steps.filter { !$0.isPlace } : node.steps
+            if !steps.isEmpty {
                 self += ",\"steps\":["
-                for (index, step) in node.steps.enumerated() {
+                for (index, step) in steps.enumerated() {
                     if index != 0 { self += "," }
                     try appendStep(step)
                 }
                 self += "]"
-                if let count = node.labelSteps { self += ",\"labelSteps\":\(count)" }
+                if let count = node.labelSteps { self += ",\"labelSteps\":\(node.steps.prefix(count).count { !$0.isPlace })" }
             }
             self += "}"
         }
@@ -104,10 +105,15 @@ extension String {
             try appendOrdered(nodes)
             self += "]"
         case .effect(let json): self += json
+        case .place: break
         case .safeArea(let edges):
             self += "[\"safeArea\"" + edges.names.sorted().map { ",\"\($0)\"" }.joined() + "]"
         }
     }
+}
+
+private extension LayoutStep {
+    var isPlace: Bool { if case .place = self { true } else { false } }
 }
 
 private extension Alignment {

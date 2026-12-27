@@ -320,7 +320,7 @@ class Writer:
                                                               "write", "write", "change", "task"]
         if depth < 3:
             kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier", "sheet", "alert", "item"]
-            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2 + ["lazy"] * 2
+            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2 + ["lazy"] * 2 + ["reader"] * 2
         if links:
             kinds += ["link"] * 4
         kind = rng.choice(kinds)
@@ -414,6 +414,12 @@ class Writer:
             body = f"{holder} {{ {inside()}\n{rows} }}"
             around = {"List": body, "LazyHStack": f"ScrollView(.horizontal) {{ {body} }}"}.get(holder, f"ScrollView {{ {body} }}")
             return f"{around}.frame(height: {rng.choice([120, 300])})"
+        if kind == "reader":
+            wide = f"Int(space{n}.{rng.choice(['size.width', 'size.height', 'frame(in: .global).minY', 'frame(in: .local).maxX'])})"
+            body = f"GeometryReader {{ space{n} in Text(show({wide}, {self.value(names, 'Int')})); {inside()} }}"
+            if rng.random() < 0.3:
+                return f"{self.text(names)}.background({body})"
+            return body + rng.choice(["", f".frame(width: 90 + 10 * small({self.value(names, 'Int')}), height: 60)", ".frame(height: 80)"])
         if kind == "card":
             return f"Card(tag: {tag}, number: {self.value(names, 'Int')}) {{ {inside()} }}"
         if kind == "link":

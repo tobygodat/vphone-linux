@@ -41,6 +41,8 @@ struct Report {
     var update: ((Any?) -> (() -> Void)?)?
     /// Of several around the same view, the outer one goes first. Otherwise the inner one does.
     var outerFirst = false
+    /// Whether that is so for changes alone, and it appears in the usual order.
+    var appearsInOrder = false
 }
 
 struct Reporter {
@@ -198,6 +200,12 @@ struct Reports {
     fileprivate var hasState: Bool { children.contains { $0.hasState } }
     #endif
 
+    /// What this view waits for before it is built again.
+    fileprivate var waitsFor: (mark: PlaceMark, held: () -> Void)?
+    /// Whether its parent passed it something new. Its own changes need no other size.
+    fileprivate var isNew = true
+    func wake() { mark(.body) }
+
     fileprivate var isMarked: Bool { bodyChanged || resultChanged || insideChanged }
 
     /// Runs the body if it is out of date, and then `place` for its result. Earlier reads count until the new ones
@@ -207,6 +215,7 @@ struct Reports {
         defer { (Reading.record, Reading.part) = outer }
         Reading.record = self
         let runsBody = bodyChanged
+        isNew = false
         (bodyChanged, resultChanged, insideChanged) = (false, false, false)
         if runsBody {
             let last = readers.body
@@ -291,7 +300,7 @@ private final class ViewRecord<V: View>: Record {
         #endif
         view = new
         attach(in: tree)
-        bodyChanged = true
+        (bodyChanged, isNew) = (true, true)
     }
 
     private func attach(in tree: ViewTree) {
@@ -346,6 +355,8 @@ private final class ViewRecord<V: View>: Record {
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
     var windowing: Windowing?
+    /// Set once a view asks where it is.
+    var geometry: Settling?
     /// Whether the views being placed are rows of a list or lazy stack.
     var windows = false
     /// Whether a scroll reader may look for a row.
@@ -386,19 +397,16 @@ private final class ViewRecord<V: View>: Record {
 
     /// Leaves out the rows out of view, and builds those that came into view.
     private func settleRows() {
-        guard let windowing else {
-            screenNodes = root.nodes
-            return
-        }
+        defer { geometry?.rest() }
         for _ in 0..<50 {
-            if let settled = windowing.settle(root.nodes) {
-                (screenNodes, hidden) = settled
-                return
-            }
+            if windowing == nil { screenNodes = root.nodes }
+            let settled = windowing?.settle(root.nodes)
+            if let settled { (screenNodes, hidden) = settled }
+            if windowing == nil || settled != nil, geometry?.settle(root.nodes) != true { return }
             mark()
             build()
         }
-        Host.unsupported = "The rows in view never settle."
+        Host.unsupported = "The rows in view or the content of a GeometryReader never settle."
     }
 
     func report(link destination: @escaping () -> Group) { reports.links.append((path, destination)) }
@@ -470,7 +478,7 @@ private final class ViewRecord<V: View>: Record {
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
-            } else if view.report.outerFirst {
+            } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
             } else if let action = view.report.appear {
                 actions.append(action)
@@ -571,7 +579,9 @@ private final class ViewRecord<V: View>: Record {
         #else
         if rebuildsAll { record.bodyChanged = true }
         #endif
-        guard record.isMarked else {
+        let waits = record.isNew && record.waitsFor?.mark.isReady == false
+        if waits { record.waitsFor?.held() }
+        guard record.isMarked, !waits else {
             reports.append(record.reports)
             choices += record.choices
             return
@@ -628,7 +638,8 @@ private final class ViewRecord<V: View>: Record {
 
     func watch(_ object: some ObservableObject) -> Watch { Watch(object, for: Reading.record!.watcher) }
 
-    func child<V: View>(_ view: V) -> [Node] {
+    /// Builds the view only once `mark` is ready, and calls `held` until then. Meanwhile its last nodes stay.
+    func child<V: View>(_ view: V, after mark: PlaceMark? = nil, held: (() -> Void)? = nil) -> [Node] {
         path.append(.view(ObjectIdentifier(V.self)))
         defer { path.removeLast() }
         guard !(V.self is any CustomReflectable.Type) else {
@@ -645,6 +656,10 @@ private final class ViewRecord<V: View>: Record {
             record = ViewRecord(view, key: Array(key), depth: path.count, parent: parent, in: self)
         }
         parent.append(record)
+        if let mark, let held {
+            record.waitsFor = (mark, held)
+            mark.waiting = record
+        }
         place(record)
         return record.nodes
     }
