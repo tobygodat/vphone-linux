@@ -165,6 +165,22 @@ class Measured(unittest.TestCase):
             again.write_text(result.stdout)
             return json.loads(result.stdout), again.read_text()
 
+    def test_presenting_probes_open_read_and_close_the_screen(self):
+        data = json.loads((COVERAGE / "usage.json").read_text())
+        spread = Counter(data["forms"][i] for p in data["projects"] for i, _ in p["uses"])
+        openers = [form for form in data["forms"] if probes.unit(form) in probes.OPENERS]
+        self.assertGreater(len(openers), 40)
+        for form in openers:
+            with self.subTest(form):
+                view, steps = probes.opened(form, spread)
+                self.assertNotIn("hole()", view)
+                seen = next(step[1] for step in steps if step[0] == "expect")
+                self.assertIn(f'"{seen}"', view)
+                self.assertIn(["absent", "b"], steps[steps.index(["expect", seen]):])
+                if ".constant(" not in form:
+                    self.assertEqual(steps[:3], [["absent", seen], ["tap", "b"], ["expect", seen]])
+                    self.assertEqual(steps[4:6], [["tap", "close"], ["absent", seen]])
+
     def test_only_a_changed_drawing_counts_as_an_effect(self):
         text, fill = {"kind": "text", "title": "a"}, {"kind": "fill", "foreground": "red"}
         with patch.object(sys, "path", [str(COVERAGE), *sys.path]):

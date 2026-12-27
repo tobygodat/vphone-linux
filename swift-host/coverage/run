@@ -57,8 +57,9 @@ def scenarios(passing, forms, variant):
     """Views and controls to run for forms that compiled: name -> (Swift, steps, control name)."""
     views = {}
     for index, form in passing.items():
-        if form in probes.BEHAVIOR:
-            code, steps = probes.BEHAVIOR[form]
+        unit = probes.unit(form)
+        if form in probes.BEHAVIOR or unit in probes.OPENERS:
+            code, steps = probes.BEHAVIOR.get(form) or probes.opened(form, forms, variant[index])
             code = re.sub(r"\bP: View", f"B{index}: View", code)
             views[f"b{index}"] = re.sub(r"\b([MC])\b", rf"\g<1>{index}", code), steps
             continue
@@ -74,15 +75,15 @@ def scenarios(passing, forms, variant):
             code, control, view = probes.expression(form, forms, variant[index])
             if not view:
                 continue
-        unit = probes.unit(form)
         if unit in probes.INSIDE or unit == "NavigationLink":
             title = '.navigationTitle("t")' if unit == ".navigationBarTitleDisplayMode" else ""
             code, control = f"NavigationStack {{ {code}{title} }}", control and f"NavigationStack {{ {control}{title} }}"
         if control is None and "(" in form and form.partition("(")[0] in probes.STACKS:
             control = f"{form.partition('(')[0]} {{ Text(\"b\"); Text(\"much longer\") }}"
-        views[f"v{index}"] = f"struct V{index}: View {{ var body: some View {{ {code} }} }}", None
+        steps = [["expect", "b"]] if probes.ON_SHEETS.match(form) else None
+        views[f"v{index}"] = f"struct V{index}: View {{ var body: some View {{ {code} }} }}", steps
         if control:
-            views[f"c{index}"] = f"struct C_{index}: View {{ var body: some View {{ {control} }} }}", None
+            views[f"c{index}"] = f"struct C_{index}: View {{ var body: some View {{ {control} }} }}", steps
     return views
 
 
@@ -119,7 +120,9 @@ def show(views, folder, docker):
             frames = json.loads(trace.read_text())["frames"]
             if len(frames) > 1:
                 root = frames[1]["tree"][0]
-                nodes, ordered = root["children"][1:], root.get("ordered", False)
+                # What is behind a sheet holds the probe's name, which differs in every probe.
+                nodes = [{**root, "backdrop": []}] if "presentation" in root else root["children"][1:]
+                ordered = root.get("ordered", False)
         screens[item["name"]] = item["ok"], item.get("error"), nodes, ordered
     return screens
 
@@ -133,7 +136,7 @@ def same_drawing(nodes, before, ordered):
             node = {**node, "alignment": ["center", node["alignment"]] if node["kind"] == "row" else [node["alignment"], "center"]}
         return node
 
-    if ordered:
+    if ordered and not any("presentation" in node for node in [*nodes, *before]):
         nodes, before = ([places(node) for node in tree] for tree in (nodes, before))
         nodes, before = ([{"kind": "column", "children": tree, "ordered": True}] for tree in (nodes, before))
     return render(nodes) == render(before)
