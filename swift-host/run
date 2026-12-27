@@ -18,7 +18,7 @@ from pathlib import Path
 from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -404,7 +404,7 @@ def screen(tree):
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field"):
+        if node["kind"] not in ("button", "toggle", "field", "slider"):
             continue
         item["disabled"] = disabled
         if "value" in node:
@@ -417,12 +417,15 @@ def screen(tree):
         if not disabled:
             enabled.update(aliases)
 
+    unnamed = [item for item, candidates in controls if item["kind"] == "slider" and not any(candidates)]
     for item, candidates in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
-        action = "enter" if item["kind"] == "field" else "tap"
+        action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
             target = next((key for key, alias in candidates.items() if enabled[alias] == 1), None)
             action = "enterEnabled"
+        if item in unnamed:
+            target = f"Slider {next(i for i, other in enumerate(unnamed, 1) if other is item)}"
         item["target"] = target
         if target is not None and not item["disabled"]:
             item["action"] = action

@@ -313,3 +313,36 @@ extension ProgressView {
         self.init(key.resolved(), value: value, total: total)
     }
 }
+
+extension Stepper {
+    public init(
+        _ key: LocalizedStringKey, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: @escaping (Bool) -> Void = { _ in }
+    ) { self.init(key.resolved(), onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) }
+    public init<V: Strideable>(
+        _ key: LocalizedStringKey, value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
+    ) { self.init(key.resolved(), value: value, step: step, onEditingChanged: onEditingChanged) }
+    public init<V: Strideable>(
+        _ key: LocalizedStringKey, value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
+    ) { self.init(key.resolved(), value: value, in: bounds, step: step, onEditingChanged: onEditingChanged) }
+}
+
+extension DatePicker {
+    public init(_ key: LocalizedStringKey, selection: Binding<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
+        self.init(key.resolved(), selection: selection, displayedComponents: displayedComponents)
+    }
+    public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
+        self.init(key.resolved(), selection: selection, in: range, displayedComponents: displayedComponents)
+    }
+    public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
+        self.init(key.resolved(), selection: selection, in: range, displayedComponents: displayedComponents)
+    }
+    public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
+        self.init(key.resolved(), selection: selection, in: range, displayedComponents: displayedComponents)
+    }
+}
+
+extension ColorPicker {
+    public init(_ key: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) {
+        self.init(key.resolved(), selection: selection, supportsOpacity: supportsOpacity)
+    }
+}

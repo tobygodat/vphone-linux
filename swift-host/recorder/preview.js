@@ -142,7 +142,7 @@ function drawScreen({svg, phone: light, items, failed}) {
   const counts = controlCounts(items);
   let editing = controls.querySelector("input:focus");
   let index = 0;
-  items.forEach(({kind, title, target, value, disabled}, i) => {
+  items.forEach(({kind, title, target, value, disabled, fraction}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -169,7 +169,8 @@ function drawScreen({svg, phone: light, items, failed}) {
       return;
     }
 
-    const tag = field ? "input" : "button";
+    const slider = kind === "slider";
+    const tag = field || slider ? "input" : "button";
     let control = controls.children[index++];
     if (editing && field && !disabled && matches.enabled === 1 && editing.dataset.target === target) {
       while (control !== editing) {
@@ -183,6 +184,7 @@ function drawScreen({svg, phone: light, items, failed}) {
       const next = document.createElement(tag);
       next.dataset.kind = kind;
       next.dataset.target = target;
+      if (slider) Object.assign(next, {type: "range", min: 0, max: 1, step: 0.01});
       if (control === editing) editing.before(next);
       else if (control) control.replaceWith(next);
       else controls.append(next);
@@ -211,6 +213,10 @@ function drawScreen({svg, phone: light, items, failed}) {
       control.onkeydown = event => {
         if (event.key === "Enter" && !event.isComposing) control.blur();
       };
+    } else if (slider) {
+      control.value = fraction;
+      control.setAttribute("aria-valuetext", value);
+      control.onchange = () => record(["slide", target, control.value]);
     } else {
       if (kind === "toggle") {
         control.setAttribute("role", "switch");

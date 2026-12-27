@@ -59,9 +59,10 @@ def item(node, disabled):
     return {
         "kind": node["kind"],
         "title": node["title"],
-        "target": node.get("identifier", node["title"]),
+        "target": node.get("identifier", node["title"] or node.get("label", "Slider")),
         "value": node.get("value"),
         "disabled": disabled,
+        **({"fraction": node["fraction"]} if node["kind"] == "slider" else {}),
     }
 
 
