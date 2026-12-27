@@ -1,0 +1,8 @@
+{
+  "imported": [["expect", "Not asked"]],
+  "used": [
+    ["tap", "Ask the network"], ["expect", "Offline"],
+    ["tap", "Save a password"], ["expect", "Saved"],
+    ["tap", "Ask the rest"], ["expect", "Refused"]
+  ]
+}

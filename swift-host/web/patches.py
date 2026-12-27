@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import text as fonts  # noqa: E402
+from reports import ENGINE, insert  # noqa: E402
 from render import PHONE_TYPE  # noqa: E402
 
 UIKIT = "Packages/UIKitWeb/Sources"
@@ -20,7 +21,11 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
+    "Color.swift": "Packages/WebGraphics/Sources/WebGraphics/Images",
+    "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Map.swift": "Sources/MapKit",
+    "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
@@ -286,10 +291,132 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
     open var description: String {
         "<NSFetchRequest:"""),
+    # A font, colour or tint set on a button or around it wins over the style's own.
+    ("Sources/SwiftUIWebCore/API/Button.swift", """\
+struct _IOSBorderlessButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+""", """\
+extension EnvironmentValues {
+    /// Whether the app set how text is coloured here. A list colours its headers itself.
+    var _vphoneOwnForeground: Bool {
+        foregroundGradient != nil || foregroundColor != nil && foregroundColor != _vphoneHeaderColor
+    }
+
+    var _vphoneHeaderColor: Color? {
+        get { self[_VphoneHeaderColorKey.self] }
+        set { self[_VphoneHeaderColorKey.self] = newValue }
+    }
+}
+
+private struct _VphoneHeaderColorKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+private struct _VphoneButtonLook: ViewModifier {
+    let font: Font
+    let color: Color
+    @Environment(\\.self) private var environment
+
+    func body(content: Content) -> some View {
+        if environment._vphoneOwnForeground {
+            content.font(environment.font ?? font)
+        } else {
+            content.font(environment.font ?? font).foregroundColor(color)
+        }
+    }
+}
+
+struct _IOSBorderlessButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\\._tint) private var tint
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", """\
+            .font(_ButtonSizeMetrics(controlSize, metrics: metrics, isIOS: true).font)
+            .foregroundColor(_iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics).opacity(configuration.isPressed ? 0.5 : 1))
+""", """\
+            .modifier(_VphoneButtonLook(font: _ButtonSizeMetrics(controlSize, metrics: metrics, isIOS: true).font,
+                                        color: _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics, tint: tint)))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+"""),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "func _iosButtonTint(_ role: ButtonRole?, enabled: Bool, metrics: PlatformMetricsTable) -> Color {",
+     "func _iosButtonTint(_ role: ButtonRole?, enabled: Bool, metrics: PlatformMetricsTable, tint: Color?) -> Color {"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "Color(red: red.red, green: red.green, blue: red.blue) : Color.accentColor\n}",
+     "Color(red: red.red, green: red.green, blue: red.blue) : tint ?? Color.accentColor\n}"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "    let prominent: Bool\n", "    let prominent: Bool\n    @Environment(\\._tint) private var ownTint\n"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "let tint = _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics)",
+     "let tint = _iosButtonTint(configuration.role, enabled: isEnabled, metrics: metrics, tint: ownTint)"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "            .font(size.font)\n            .foregroundColor(label)\n",
+     "            .modifier(_VphoneButtonLook(font: size.font, color: label))\n"),
+    ("Sources/SwiftUIWebCore/API/Button.swift", "            height = metrics.buttonHeight\n",
+     "            height = isIOS ? 0 : metrics.buttonHeight  // An iPhone's is its label and padding, at every font.\n"),
+    ("Sources/SwiftUIWebCore/Runtime/CollectionNodes.swift", "        styled._sectionStyling = nil\n",
+     "        styled._sectionStyling = nil\n        styled._vphoneHeaderColor = styled.foregroundColor\n"),
+    ("Sources/SwiftUIWebCore/Runtime/MenuNodes.swift", """\
+            environment.font = .body
+            environment.foregroundColor = enabled ? Color.accentColor : \
+""", """\
+            environment.font = environment.font ?? .body
+            guard !environment._vphoneOwnForeground else { return environment }
+            environment.foregroundColor = enabled ? environment._tint ?? Color.accentColor : \
+"""),
+    ("Sources/MapKit/MapKit.swift", "    let binding: Binding<MapCameraPosition>?\n",
+     """\
+    let binding: Binding<MapCameraPosition>?
+    @Environment(\\._vphoneMapPlace) private var place
+"""),
+    ("Sources/MapKit/MapKit.swift", "            _MapTiles(region: region, size: geometry.size, items: items)\n",
+     """\
+            let _ = place?.drew(region, in: geometry)
+            _MapTiles(region: region, size: geometry.size, items: items)
+"""),
+    # An app's closure need not be sendable, or start on the main actor.
+    ("Sources/SwiftUIWebCore/API/Preferences.swift", "perform action: @escaping @MainActor (K.Value) -> Void) -> some View where K.Value: Equatable {\n",
+     """\
+perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable {
+        nonisolated(unsafe) let action = action
+"""),
+    ("Sources/SwiftUIWebCore/API/Preferences.swift", "        modifier(_PreferenceActionModifier<K>(action: action))\n",
+     "        return modifier(_PreferenceActionModifier<K>(action: { action($0) }))\n"),
+    ("@/UIKitWebCore/App/UIAppearance.swift", "@MainActor @dynamicMemberLookup\n", "@preconcurrency @MainActor @dynamicMemberLookup\n"),
+    ("@/UIKitWebCore/Views/UIResponder.swift", """\
+open class UIResponderBase {
+    public init() {}
+""",
+     """\
+open class UIResponderBase {
+    public init() {}
+    open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        fatalError("vphone: \\(type(of: self)) did not handle a change of \\(keyPath ?? "a value")")
+    }
+"""),
+    ("@/UIKitWebCore/Controls/UIControl.swift", """\
+    #if canImport(ObjectiveC)
+    /// The targets""",
+     """\
+    #if true
+    /// The targets"""),
+    ("@/UIKitWebCore/Controls/UIControl.swift", "NSStringFromSelector($0.selector)", "$0.selector.name"),
+    ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", "    open var cancelsTouchesInView = true\n",
+     """\
+    open var cancelsTouchesInView = true
+    open var requiresExclusiveTouchType = true
+"""),
+    ("@/UIKitWebCore/Controls/UISearchBar.swift", "        if searchBarStyle != .minimal {\n            let band",
+     "        if searchBarStyle != .minimal, backgroundImage == nil {\n            let band"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
      """\
     static let height: CGFloat = 64
-    open var enablesReturnKeyAutomatically = false
+    open var enablesReturnKeyAutomatically = false {
+        didSet {
+        }
+    }
+    /// Apps set an empty picture to remove the band behind the field.
+    open var backgroundImage: UIImage? {
+        didSet {
+            if let backgroundImage, backgroundImage.size != .zero { _vphoneReport("UISearchBar.backgroundImage", "only an empty picture works") }
+            setNeedsDisplay()
+        }
+    }
 """),
     ("@/UIKitWebCore/Events/UIGestureRecognizer.swift", """\
     #if canImport(ObjectiveC)
@@ -578,6 +705,9 @@ def install(src):
         if text.count(old) != 1:
             raise ValueError(f"{path.relative_to(src)} needs exactly one {old.strip()!r}. Update the engine pin and patches.py together")
         texts[path] = text.replace(old, new)
+    for name, places in ENGINE.items():
+        path = src / name
+        texts[path] = insert(texts.get(path) or path.read_text(), places, name)
     link = src / UIKIT / "UIKitWebCore/Layers/CADisplayLink.swift"
     texts[link] = "import WebFoundation\n" + texts[link]
     for path, text in texts.items():
@@ -650,4 +780,4 @@ def text_tables():
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), HERE / "reports.py", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
