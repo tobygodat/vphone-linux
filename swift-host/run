@@ -589,6 +589,8 @@ def capture(app, directory, result):
                 result.setdefault("ignored", []).append(effect["value"])
             else:
                 result.setdefault("effects", []).append(effect)
+    if "reached" in trace:
+        result["reached"] = trace["reached"]
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -659,6 +661,8 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
     for key in ("symbols_without_icon", "symbols_missing_on_ios"):
         if names := sorted({name for result in results for name in result.get(key, ())}):
             report[key] = names
+    if reached := sorted({call for result in results for call in result.get("reached", ())}):
+        report["reached"] = reached
     if lenient := sum(len(result.get("lenient", [])) for result in results):
         report["lenient_steps"] = lenient
     if notes := sum(len(result.get("notes", [])) for result in results):
