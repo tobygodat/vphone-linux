@@ -157,6 +157,8 @@ def transform(text, ios=True):
         text = text.replace(name, stand_in)
     text = re.sub(r"Unmanaged\.passRetained\((\w+) as CFString\)", r"Unmanaged.passRetained(\1 as AnyObject)", text)
     text = re.sub(r"(?<![\w.])Progress\(\)", "Progress(totalUnitCount: 0)", text)
+    # There is no certificate to observe. Many apps copy these lines from the WebView package.
+    text = re.sub(r"[ \t]*subscriber\(for: \\\.serverTrust\),\n", "\n", text)
     text = re.sub(r"(\bpthread_mutexattr_settype\([^,\n]+, *)(PTHREAD_MUTEX_\w+)\)", r"\1Int32(\2))", text)
     text = re.sub(r"\bNSSelectorFromString\(", "_vphoneSelector(", text)
     if "UTType" in text:
@@ -186,6 +188,16 @@ def without_previews(text):
     return text
 
 
+def core_data(texts):
+    """Swift that picks Core Data's own classes where Foundation on Linux has others of the same names."""
+    code = "\n".join(map(bare, texts))
+    if "CoreData" not in imports(code):
+        return ""
+    return "import WebCoreData\n" + "".join(
+        f"public typealias {name} = WebCoreData.{name}\n" for name in COLLECTIONS
+        if not re.search(rf"\b(?:class|struct|typealias) {name}\b", code))
+
+
 def launch(texts):
     """Swift that makes the app's delegates, which UIKit finds by class name on iOS."""
     code = "\n".join(map(bare, texts))
@@ -199,12 +211,8 @@ def launch(texts):
     text = "import UIKit\n"
     if "AVAudioSession" in code and ".observe(" in code:
         text += "import AVFoundation\nextension AVAudioSession: _VphoneObservable {}\n"
-    if "CoreData" in imports(code):
-        text += "import WebCoreData\n"
-        for name in COLLECTIONS:
-            if not re.search(rf"\b(?:class|struct|typealias) {name}\b", code):
-                text += f"public typealias {name} = WebCoreData.{name}\n"
-        text += RELATE
+    if chosen := core_data(texts):
+        text += chosen + RELATE
     return (text + '@_cdecl("vphone_delegates") public func vphone_delegates() { MainActor.assumeIsolated {\n    '
             + "\n    ".join(body) + "\n} }\n")
 
