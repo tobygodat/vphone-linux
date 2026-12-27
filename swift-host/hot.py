@@ -150,7 +150,7 @@ class Hot:
             copy.write_text(marked[path])
             os.utime(copy, (1, 1))
             copies.append(copy)
-        options = dict(vars(args), sources=copies, hot_build=self)
+        options = dict(vars(args), sources=copies, hot_build=self, hot_host=True)
         try:
             app = self.build(argparse.Namespace(**options), self.runner)
             patchable = True
