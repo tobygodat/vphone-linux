@@ -207,7 +207,7 @@ def breaks(text):
     return [found.end() for found in re.finditer(ASCII_BREAK if text.isascii() else BREAK, text)]
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=8192)
 def lines(text, room, font, most=None):
     """Break the text into lines that fit the room. A word longer than the room breaks anywhere, and text beyond the last
     allowed line ends in an ellipsis. Lines keep their trailing spaces, which take no room."""
