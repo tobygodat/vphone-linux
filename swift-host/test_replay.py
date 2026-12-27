@@ -168,7 +168,8 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(payload["images"]), 3)
         self.assertEqual(len(phone_data(payload)["images"]), 3)
         self.assertEqual(payload["cases"][1]["text"], ["Still pending"])
-        self.assertLess(self.output.stat().st_size, 32 * 1024)
+        self.assertLess(self.output.stat().st_size - len(payload["font"]), 32 * 1024)
+        self.assertLess(len(payload["font"]), 64 * 1024)
         self.generate(status=2)
 
     def test_layout_hints_survive_semantically_identical_screens(self):

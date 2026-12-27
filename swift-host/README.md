@@ -354,7 +354,7 @@ A screen that uses any of these is an *ordered* screen, with `"ordered": true` o
 - a `List` with a height
 - a `ScrollView`
 
-[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point, except for text widths, which are estimates. `tests/fixtures/layout` has the recorded apps. Navigation bars, controls and list styles were not compared.
+[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. Navigation bars, controls and list styles were not compared.
 
 Other screens keep the simpler drawing described in the rest of this file.
 
