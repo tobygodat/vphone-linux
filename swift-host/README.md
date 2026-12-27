@@ -301,6 +301,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline. No PDF images or custom fonts. |
 | Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
+To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
+
 Unsupported APIs normally fail at compile time. No UIKit, animation, lifecycle callbacks, automatic view updates, persistence emulation, or Apple services. Linux conditional compilation and Linux Foundation behavior apply.
 
 ### Color-backed stacks
