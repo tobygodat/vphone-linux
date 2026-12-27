@@ -3,12 +3,12 @@ import FoundationInternationalization
 import func Glibc.getenv
 @_exported import Observation
 
-@MainActor public protocol View {
+@preconcurrency @MainActor public protocol View {
     associatedtype Body: View
     @ViewBuilder var body: Body { get }
 }
 
-@MainActor public protocol PreviewProvider {
+@preconcurrency @MainActor public protocol PreviewProvider {
     associatedtype Previews: View
     @ViewBuilder static var previews: Previews { get }
 }
@@ -17,7 +17,7 @@ import func Glibc.getenv
 public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> Group) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
-@MainActor @resultBuilder public enum ViewBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildExpression(_ view: some View) -> Group { view.group }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
@@ -177,6 +177,12 @@ struct Node {
     var sheetOptions: SheetOptions?
     var presentation: Presentation?
     var isHidden = false
+    /// Settings that the texts inside inherit.
+    var text: [TextSetting] = []
+    var weight: Font.Weight?
+    var hasCase = false
+    /// The label and the value label of a progress view, or one list with the parts of a joined text.
+    var parts: [[Node]]?
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
@@ -276,9 +282,12 @@ extension View {
         }
     }
     public func fontWeight(_ weight: Font.Weight) -> some View {
-        modify { $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue }
+        modify {
+            $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue
+            $0.weight = weight
+        }
     }
-    public func bold() -> some View { modify { $0.bold = true } }
+    public func bold() -> some View { modify { ($0.bold, $0.weight) = (true, nil) } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
             modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
@@ -327,6 +336,9 @@ extension View {
     public func buttonStyle(_ style: ButtonStyle) -> some View { modify { $0.style = style } }
     /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
     public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
+    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
+        if let color { tint(color) } else { self }
+    }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
@@ -342,13 +354,6 @@ extension View {
     public func onTapGesture(perform action: @escaping () -> Void) -> some View {
         group.control("button", tap: action)
     }
-}
-
-public struct Text: View, Primitive {
-    let title: String
-    @_disfavoredOverload public init(_ title: String) { self.title = title }
-    public init(verbatim title: String) { self.title = title }
-    public var body: Group { return Group([Node(kind: "text", title: title)]) }
 }
 
 @_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
@@ -497,6 +502,9 @@ private extension Node {
         if label.symbol != nil, let text {
             label.font = text.font ?? label.font
             label.bold = text.bold ?? label.bold
+            label.weight = text.weight ?? label.weight
+            label.text += text.text
+            label.parts = text.parts
             if text.foreground != nil || text.paint != nil { (label.foreground, label.paint) = (text.foreground, text.paint) }
         }
         if label.title == nil { label.title = symbol }
@@ -829,7 +837,7 @@ public struct NavigationLink: View, Primitive {
 
 public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigationBarTrailing }
 
-@MainActor public struct ToolbarItemGroup {
+@preconcurrency @MainActor public struct ToolbarItemGroup {
     fileprivate let placement: ToolbarItemPlacement
     fileprivate let content: Group
 
@@ -839,7 +847,7 @@ public enum ToolbarItemPlacement: Sendable { case navigationBarLeading, navigati
     }
 }
 
-@MainActor @resultBuilder public enum ToolbarContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
     public static func buildExpression(_ group: ToolbarItemGroup) -> [ToolbarItemGroup] { [group] }
     public static func buildExpression(_ button: Button) -> [ToolbarItemGroup] {
         [ToolbarItemGroup(placement: .navigationBarTrailing) { button.padding(8) }]
@@ -935,7 +943,7 @@ extension TextField {
     }
 }
 
-@MainActor @propertyWrapper public final class FocusState: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public final class FocusState: StateProperty {
     private let field = State(wrappedValue: FieldFocus())
 
     public init() {}

@@ -182,8 +182,8 @@ extension View {
     }
 }
 
-@MainActor public struct Alert {
-    @MainActor public struct Button {
+@preconcurrency @MainActor public struct Alert {
+    @preconcurrency @MainActor public struct Button {
         fileprivate let group: Group
         private init(_ label: Text, _ role: ButtonRole?, _ action: (() -> Void)?) {
             group = SwiftUI.Button(role: role, action: action ?? {}) { label }.body
@@ -205,7 +205,7 @@ extension View {
     }
 }
 
-@MainActor public struct ActionSheet {
+@preconcurrency @MainActor public struct ActionSheet {
     public typealias Button = Alert.Button
     fileprivate let message: Message
 

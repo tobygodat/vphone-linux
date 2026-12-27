@@ -287,7 +287,11 @@ class Writer:
         color = f"color({flag})"
         gradient = f"LinearGradient(colors: [{color}, .green], startPoint: .top, endPoint: .bottom)"
         return "." + rng.choice([
-            f"opacity({flag} ? 1 : 0.5)", f"opacity({number} / 8)", f"offset(x: {number}, y: 2)", f"position(x: {number}, y: 9)",
+            f"lineLimit(1 + {self.value(names, 'Int')} % 3)", f"multilineTextAlignment({flag} ? .center : .trailing)",
+            f"textCase({flag} ? .uppercase : nil)", f"lineSpacing({number})", f"underline({flag}, color: {color})", f"tracking({number})",
+            f"minimumScaleFactor({number} / 9)", f"italic({flag})", f"tint({color})",
+            f"overlay {{ ProgressView(\"p\", value: {number}, total: 8) }}", f"overlay {{ Text(\"a\").bold({flag}) + Text(\"b\").foregroundColor({color}) }}",
+            f"animation(.default, value: {flag})", f"transition({flag} ? .opacity : .slide)", f"opacity({flag} ? 1 : 0.5)", f"opacity({number} / 8)", f"offset(x: {number}, y: 2)", f"position(x: {number}, y: 9)",
             f"scaleEffect({number} / 4)", f"rotationEffect(.degrees({number}))", f"blur(radius: {number})", f"zIndex({number})",
             f"shadow(color: {color}, radius: {number})", f"foregroundStyle({gradient})", f"clipShape(.rect(cornerRadius: {number}))",
             f"clipShape(Circle().inset(by: {number}))", f"mask {{ Rectangle().opacity({number} / 8) }}",
@@ -331,6 +335,8 @@ class Writer:
             title = f'tag + ".b{n}"'
             if rng.random() < 0.3:
                 return f"Button({title}) {{ {self.action(names)} }}.disabled({self.value(names, 'Bool')})"
+            if rng.random() < 0.2:
+                return f"Button({title}) {{ withAnimation {{ {self.action(names)} }} completion: {{ {self.action(names)} }} }}"
             return f"Button({title}) {{ {self.action(names)} }}"
         if kind == "toggle":
             return f'Toggle(tag + ".t{n}", isOn: {self.binding(names, "Bool")})'

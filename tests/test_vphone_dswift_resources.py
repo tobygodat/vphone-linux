@@ -114,7 +114,8 @@ class SwiftResources(Case):
         self.assertEqual((Path(dark["output"]) / "assets" / file).read_bytes(),
                          (self.root / CATALOG / "HeronImage.imageset/heron-dark.png").read_bytes())
         for summary, shown in ((light, 0), (dark, 1)):
-            page = render(self.trace(summary)["frames"][0]["tree"], phone=True)
+            with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+                page = render(self.trace(summary)["frames"][0]["tree"], phone=True)
             for pair in (["#2f6b4f", "#9ae0b8"], nodes["HeronImage"]["symbol"]["file"].split("|")):
                 self.assertIn(pair[shown], page)
                 self.assertNotIn(pair[1 - shown], page)
