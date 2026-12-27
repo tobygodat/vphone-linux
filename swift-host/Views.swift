@@ -1,4 +1,4 @@
-@_exported import struct FoundationEssentials.Locale
+@_exported import Foundation
 import FoundationInternationalization
 import func Glibc.getenv
 import Observation
@@ -252,6 +252,8 @@ private enum Identity: Hashable {
         Host.unsupported = "Use @StateObject only as a stored view property after initialization."
         return make()
     }
+
+    public var projectedValue: ObservedObject<Object>.Wrapper { ObservedObject<Object>.Wrapper(object: wrappedValue) }
 }
 
 @MainActor @propertyWrapper public struct Binding<Value> {
@@ -274,91 +276,13 @@ private enum Identity: Hashable {
     public var projectedValue: Self { self }
 }
 
-public struct Font: RawRepresentable, Sendable, Hashable, Encodable {
-    public enum Weight: Int, Sendable { case regular = 400, medium = 500, semibold = 600, bold = 700, heavy = 800, black = 900 }
-    public enum Design: Sendable { case `default` }
-    public static let largeTitle = Font("largeTitle")
-    public static let title = Font("title")
-    public static let title2 = Font("title2")
-    public static let headline = Font("headline")
-    public static let body = Font("body")
-    public static let subheadline = Font("subheadline")
-    public static let caption = Font("caption")
-
-    public let rawValue: String
-    let size: Double?
-    let weight: Weight?
-
-    private init(_ name: String, size: Double? = nil, weight: Weight? = nil) {
-        rawValue = name
-        self.size = size
-        self.weight = weight
-    }
-
-    public init?(rawValue: String) {
-        let styles: [Self] = [.largeTitle, .title, .title2, .headline, .body, .subheadline, .caption]
-        guard let style = styles.first(where: { $0.rawValue == rawValue }) else { return nil }
-        self = style
-    }
-
-    public static func system(size: Double, weight: Weight, design: Design = .default) -> Font {
-        Font(system(size: size).rawValue, size: size, weight: weight)
-    }
-
-    public static func system(size: Double) -> Font {
-        switch size {
-        case ..<13: .caption
-        case ..<15: .subheadline
-        case ..<17: .body
-        case ..<20: .headline
-        case ..<25: .title2
-        case ..<30: .title
-        default: .largeTitle
-        }
-    }
-}
 public enum PreviewLayout: Sendable { case fixed(width: Double, height: Double) }
 public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public enum ButtonStyle: String, Sendable, Encodable { case bordered, borderedProminent }
-public struct Color: Hashable, Sendable {
-    let rawValue: String
-    private init(_ name: String) { rawValue = name }
-    @_spi(Resources) public init(hex: String) { rawValue = hex }
-
-    public static let primary = Color("primary")
-    public static let secondary = Color("secondary")
-    public static let white = Color("white")
-    public static let black = Color("black")
-    public static let blue = Color("blue")
-    public static let red = Color("red")
-    public static let orange = Color("orange")
-    public static let green = Color("green")
-    public static let purple = Color("purple")
-    public static let yellow = Color("yellow")
-    public static let indigo = Color("indigo")
-    public static let mint = Color("mint")
-
-    @MainActor public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> Color {
-        if edges != .all { Host.unsupported = "Color supports only edgesIgnoringSafeArea(.all)." }
-        return self
-    }
-
-    public func cornerRadius(_ radius: Double) -> RoundedColor {
-        RoundedColor(color: self, radius: radius)
-    }
-}
-
-extension Color: Encodable {
-    public func encode(to encoder: any Encoder) throws {
-        var value = encoder.singleValueContainer()
-        try value.encode(rawValue)
-    }
-}
-
 public struct RoundedColor: Sendable {
-    fileprivate let color: Color
-    fileprivate let radius: Double
-    fileprivate var shadowRadius: Double = 0
+    let color: Color
+    let radius: Double
+    var shadowRadius: Double = 0
 
     public func shadow(radius: Double) -> Self {
         RoundedColor(color: color, radius: self.radius, shadowRadius: radius)
@@ -478,19 +402,21 @@ extension View {
     public func disabled(_ flag: Bool) -> some View { modify { $0.disabled = flag || $0.disabled == true } }
     public func font(_ font: Font) -> some View {
         modify {
-            if let size = font.size, !(1...1024).contains(size) {
+            if let size = font.exact?.size, !(1...1024).contains(size) {
                 Host.unsupported = "Use a system font size from 1 to 1024."
                 return
             }
-            $0.font = font
+            $0.font = $0.font ?? font
         }
     }
     public func fontWeight(_ weight: Font.Weight) -> some View {
-        modify { $0.bold = weight != .regular && weight != .medium }
+        modify { $0.bold = weight.rawValue >= Font.Weight.semibold.rawValue }
     }
     public func bold() -> some View { modify { $0.bold = true } }
-    public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = color } }
-    public func foregroundColor(_ color: Color) -> some View { foregroundStyle(color) }
+    public func foregroundStyle(_ color: Color) -> some View { modify { $0.foreground = $0.foreground ?? color } }
+    @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
+        if let color { foregroundStyle(color) } else { self }
+    }
     public func background(_ color: Color) -> some View { modify { $0.background = color } }
     public func background(_ color: Color, in shape: RoundedRectangle) -> some View {
         background(color.cornerRadius(shape.radius))

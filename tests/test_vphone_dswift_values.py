@@ -1,0 +1,165 @@
+"""Check colors, fonts, model bindings and Foundation names that apps reach through `import SwiftUI`."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+    from render import COLORS, PHONE_COLORS, PHONE_TYPE, SIZES, is_dark, render
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class SwiftValues(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def exercise(self, source, steps, error=None):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Root.swift").write_text("import SwiftUI\n" + source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, int(error is not None), result.stdout + result.stderr)
+        host = work / "out/swift-host"
+        if error:
+            self.assertIn(error, json.loads((host / "report.json").read_text())["results"][0]["error"])
+        return json.loads((host / "0001/trace.json").read_text())["frames"]
+
+    def labels(self, body, count):
+        tree = self.exercise("struct Root: View { var body: some View { VStack {\n" + body + "\n} } }", [["expect", "0"]])[0]["tree"]
+        labels = tree[0]["children"]
+        self.assertEqual(len(labels), count)
+        return labels, [ET.fromstring(render(tree, phone=phone)).findall(".//{*}text") for phone in (False, True)]
+
+    def test_custom_and_faded_colors_reach_both_drawings(self):
+        cases = [
+            ("Color(red: 0.2, green: 0.4, blue: 0.6)", "#336699"),
+            ("Color(red: 52 / 255, green: 1.4, blue: -1, opacity: 0.5)", "#34ff0080"),
+            ("Color(.displayP3, red: 0.5, green: 0.5, blue: 0.5)", "#808080"),
+            ("Color(.sRGBLinear, white: 0.5)", "#bcbcbc"),
+            ("Color(white: 0.3, opacity: 0.4)", "#4d4d4d66"),
+            ("Color(hue: 0.6, saturation: 0.5, brightness: 0.8)", "#668fcc"),
+            ("Color(hue: 1, saturation: 1, brightness: 1)", "#ff0000"),
+            ("Color.red.opacity(0.5)", "red@80"),
+            ("Color.red.opacity(0.5).opacity(0.5)", "red@40"),
+            ("Color(white: 1).opacity(0.5)", "#ffffff80"),
+            ("Color.red.opacity(0.5).opacity(2)", "red@80"),
+            ("Color.red.opacity(1)", "red"),
+            *((f"Color.{name}", name) for name in ("gray", "clear", "pink", "teal", "cyan", "brown", "accentColor")),
+        ]
+        body = "\n".join(f'Text("{i}").foregroundColor({code})' for i, (code, _) in enumerate(cases))
+        labels, drawings = self.labels(f"Group {{ {body} }}", len(cases))
+        self.assertEqual([label["foreground"] for label in labels], [value for _, value in cases])
+        for texts, palette in zip(drawings, (COLORS, PHONE_COLORS), strict=True):
+            self.assertEqual([text.get("fill") for text in texts], [palette[value] for _, value in cases])
+        self.assertEqual((PHONE_COLORS["red@80"], PHONE_COLORS["white@80"]), ("#f43b3280", "#ffffff80"))
+        for bad in ("mauve", "red@", "red@8", "@80", "mauve@80", "red@80@80", '"><script>'):
+            self.assertNotIn(bad, COLORS)
+        self.assertEqual([is_dark(c) for c in ("black", "black@ff", "black@20", "clear", "#00000010", "#000000")],
+                         [True, True, False, False, False, True])
+
+    def test_font_sizes_weights_and_designs(self):
+        cases = [
+            (".title3", 20, 400), (".callout", 16, 400), (".footnote", 13, 400), (".caption2", 11, 400),
+            (".system(size: 21)", 21, 400), (".system(size: 18.5, weight: .light)", 18.5, 300),
+            (".system(.title2, design: .rounded, weight: .heavy)", 22, 800), (".headline.weight(.regular)", 17, 400),
+            (".body.bold()", 17, 700), (".system(size: 40, weight: .thin, design: .serif)", 40, 200),
+            (".custom(\"Missing\", size: 23)", 23, 400), (".system(.body, design: .monospaced).italic()", 17, 400),
+        ]
+        body = "\n".join(f'Text("{i}").font({code})' for i, (code, _, _) in enumerate(cases))
+        labels, (plain, phone) = self.labels(f"Group {{ {body} }}", len(cases))
+        self.assertEqual([(float(t.get("font-size")), int(t.get("font-weight"))) for t in phone], [case[1:] for case in cases])
+        self.assertEqual([float(t.get("font-size")) for t in plain[4:6]], [21, 18.5])
+        self.assertEqual([label.get("fontDesign") for label in labels][-6:], ["rounded", None, None, "serif", None, "monospaced"])
+        for texts in (plain, phone):
+            self.assertIn("Serif", texts[9].get("font-family"))
+            self.assertIn("Mono", texts[11].get("font-family"))
+            self.assertEqual(texts[11].get("font-style"), "italic")
+        self.assertEqual(SIZES.keys(), PHONE_TYPE.keys())
+
+    def test_inner_font_and_color_win_and_containers_pass_theirs_down(self):
+        _, drawings = self.labels("""
+            Text("0").font(.caption2).foregroundColor(.gray).font(.largeTitle).foregroundStyle(.red)
+            VStack { Text("1"); Text("2").font(.body).foregroundColor(.gray) }.font(.system(size: 30, design: .serif)).foregroundStyle(.red)
+            Text("3").foregroundColor(nil).foregroundColor(.gray)
+        """, 3)
+        phone = drawings[1]
+        self.assertEqual([float(t.get("font-size")) for t in phone], [11, 30, 17, 17])
+        self.assertEqual([t.get("fill") for t in phone], [PHONE_COLORS[c] for c in ("gray", "red", "gray", "gray")])
+        self.assertEqual(["Serif" in t.get("font-family", "") for t in phone], [False, True, False, False])
+
+    def test_child_reads_and_binds_its_parents_model(self):
+        frames = self.exercise("""
+final class Player: ObservableObject {
+    @Published var name = "Ada"
+    @Published var ready = false
+    @Published var score = 0
+}
+struct Card: View {
+    @ObservedObject var player: Player
+    var body: some View {
+        TextField("Name", text: $player.name)
+        Toggle("Ready", isOn: $player.ready)
+        Button("Score") { player.score += 1 }
+        Text("\\(player.name) \\(player.score) \\(player.ready ? "ready" : "waiting")")
+    }
+}
+struct Root: View {
+    @StateObject private var first = Player()
+    @StateObject private var second = Player()
+    @State private var swapped = false
+    var body: some View {
+        Card(player: swapped ? second : first)
+        Toggle("Swap", isOn: $swapped)
+        Toggle("Parent", isOn: $first.ready)
+    }
+}
+""", [
+            ["expect", "Ada 0 waiting"], ["tap", "Score"], ["enter", "Name", "Lin"], ["tap", "Ready"],
+            ["expect", "Lin 1 ready"], ["value", "Parent", "on"], ["tap", "Parent"], ["expect", "Lin 1 waiting"],
+            ["tap", "Swap"], ["expect", "Ada 0 waiting"], ["tap", "Score"], ["expect", "Ada 1 waiting"],
+            ["tap", "Swap"], ["expect", "Lin 1 waiting"],
+        ])
+        self.assertEqual(len(frames), 8)
+
+    def test_foundation_names_need_no_import_and_cost_other_apps_nothing(self):
+        self.exercise("""
+struct Root: View {
+    let id = UUID(uuidString: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F")!
+    let width: CGFloat = 40
+    var body: some View {
+        let formatter = NumberFormatter()
+        let _ = formatter.minimumFractionDigits = 2
+        Text(formatter.string(from: 1.5) ?? "none").frame(width: width)
+        Text(String(format: "%03d", 7))
+        Text(id.uuidString.prefix(4).lowercased())
+        Text(Calendar(identifier: .gregorian).isDate(Date(timeIntervalSince1970: 0), inSameDayAs: Date(timeIntervalSince1970: 60)) ? "same" : "other")
+    }
+}
+""", [["expect", "1.50"], ["expect", "007"], ["expect", "e621"], ["expect", "same"]])
+        self.exercise('struct Root: View { var body: some View { Text("plain") } }', [["expect", "plain"]])
+        needs = {}
+        for app in self.base.glob("cache/vphone-swift-host/*/app"):
+            listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
+            needs[b"e621" in app.read_bytes() or b"E621E1F8" in app.read_bytes()] = set(re.findall(r"\[(lib\w+)\.so", listing))
+        self.assertIn("libFoundation", needs[True])
+        self.assertNotIn("libFoundation", needs[False])
+
+
+if __name__ == "__main__":
+    unittest.main()

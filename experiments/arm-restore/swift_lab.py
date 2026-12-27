@@ -42,7 +42,7 @@ def stage(context, sources, view):
             raise ValueError(f"Expected a regular .swift file: {path}")
     inputs = [
         (path, context / path.name)
-        for path in (HOST / "Host.swift", HOST / "Views.swift", HOST / "preview_macro.py", HERE / "compile")
+        for path in (*HOST.glob("*.swift"), HOST / "preview_macro.py", HERE / "compile")
     ]
     app = context / "app"
     for i, path in enumerate(sources):

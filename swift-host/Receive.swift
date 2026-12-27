@@ -1,9 +1,6 @@
 @_exported import protocol Combine.ObservableObject
 @_exported import struct Combine.Published
 import Combine
-#if VPHONE_COMBINE
-@_exported import Foundation
-#endif
 import Glibc
 
 extension View {

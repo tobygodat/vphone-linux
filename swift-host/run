@@ -20,7 +20,6 @@ from render import render
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3}
 
-HOST_MODULE = ("Views.swift", "Host.swift", "Receive.swift")
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
 
@@ -107,9 +106,14 @@ def scenarios(pairs, *, compact=False):
     return suite
 
 
-def compile_source(command, *, cwd=None):
+def link_environment():
+    """Skip system libraries an app never uses, such as full Foundation. swiftc puts its own linker flags after them."""
+    return dict(os.environ, CCC_OVERRIDE_OPTIONS="# ^-Wl,--as-needed")
+
+
+def compile_source(command, *, cwd=None, env=None):
     result = subprocess.run(
-        command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+        command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
     )
     if result.returncode:
         raise ValueError(f"{Path(command[0]).name} exited {result.returncode}\n{result.stdout}")
@@ -137,7 +141,7 @@ def compile_incrementally(command, tmp, previous, files):
         outputs[source] = {"object": obj, "swift-dependencies": f"objects/{i}.swiftdeps"}
     (tmp / "outputs.json").write_text(json.dumps(outputs))
     try:
-        diagnostics = compile_source([*command, "app"], cwd=tmp)
+        diagnostics = compile_source([*command, "app"], cwd=tmp, env=link_environment())
     except ValueError as error:
         if not prior or re.search(r"^\S.*:\d+:\d+: error: ", str(error), re.MULTILINE):
             raise
@@ -183,7 +187,7 @@ def build(args, *, eventual=False, portable=False):
     if args.view and not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
         raise ValueError("--view requires a type name, e.g. ContentView")
     sources = [p.resolve(strict=True) for p in args.sources]
-    module = [HERE / name for name in HOST_MODULE]
+    module = sorted(HERE.glob("*.swift"))
     texts = [p.read_bytes() for p in sources]
     combine = combine_sources(b"\n".join(texts))
     names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
@@ -308,7 +312,7 @@ def build(args, *, eventual=False, portable=False):
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
             else:
-                compile_source([*command, tmp / "app"])
+                compile_source([*command, tmp / "app"], env=link_environment())
             if initial != entries():
                 raise ValueError("Source changed during compilation; rerun")
             if incremental:
