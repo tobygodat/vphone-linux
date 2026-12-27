@@ -5,6 +5,8 @@ import os
 import re
 import shutil
 import subprocess
+import urllib.request
+from hashlib import md5, sha256
 from pathlib import Path
 
 from project import normal
@@ -17,6 +19,8 @@ UNUSABLE = {
     "mlx-swift-examples": "needs Metal",
     "purchases-ios": "needs StoreKit's Objective-C interface",
 }
+GOOGLE = re.compile(r"Firebase|Google|GTM|gRPC|abseil|BoringSSL|leveldb|nanopb")
+PODS = "https://cdn.cocoapods.org"
 # Used only by the tests and tools of other packages.
 DEVELOPMENT = re.compile(r"swift-docc|swiftlint|swiftformat|/quick$|/nimble$|cwlprec|benchmark|snapshot-testing", re.I)
 PERMISSIVE = re.compile(
@@ -30,8 +34,15 @@ class Unusable(Exception):
 
 
 def git(*arguments, cwd=None):
+    """Run git, which may read from https addresses only, whatever a project, a redirect or a setting names."""
     return subprocess.run(["git", *arguments], cwd=cwd, capture_output=True, text=True, timeout=300, check=False,
-                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="https"))
+
+
+def address(url):
+    if not re.fullmatch(r"https://(?:[\w.%-]+@)?[A-Za-z0-9][\w.-]*(?::\d+)?/[^\s\x00-\x1f]+", url):
+        raise Unusable("has an address that isn't https")
+    return url
 
 
 def first(value):
@@ -42,7 +53,7 @@ def revision(url, requirement):
     """The commit of a requirement that no Package.resolved records: the lowest version it allows."""
     if exact := first(requirement.get("revision")):
         return exact
-    listing = git("ls-remote", url)
+    listing = git("ls-remote", "--", address(url))
     if listing.returncode:
         raise Unusable("cannot be read: " + listing.stderr.strip()[-200:])
     refs = dict(reversed(line.split("\t")) for line in listing.stdout.splitlines())
@@ -52,21 +63,25 @@ def revision(url, requirement):
     if span := first(requirement.get("range")):
         version = span["lowerBound"]
     if version:
+        named = version
         version = ".".join((version.split(".") + ["0", "0"])[:3])
-        for tag in (version, f"v{version}", version.removesuffix(".0"), "v" + version.removesuffix(".0")):
+        for tag in (named, version, f"v{version}", version.removesuffix(".0"), "v" + version.removesuffix(".0")):
             if commit := refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}"):
                 return commit
     return None
 
 
 def checkout(cache, url, commit):
+    address(url)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise Unusable("names no full commit")
     folder = cache / f"{url.rsplit('/', 1)[-1].lower()}-{commit[:12]}"
     if (folder / ".complete").exists():
         return folder
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     git("init", "-q", cwd=folder)
-    for step in (["fetch", "-q", "--depth", "1", url, commit], ["-c", "core.symlinks=false", "checkout", "-q", "FETCH_HEAD"]):
+    for step in (["fetch", "-q", "--depth", "1", "--", url, commit], ["-c", "core.symlinks=false", "checkout", "-q", "FETCH_HEAD"]):
         result = git(*step, cwd=folder)
         if result.returncode:
             shutil.rmtree(folder)
@@ -106,10 +121,77 @@ def dependencies(data):
                 yield {"url": normal(url), "requirement": source["requirement"]}
 
 
+def read(url):
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "vphone"})  # The list refuses Python's own name.
+        with urllib.request.urlopen(request, timeout=60) as page:
+            return page.read().decode()
+    except OSError as error:
+        raise Unusable(f"cannot be read from CocoaPods: {error}") from error
+
+
+def numbers(version):
+    return [int(part) for part in re.findall(r"\d+", version.split("-")[0])] + [0] * 4
+
+
+def pod(name, version, exact, cache):
+    """What CocoaPods says about a version of a pod, or about the lowest one the project allows."""
+    if GOOGLE.match(name):
+        raise Unusable(UNUSABLE["firebase-ios-sdk"])
+    if not all(re.fullmatch(r"\w[\w.+-]*", text) for text in (name, version)):
+        raise Unusable("has a name or version that CocoaPods doesn't allow")
+    place = "/".join(md5(name.encode(), usedforsecurity=False).hexdigest()[:3])
+    if not exact:
+        listing = re.search(rf"^{re.escape(name)}/(.*)$", read(f"{PODS}/all_pods_versions_{place.replace('/', '_')}.txt"), re.M)
+        known = [item for item in (listing[1].split("/") if listing else ()) if "-" not in item and numbers(item) >= numbers(version)]
+        if not known:
+            raise Unusable(f"has no version from {version} on CocoaPods")
+        version = min(known, key=numbers)
+    saved = cache / f"pod-{module(name)}-{version}.json"
+    if not saved.exists():
+        saved.write_text(read(f"{PODS}/Specs/{place}/{name}/{version}/{name}.podspec.json"))
+    spec = json.loads(saved.read_text())
+    if not (url := spec["source"].get("git")):
+        raise Unusable("has no source repository; it may be a binary")
+    given = {"revision": spec["source"]["commit"]} if "commit" in spec["source"] else {"version": spec["source"].get("tag", version)}
+    return {"url": normal(url), "requirement": given, "podspec": spec}
+
+
+def module(name):
+    return re.sub(r"\W", "_", name)
+
+
+def pod_manifest(spec, folder):
+    """A package manifest for a pod whose repository has none: one target of the podspec's sources."""
+    chosen = spec.get("default_subspecs") or [item["name"] for item in spec.get("subspecs", [])]
+    wanted = [chosen] if isinstance(chosen, str) else chosen
+    parts = [spec, *(item for item in spec.get("subspecs", []) if item["name"] in wanted)]
+    listed = [pattern for part in parts for group in (part, part.get("ios", {})) for pattern in
+              ([group["source_files"]] if isinstance(group.get("source_files"), str) else group.get("source_files", []))]
+    files = {str(path.relative_to(folder)) for pattern in listed for choice in choices(pattern) for path in folder.glob(choice)
+             if path.is_file() and path.resolve().is_relative_to(folder.resolve())}
+    if any(part.get("vendored_frameworks") or part.get("vendored_libraries") for part in parts):
+        raise Unusable("is a binary")
+    if needed := sorted({name.split("/")[0] for part in parts for name in part.get("dependencies", {})} - {spec["name"]}):
+        raise Unusable(f"has no Package.swift, and needs other pods: {', '.join(needed)}")
+    if not files:
+        raise Unusable("has no sources in its podspec")
+    name = module(spec.get("module_name") or spec["name"])
+    language = spec.get("swift_version") or first(spec.get("swift_versions")) or "5"
+    return {"name": name, "dependencies": [], "toolsVersion": {"_version": language},
+            "products": [{"name": name, "targets": [name]}],
+            "targets": [{"name": name, "type": "regular", "path": ".", "sources": sorted(files)}]}
+
+
+def choices(pattern):
+    """The patterns that `{a,b}` in a podspec stands for."""
+    if not (match := re.search(r"\{([^{}]*)\}", pattern)):
+        return [pattern]
+    return [text for part in match[1].split(",") for text in choices(pattern[:match.start()] + part + pattern[match.end():])]
+
+
 def resolve(wanted, cache, container):
     """Fetch the packages and what they need. Return their folders and manifests, and why others can't be used."""
-    from hashlib import sha256
-
     cache.mkdir(parents=True, exist_ok=True)
     packages, problems = {}, dict(wanted["problems"])
     for folder in wanted["local"]:
@@ -118,7 +200,13 @@ def resolve(wanted, cache, container):
             packages[f"{folder.name.lower()} (local)"] = folder, manifest(folder, saved, container)
         except Unusable as error:
             problems[folder.name] = str(error)
-    pending = [*wanted["remote"], *(item for _, data in packages.values() for item in dependencies(data))]
+    asked = []
+    for name, version, exact in wanted.get("pods", ()):
+        try:
+            asked.append(pod(name, version, exact, cache))
+        except Unusable as error:
+            problems[name] = str(error)
+    pending = [*wanted["remote"], *asked, *(item for _, data in packages.values() for item in dependencies(data))]
     seen = set()
     while pending:
         item = pending.pop(0)
@@ -134,9 +222,12 @@ def resolve(wanted, cache, container):
                 raise Unusable("has no version that matches the project")
             folder = checkout(cache, item["url"], commit)
             check_license(folder)
-            if not (folder / "Package.swift").is_file():
+            if (folder / "Package.swift").is_file():
+                data = manifest(folder, cache / f"{folder.name}.json", container)
+            elif "podspec" in item:
+                data = pod_manifest(item["podspec"], folder)
+            else:
                 raise Unusable("has no Package.swift")
-            data = manifest(folder, cache / f"{folder.name}.json", container)
         except Unusable as error:
             problems[name] = str(error)
             continue
