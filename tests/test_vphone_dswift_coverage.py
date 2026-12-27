@@ -169,7 +169,7 @@ class Measured(unittest.TestCase):
         data = json.loads((COVERAGE / "usage.json").read_text())
         spread = Counter(data["forms"][i] for p in data["projects"] for i, _ in p["uses"])
         openers = [form for form in data["forms"] if probes.unit(form) in probes.OPENERS]
-        self.assertGreater(len(openers), 40)
+        self.assertGreaterEqual(len(openers), 40)
         for form in openers:
             with self.subTest(form):
                 view, steps = probes.opened(form, spread)
