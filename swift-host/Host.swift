@@ -8,6 +8,10 @@ import Glibc
 import Combine
 #endif
 
+@_silgen_name("swift_host_start") private func startResponses()
+@_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
+@_silgen_name("swift_host_note") private func responsesNote(_ kind: Int32) -> UnsafePointer<CChar>?
+
 @MainActor public protocol App {
     associatedtype Body: Scene
     init()
@@ -16,6 +20,7 @@ import Combine
 
 extension App {
     public static func main() throws {
+        startResponses()
         try Self().body.run()
     }
 }
@@ -68,7 +73,11 @@ private struct Trace {
             json += "}"
         }
         json += "]"
-        if let failure { json += ",\"failure\":" + (try quoted(failure)) }
+        if let failure {
+            let note = responsesNote(1).map { ". Requests " + String(cString: $0) } ?? ""
+            json += ",\"failure\":" + (try quoted(failure + note))
+        }
+        if let requests = responsesNote(0) { json += ",\"unanswered\":" + (try quoted(String(cString: requests))) }
         json += "}"
         return json
     }
@@ -194,6 +203,19 @@ extension Node {
     static var buildingBody = false
     static var unsupported: String?
 
+    /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
+    private static func settled(_ root: ViewTree) -> [Node] {
+        var tree = root.nodes
+        for _ in 0..<1000 {
+            let state = settleResponses(0)
+            if state == 0 { return tree }
+            tree = root.nodes
+            if state == 1 { return tree }
+        }
+        unsupported = "The app keeps loading or changing by itself, so its screen never settles."
+        return tree
+    }
+
     #if VPHONE_EVENTUALLY
     private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
         guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
@@ -211,17 +233,28 @@ extension Node {
         var last: Int?
         defer { CombineClock.shared.stop(at: last) }
         #endif
+        var now = 0.0
+        var answered = settleResponses(0) == 3
         while !visible.contains(target) {
-            func turn(_ seconds: Double) {
+            func turn(_ seconds: Double, until limit: Double) {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                now = min(limit, (clock.systemUptime - start) * 1000)
+                answered = settleResponses(Int32(now)) == 3
                 tree = root.nodes
             }
             #if VPHONE_COMBINE
             let due = CombineClock.shared.wait(before: end)
-            last = due == 0 ? CombineClock.shared.fire { turn(0) } : nil
-            if due != 0 { turn(min(remaining, due ?? 0.05, 0.05)) }
+            let next = CombineClock.shared.next(before: end).map { Double(milliseconds) - Double(end - $0) / 1_000_000 }
+            last = nil
+            if due == 0, let next {
+                // An answer that is due before Combine's next work arrives before it.
+                answered = settleResponses(Int32(next)) == 3
+                if answered { tree = root.nodes } else { last = CombineClock.shared.fire { turn(0, until: next) } }
+            } else {
+                turn(min(remaining, due ?? 0.05, 0.05), until: next ?? Double(milliseconds))
+            }
             #else
-            turn(min(remaining, 0.05))
+            turn(min(remaining, 0.05), until: Double(milliseconds))
             #endif
             if unsupported != nil { break }
             visible = tree.flatMap { $0.leaves() }.compactMap { $0.visibleText }
@@ -229,7 +262,7 @@ extension Node {
             #if VPHONE_COMBINE
             if CombineClock.shared.wait(before: end) != nil { remaining = 0.05; continue }
             #endif
-            if remaining <= 0 {
+            if now == Double(milliseconds) && !answered {
                 trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
                 break
             }
@@ -288,7 +321,7 @@ extension Node {
                         trace.failure = "\(target) does not support \(op)"
                         break
                     }
-                    tree = root.nodes
+                    tree = settled(root)
                     trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
                     if unsupported != nil { break }
                 }
@@ -312,7 +345,7 @@ extension Node {
         var capacity = 0
         defer { free(line); fclose(input) }
         let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
-        var tree = root.nodes
+        var tree = settled(root)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
         while true {
             try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
@@ -325,7 +358,7 @@ extension Node {
             guard trace.failure == nil, let line else { throw POSIXError(.EIO) }
             let step = try JSONDecoder().decode([String].self, from: Data(bytes: line, count: size))
             guard let op = step.first else { throw POSIXError(.EINVAL) }
-            let current = root.nodes
+            let current = settled(root)
             trace.frames.removeAll(keepingCapacity: true)
             if ["tap", "enter", "enterEnabled"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
@@ -352,7 +385,7 @@ extension Node {
         var input = ""
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
-        var tree = root.nodes
+        var tree = settled(root)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)])
         try apply(steps, on: root, tree: &tree, trace: &trace)
         let json = try trace.encoded()
