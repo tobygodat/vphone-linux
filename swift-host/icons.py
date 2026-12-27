@@ -20,7 +20,13 @@ EVERYWHERE = f'x="{-SIDE / 2:g}" y="{-SIDE / 2:g}" width="{SPAN}" height="{SPAN}
 # The width of a line in ems, by the weight of the font.
 LINE = {100: 0.028, 200: 0.04, 300: 0.06, 400: 0.08, 500: 0.092, 600: 0.106, 700: 0.12, 800: 0.136, 900: 0.152}
 FADE = (1, 0.5, 0.25)
-SCALES = {"small": 0.8, "medium": 1, "large": 1.28}
+SCALES = {"small": 0.797, "medium": 1, "large": 1.286}
+# How much wider and higher a symbol gets with the weight, in ems.
+GROWTH = {100: -0.057, 200: -0.045, 300: -0.019, 400: 0, 500: 0.016, 600: 0.029, 700: 0.045, 800: 0.07, 900: 0.092}
+# The room beside and above a symbol in its frame, on both sides together, in ems. `.resizable()` leaves it out.
+ROOM = (0.2, 0.16)
+# The frame of a symbol that was not recorded, in thirds of a point at 17 points: in a circle or a square, and others.
+ENCLOSED, USUAL = (59, 59), (62, 58)
 GAP = 14
 
 # Shapes of our own. The dots are solid in every name.
@@ -79,7 +85,7 @@ Frame = namedtuple("Frame", "width height")
 def data():
     """The names, icons and frames. A packed worker has those of its app, and no file if the app has no symbols."""
     path = HERE / "icons.json"
-    return json.loads(path.read_text()) if path.exists() else {"names": {}, "icons": {}}
+    return json.loads(path.read_text()) if path.exists() else {"names": {}, "icons": {}, "sizes": {}}
 
 
 def fitted(parts, x, y, width, height=None, **change):
@@ -253,11 +259,19 @@ def has(name):
     return build(name) is not None
 
 
+def lacking(name):
+    """Whether iOS is known to have no symbol with this name. It then draws nothing, in a frame without a size."""
+    return data()["sizes"].get(name) == [0, 0]
+
+
 def varied(name, variant):
-    """The name with a `.symbolVariant`, as far as there is such an icon."""
-    for ending in variant.split("."):
-        if ending != "none" and ending not in name.split("."):
-            name = f"{name.removesuffix('.fill')}.{ending}" + (".fill" if name.endswith(".fill") else "")
+    """The name with a `.symbolVariant`. Each ending counts only if iOS has a symbol with exactly that name, or is likely to:
+    most symbols have a form in a circle, and most of those a solid one."""
+    for ending in sorted(variant.split("."), key=("none", "slash", "circle", "square", "rectangle", "fill").index):
+        known = data()["sizes"].get(f"{name}.{ending}")
+        likely = ending == "circle" and ".fill" not in name or ending == "fill" and name.endswith(".circle")
+        if any(known) if known else likely and has(f"{name}.{ending}"):
+            name = f"{name}.{ending}"
     return name
 
 
@@ -315,21 +329,36 @@ def named(node, env):
     return varied(node["title"], env.get("symbolVariant", "none"))
 
 
-def size(node, env, font):
-    """The frame that iOS gives a symbol, by the font around it."""
-    return font.size * 1.2 * SCALES[env.get("symbolScale", "medium")], font.size * 1.18
+def size(node, env, font, resizable=False):
+    """The frame that iOS gives a symbol, by the font around it. A resizable one has less room around it."""
+    name = named(node, env)
+    if lacking(name):
+        return 0, 0
+    sizes = data()["sizes"]
+    frame = sizes.get(name) or sizes.get(name.removesuffix(".fill")) or (ENCLOSED if re.search(r"\.(circle|square)\b", name) else USUAL)
+    scale = font.size * SCALES[env.get("symbolScale", "medium")]
+    less = ROOM if resizable else (0, 0)
+    return tuple(round(max(side / 51 + GROWTH[font.weight] - room, 0.05) * scale * 3) / 3 for side, room in zip(frame, less))
 
 
 def draw(canvas, node, env, box):
     """Draw a symbol on the canvas, unless there is no icon for its name."""
     name = named(node, env)
+    if lacking(name):
+        canvas.lines.append(f'<text data-missing="{escape(node["title"])}" x="{box.x:g}" y="{box.y:g}" fill="none">{escape(node["title"])}</text>')
+        return True
+    if box.w <= 0 or box.h <= 0:
+        return True
     if not has(name):
         return False
-    em, weight = canvas.typeface(env)
-    stretch = 1
+    font = canvas.type(env)
+    weight, stretch = font.weight, 1
+    em = font.size * SCALES[env.get("symbolScale", "medium")]
+    own = size(node, env, font, True)
     if "stretch" in node:
-        own = size({"title": node["title"]}, env, canvas.type(env))
         em, stretch = em * box.h / own[1], box.w / box.h * own[1] / own[0]
+    else:
+        box = box._replace(x=box.x + (box.w - own[0]) / 2, y=box.y + (box.h - own[1]) / 2, w=own[0], h=own[1])
     style = env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}
     levels = style.get("levels", ())
     mode = env.get("symbolMode") or ("palette" if levels else "monochrome")

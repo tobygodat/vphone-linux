@@ -145,7 +145,7 @@ class Picture(View):
     def __init__(self, node, env, draw):
         super().__init__()
         self.node, self.env = node, env
-        self.own = node["stretch"] if "file" in node.get("symbol", {}) else symbol_size({"title": node["title"]}, env, draw.type(env))
+        self.own = node["stretch"] if "file" in node.get("symbol", {}) else icons.size(node, env, draw.type(env), True)
 
     def measure(self, width, height):
         own = self.own
@@ -1156,9 +1156,7 @@ class Canvas:
         self.mark(node, box)
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
-        if box.w <= 0 or box.h <= 0:
-            return
-        if "file" not in look and icons.draw(self, node, env, box):
+        if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:
             return
         drawn = {"kind": "text", "title": node["title"], "symbol": look, "size": self.typeface(env)[0], "foreground": color}
         sized_symbol(drawn, *box, self.lines.append, self.phone)
