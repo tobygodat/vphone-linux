@@ -21,6 +21,8 @@ DARK = {
     "#3c3c432e": "#ebebf528",
     "#3c3c4316": "#ebebf514",
     "#76768018": "#76768030",
+    "#fdfdfd": "#1c1c1e",  # tool bar buttons and the tab bar
+    "#76768024": "#7676803d",  # the selected tab
     "#76768029": "#76768052",
     "#78788033": "#7878805b",  # behind a progress bar
     "#30303840": "#78788052",  # a switch that is off

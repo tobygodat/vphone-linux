@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import icons
 from support import Support
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +39,7 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "font/metrics.json", "font/serif.json",
+    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
     "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
@@ -81,9 +82,20 @@ def digest(path):
     return sha.hexdigest()
 
 
+def symbols(args):
+    """The icons that stand in for the symbols this app names."""
+    texts = [path.read_text(encoding="utf-8", errors="replace") for path in args.sources]
+    if args.resources:
+        texts += [path.read_text(encoding="utf-8", errors="replace") for path in sorted(args.resources.rglob("*"))
+                  if path.suffix in (".json", ".plist", ".strings", ".swift", ".txt", ".csv")]
+    if not any(re.search(r"system(Name|Image|SymbolName)\b", text) for text in texts):
+        return None
+    return icons.subset(texts)
+
+
 def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
-            "support.py", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
+            "support.py", "icons.py", "icons/icons.json", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
             *(f"{name}/{path.name}" for name in ("CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
@@ -149,8 +161,12 @@ def write_bundle(app, args, inputs):
             "notices/Inter.txt": HERE / "font/OFL.txt",
             "notices/SourceSerif.txt": HERE / "font/OFL-SourceSerif.txt",
         }
+        chosen = symbols(args)
+        if chosen:
+            files["swift-host/icons/icons.json"] = chosen.encode()
+            files["notices/Phosphor.txt"] = HERE / "icons/LICENSE.txt"
         folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/swift-host/font",
-                   "vphone-check/notices"]
+                   "vphone-check/notices", *(["vphone-check/swift-host/icons"] if chosen else [])]
         if app.is_symlink() or "UIKit" in Support(args.sources).modules:
             files["swift-host/support.py"] = HERE / "support.py"
         if app.is_symlink():

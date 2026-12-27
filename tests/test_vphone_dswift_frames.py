@@ -154,13 +154,17 @@ class SwiftFrames(unittest.TestCase):
     }
 """, [["tap", "latch"], ["expect", "lock.open"], ["value", "Secure", "key"], ["tap", "Secure"], ["expect", "lock"]])
         for svg in images[1]:
-            symbol, pair = svg.findall(".//{*}text")
-            self.assertEqual("".join(symbol.itertext()), "lock.open")
-            self.assertEqual("".join(pair.itertext()), "keySecure")
-            self.assertEqual(pair.get("font-size"), "16")
-            self.assertIsNotNone(svg.find('.//{*}rect[@width="32"][@height="28"]'))
-            self.assertIsNotNone(svg.find('.//{*}rect[@width="24"][@height="24"]'))
-            self.assertGreaterEqual(len({s.get("fill") for s in svg.findall(".//{*}rect")}), 3)
+            symbol, key, label = svg.findall(".//{*}text")
+            self.assertEqual(["".join(t.itertext()) for t in (symbol, key, label)], ["lock.open", "key", "Secure"])
+            self.assertEqual([t.get("fill") for t in (symbol, key)], ["none", "none"])
+            self.assertEqual((label.get("font-size"), label.get("font-weight")), ("16", "700"))
+            latch, pair = svg.findall(".//{*}g[@data-hit]")
+            self.assertEqual(latch.get("data-hit").split()[2:], ["32", "28"])
+            self.assertEqual(pair.get("data-hit").split()[2:], ["156", "44"])
+            for button in (latch, pair):
+                icon, = button.findall("{*}g[@stroke-linecap]")
+                self.assertGreaterEqual(len(icon.findall(".//{*}path")), 2)
+            self.assertIsNone(svg.find(".//{*}rect[@data-symbol]"))
 
     def test_refuses_invalid_geometry_and_layers(self):
         for view, error in (
