@@ -11,6 +11,7 @@ extension String {
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
+            if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
             if let children = node.children {
                 self += ",\"children\":"
                 try appendOrdered(children)
