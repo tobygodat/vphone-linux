@@ -198,12 +198,28 @@ class Writer:
         # String(describing:) of a nested literal would need escapes, so values go through a helper.
         return "Text(show(" + ", ".join(part[2:-1] for part in parts) + "))"
 
+    def drawing(self, names, inside):
+        """A drawing modifier whose arguments come from what this body knows."""
+        rng = self.rng
+        flag, number = self.value(names, "Bool"), f"Double({self.value(names, 'Int')} % 9)"
+        color = f"({flag} ? Color.red : .blue)"
+        gradient = f"LinearGradient(colors: [{color}, .green], startPoint: .top, endPoint: .bottom)"
+        return "." + rng.choice([
+            f"opacity({flag} ? 1 : 0.5)", f"opacity({number} / 8)", f"offset(x: {number}, y: 2)", f"position(x: {number}, y: 9)",
+            f"scaleEffect({number} / 4)", f"rotationEffect(.degrees({number}))", f"blur(radius: {number})", f"zIndex({number})",
+            f"shadow(color: {color}, radius: {number})", f"foregroundStyle({gradient})", f"clipShape(.rect(cornerRadius: {number}))",
+            f"clipShape(Circle().inset(by: {number}))", f"mask {{ Rectangle().opacity({number} / 8) }}",
+            f"background({gradient}, in: Capsule())", f"overlay({color}.opacity(0.2))", f"overlay {{ {inside()} }}",
+            f"background {{ {inside()} }}", f"overlay {{ Circle().trim(from: 0, to: {number} / 8).stroke({gradient}, lineWidth: {number}) }}",
+            f"overlay {{ RoundedRectangle(cornerRadius: {number}).strokeBorder({color}, style: StrokeStyle(lineWidth: 2, dash: [{number} + 1])) }}",
+        ])
+
     def content(self, names, below, depth, links=False):
         rng, n = self.rng, self.label()
         tag = f'tag + ".{n}"'
         kinds = ["text"] * 3 + ["child"] * 5 + ["button"] * 4 + ["toggle", "field", "binding text", "appear", "receive"]
         if depth < 3:
-            kinds += ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"]
+            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"]
         if links:
             kinds += ["link"] * 4
         kind = rng.choice(kinds)
@@ -239,6 +255,8 @@ class Writer:
         if kind == "stack":
             stack = rng.choice(["VStack", "HStack", "Group"])
             return f"{stack} {{ {inside()}\n{inside()} }}" + rng.choice(["", ".padding(4)", ".bold()"])
+        if kind == "drawing":
+            return f"VStack {{ {inside()} }}{self.drawing(names, inside)}"
         if kind == "card":
             return f"Card(tag: {tag}, number: {self.value(names, 'Int')}) {{ {inside()} }}"
         if kind == "link":
@@ -328,6 +346,11 @@ class Live:
 
 def controls(nodes, disabled=False):
     for node in nodes:
+        if node.get("hidden"):
+            continue
+        for step in node.get("steps", []):
+            if step[0] in ("behind", "front"):
+                yield from controls(step[2], disabled)
         off = disabled or node.get("disabled", False)
         if "children" in node:
             yield from controls(node["children"], off)
