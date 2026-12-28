@@ -116,8 +116,8 @@ Pairings labeled **TESTED-ON-LINUX** in `--list` are fully supported here
 
 ## CI
 
-`.github/workflows/validate.yml` validates **all** setup scripts on every
-push/PR, and weekly for pairing drift:
+`.github/workflows/validate.yml` validates **all** setup scripts and the
+pairings. Start it by hand from the Actions tab:
 
 - **lint** — `bash -n` + `shellcheck` on every script;
 - **data** — `lib/json_query.py validate` (schema, missing ipsws, duplicate pairings);
