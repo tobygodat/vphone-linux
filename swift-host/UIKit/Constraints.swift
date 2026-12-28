@@ -53,6 +53,8 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
     struct Side {
         weak var view: UIView?
         let edge: Edge
+        /// How far a guide's edge is from the view's.
+        var inset: CGFloat = 0
     }
 
     let first: Side
@@ -63,6 +65,9 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
     public let relation: Relation
     public let multiplier: CGFloat
     open var constant: CGFloat { didSet { first.view?.changed() } }
+    /// What the margins of guides add.
+    private var shift: CGFloat = 0
+    var distance: CGFloat { constant + shift }
     open var priority = UILayoutPriority.required
     open var identifier: String?
     open var isActive = false {
@@ -85,6 +90,7 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
     convenience init(_ first: Side, _ relation: Relation, _ second: Side?, multiplier: CGFloat = 1, constant: CGFloat) {
         self.init(item: first.view as Any, attribute: first.edge.attribute, relatedBy: relation,
                   toItem: second?.view, attribute: second?.edge.attribute ?? .notAnAttribute, multiplier: multiplier, constant: constant)
+        shift = (second?.inset ?? 0) * multiplier - first.inset
     }
 
     open class func activate(_ constraints: [NSLayoutConstraint]) { for constraint in constraints { constraint.isActive = true } }
@@ -93,7 +99,7 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
 
 @preconcurrency @MainActor open class NSLayoutAnchor<Kind: AnyObject>: NSObject {
     let side: NSLayoutConstraint.Side
-    init(_ view: UIView?, _ edge: NSLayoutConstraint.Edge) { side = NSLayoutConstraint.Side(view: view, edge: edge) }
+    init(_ view: UIView?, _ edge: NSLayoutConstraint.Edge, _ inset: CGFloat = 0) { side = NSLayoutConstraint.Side(view: view, edge: edge, inset: inset) }
 
     public func constraint(equalTo anchor: NSLayoutAnchor<Kind>, constant: CGFloat = 0) -> NSLayoutConstraint {
         NSLayoutConstraint(side, .equal, anchor.side, constant: constant)
@@ -121,25 +127,28 @@ public final class NSLayoutDimension: NSLayoutAnchor<NSLayoutDimension> {
     }
 }
 
-/// The part of a view inside its safe area. SwiftUI already keeps the view inside the screen's, so this is all of it.
+/// The part of a view inside its safe area or its margins. SwiftUI already keeps the view inside the screen's safe area, so that guide is all of it.
 @preconcurrency @MainActor open class UILayoutGuide: NSObject {
     private weak var view: UIView?
-    init(_ view: UIView) { self.view = view }
+    private let insets: UIEdgeInsets
+    init(_ view: UIView, _ insets: UIEdgeInsets = .zero) { (self.view, self.insets) = (view, insets) }
     public var owningView: UIView? { view }
-    public var leadingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .left) }
-    public var trailingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .right) }
-    public var leftAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .left) }
-    public var rightAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .right) }
-    public var topAnchor: NSLayoutYAxisAnchor { NSLayoutYAxisAnchor(view, .top) }
-    public var bottomAnchor: NSLayoutYAxisAnchor { NSLayoutYAxisAnchor(view, .bottom) }
-    public var centerXAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .centerX) }
-    public var centerYAnchor: NSLayoutYAxisAnchor { NSLayoutYAxisAnchor(view, .centerY) }
-    public var widthAnchor: NSLayoutDimension { NSLayoutDimension(view, .width) }
-    public var heightAnchor: NSLayoutDimension { NSLayoutDimension(view, .height) }
+    public var leadingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .left, insets.left) }
+    public var trailingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .right, -insets.right) }
+    public var leftAnchor: NSLayoutXAxisAnchor { leadingAnchor }
+    public var rightAnchor: NSLayoutXAxisAnchor { trailingAnchor }
+    public var topAnchor: NSLayoutYAxisAnchor { NSLayoutYAxisAnchor(view, .top, insets.top) }
+    public var bottomAnchor: NSLayoutYAxisAnchor { NSLayoutYAxisAnchor(view, .bottom, -insets.bottom) }
+    public var centerXAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .centerX, (insets.left - insets.right) / 2) }
+    public var centerYAnchor: NSLayoutYAxisAnchor { NSLayoutYAxisAnchor(view, .centerY, (insets.top - insets.bottom) / 2) }
+    public var widthAnchor: NSLayoutDimension { NSLayoutDimension(view, .width, -insets.left - insets.right) }
+    public var heightAnchor: NSLayoutDimension { NSLayoutDimension(view, .height, -insets.top - insets.bottom) }
 }
 
 extension UIView {
     public var safeAreaLayoutGuide: UILayoutGuide { UILayoutGuide(self) }
+    public var layoutMarginsGuide: UILayoutGuide { UILayoutGuide(self, layoutMargins) }
+    public var readableContentGuide: UILayoutGuide { layoutMarginsGuide }
     public var leadingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(self, .left) }
     public var trailingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(self, .right) }
     public var leftAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(self, .left) }
@@ -163,7 +172,7 @@ extension UIView {
             let isFlipped = constraint.first.view !== self
             let own = isFlipped ? constraint.second!.edge : constraint.first.edge
             let other = isFlipped ? constraint.first : constraint.second
-            let constant = Double(isFlipped ? -constraint.constant : constraint.constant)
+            let constant = Double(isFlipped ? -constraint.distance : constraint.distance)
             let isSize = own == .width || own == .height
             if own != .other, constraint.relation == .equal, other == nil {
                 at[own] = constant
@@ -188,7 +197,7 @@ extension UIView {
     /// The width and height that constraints fix.
     var fixedSize: (width: Double?, height: Double?) {
         func size(_ edge: NSLayoutConstraint.Edge) -> Double? {
-            constraints.last { $0.first.edge == edge && $0.second == nil && $0.relation == .equal }.map { Double($0.constant) }
+            constraints.last { $0.first.edge == edge && $0.second == nil && $0.relation == .equal }.map { Double($0.distance) }
         }
         return (size(.width), size(.height))
     }

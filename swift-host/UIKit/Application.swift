@@ -26,6 +26,19 @@
     @preconcurrency @MainActor open var keyCommands: [UIKeyCommand]? { nil }
     @preconcurrency @MainActor open func buildMenu(with builder: any UIMenuBuilder) {}
 
+    /// The host calls none of these, because it sends no touches, keys or movements to UIKit.
+    @preconcurrency @MainActor open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    @preconcurrency @MainActor open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    @preconcurrency @MainActor open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    @preconcurrency @MainActor open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    @preconcurrency @MainActor open func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}
+    @preconcurrency @MainActor open func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}
+    @preconcurrency @MainActor open func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}
+    @preconcurrency @MainActor open func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}
+    @preconcurrency @MainActor open func motionBegan(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
+    @preconcurrency @MainActor open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
+    @preconcurrency @MainActor open func motionCancelled(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
+
     /// Only for what the host lets an app observe by name, such as `WKWebView`.
     open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
 }
