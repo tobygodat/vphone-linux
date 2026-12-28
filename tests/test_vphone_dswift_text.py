@@ -57,6 +57,17 @@ class SwiftText(unittest.TestCase):
                          for end in ("\r\n", "\n")]
                 self.assertEqual(*drawn)
 
+    def test_every_line_ending_starts_a_line(self):
+        """The heights of the LineEndings recording."""
+        for ending in ("\n", "\r", "\r\n", "\u2028", "\u2029"):
+            for text, height in ((f"one{ending}two", 42.33), (f"one{ending}", 42.33), (f"one{ending}two{ending}{ending}three", 86.33)):
+                with self.subTest(repr(text)):
+                    tree = [{"kind": "text", "title": text, "ordered": True}]
+                    svg = render(tree, phone=True)
+                    self.assertEqual(svg, render([{**tree[0], "title": text.replace(ending, "\n")}], phone=True))
+                    self.assertNotIn("\ufffd", svg)
+                    self.assertAlmostEqual(layout.positions(tree)[0]["rect"][3], height, delta=0.02)
+
     def test_breaks(self):
         def broken(string, room):
             return [line.rstrip() for line in text.lines(string, room, BODY)]
