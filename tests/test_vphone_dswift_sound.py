@@ -200,7 +200,7 @@ struct Root: View {
     def test_there_is_no_camera(self):
         log = self.run_app("""import SwiftUI
 import AVFoundation
-final class Scanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate {
+final class Scanner: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate {
     private let session = AVCaptureSession()
     override func viewDidLoad() {
         super.viewDidLoad()
