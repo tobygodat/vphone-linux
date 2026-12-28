@@ -798,8 +798,7 @@ class Choice(View):
         w, h = self.value.size(None, None)
         w += self.arrows + 2 * self.pad[0]
         if self.title:
-            # A link's arrow stands beside this.
-            w = max(w + 8 + self.title.size(None, None)[0], (width or 0) - (0 if self.arrows else 20))
+            w = max(w + 8 + self.title.size(None, None)[0], width or 0)
         return w, h + 2 * self.pad[1]
 
     def place(self, x, y, width, height, draw):
