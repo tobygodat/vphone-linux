@@ -89,4 +89,5 @@ ADAPTED = {
             ("RequestView.swift", r"\.value\.([01])\b", r"[\1]"),
         ],
         {"Parts.swift": "struct RequestView"}),
+    "FancyScrollView": Adaptation(r"^View\+(?:hideNavigationBar|navigationAllow)", [], {"Navigation.swift": "struct FancyScrollView"}),
 }
