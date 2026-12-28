@@ -535,13 +535,18 @@ class Limits(Aligned):
         self.limits = limits[:3], limits[3:]
 
     def inner(self, width, height):
-        proposals = []
-        for proposed, (low, ideal, high) in zip((width, height), self.limits):
-            if proposed is None:
-                proposed = ideal
-            if proposed is not None:
-                proposed = max(low or 0, min(proposed, math.inf if high is None else high))
-            proposals.append(proposed)
+        proposals = [width, height]
+        for axis, (low, ideal, high) in enumerate(self.limits):
+            own = None
+            if proposals[axis] is None:
+                if ideal is None and (low or high is not None):
+                    # As recorded, a child whose ideal length is outside the limits gets the nearest one inside.
+                    own = self.child.size(*proposals)[axis]
+                proposals[axis] = own if ideal is None else ideal
+            if proposals[axis] is not None:
+                proposals[axis] = max(low or 0, min(proposals[axis], math.inf if high is None else high))
+                if proposals[axis] == own:
+                    proposals[axis] = None
         return tuple(proposals)
 
     def measure(self, width, height):
@@ -778,6 +783,19 @@ class Scheme(Wrapper):
     def place(self, x, y, width, height, draw):
         with draw.scheme(self.dark):
             self.child.place(x, y, width, height, draw)
+
+
+class Container(Wrapper):
+    """Gives the shapes inside that ask for it the corners of this one."""
+
+    def __init__(self, child, shape):
+        super().__init__(child)
+        self.shape = shape
+
+    def place(self, x, y, width, height, draw):
+        before, draw.container = draw.container, (self.shape, Rect(x, y, *self.size(width, height)))
+        self.child.place(x, y, width, height, draw)
+        draw.container = before
 
 
 class Accent(Wrapper):
@@ -1813,7 +1831,8 @@ class Builder:
             if off:
                 tint = DISABLED_CHROME if chrome else DISABLED_ROW if env.get("row") else DISABLED
             if env.get("style") == "borderedProminent":
-                env = {**env, "foreground": tint if off else "white", "paint": None}
+                # As recorded, only a label without a color of the app's own is white. The tint colors just the fill.
+                env = {"foreground": tint if off else "white", **env, **({"paint": None} if level else {})}
             elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
             elif level and not off:
@@ -2069,6 +2088,8 @@ class Builder:
                 view = (Front if kind == "front" else Mask)(view, self.layers(values, env), values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "container":
+                view = Container(view, *values)
             elif kind == "accent":
                 view = Accent(view, *values)
             elif kind == "back":
@@ -2167,7 +2188,7 @@ class Canvas:
 
     def open(self):
         self.lists = []
-        self.covers, self.kept = False, None
+        self.covers, self.kept, self.container = False, None, None
         self.typing = self.typing_bar = False
         self.edge = self.top
         self.texts = []
@@ -2480,7 +2501,7 @@ class Canvas:
         if kind == "clip":
             name = self.name()
             rule = ' clip-rule="evenodd"' if values[0].get("even") else ""
-            self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"{rule}/></clipPath><g clip-path="url(#{name})">')
+            self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(self.contained(values[0], box), box)}"{rule}/></clipPath><g clip-path="url(#{name})">')
         elif kind == "group":
             self.lines.append('<g style="isolation:isolate">')
         else:
@@ -2634,9 +2655,19 @@ class Canvas:
                 f'stroke-width="{width:g}"/>'
             )
 
+    def contained(self, shape, box):
+        """The same shape, unless it follows its container. Then every corner gets the container's radius less the distance to its nearest edge."""
+        if shape.get("shape") != "container" or not self.container:
+            return shape
+        outer, around = self.container
+        gap = min(box.x - around.x, box.y - around.y, around.x + around.w - box.x - box.w, around.y + around.h - box.y - box.h)
+        radius = max(max(pair) for pair in paint.corners(outer, *around))
+        return {**shape, "shape": "rounded", "radius": max(0, radius - max(0, gap))}
+
     @alone
     def fill(self, node, env, box):
         self.mark(node, box)
+        node = self.contained(node, box)
         shape = node.get("shape")
         half = min(box.w, box.h) / 2
         radius = min(half, node.get("radius", 0)) if shape == "rounded" else half if shape in ("circle", "capsule") else 0
@@ -3207,7 +3238,7 @@ def valid_step(step):
         return len(values) in (4, 6) and paint.reals(values, len(values))
     if kind == "own":
         return len(values) == 5 and all(type(v) is bool for v in values)
-    if kind == "clip":
+    if kind in ("clip", "container"):
         return len(values) == 1 and paint.valid_shape(values[0])
     if kind == "draw":
         return (len(values) == 5 and paint.reals(values[0], 6) and real(values[1], 0, 1) and isinstance(values[2], str)
