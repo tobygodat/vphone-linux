@@ -194,6 +194,48 @@ struct Root: View {
 }
 """
 
+CONTROLS = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Root: View {
+    @State private var share = 0.5
+    @State private var count = 2
+    @State private var day = Date(timeIntervalSince1970: 0)
+    @State private var color = Color.red
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<72, id: \\.self) { n in
+                sample(n % 14)
+                Text("Row \\(n)")
+            }
+        }
+    }
+    @ViewBuilder func sample(_ n: Int) -> some View {
+        if n < 6 {
+            switch n {
+            case 0: Slider(value: $share)
+            case 1: Slider(value: $share) { Text("Volume") } minimumValueLabel: { Text("0") } maximumValueLabel: { Text(long) }
+            case 2: VStack { Text("above"); Slider(value: $share, in: 0...10, step: 1); Text("under") }
+            case 3: Stepper("Guests \\(count)", value: $count)
+            case 4: Stepper(long, value: $count)
+            default: HStack { Slider(value: $share); Text("beside") }
+            }
+        } else {
+            switch n {
+            case 6: DatePicker("Due", selection: $day)
+            case 7: DatePicker(long, selection: $day, displayedComponents: .date)
+            case 8: DatePicker("Due", selection: $day).datePickerStyle(.graphical)
+            case 9: DatePicker("Due", selection: $day).datePickerStyle(.wheel)
+            case 10: DatePicker("Due", selection: $day, displayedComponents: .hourAndMinute).labelsHidden()
+            case 11: ColorPicker("Tint", selection: $color)
+            case 12: Button("Go") {}.buttonStyle(.bordered).buttonBorderShape(.circle)
+            default: HStack { Button("Round") {}.buttonBorderShape(.circle); Button("Flat") {} }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+"""
+
 PLAIN = """import SwiftUI
 struct Root: View {
     var body: some View {
@@ -445,6 +487,9 @@ struct Root: View {
 
     def test_places_of_badges_uikit_views_and_open_groups_match_those_that_are_drawn(self):
         self.places_match(MIXED)
+
+    def test_places_of_sliders_steppers_and_pickers_match_those_that_are_drawn(self):
+        self.places_match(CONTROLS)
 
     def test_places_in_a_plain_list_with_sections_match_those_that_are_drawn(self):
         self.places_match(PLAIN)
