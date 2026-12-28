@@ -127,8 +127,11 @@ struct Detail: View {
                        ["value", "first", "book"], ["tap", "first"], ["expect", "A"]],
             "back": [["tap", "second"], ["expect", "B"], ["tap", "Back"]],
         }, """
+struct Trap: View {
+    var words: String { fatalError("evaluated an unselected destination") }
+    var body: some View { Text(words) }
+}
 struct Root: View {
-    var trap: Text { fatalError("evaluated an unselected destination") }
     var body: some View {
         NavigationView {
             List {
@@ -139,7 +142,7 @@ struct Root: View {
                     Text("B")
                     Button("Back") {}
                 } label: { Text("Open") }.accessibilityIdentifier("second")
-                VStack { NavigationLink("Locked") { trap } }.disabled(true)
+                VStack { NavigationLink("Locked") { Trap() } }.disabled(true)
             }
             .navigationBarTitle(Text("Shelf"))
             .navigationBarTitleDisplayMode(.inline)
@@ -471,6 +474,46 @@ struct Root: View {
         for name, result in zip(cases, results, strict=True):
             with self.subTest(name):
                 self.assertEqual((self.host / result["directory"] / "app.log").read_text().split(), ["+root", "-root"])
+
+    def test_a_link_takes_its_screen_at_once_and_opens_it_anew(self):
+        """Apple's initializers don't keep the closure, so an app can pass on one that does not escape."""
+        result, = self.check({"all": [
+            ["tap", "Open"], ["tap", "Add"], ["expect", "Count 1 of 0"], ["tap", "Raise"], ["expect", "Count 1 of 1"],
+            ["tap", "vphone.back"], ["tap", "Open"], ["expect", "Count 0 of 1"], ["tap", "vphone.back"],
+            ["tap", "Whole"], ["tap", "Add"], ["expect", "Count 1 of 1"], ["tap", "vphone.back"], ["tap", "Whole"], ["expect", "Count 0 of 1"],
+        ]}, """
+struct Detail: View {
+    @Binding var total: Int
+    @State private var count = 0
+    var body: some View {
+        Text("Count \(count) of \(total)")
+        Button("Add") { count += 1 }
+        Button("Raise") { total += 1 }
+    }
+}
+struct Card<Inside: View>: View {
+    let link: AnyLink
+    init(@ViewBuilder destination: () -> Inside) { link = AnyLink(destination: destination) }
+    var body: some View { link }
+}
+struct AnyLink: View {
+    let made: NavigationLink
+    init(@ViewBuilder destination: () -> some View) { made = NavigationLink { destination() } label: { Text("Open") } }
+    var body: some View { made }
+}
+struct Root: View {
+    @State private var total = 0
+    var body: some View {
+        NavigationStack {
+            List {
+                Card { Detail(total: $total) }
+                NavigationLink("Whole", destination: Detail(total: $total))
+            }
+        }
+    }
+}
+""")
+        self.assertTrue(result["ok"], result.get("error"))
 
     def test_a_link_without_a_value_is_disabled(self):
         disabled, = self.check({"nothing": [["expect", "Nothing"], ["tap", "Nothing"]]}, """

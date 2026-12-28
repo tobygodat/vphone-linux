@@ -8,6 +8,8 @@ import Combine
     func install()
     /// The property for another view made from the same value, such as each button of one style.
     func fresh() -> Self
+    /// Whether it belongs to a view on screen, or did. The app may show the same value again, or in two places.
+    var isTaken: Bool { get }
 }
 
 /// A property wrapper of the app's own, with state inside that belongs to the view. `update` runs before each body of that
@@ -22,6 +24,7 @@ extension DynamicProperty {
 
 extension StateProperty {
     func fresh() -> Self { self }
+    var isTaken: Bool { false }
     func install() {}
 }
 
@@ -60,7 +63,7 @@ extension StateProperty {
 
     private let initial: Value
     private var cell: Cell
-    private var isPlaced = false
+    private(set) var isTaken = false
 
     public init(wrappedValue: Value) {
         initial = wrappedValue
@@ -79,11 +82,7 @@ extension StateProperty {
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         defer { cell.belong(to: Reading.record!) }
         if previous === cell { return cell }
-        guard !isPlaced else {
-            Host.unsupported = "Cannot reuse a child with @State. Construct a fresh view at each position."
-            return cell
-        }
-        isPlaced = true
+        isTaken = true
         if let previous {
             guard let stored = previous as? Cell else {
                 Host.unsupported = "Inconsistent @State type for a child view."
@@ -95,7 +94,7 @@ extension StateProperty {
     }
 
     private var storage: Cell {
-        if !isPlaced {
+        if !isTaken {
             Host.unsupported = "Use @State only as a stored view property after initialization."
         }
         return cell
@@ -129,6 +128,7 @@ extension StateProperty {
 
     private nonisolated(unsafe) let make: () -> Object
     private var cell: Cell?
+    private(set) var isTaken = false
 
     public nonisolated init(wrappedValue make: @autoclosure @escaping () -> Object) { self.make = make }
 
@@ -138,7 +138,7 @@ extension StateProperty {
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let cell = previous as? Cell ?? cell ?? Cell(make())
         if cell.watch == nil { cell.watch = tree.watch(cell.object) }
-        self.cell = cell
+        (self.cell, isTaken) = (cell, true)
         return cell
     }
 

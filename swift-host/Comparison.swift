@@ -19,6 +19,7 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         let attach: (UnsafeRawPointer, AnyObject?, ViewTree) -> AnyObject
         let install: (UnsafeRawPointer) -> Void
         let renew: (UnsafeMutableRawPointer) -> Void
+        let isTaken: (UnsafeRawPointer) -> Bool
     }
 
     private static var known: [ObjectIdentifier: Inputs] = [:]
@@ -87,6 +88,13 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         return copy
     }
 
+    /// The view for a place of its own: a copy with new state, if another place has or had this one.
+    static func unshared<V>(_ view: V) -> V {
+        var isTaken = false
+        forEachProperty(of: view) { _, property, address in isTaken = isTaken || property.isTaken(address) }
+        return isTaken ? fresh(view) : view
+    }
+
     /// A copy with state of its own.
     static func fresh<V>(_ value: V) -> V {
         let properties = of(V.self).properties
@@ -131,7 +139,8 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     private func add<P: StateProperty>(_ type: P.Type, at offset: Int) {
         properties.append(Property(offset: offset) { $0.assumingMemoryBound(to: P.self).pointee.attach(to: $1, in: $2) }
             install: { $0.assumingMemoryBound(to: P.self).pointee.install() }
-            renew: { $0.assumingMemoryBound(to: P.self).pointee = $0.assumingMemoryBound(to: P.self).pointee.fresh() })
+            renew: { $0.assumingMemoryBound(to: P.self).pointee = $0.assumingMemoryBound(to: P.self).pointee.fresh() }
+            isTaken: { $0.assumingMemoryBound(to: P.self).pointee.isTaken })
     }
 
     private func makeFields() -> [(offset: Int, isSame: Comparison)] {

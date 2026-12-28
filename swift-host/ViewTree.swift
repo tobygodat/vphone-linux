@@ -311,7 +311,7 @@ private final class ViewRecord<V: View>: Record {
     #endif
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
-        self.view = tree.isStill ? Inputs.fresh(view) : view
+        self.view = tree.isStill ? Inputs.fresh(view) : Inputs.unshared(view)
         environment = tree.environment
         super.init(key: key, depth: depth, parent: parent)
         attach(in: tree)
@@ -327,7 +327,7 @@ private final class ViewRecord<V: View>: Record {
         #if VPHONE_EVENTUALLY
         Motion.current?.retarget(&mover, from: view, to: new, for: self)
         #endif
-        view = tree.isStill ? Inputs.fresh(new) : new
+        view = tree.isStill ? Inputs.fresh(new) : Inputs.unshared(new)
         attach(in: tree)
         (bodyChanged, isNew) = (true, true)
     }

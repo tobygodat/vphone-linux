@@ -341,8 +341,9 @@ public struct NavigationLink: View, Primitive {
         self.init(Text(String(title)).body, nil, isActive, opens: destination)
     }
 
-    @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(title, opens: destination)
+    @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: () -> Group) {
+        let screen = destination()
+        self.init(title, opens: { screen })
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
         self.init(title, opens: { destination.group })
@@ -353,17 +354,19 @@ public struct NavigationLink: View, Primitive {
         self.init(Text(String(title)).body, nil, value: value.map { AnyHashable($0) })
     }
 
-    @_disfavoredOverload public init(_ title: some StringProtocol, isActive: Binding<Bool>, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(title, isActive, opens: destination)
+    @_disfavoredOverload public init(_ title: some StringProtocol, isActive: Binding<Bool>, @ViewBuilder destination: () -> Group) {
+        let screen = destination()
+        self.init(title, isActive, opens: { screen })
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View, isActive: Binding<Bool>) {
         self.init(title, isActive, opens: { destination.group })
     }
 
     @_disfavoredOverload public init<V: Hashable>(
-        _ title: some StringProtocol, tag: V, selection: Binding<V?>, @ViewBuilder destination: @escaping () -> Group
+        _ title: some StringProtocol, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Group
     ) {
-        self.init(title, Self.isOn(tag, selection), opens: destination)
+        let screen = destination()
+        self.init(title, Self.isOn(tag, selection), opens: { screen })
     }
     @_disfavoredOverload public init<V: Hashable>(_ title: some StringProtocol, destination: some View, tag: V, selection: Binding<V?>) {
         self.init(title, Self.isOn(tag, selection), opens: { destination.group })
