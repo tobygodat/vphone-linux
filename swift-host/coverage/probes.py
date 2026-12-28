@@ -133,6 +133,7 @@ SAMPLES = {
     ".truncationMode": {"_": ".tail"}, ".tracking": {"_": "1"}, ".kerning": {"_": "1"}, ".textCase": {"_": ".uppercase"},
     ".fontDesign": {"_": ".rounded"}, ".bold": {"_": "true"}, ".italic": {"_": "true"}, ".underline": {"_": "true", "color": COLOR},
     ".hidden": {}, ".navigationSplitViewStyle": {"_": ".balanced"}, ".navigationSplitViewColumnWidth": {"_": "200", "min": "200", "ideal": "240", "max": "320"},
+    ".textSelection": {"_": ".enabled"}, ".indexViewStyle": {"_": ".page"}, "Path": {"_": "CGRect.zero"},
     ".blendMode": {"_": ".multiply"}, ".badge": {"_": "1"}, ".scrollContentBackground": {"_": ".hidden"},
     ".move": {"to": "CGPoint.zero"}, ".addLine": {"to": "CGPoint.zero"}, ".addRect": {"_": "CGRect.zero"},
     ".addArc": {"center": ".zero", "radius": "1", "startAngle": ".zero", "endAngle": ".zero", "clockwise": "true"},
@@ -157,7 +158,8 @@ SAMPLES = {
 }
 ENVIRONMENT = {
     "editMode": ".constant(.active)", "locale": 'Locale(identifier: "de")', "dynamicTypeSize": ".accessibility1", "horizontalSizeClass": ".regular",
-    "layoutDirection": ".rightToLeft", "openURL": "OpenURLAction { _ in .handled }", "self": "EnvironmentValues()",
+    "layoutDirection": ".rightToLeft", "openURL": "OpenURLAction { _ in .handled }",
+    "_accessibilityReduceMotion": "true", "isScrollEnabled": "false", "multilineTextAlignment": ".center", "self": "EnvironmentValues()",
 }
 ACTIONS = {
     ".onTapGesture", ".onAppear", ".onDisappear", ".task", ".onChange", ".onReceive", ".onDelete", ".onMove", ".refreshable",
@@ -174,7 +176,7 @@ STACKS = {"VStack", "HStack", "LazyVStack", "LazyHStack"}
 RECEIVERS = {
     ".buttonStyle": 'Button("a") {}', ".disabled": 'Button("a") {}', ".controlSize": 'Button("a") {}',
     ".textFieldStyle": 'TextField("a", text: Binding.constant("b"))', ".keyboardType": 'TextField("a", text: Binding.constant("b"))',
-    ".cornerRadius": 'Text("a").background(Color.red)', ".tint": 'Button("a") {}.buttonStyle(.borderedProminent)',
+    ".contentMargins": 'List { Text("a") }', ".cornerRadius": 'Text("a").background(Color.red)', ".tint": 'Button("a") {}.buttonStyle(.borderedProminent)',
     ".autocapitalization": 'TextField("a", text: Binding.constant("b"))', ".toggleStyle": 'Toggle("a", isOn: Binding.constant(true))',
 }
 INSIDE = {".navigationTitle", ".navigationBarTitle", ".navigationBarTitleDisplayMode", ".navigationBarItems", ".navigationBarHidden",
@@ -309,6 +311,33 @@ NOTES = {
     **{f"Font.custom({labels})": "uses bundled files, not iOS fonts or fonts registered at run time"
        for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
+# Forms whose receiver or place the general probe can't guess, each in the place where apps write it.
+ANIMATED = 'Toggle("b", isOn: Binding.constant(true).animation())'
+USES = {
+    ".animation()": ANIMATED, "Animation.none": 'Text("b").animation(.none, value: 1)', "Font.Weight.none": 'Text("b").fontWeight(.none)',
+    ".isDetailLink(_:)": 'NavigationLink("b", destination: Text("c")).isDetailLink(false)',
+    ".cancel(_:)": "[Alert.Button.cancel(Text(\"b\"))]", ".cancel(_:) {}": "[Alert.Button.cancel(Text(\"b\")) {}]",
+    ".cancel(_:, action:)": "[Alert.Button.cancel(Text(\"b\"), action: {})]",
+    ".custom(relativeTo: .largeTitle)": 'Font.custom("b", size: 20, relativeTo: .largeTitle)',
+    ".environment(.constant(_:))": 'Text("b").environment(\\.editMode, .constant(.active))',
+    ".environment(_: \\.defaultMinListRowHeight, _:)": 'List { Text("b") }.environment(\\.defaultMinListRowHeight, 90)',
+    ".environment(_ .center)": 'Text("b").environment(\\.multilineTextAlignment, .center)',
+    ".environment(_ .leftToRight)": 'Text("b").environment(\\.layoutDirection, .leftToRight)',
+    ".environment(_ .rightToLeft)": 'Text("b").environment(\\.layoutDirection, .rightToLeft)',
+    ".init(animation: .bouncy(duration:))": "Transaction(animation: .bouncy(duration: 1))",
+    ".init(buttons: .cancel())": 'ActionSheet(title: Text("b"), buttons: [.cancel()])',
+    ".init(buttons: .destructive(_:, action:))": 'ActionSheet(title: Text("b"), buttons: [.destructive(Text("c"), action: {})])',
+    ".background(.shadow(_:))": 'Text("b").background(.shadow(.drop(radius: 4)))',
+    "withTransaction(_:, _:)": "withTransaction(Transaction(), {})",
+    ".onContinueUserActivity(_:) {1}": 'Text("b").onContinueUserActivity("c") { _ in }',
+    ".onContinueUserActivity(_:, perform:)": 'Text("b").onContinueUserActivity("c", perform: { _ in })',
+}
+# Values that are written inside another call, with the arguments around them.
+INSIDE_CALLS = {
+    ".linearGradient": ("Rectangle().fill(.linearGradient(%s))", {"colors": "[.red, .blue]", "startPoint": ".top", "endPoint": ".bottom"}),
+    ".navigationBarDrawer": ('Text("b").searchable(text: Binding.constant(""), placement: .navigationBarDrawer(%s))', {"displayMode": ".always"}),
+}
+PAGES = {"indexDisplayMode": 'TabView { Text("b") }.tabViewStyle(.page(%s))', "backgroundDisplayMode": 'TabView { Text("b") }.indexViewStyle(.page(%s))'}
 # When the general probe fails, a narrower spelling that the host does accept makes the form partial.
 NARROW = {
     ".resizable()": ('_ = Image(systemName: "star").resizable().frame(width: 9, height: 9)', "only when followed by .frame(width:height:)"),
@@ -501,6 +530,8 @@ def special(form, label):
     counts = [count for _, count in form.closures]
     if form.name == "Color" and form.labels == ["_"]:
         return '"Brand"'
+    if form.name == "Color" and label == "_":
+        return ".sRGB"
     if form.name == "Text" and label == "_":
         return "Date()" if "style" in form.labels else "1" if "format" in form.labels else None
     if form.name in ("ForEach", "List") and label in ("_", "id"):
@@ -604,7 +635,16 @@ def receiver(name):
 
 def expression(text, forms, variant=0):
     """Return (Swift expression, control expression or None, whether it must be a view)."""
+    if text in USES:
+        code, base = USES[text], 'Text("b")'
+        shows = text.startswith(".") and code.startswith(base + ".")
+        return code, base if shows else None, shows
     form = Form(text)
+    if value_only(form) and (form.name in INSIDE_CALLS or form.name == ".page"):
+        label, value = form.arguments[0]
+        code, arguments = INSIDE_CALLS.get(form.name) or (PAGES[label], {})
+        arguments = {**arguments, label: f"[{value}]" if label == "colors" else value}
+        return code % ", ".join(f"{name}: {value}" for name, value in arguments.items()), None, False
     if value_only(form):
         form = witnesses(form, forms)[variant]
     name = form.name
@@ -692,7 +732,7 @@ Button("b") {{ {"item = ProbeItem(id: 1)" if "item" in labels else "on = true"} 
 
 def shown(text, forms):
     """Draw a color or font value. Return (Swift view, control view) or None for other forms."""
-    if text.endswith(" as a view") or not re.match(r"(Color|Font)\b", text):
+    if text in USES or text.endswith(" as a view") or not re.match(r"(Color|Font)\b", text):
         return None
     value = expression(text, forms)[0]
     name = re.match(r"\w+(?:\.[A-Z]\w+)*", text)[0]
