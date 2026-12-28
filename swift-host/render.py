@@ -1,6 +1,7 @@
 """Draw an approximate, vertically fitting SVG from a Swift host frame."""
 
 import re
+import unicodedata
 from functools import lru_cache
 from html import escape
 from pathlib import Path
@@ -120,7 +121,7 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
-FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, sans-serif", "monospaced": "Liberation Mono, monospace"}
+FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, Inter, sans-serif", "monospaced": "Liberation Mono, monospace"}
 DISCLOSURE_WIDTH = 24
 DARK_SURFACES = {"primary", "secondary", "indigo", "black"}
 CUSTOM_LINK_KEYS = {
@@ -173,7 +174,7 @@ def font_weight(node, default=400):
     """The weight that the app chose, or that of the font. `.bold()` keeps a font that is heavier."""
     if "weight" in node:
         return node["weight"]
-    own = node.get("fontWeight", 700 if node.get("font") == "headline" else default)
+    own = node.get("fontWeight", 600 if node.get("font") == "headline" else default)
     return max(own, 700) if node.get("bold") else own
 
 
@@ -467,9 +468,10 @@ def background(node, key, palette, x, y, width, h):
 
 
 def printable(label):
+    """The label for SVG. Spaces of any width stay, and so do characters without a shape, such as those that join emoji."""
     if not label.isprintable():
         label = label.replace("\r", "")
-        label = "".join(c if c.isprintable() or c in "\u00a0\u202f" else "\ufffd" for c in label)
+        label = "".join(c if c.isprintable() or unicodedata.category(c) in ("Zs", "Cf") else "\ufffd" for c in label)
     return escape(label)
 
 
