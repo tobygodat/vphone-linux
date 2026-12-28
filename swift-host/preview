@@ -33,6 +33,7 @@ ASSETS = {
     "/preview.js": ("preview.js", "text/javascript"),
     "/preview.css": ("preview.css", "text/css"),
     "/Inter.woff2": ("../font/Inter.woff2", "font/woff2"),
+    "/SourceSerif.woff2": ("../font/SourceSerif.woff2", "font/woff2"),
 }
 IMAGE_PATH = re.compile(r"/assets/([0-9a-f]{24}\.(png|jpg|svg|ttf|otf))")
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "otf": "font/otf"}

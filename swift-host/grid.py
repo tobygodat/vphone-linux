@@ -40,6 +40,7 @@ ASSETS = {
     "/screen.js": ("recorder/screen.js", "text/javascript"),
     "/film.js": ("recorder/film.js", "text/javascript"),
     "/Inter.woff2": ("font/Inter.woff2", "font/woff2"),
+    "/SourceSerif.woff2": ("font/SourceSerif.woff2", "font/woff2"),
 }
 
 
