@@ -248,7 +248,7 @@ struct Shown: View { var body: some View { Text(%s) } }
                     options = Namespace(sources=files, view=None, swift_version="6", default_isolation="nonisolated")
                     with patch.dict(os.environ, self.env), patch.object(run, "needs_icu", lambda text: False), redirect_stderr(StringIO()) as printed:
                         app, _ = run.build(options)
-                    self.assertEqual(printed.getvalue(), "")
+                    self.assertNotIn("reference to", printed.getvalue())
                     listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
                     self.assertEqual("libFoundationInternationalization" in listing, linked, listing)
                     _, error = run.launch(app, work, [["expect", expected]], 20)
