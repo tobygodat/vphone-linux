@@ -138,7 +138,7 @@ import SwiftUI
     return "\\(failed) \\(items.map(\\.count))"
 }
 struct Root: View { @State private var text = ""; var body: some View { Text(verbatim: text).onAppear { text = play() } } }
-""".replace("\\\\", "\\"))
+""")
         (work / "checks.json").write_text(json.dumps({"main": [["expect", "true [2]"]]}))
         result = subprocess.run(
             [ROOT / "vphone", "swift", "App.swift", "--view", "Root", "--resources", "Shop.xcdatamodeld", "--checks", "checks.json", "--output", "out"],
