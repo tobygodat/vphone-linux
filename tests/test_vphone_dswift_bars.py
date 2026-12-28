@@ -42,6 +42,29 @@ class Bars(unittest.TestCase):
         list(layout.checked(tree))
         return {item["title"]: item["rect"] for item in layout.positions(tree)}
 
+    def test_a_bar_item_without_the_shared_background_has_no_glass(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var isShown = true
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar {
+                            ToolbarItem(placement: .topBarLeading) { Button("One") {} }
+                            ToolbarItem(placement: .topBarLeading) { Button("Two") {} }
+                                .sharedBackgroundVisibility(isShown ? .visible : .hidden)
+                            ToolbarItem(placement: .topBarTrailing) { Button("Turn") { isShown.toggle() } }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Turn"], ["tap", "Two"], ["expect", "Two"]])
+        before, after = (render(trees[step], phone=True) for step in (0, 1))
+        places = self.places(trees[1])
+        self.assertGreater(places["Two"][0], places["One"][0] + places["One"][2])
+        glasses = [re.findall(r'<rect x="[-0-9.]+" y="[-0-9.]+" width="[-0-9.]+" height="44"', picture) for picture in (before, after)]
+        self.assertEqual([len(found) for found in glasses], [2, 2])
+        self.assertNotEqual(*glasses)
+
     def test_an_item_that_shows_nothing_gets_no_glass(self):
         _, trees = self.exercise("""
             struct Root: View {

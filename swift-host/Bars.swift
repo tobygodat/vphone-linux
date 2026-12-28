@@ -23,8 +23,8 @@ public struct ToolbarItems: ToolbarContent {
     }
 }
 
-private extension ToolbarContent {
-    var resolved: ToolbarItems { (self as? ToolbarItems) ?? (body as? ToolbarItems) ?? body.resolved }
+extension ToolbarContent {
+    fileprivate var resolved: ToolbarItems { (self as? ToolbarItems) ?? (body as? ToolbarItems) ?? body.resolved }
 }
 
 public struct ToolbarItem: ToolbarContent {
@@ -45,8 +45,19 @@ public struct ToolbarItemGroup: ToolbarContent {
 }
 
 extension ToolbarContent {
-    /// The host draws a shared background in any case.
-    public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
+    /// Hidden, each view stands on its own, without glass behind it.
+    public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
+        guard visibility == .hidden else { return resolved }
+        return ToolbarItems(items: resolved.items.map { item in
+            ToolbarItems.Item(placement: item.placement, content: item.content.map { nodes in
+                nodes.map { node in
+                    var node = node
+                    node.setText("isBare", "true")
+                    return node
+                }
+            }, path: item.path)
+        })
+    }
 }
 
 @preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
