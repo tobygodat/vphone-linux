@@ -1,0 +1,45 @@
+{
+ "cases": {
+  "list": {
+   "instructions": 223970875,
+   "memory": 25915392
+  },
+  "grid": {
+   "instructions": 9617251526,
+   "memory": 33771520
+  },
+  "stack": {
+   "instructions": 541716178,
+   "memory": 26300416
+  },
+  "deep": {
+   "instructions": 136983614,
+   "memory": 23846912
+  },
+  "form": {
+   "instructions": 282003786,
+   "memory": 24326144
+  },
+  "text": {
+   "instructions": 33817512,
+   "memory": 23330816
+  },
+  "screens": {
+   "instructions": 268181869,
+   "memory": 24256512
+  },
+  "images": {
+   "instructions": 167627258,
+   "memory": 25341952
+  },
+  "animation": {
+   "instructions": 136446644,
+   "memory": 26529792
+  },
+  "objects": {
+   "instructions": 1448341285,
+   "memory": 30789632
+  }
+ },
+ "swift": "6.4.4"
+}
