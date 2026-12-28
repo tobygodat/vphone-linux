@@ -1,0 +1,135 @@
+"""Check the stand-ins for frameworks that only do their work on a phone."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+    from support import FRAMEWORKS, Support, rewrite
+
+
+class Choice(unittest.TestCase):
+    def modules(self, text):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "App.swift"
+            path.write_text(text)
+            return Support([path]).modules
+
+    def test_only_apps_that_import_a_framework_get_it(self):
+        self.assertFalse(set(FRAMEWORKS) & set(self.modules("import SwiftUI\n// CoreLocation, os, MapKit\nlet cost = 1\n")))
+        for name, base in FRAMEWORKS.items():
+            with self.subTest(name):
+                modules = self.modules(f"import SwiftUI\nimport {name}\n")
+                self.assertLessEqual({name, *base}, set(modules))
+                self.assertLessEqual(set(modules) & set(FRAMEWORKS), {name, *base})
+
+    def test_a_part_of_os_becomes_os_in_the_same_place(self):
+        self.assertEqual(rewrite("import os.log; x"), "import os    ; x")
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class Frameworks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def run_app(self, source, steps):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text(source)
+        (work / "checks.json").write_text(json.dumps({"check": steps}))
+        result = subprocess.run([ROOT / "vphone", "swift", work / "App.swift", "--view", "Root", "--checks", work / "checks.json", "--output", work / "out"],
+                                env=self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout, (work / "out/swift-host/0001/app.log").read_text().splitlines()
+
+    def test_location_is_refused(self):
+        output, log = self.run_app("""import SwiftUI
+import CoreLocation
+import CoreLocationUI
+final class Finder: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var said = "waiting"
+    let manager = CLLocationManager()
+    override init() { super.init(); manager.delegate = self }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { print("status \\(manager.authorizationStatus.rawValue)") }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if let error = error as? CLError, error.code == .denied { said = error.localizedDescription }
+    }
+}
+struct Root: View {
+    @StateObject private var finder = Finder()
+    @State private var place = "no place"
+    var body: some View { VStack {
+        Text(finder.said)
+        Text(place)
+        Button("Ask") { finder.manager.requestWhenInUseAuthorization() }
+        LocationButton(.shareCurrentLocation) { finder.manager.requestLocation() }
+        Button("Search") { CLGeocoder().geocodeAddressString("Oslo") { found, error in place = "\\(found == nil) \\((error as? CLError)?.code == .network)" } }
+        Text("\\(Int(CLLocation(latitude: 0, longitude: 0).distance(from: CLLocation(latitude: 0, longitude: 1)) / 1000)) km")
+    } }
+}""", [["expect", "111 km"], ["tap", "Ask"], ["tap", "Share Current Location"],
+       ["eventually", "The operation couldn’t be completed. (kCLErrorDomain error 1.)", "5000"], ["tap", "Search"], ["eventually", "true true", "5000"]])
+        self.assertEqual(log[:2], ["status 0", "status 2"])
+        for line in ("CLLocationManager.requestWhenInUseAuthorization: there is no location, so permission was refused",
+                     "CLLocationManager.requestLocation: there is no location, so it failed with CLError.denied",
+                     "CLGeocoder: there are no maps to search, so it failed with CLError.network"):
+            self.assertIn("Not real: " + line, output)
+
+    def test_a_map_lists_what_is_on_it(self):
+        output, _ = self.run_app("""import SwiftUI
+import MapKit
+struct Spot: Identifiable { let id: Int; let name: String; let at: CLLocationCoordinate2D }
+let spots = [Spot(id: 1, name: "Cafe", at: .init(latitude: 40, longitude: -74)), Spot(id: 2, name: "Park", at: .init(latitude: 41, longitude: -73))]
+struct Old: UIViewRepresentable {
+    func makeUIView(context: Context) -> MKMapView { MKMapView(frame: .zero) }
+    func updateUIView(_ view: MKMapView, context: Context) {
+        view.setRegion(MKCoordinateRegion(center: spots[1].at, span: MKCoordinateSpan(latitudeDelta: 0.1, longitudeDelta: 0.1)), animated: true)
+    }
+}
+struct Root: View {
+    @State private var tapped = "none"
+    @State private var region = MKCoordinateRegion(center: spots[0].at, span: MKCoordinateSpan(latitudeDelta: 1, longitudeDelta: 1))
+    var body: some View { VStack {
+        Map(initialPosition: .region(region)) {
+            ForEach(spots) { spot in Annotation(spot.name, coordinate: spot.at) { Button("Open \\(spot.name)") { tapped = spot.name } } }
+            if tapped != "none" { MapPolyline(coordinates: spots.map(\\.at)).stroke(.blue, lineWidth: 5) }
+            Marker("Home", coordinate: spots[0].at).tint(.red)
+        }
+        Map(coordinateRegion: $region, annotationItems: spots) { spot in MapAnnotation(coordinate: spot.at) { Text("At \\(spot.name)") } }
+        Old()
+        Text("Tapped \\(tapped)")
+        Button("Drive") { let item = MKMapItem(placemark: MKPlacemark(coordinate: spots[0].at)); item.name = "Cafe"; item.openInMaps() }
+    } }
+}""", [["expect", "40.0000, -74.0000"], ["expect", "41.0000, -73.0000"], ["expect", "Home"], ["expect", "At Park"],
+       ["tap", "Open Cafe"], ["expect", "Tapped Cafe"], ["tap", "Drive"], ["did", "maps", "Cafe"]])
+        for line in ("Map: a placeholder lists what is on the map, without the map", "MKMapView: a placeholder names the place, without the map",
+                     "MKMapItem.openInMaps: the Maps app did not open"):
+            self.assertIn("Not real: " + line, output)
+
+    def test_system_log_messages_are_accepted_and_not_printed(self):
+        output, log = self.run_app("""import SwiftUI
+import OSLog
+let logger = Logger(subsystem: "a", category: "b")
+struct Root: View {
+    let lock = OSAllocatedUnfairLock(initialState: 1)
+    var body: some View { Button("Log") {
+        logger.info("secret \\(1.5, format: .fixed(precision: 2)) \\("x", privacy: .public)")
+        os_log("secret %d", 3)
+        print(lock.withLock { $0 += 1; return $0 })
+    } }
+}""", [["tap", "Log"], ["expect", "Log"]])
+        self.assertEqual(log, ["2"])
+        self.assertNotIn("Not real", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -335,6 +335,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 ## Compatibility
 
+For apps that import MapKit, Core Location or another Apple framework, see [FRAMEWORKS.md](FRAMEWORKS.md).
+
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
