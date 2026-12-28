@@ -70,7 +70,7 @@ public struct ButtonRole: Equatable, Sendable {
 
 /// Where an item goes in the bars of a navigation screen.
 public struct ToolbarItemPlacement: Equatable, Sendable {
-    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch }
+    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch, background }
     let slot: Slot
     let name: String
 
@@ -87,6 +87,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let destructiveAction = Self(slot: .trailing, name: "destructiveAction")
     static let search = Self(slot: .search, name: "search")
     static let lowSearch = Self(slot: .lowSearch, name: "lowSearch")
+    static let background = Self(slot: .background, name: "background")
     public static let bottomBar = Self(slot: .bottom, name: "bottomBar")
     public static let status = Self(slot: .bottom, name: "status")
     /// On show while a field has the focus.
@@ -111,6 +112,8 @@ struct BarItem {
     var isLost = false
     /// Lays out a screen with a search field, with the other items and the usual layout given to it. So other apps don't link the code.
     var search: (@MainActor ([Node], [BarItem], ([BarItem]) -> Node) -> Node)?
+    /// For BarFills.swift: the background asked for, instead of nodes.
+    var look: (bar: ToolbarPlacement, look: BarLook)?
 }
 
 extension Node {
