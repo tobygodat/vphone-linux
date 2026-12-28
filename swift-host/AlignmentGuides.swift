@@ -60,7 +60,8 @@ private final class AppLine: OwnLine {
     nonisolated static func line(_ id: any AlignmentID.Type) -> Line {
         lock.withLock {
             if let line = known[ObjectIdentifier(id)] { return line }
-            let name = "@\(known.count)", line = Line(name, own: AppLine(id, name))
+            let line = Line(number: UInt16(Line.usual + known.count))
+            Line.owners.append(AppLine(id, line.name))
             known[ObjectIdentifier(id)] = line
             return line
         }
