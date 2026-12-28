@@ -148,6 +148,8 @@ class Dark(unittest.TestCase):
                     .sheet(isPresented: $sheet) {
                         List { Text("Row") }
                         Color(.systemBackground).frame(width: 40, height: 42)
+                        Color(.secondarySystemBackground).frame(width: 40, height: 43)
+                        Color(.systemGray6).frame(width: 40, height: 44)
                     }
                 }
             }
@@ -157,6 +159,8 @@ class Dark(unittest.TestCase):
         for mode, extra in (("dark", ["--dark"]), ("light", [])):
             _, screens = self.swift(source, steps, *extra, imports="import SwiftUI\nimport UIKit\n")
             screen, fills = screens[0], lambda svg, pattern: re.findall(pattern, svg)
+            grays = [fills(screens[1], rf'height="{high}" rx="0" fill="([^"]+)"')[-1][:7] for high in (43, 44)]
+            self.assertEqual(grays, ["#2c2c2e", "#1c1c1e"] if mode == "dark" else ["#f2f2f7"] * 2)
             found[mode] = (fills(screen, r'<path d="M[^"]*C[^"]*" fill="([^"]+)"')[-1], fills(screens[1], r'<path d="M[^"]*C[^"]*" fill="([^"]+)"')[-1],
                            fills(screen, r'height="41" rx="0" fill="([^"]+)"')[-1], fills(screens[1], r'height="42" rx="0" fill="([^"]+)"')[-1],
                            fills(screen, r'height="34" rx="6" fill="([^"]+)"')[-1], fills(screen, r'rx="5.83333" fill="none" stroke="([^"]+)"')[-1])
