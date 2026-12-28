@@ -111,6 +111,27 @@ class ReplayTests(unittest.TestCase):
                     self.assertEqual(base64.b64decode(phone["images"][1]).decode(), render(tree, phone=True))
                 self.output.unlink()
 
+    def test_every_step_of_a_run_can_be_replayed(self):
+        """A scrolled list, and one step of each kind that a check can have."""
+        from runpy import run_path
+
+        arity, known = (run_path(str(REPLAY.with_name(name)))["ARITY"] for name in ("run", "replay"))
+        self.assertEqual({key: count for key, count in known.items() if key != "maestro"}, arity)
+        steps = [["swipe", "Row 1", "left"], ["move", "Row 1", "Row 2"], ["scroll", "300"], ["scroll", "Row 9"], ["did", "openURL", "x"]]
+        worker = self.record()
+        rows = [{"kind": "skip", "length": 300}, {"kind": "text", "title": "Row 9"}, {"kind": "skip", "length": 90.5}]
+        tree = [{"kind": "column", "ordered": True, "list": True, "listStyle": "plain", "offset": [0, 300],
+                 "alignment": ["leading", "center"], "children": rows}]
+        self.results[0].update(steps=steps, completed=5, frames=[f"{n:03}.svg" for n in range(5)])
+        (worker / "trace.json").write_text(json.dumps({"completed": 5, "frames": [{"step": n, "tree": tree} for n in range(5)]}))
+        payload = self.generate()
+        self.assertEqual(payload["cases"][0]["steps"], steps)
+        self.assertEqual([frame["step"] for frame in payload["cases"][0]["frames"]], list(range(5)))
+        self.assertTrue(phone_data(payload))
+        page = self.output.read_text()
+        for op in arity:
+            self.assertRegex(page, rf"[{{ ]{op}: \"")
+
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_replay_describes_a_slide_a_step_and_a_date(self):
         worker = self.record()
@@ -124,6 +145,23 @@ class ReplayTests(unittest.TestCase):
             page.goto(self.output.as_uri())
             self.assertEqual(page.locator("ol button span").all_text_contents(), [
                 "Launch", "Slide Volume to 0.6", "Adjust Guests up", "Set Day to 2026-09-25",
+            ])
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_replay_describes_taps_a_press_and_drags(self):
+        worker = self.record()
+        steps = [["taps", "Map", "2"], ["press", "Map", "0.8"], ["drag", "Map", "-60 20"], ["drag", "Map", "0 40 0.5"]]
+        self.results[0].update(steps=steps, completed=4, frames=[f"{n:03}.svg" for n in range(5)])
+        (worker / "trace.json").write_text(json.dumps({"completed": 4, "frames": [frame(n, str(n)) for n in range(5)]}))
+        self.generate()
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+            page = browser.new_page(offline=True)
+            page.goto(self.output.as_uri())
+            self.assertEqual(page.locator("ol button span").all_text_contents(), [
+                "Launch", "Tap Map 2 times", "Press Map for 0.8 s", "Drag Map by (-60, 20) points",
+                "Drag Map by (0, 40) points after holding for 0.5 s",
             ])
             browser.close()
 

@@ -116,8 +116,10 @@ function stopFilm() {
   playing = null;
 }
 
-function drawScreen({svg, phone: light, items, failed}) {
+function drawScreen({svg, phone: light, items, scrolls, failed}) {
   stopFilm();
+  $("#down").hidden = $("#up").hidden = !scrolls;
+  $("#down").disabled = $("#up").disabled = !!failed;
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = parsePicture(phone.checked ? light : svg);
@@ -127,7 +129,7 @@ function drawScreen({svg, phone: light, items, failed}) {
   const counts = controlCounts(items);
   let editing = controls.querySelector('input[data-kind="field"]:focus');
   let index = 0;
-  items.forEach(({kind, title, name, target, value, disabled, fraction}, i) => {
+  items.forEach(({kind, title, name, target, value, disabled, ignored, fraction}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -140,7 +142,7 @@ function drawScreen({svg, phone: light, items, failed}) {
     if (disabled) detail = "disabled";
     row.append(element("small", kind), element("span", description), element("small", detail));
     row.onclick = () => record(check);
-    row.disabled = shared || (!!failed && !(correction && check[0] === "expect"));
+    row.disabled = ignored || shared || (!!failed && !(correction && check[0] === "expect"));
     inspector.append(row);
 
     if (kind === "text" || kind === "progress") {
@@ -346,7 +348,7 @@ function idle() {
 }
 
 function stillAvailable(before, after, [op, target]) {
-  if (isCheck(op)) return true;
+  if (isCheck(op) || op === "scroll") return true;
   const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
   const previous = matches(before);
   const current = matches(after);
@@ -634,6 +636,8 @@ async function start() {
   }
 }
 
+$("#down").onclick = () => record(["scroll", "600"]);
+$("#up").onclick = () => record(["scroll", "-600"]);
 $("#undo").onclick = () => run(steps.slice(0, -1));
 $("#reset").onclick = () => run([]);
 $("#replay").onclick = () => run(steps, true);

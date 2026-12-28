@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from render import app_fonts, leaves, picture
+from lists import skips
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -60,15 +61,17 @@ def validate(steps):
 def item(node, disabled, sliders):
     name = node.get("label") if node.get("isSymbol") or node["kind"] == "slider" else None
     target = node.get("identifier") or name or node["title"]
+    ignored = node["kind"] == "slider" and node.get("touch") == []
     if node["kind"] == "slider" and not target:
-        target = f"Slider {next(sliders)}"
+        target = "Slider" if ignored else f"Slider {next(sliders)}"
     return {
-        "kind": node["kind"],
+        "kind": "button" if node["kind"] == "text" and "tap" in node.get("touch", ()) else node["kind"],
         "title": node["title"],
         **({"name": name} if name else {}),
         "target": target,
         "value": node.get("value"),
         "disabled": disabled,
+        **({"ignored": True} if ignored else {}),
         **({"fraction": node["fraction"]} if node["kind"] == "slider" else {}),
     }
 
@@ -117,7 +120,7 @@ def screen(trace, app, layout=None):
     last, typefaces = trace["frames"][-1], app_fonts(app.resolve().parent / "vphone-assets")
     sliders = itertools.count(1)
     result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "svg": picture(last, typefaces=typefaces),
-              "phone": picture(last, phone=True, typefaces=typefaces)}
+              "phone": picture(last, phone=True, typefaces=typefaces), "scrolls": skips(last["tree"])}
     if layout and "film" in last:
         import motion
 

@@ -566,6 +566,27 @@ class PreviewTests(unittest.TestCase):
             self.assertIn(error, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_sliders_that_ignore_touches_do_not_take_a_number(self):
+        source = self.base / "Sliders.swift"
+        source.write_text("""import SwiftUI
+struct Sliders: View {
+    @State private var volume = 0.25
+    var body: some View {
+        VStack {
+            Slider(value: .constant(0.5)).allowsHitTesting(false)
+            Slider(value: .constant(0.75)).disabled(true)
+            Slider(value: $volume)
+        }
+    }
+}""")
+        self.origin = self.serve(source, "--view", "Sliders")
+        sliders = json.loads(self.request(200, []))["items"]
+        self.assertEqual([item["disabled"] for item in sliders], [True, True, False])
+        self.assertEqual([item.get("ignored", False) for item in sliders], [True, False, False])
+        target = sliders[-1]["target"]
+        self.request(200, [["slide", target, "1"], ["value", target, "100%"]])
+        self.assertEqual(target, "Slider 2")
+
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_unnamed_sliders_and_repeated_stepper_buttons(self):
         source = self.base / "Controls.swift"
@@ -884,6 +905,31 @@ struct Quote: View {
             page.locator("#replay").tap()
             expect(page.locator("#message")).to_have_text("Replayed. 2 checks passed.")
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_scroll_buttons_reach_rows_out_of_view(self):
+        app = self.base / "Long.swift"
+        app.write_text("""import SwiftUI
+            struct Line: View { let id: Int; @State private var n = 0; var body: some View { Button("Row \\(id) \\(n)") { n += 1 } } }
+            @main struct Main: App { var body: some Scene { WindowGroup { List(0..<200, id: \\.self) { Line(id: $0) } } } }""")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            for options in ((), ("--live",)):
+                page.goto(self.serve(*options, app))
+                row = page.get_by_role("button", name="Row 12 0", exact=True)
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_be_visible()
+                page.locator("#down").click()
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_have_count(0)
+                row.click()
+                expect(page.get_by_role("button", name="Row 12 1", exact=True)).to_be_visible()
+                page.locator("#up").click()
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_be_visible()
+                self.assertIn('["scroll","-600"]', page.locator("#json").text_content())
+            page.goto(self.serve(HERE / "examples/Mixer.swift"))
+            expect(page.get_by_role("button", name="Vocals", exact=True)).to_be_visible()
+            expect(page.locator("#down")).to_be_hidden()
             browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")

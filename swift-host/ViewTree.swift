@@ -51,6 +51,10 @@ struct Report {
     var update: ((Any?) -> (() -> Void)?)?
     /// Of several around the same view, the outer one goes first. Otherwise the inner one does.
     var outerFirst = false
+    /// Whether that is so for changes alone, and it appears in the usual order.
+    var appearsInOrder = false
+    /// Whether this is `onAppear` or `onDisappear`, which a navigation screen that takes over from another one skips.
+    var isAppearance = false
 }
 
 struct Reporter {
@@ -83,7 +87,7 @@ struct Reports {
     var presented: [Node] = []
     /// What the views put in the bars of their navigation screen.
     var bars: [BarItem] = []
-    var links: [(key: [Identity], destination: () -> Group)] = []
+    var links: [Way] = []
     #if VPHONE_COMBINE
     var receivers: [Receivers.Built] = []
     #endif
@@ -127,7 +131,7 @@ struct Reports {
     }
 
     /// Takes back the links of a screen, and what appeared on it when another screen covers it.
-    mutating func removeLinks(since start: Mark) -> ArraySlice<(key: [Identity], destination: () -> Group)> {
+    mutating func removeLinks(since start: Mark) -> ArraySlice<Way> {
         defer { links.removeSubrange(start.links...) }
         return links[start.links...]
     }
@@ -166,6 +170,7 @@ struct Reports {
     private var next = 0
     private var places: [[Identity]: Int]?
     private var isPlaced = false
+    fileprivate var skipping: [(path: ArraySlice<Identity>, rows: RowShowing)] = []
     /// Whether this view was on screen before the current build.
     private(set) var isRepeated = false
 
@@ -217,6 +222,12 @@ struct Reports {
     fileprivate var hasState: Bool { children.contains { $0.hasState } }
     #endif
 
+    /// What this view waits for before it is built again.
+    fileprivate var waitsFor: (mark: PlaceMark, held: () -> Void)?
+    /// Whether its parent passed it something new. Its own changes need no other size.
+    fileprivate var isNew = true
+    func wake() { mark(.body) }
+
     fileprivate var isMarked: Bool { bodyChanged || resultChanged || insideChanged }
 
     /// Runs the body if it is out of date, and then `place` for its result. Earlier reads count until the new ones
@@ -226,6 +237,7 @@ struct Reports {
         defer { (Reading.record, Reading.part) = outer }
         Reading.record = self
         let runsBody = bodyChanged
+        isNew = false
         (bodyChanged, resultChanged, insideChanged) = (false, false, false)
         if runsBody {
             let last = readers.body
@@ -240,7 +252,9 @@ struct Reports {
         (before, children, next, places) = (children, [], 0, nil)
         for child in before { child.isPlaced = false }
         (keptBefore, kept) = (kept, [:])
+        skipping = []
         nodes = place(result)
+        if !skipping.isEmpty { keepSkipped() }
         #if VPHONE_HOT
         if tree.isRedrawing, before.contains(where: { !$0.isPlaced && $0.hasState }) {
             Host.unsupported = "A child view would lose its state."
@@ -249,6 +263,21 @@ struct Reports {
         isRepeated = true
         (before, places, keptBefore) = ([], nil, [:])
         last?.stop()
+    }
+
+    /// The state of a row outlasts its time out of view.
+    private func keepSkipped() {
+        func isSkipped(_ key: [Identity]) -> Bool {
+            skipping.contains { path, rows in
+                guard key.count > path.count, key.starts(with: path), case .item(let id) = key[path.count] else { return false }
+                return rows.isSkipped(id)
+            }
+        }
+        for child in before where !child.isPlaced && isSkipped(child.key) {
+            child.isPlaced = true
+            children.append(child)
+        }
+        for (key, object) in keptBefore where kept[key] == nil && isSkipped(key) { kept[key] = object }
     }
 
     /// The child that was at this place before. Usually that is the one after the child placed last.
@@ -299,7 +328,7 @@ private final class ViewRecord<V: View>: Record {
         #endif
         view = new
         attach(in: tree)
-        bodyChanged = true
+        (bodyChanged, isNew) = (true, true)
     }
 
     private func attach(in tree: ViewTree) {
@@ -348,7 +377,7 @@ private final class ViewRecord<V: View>: Record {
     private var root: Record!
     private(set) var path: [Identity] = []
     var reports = Reports()
-    private var choices = 0
+    var choices = 0
     private var shown: [Reporter] = []
     private(set) var environment = EnvironmentValues()
     let tasks = RunningTasks()
@@ -366,7 +395,23 @@ private final class ViewRecord<V: View>: Record {
     var section: ((Node?, [Node]) -> Node)?
     let focusChange = Source()
     var screen: NavigationScreen?
+    /// Set by Back and `dismiss`, where the screen below appears before any `onChange` runs.
+    var isGoingBack = false
     var rowActions: RowActing?
+    /// Set once a view has a gesture.
+    var touching: Touching?
+    var windowing: Windowing?
+    /// Set once a view asks where it is.
+    var geometry: Settling?
+    /// Whether the views being placed are rows of a list or lazy stack.
+    var windows = false
+    /// Whether a scroll reader may look for a row.
+    var namesCells = false
+    /// The screen as it shows, without the rows out of view.
+    private var screenNodes: [Node] = []
+    private var hidden: Set<[Identity]> = []
+    /// Places in navigation stacks where another screen took over since the last actions ran.
+    var replacedScreens: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
     var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
@@ -402,7 +447,26 @@ private final class ViewRecord<V: View>: Record {
     func report(_ receiver: any Subscribing) { reports.receivers.append((Place(path), receiver)) }
     #endif
 
-    func report(link destination: @escaping () -> Group) { reports.links.append((path, destination)) }
+    func skips(_ rows: RowShowing) {
+        if let record = Reading.record { record.skipping.append((path[record.depth...], rows)) }
+    }
+
+    /// Leaves out the rows out of view, and builds those that came into view.
+    private func settleRows() {
+        defer { geometry?.rest() }
+        var unsettled = 0
+        for _ in 0..<50 {
+            if windowing == nil { screenNodes = root.nodes }
+            let settled = windowing?.settle(root.nodes)
+            if let settled { (screenNodes, hidden) = settled }
+            // Rows inside a reader that still waits are not built, so after a while the reader goes first.
+            unsettled = windowing == nil || settled != nil ? 0 : unsettled + 1
+            if unsettled == 0 || unsettled > 2, geometry?.settle(root.nodes) != true, unsettled == 0 { return }
+            mark()
+            construct()
+        }
+        Host.unsupported = "The rows in view or the content of a GeometryReader never settle."
+    }
 
     /// Marks the views whose reads are out of date. Returns whether the app's main thread changed anything.
     @discardableResult private func mark() -> Bool {
@@ -412,6 +476,9 @@ private final class ViewRecord<V: View>: Record {
         return changes.isOwn
     }
 
+    /// The screen with the rows that are built but out of view.
+    var builtNodes: [Node] { root.nodes }
+
     var nodes: [Node] {
         #if VPHONE_COMBINE
         // What is told at the end of an action may send values.
@@ -419,10 +486,10 @@ private final class ViewRecord<V: View>: Record {
         receivers.deliver()
         #endif
         mark()
-        if !root.isMarked && !rebuildsAll {
-            guard tasks.rest() else { return root.nodes }
+        if !root.isMarked && !rebuildsAll && windowing?.isDue != true {
+            guard tasks.rest() else { return screenNodes }
             mark()
-            guard root.isMarked else { return root.nodes }
+            guard root.isMarked else { return screenNodes }
         }
         var cause = ""
         #if VPHONE_HOT
@@ -433,11 +500,11 @@ private final class ViewRecord<V: View>: Record {
             #if VPHONE_HOT
             turn += 1
             #endif
-            build()
+            if root.isMarked || rebuildsAll { build() } else { settleRows() }
             cause = "A view changes a value each time it is built"
             var again = false
             #if VPHONE_COMBINE
-            if receivers.subscribe(reports.receivers, showing: root.nodes) {
+            if receivers.subscribe(reports.receivers, showing: screenNodes) {
                 again = true
                 cause = "onReceive gets a new value each time the view is built"
             }
@@ -449,7 +516,7 @@ private final class ViewRecord<V: View>: Record {
             #if VPHONE_HOT
             if isRedrawing, turn == 0, again {
                 Host.unsupported = "The new code would run an action again, such as that of onAppear, onChange or onReceive."
-                return root.nodes
+                return screenNodes
             }
             #endif
             if tasks.rest(), !again {
@@ -457,30 +524,45 @@ private final class ViewRecord<V: View>: Record {
                 cause = "A task changes the views each time they are built"
             }
             let isOwn = mark()
-            guard root.isMarked || rebuildsAll && again else { return root.nodes }
+            let isDue = windowing?.isDue == true
+            guard root.isMarked || rebuildsAll && again || isDue else { return screenNodes }
             // Another thread may go on for as long as it likes. The next build shows what it does after this one.
-            if again || isOwn { own += 1 } else { others += 1 }
-            if others == 100 { return root.nodes }
+            if again || isOwn || isDue { own += 1 } else { others += 1 }
+            if others == 100 { return screenNodes }
         }
         Host.unsupported = cause + ", so the view never settles."
-        return root.nodes
+        return screenNodes
     }
 
     /// Runs the actions of views that were not on the previous screen, then of those that left it.
     private func runAppearing() -> Bool {
-        let appearing = reports.appearing
+        let appearing = hidden.isEmpty ? reports.appearing : reports.appearing.filter { !hidden.contains($0.place) }
         guard !appearing.isEmpty || !shown.isEmpty else { return false }
         var before: [[Identity]: Report] = [:]
         for view in shown { before[view.place] = view.report }
         let now = Set(appearing.map(\.place))
+        let replaced = replacedScreens
+        replacedScreens = []
+        func isReplaced(_ view: Reporter) -> Bool {
+            guard view.report.isAppearance, !replaced.isEmpty,
+                  let screen = view.place.lastIndex(where: { if case .screen = $0 { true } else { false } }),
+                  replaced.contains(Array(view.place[...screen])) else { return false }
+            // Only what holds the whole screen.
+            return view.place[screen...].allSatisfy {
+                switch $0 {
+                case .position, .branch, .item, .presented: false
+                default: true
+                }
+            }
+        }
         var changes: [(view: Reporter, action: () -> Void)] = []
         var actions: [() -> Void] = []
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
-            } else if view.report.outerFirst {
+            } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
-            } else if let action = view.report.appear {
+            } else if let action = view.report.appear, !isReplaced(view) {
                 actions.append(action)
             }
         }
@@ -490,21 +572,22 @@ private final class ViewRecord<V: View>: Record {
                 changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
             }
         }
-        let gone = shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
-        actions = changes.map(\.action) + actions
+        let gone = shown.filter { !now.contains($0.place) && !isReplaced($0) }.compactMap(\.report.disappear)
+        let changing = changes.map(\.action)
+        actions = isGoingBack ? actions + changing : changing + actions
         #if VPHONE_EVENTUALLY
         if let animation = Motion.current?.leaving { gone.forEach { Animation.finish(animation, removed: true, $0) } } else { actions += gone }
         #else
         actions += gone
         #endif
-        shown = appearing
+        (shown, isGoingBack) = (appearing, false)
         for action in actions { action() }
         return !actions.isEmpty
     }
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
     func render(_ group: Group, onAppear appear: (() -> Void)? = nil, onDisappear disappear: (() -> Void)? = nil) -> [Node] {
-        report { render(group) } as: { Report(appear: appear, disappear: disappear) }
+        report { render(group) } as: { Report(appear: appear, disappear: disappear, isAppearance: true) }
     }
 
     /// `first` puts the report before those of the content, so that it hears first that both are gone.
@@ -512,7 +595,8 @@ private final class ViewRecord<V: View>: Record {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (reports.appearing.count, choices)
-        let nodes = content()
+        var nodes = content()
+        for index in nodes.indices { nodes[index].appears = AppearMark(path, nodes[index].appears) }
         let report = report()
         var index = first || choices == before ? start : reports.appearing.count
         if index > start, !report.outerFirst {
@@ -526,15 +610,15 @@ private final class ViewRecord<V: View>: Record {
 
     /// Builds a screen of its own. Returns the screens that it shows over itself.
     func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ content: () -> Void) -> [Node] {
-        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows), reports.end)
-        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows) = (slot, nil, PreferenceValues(), false, nil, nil, false)
+        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows), reports.end)
+        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, nil, nil, false, false)
         path.append(.presented(id))
         let list = section
         section = nil
         defer {
             section = list
             path.removeLast()
-            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows) = outer
+            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = outer
         }
         content()
         return reports.removePresented(since: start)
@@ -561,6 +645,12 @@ private final class ViewRecord<V: View>: Record {
         return content()
     }
 
+    func render(_ group: Group, id: some Hashable) -> [Node] {
+        var nodes = render(group, at: .id(AnyHashable(id)))
+        for index in nodes.indices { nodes[index].cell = Cell(AnyHashable(id), of: nil, in: nodes[index].cell) }
+        return nodes
+    }
+
     /// Light or dark for every view that does not choose for itself.
     func use(_ scheme: ColorScheme) {
         guard environment.colorScheme != scheme else { return }
@@ -568,11 +658,10 @@ private final class ViewRecord<V: View>: Record {
         root?.mark(.result)
     }
 
-    func render(_ group: Group, id: some Hashable) -> [Node] { render(group, at: .id(AnyHashable(id))) }
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
     #if VPHONE_EVENTUALLY
-    var shownNodes: [Node] { root.nodes }
+    var shownNodes: [Node] { screenNodes }
 
     /// Builds a screen in the middle of an action, for changes with an animation of their own. What appears is told later.
     func rebuild(looking: Bool = true) {
@@ -581,11 +670,16 @@ private final class ViewRecord<V: View>: Record {
     }
     #endif
 
+    /// Rows that come into view belong to the same change as the build that moved them there.
     private func build() {
+        func settled() {
+            construct()
+            settleRows()
+        }
         #if VPHONE_EVENTUALLY
-        if let motion = Motion.current { return motion.around(self, construct) }
+        if let motion = Motion.current { return motion.around(self, settled) }
         #endif
-        construct()
+        settled()
     }
 
     private func construct() {
@@ -616,7 +710,9 @@ private final class ViewRecord<V: View>: Record {
         #else
         if rebuildsAll { record.bodyChanged = true }
         #endif
-        guard record.isMarked else {
+        let waits = record.isNew && record.waitsFor?.mark.isReady == false
+        if waits { record.waitsFor?.held() }
+        guard record.isMarked, !waits else {
             reports.append(record.reports)
             choices += record.choices
             return
@@ -676,9 +772,20 @@ private final class ViewRecord<V: View>: Record {
         return content(object)
     }
 
+    /// How far the list or scroll view at this place is scrolled. Unlike `keep`, it gives the views inside no other identity.
+    func scrollSpot() -> ScrollSpot {
+        guard let record = Reading.record else { return ScrollSpot() }
+        var key = Array(path[record.depth...]) + [.receiver]
+        while record.kept[key] != nil { key.append(.receiver) }
+        let spot = record.keptBefore[key] as? ScrollSpot ?? ScrollSpot()
+        record.kept[key] = spot
+        return spot
+    }
+
     func watch(_ object: some ObservableObject) -> Watch { Watch(object, for: Reading.record!.watcher) }
 
-    func child<V: View>(_ view: V) -> [Node] {
+    /// Builds the view only once `mark` is ready, and calls `held` until then. Meanwhile its last nodes stay.
+    func child<V: View>(_ view: V, after mark: PlaceMark? = nil, held: (() -> Void)? = nil) -> [Node] {
         path.append(.view(ObjectIdentifier(V.self)))
         defer { path.removeLast() }
         guard !(V.self is any CustomReflectable.Type) else {
@@ -695,6 +802,10 @@ private final class ViewRecord<V: View>: Record {
             record = ViewRecord(view, key: Array(key), depth: path.count, parent: parent, in: self)
         }
         parent.append(record)
+        if let mark, let held {
+            record.waitsFor = (mark, held)
+            mark.waiting = record
+        }
         place(record)
         return record.nodes
     }

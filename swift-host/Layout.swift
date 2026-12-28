@@ -38,8 +38,25 @@ enum LayoutStep {
     case priority(Double)
     case front([Node], Alignment)
     case mask([Node], Alignment)
+    /// The own size of a UIKit view along each axis, unless it may grow or shrink there to what it is offered.
+    case own(grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool), isElement: Bool)
     /// A step that needs nothing from the host but its JSON for `layout.py`.
     case effect(String)
+    /// Changes nothing. Tells the object where the view is. See Measure.swift.
+    case place(PlaceMark)
+}
+
+/// Something that wants to know where a view is. The content of a GeometryReader waits for it.
+@MainActor class PlaceMark: Source {
+    var isReady = false
+    weak var waiting: Record?
+    /// The steps that a gesture on the view hears. See Touch.swift.
+    nonisolated var touches: [String]? { nil }
+}
+@MainActor protocol Settling: AnyObject {
+    /// Places the screen. Returns whether views have to be built again for it.
+    func settle(_ nodes: [Node]) -> Bool
+    func rest()
 }
 
 public enum Axis: String, Sendable, CaseIterable {

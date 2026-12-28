@@ -20,7 +20,8 @@ from pathlib import Path
 from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3,
+         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -452,21 +453,26 @@ def screen(tree):
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field", "slider"):
+        if touch := [name for name in node.get("touch", ()) if name != "tap"]:
+            item["touch"] = touch
+        if node["kind"] not in ("button", "toggle", "field", "slider") and not node.get("touch"):
             continue
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
+        if node.get("touch") == []:
+            item["target"] = None
+            continue
         keys = [node[k] for k in ("identifier", "label", "title") if k in node]
         candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
-        controls.append((item, candidates))
+        controls.append((item, candidates, node["kind"] != "text" or "tap" in node["touch"]))
         aliases = set(candidates.values())
         matches.update(aliases)
         if not disabled:
             enabled.update(aliases)
 
     unnamed = 0
-    for item, candidates in controls:
+    for item, candidates, can_act in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
         action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
@@ -476,7 +482,7 @@ def screen(tree):
             unnamed += 1
             target = f"Slider {unnamed}"
         item["target"] = target
-        if target is not None and not item["disabled"]:
+        if target is not None and not item["disabled"] and can_act:
             item["action"] = action
     return items
 

@@ -2,7 +2,7 @@ import FoundationEssentials
 
 /// Writes a screen whose modifiers must keep their order. `layout.py` places and draws it by Apple's layout rules.
 extension String {
-    mutating func appendOrdered(_ nodes: [Node], isRoot: Bool = false) throws {
+    mutating func appendOrdered(_ nodes: [Node], isRoot: Bool = false, hearing outer: [String]? = nil) throws {
         self += "["
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
@@ -12,9 +12,21 @@ extension String {
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
             if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
+            func heard(after start: Int) -> [String]? {
+                guard outer != [] else { return [] }
+                var names = outer
+                for case .place(let mark) in node.steps[start...] {
+                    guard let steps = mark.touches else { continue }
+                    if steps.isEmpty { return [] }
+                    names = (names ?? []) + steps.filter { names?.contains($0) != true }
+                }
+                return names
+            }
             if let children = node.children {
                 self += ",\"children\":"
-                try appendOrdered(children)
+                try appendOrdered(children, hearing: heard(after: 0))
+            } else if let actions = heard(after: 0) {
+                self += ",\"touch\":\(actions)"
             }
             if node.isSpaced, let gap = node.gap { try appendNumber("gap", gap) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
@@ -86,16 +98,19 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }
-            if !node.steps.isEmpty {
+            if node.steps.contains(where: { !$0.isPlace }) {
                 self += ",\"steps\":["
-                for (index, step) in node.steps.enumerated() {
-                    if index != 0 { self += "," }
-                    try appendStep(step)
+                var comma = ""
+                for (index, step) in node.steps.enumerated() where !step.isPlace {
+                    self += comma
+                    try appendStep(step, hearing: heard(after: index + 1))
+                    comma = ","
                 }
                 self += "]"
-                if let count = node.labelSteps { self += ",\"labelSteps\":\(count)" }
+                if let count = node.labelSteps { self += ",\"labelSteps\":\(node.steps.prefix(count).count { !$0.isPlace })" }
             }
             #if VPHONE_EVENTUALLY
             if let detail = Motion.detail { self += detail(node) }
@@ -105,7 +120,7 @@ extension String {
         self += "]"
     }
 
-    mutating func appendStep(_ step: LayoutStep) throws {
+    mutating func appendStep(_ step: LayoutStep, hearing touches: @autoclosure () -> [String]? = nil) throws {
         func list(_ values: [Double?]) -> String {
             values.map { $0.map { $0 == .infinity ? "\"infinity\"" : "\($0)" } ?? "null" }.joined(separator: ",")
         }
@@ -122,18 +137,25 @@ extension String {
         case .priority(let value): self += "[\"priority\",\(value)]"
         case .behind(let nodes, let alignment):
             self += "[\"behind\",\(names(alignment)),"
-            try appendOrdered(nodes)
+            try appendOrdered(nodes, hearing: touches())
             self += "]"
         case .front(let nodes, let alignment), .mask(let nodes, let alignment):
             if case .mask = step { self += "[\"mask\"," } else { self += "[\"front\"," }
             self += "\(names(alignment)),"
-            try appendOrdered(nodes)
+            try appendOrdered(nodes, hearing: touches())
             self += "]"
+        case .own(let grows, let shrinks, let isElement):
+            self += "[\"own\",\(grows.width),\(grows.height),\(shrinks.width),\(shrinks.height),\(isElement)]"
         case .effect(let json): self += json
+        case .place: break
         case .safeArea(let edges):
             self += "[\"safeArea\"" + edges.names.sorted().map { ",\"\($0)\"" }.joined() + "]"
         }
     }
+}
+
+extension LayoutStep {
+    var isPlace: Bool { if case .place = self { true } else { false } }
 }
 
 private extension Alignment {

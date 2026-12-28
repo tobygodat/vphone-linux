@@ -95,15 +95,26 @@ extension Toggle {
 
 extension NavigationLink {
     public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        self.init(label(), .anyViews, destination: destination)
+        self.init(label(), .anyViews, opens: destination)
     }
     public init(destination: some View, @ViewBuilder label: () -> Group) {
-        self.init(destination: { destination }, label: label)
+        self.init(label(), .anyViews, opens: { destination.group })
     }
-}
-
-extension View {
-    public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.tapped(action)
+    public init<P: Hashable>(value: P?, @ViewBuilder label: () -> Group) {
+        self.init(label(), .anyViews, value: value.map { AnyHashable($0) })
+    }
+    public init(isActive: Binding<Bool>, @ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
+        self.init(label(), .anyViews, isActive, opens: destination)
+    }
+    public init(destination: some View, isActive: Binding<Bool>, @ViewBuilder label: () -> Group) {
+        self.init(label(), .anyViews, isActive, opens: { destination.group })
+    }
+    public init<V: Hashable>(
+        tag: V, selection: Binding<V?>, @ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group
+    ) {
+        self.init(label(), .anyViews, Self.isOn(tag, selection), opens: destination)
+    }
+    public init<V: Hashable>(destination: some View, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Group) {
+        self.init(label(), .anyViews, Self.isOn(tag, selection), opens: { destination.group })
     }
 }

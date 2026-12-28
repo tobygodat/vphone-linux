@@ -17,6 +17,8 @@ struct FlowRequest: Decodable {
     var timeout: Int?
     var text: String?
     var count: Int?
+    /// Points to scroll, negative towards the start.
+    var scroll: Double?
 }
 
 /// A leaf of the screen with everything a selector can match.
@@ -121,6 +123,10 @@ private struct Pattern {
         let timeout = request.timeout ?? 0
         switch request.op {
         case "look": return .done()
+        case "scroll":
+            if let selector = request.selector, find(selector, timeout) == nil { return .unmet("no such element. \(visible)") }
+            return scroll(request.scroll ?? 0) ? .done() : .done(note: "Nothing to scroll in that direction")
+        case "find" where request.scroll != nil: return seek(try selector(request), timeout, by: request.scroll!)
         case "find":
             return find(try selector(request), timeout) == nil ? .unmet("no such element. \(visible)") : .done()
         case "gone": return gone(try selector(request), timeout)
@@ -205,6 +211,26 @@ private struct Pattern {
         return match(tree).first
     }
 
+    /// Returns whether anything moved.
+    private func scroll(_ points: Double) -> Bool {
+        guard let windowing = root.windowing, let before = windowing.place else { return false }
+        _ = windowing.perform(["scroll", "\(points)"], on: root)
+        tree = Host.settled(root)
+        return windowing.place != before
+    }
+
+    /// Scrolls until the element shows. At the end it waits there, since the app may still add it.
+    private func seek(_ selector: Selector, _ timeout: Int, by points: Double) -> Outcome {
+        let end = ProcessInfo.processInfo.systemUptime + Double(timeout) / 1000
+        while find(selector, 0) == nil {
+            if Host.unsupported != nil { return .done() }
+            let left = Int((end - ProcessInfo.processInfo.systemUptime) * 1000)
+            if left > 0, scroll(points) { continue }
+            return find(selector, max(0, left)) == nil ? .unmet("no such element. \(visible)") : .done()
+        }
+        return .done()
+    }
+
     /// Like Maestro, an element is gone once it could not be found for half a second.
     private func gone(_ selector: Selector, _ timeout: Int) -> Outcome {
         let match = matching(selector)
@@ -241,6 +267,8 @@ private struct Pattern {
                 node.tap?()
                 tree = Host.settled(root)
                 focus = Focus(name: name, place: earlier, screen: outline(tree))
+            } else if let touching = root.touching, touching.tap(node, on: root) {
+                press {}
             } else if let action = node.tap {
                 press(action)
             } else {

@@ -30,6 +30,7 @@ TrueType and OpenType files draw the text that names them with `Font.custom`. Se
 - In a project, only files under `UIAppFonts` in `Info.plist` count. With `--resources` all of them do.
 - A name that no file has is drawn in the system font. iOS uses a slightly wider one.
 - A variable font is drawn in its default style. Joined letters, such as "fi", are measured as separate ones, which is up to 0.7 points off in the recorded cases.
+- A list or lazy stack chooses the rows to build by the sizes of the system font. With a font of other sizes, a row at the edge of the screen can be missing until the list scrolls further.
 - An offline replay leaves out fonts too large for its page. Their text keeps its place but changes its look.
 
 ## When something is missing
