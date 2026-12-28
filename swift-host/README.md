@@ -410,6 +410,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | `import BackgroundTasks`, `backgroundTask` | Requests are taken and can be listed. No task starts, because the app is always in front. |
 | `import EventKit`, `EventKitUI` | Events, reminders, alarms and repeat rules as values. Access is always refused, so nothing is found and saving fails. The event editor is a placeholder with Cancel. |
 | `import Photos` | Access is always refused, so saving fails with `PHPhotosError.accessUserDenied` and the block of `performChanges` never runs. Albums and photos can't be fetched. |
+| `import Network` | `NWPathMonitor` reports Wi-Fi, once. No socket is opened: a connection waits with `ENETDOWN`, a listener fails with it, and a browser finds nothing. |
 | `import WeatherKit` | All the values and queries. Every request fails with `WeatherError.unknown`, and a check prints a `Not real:` line. |
 | [`import CoreBluetooth`, `MultipeerConnectivity`, `MessageUI`](#bluetooth-nearby-devices-and-mail) | Bluetooth is unsupported, no device is nearby, and mail and messages can't be sent. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
