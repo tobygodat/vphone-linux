@@ -163,6 +163,9 @@ open class CLRegion: NSObject, @unchecked Sendable {
         self.init(identifier: identifier)
     }
 
+    /// As on iOS, regions with the same name are the same.
+    open override func isEqual(_ object: Any?) -> Bool { (object as? CLRegion)?.identifier == identifier }
+    open override var hash: Int { identifier.hashValue }
     open override var description: String { regionDescription }
     var regionDescription: String { "\(type(of: self)) (identifier:'\(identifier)')" }
 }
