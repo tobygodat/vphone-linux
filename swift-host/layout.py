@@ -815,20 +815,20 @@ class Choice(View):
 
 
 class Badged(Wrapper):
-    """A row with its badge at the end. A link keeps room for its arrow."""
+    """A row with its badge at the end."""
 
-    def __init__(self, child, badge, spare=0):
+    def __init__(self, child, badge):
         super().__init__(child)
-        self.badge, self.spare = badge, spare
+        self.badge = badge
 
     def inner(self, width, height):
-        room = self.badge.size(None, None)[0] + 8 + self.spare
+        room = self.badge.size(None, None)[0] + 8
         return None if width is None else max(0, width - room), height
 
     def measure(self, width, height):
         w, h = self.child.size(*self.inner(width, height))
         bw, bh = self.badge.size(None, None)
-        return max(w + bw + 8, (width or 0) - self.spare), max(h, bh)
+        return max(w + bw + 8, width or 0), max(h, bh)
 
     def above(self, width, height):
         return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) / 2
@@ -1145,7 +1145,7 @@ class Builder:
             count = node.get("labelSteps", 0)
             view = self.steps(self.label(node, env), steps[:count], env)
             if "badge" in node and env.get("row"):
-                view = Badged(view, self.badge(node, env), 20)
+                view = Badged(view, self.badge(node, env))
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env), steps[count:], env)
         return self.steps(self.tappable(node, env, axis), steps, env)
