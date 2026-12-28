@@ -285,8 +285,9 @@ class Gauges(unittest.TestCase):
         self.assertIn(("75", "4"), boxes[0])
         self.assertIn(("150", "4"), boxes[1])
         self.assertIn(("150", "4"), boxes[2])
-        for name in ("Level", "high", "Load", "Jump"):
-            self.assertAlmostEqual(places[1][name][1] - places[0][name][1], 25, delta=0.1)
+        # The gray view between them grows by 50 points around the middle.
+        for name, way in (("Jump", -25), ("Level", 25), ("high", 25), ("Load", 25)):
+            self.assertAlmostEqual(places[1][name][1] - places[0][name][1], way, delta=0.1)
 
 
 LOOKS = """
