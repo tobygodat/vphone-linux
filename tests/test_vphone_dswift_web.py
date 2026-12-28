@@ -497,6 +497,13 @@ class RealEngine(WebEngine):
                 self.assertEqual(svg.count(f'fill="rgb({tint}, {tint}, {tint})" fill-opacity="0.55"'), 1)
                 self.assertNotIn('fill="rgb(100%, 100%, 100%)" fill-opacity="0.6"', svg)
 
+    def test_swiftdata_reopens_on_disk_but_not_in_another_scenario(self):
+        report = self.report(FIXTURE / "SavedStore.swift", "--checks", FIXTURE / "saved-store.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            store, = Path(report["output"], result["directory"]).glob("*.store")
+            self.assertIn("Orchards", store.read_text())
+
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
         self.assertNotIn("lenient_steps", report)

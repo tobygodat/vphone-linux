@@ -1,5 +1,6 @@
 import Foundation
 import FoundationNetworking
+import SwiftDataHost
 import SwiftUI
 import SwiftUIWebCore
 import WebGraphics
@@ -508,6 +509,22 @@ private final class AppFont: VphoneFont {
 }
 
 @_cdecl("vphone_install") func install() {
+    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    func store(_ name: String) -> URL {
+        let key = Data(name.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "-")
+        return directory.appendingPathComponent("swiftdata-\(key).store")
+    }
+    _SwiftDataHost.store = (load: { name in
+        do { return try String(contentsOf: store(name), encoding: .utf8) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }, save: { name, contents in
+        if let contents {
+            try contents.write(to: store(name), atomically: true, encoding: .utf8)
+        } else {
+            do { try FileManager.default.removeItem(at: store(name)) }
+            catch CocoaError.fileNoSuchFile {}
+        }
+    })
     if hasAnswers { start() }
     MainActor.assumeIsolated {
         AppFont.install()
