@@ -121,7 +121,7 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
-FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, sans-serif", "monospaced": "Liberation Mono, monospace"}
+FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, Inter, sans-serif", "monospaced": "Liberation Mono, monospace"}
 DISCLOSURE_WIDTH = 24
 DARK_SURFACES = {"primary", "secondary", "indigo", "black"}
 CUSTOM_LINK_KEYS = {
