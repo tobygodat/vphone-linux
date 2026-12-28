@@ -260,6 +260,7 @@ def explore(worker):
         number = len(history) + 1
         if number > 128:
             raise ValueError("Record up to 128 steps and 32 KiB per line")
+        step, = runner["plain"]([step])
         runner["validate_step"]("Recording", number, step)
         if len(json.dumps([*history, step], separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
             raise ValueError("Recording exceeds 32 KiB")

@@ -508,6 +508,32 @@ class Mask(Behind):
             self.child.place(x, y, width, height, draw)
 
 
+class Match(Wrapper):
+    """A view that shares its place with others of the same name. Those that are no source stand where the source does and take no
+    other room than before."""
+
+    def __init__(self, child, name, position, size, across, down, is_source):
+        super().__init__(child)
+        self.name, self.position, self.sized, self.anchor, self.is_source = name, position, size, (across, down), is_source
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        if self.is_source:
+            draw.shared.setdefault(self.name, (Rect(x, y, w, h), self.anchor))
+            self.child.place(x, y, width, height, draw)
+            return
+        if self.name not in draw.shared and self.name not in draw.places:
+            draw.places[self.name] = None  # Another pass finds a source that comes later.
+        source, anchor = draw.shared.get(self.name) or draw.places[self.name] or (None, None)
+        if source:
+            if self.sized:
+                width, height = source.w, source.h
+                w, h = self.child.size(width, height)
+            if self.position:
+                x, y = source.x + source.w * anchor[0] - w * self.anchor[0], source.y + source.h * anchor[1] - h * self.anchor[1]
+        self.child.place(x, y, width, height, draw)
+
+
 class Position(Wrapper):
     """Takes all the room there is and centers its child on a point."""
 
@@ -1179,6 +1205,11 @@ class Builder:
     def __init__(self, draw):
         self.draw = draw
 
+    @staticmethod
+    def haunted(view, nodes):
+        """For motion.py, which adds the views that are on their way out."""
+        return view
+
     def views(self, nodes, env, axis=None):
         """Outside of a list, a section is only the views in it."""
         return [view for node in nodes for view in
@@ -1439,6 +1470,8 @@ class Builder:
             elif kind == "priority":
                 view = Wrapper(view)
                 view.priority = values[0]
+            elif kind == "match":
+                view = Match(view, *values)
             elif kind == "position":
                 view = Position(view, *values)
             elif kind == "z":
@@ -1477,6 +1510,7 @@ class Canvas:
 
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
+        self.builder = lambda: Builder(self)
         self.dark = dark
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
@@ -1487,6 +1521,7 @@ class Canvas:
         self.cell = None
         self.boxes = {}
         self.shrink = None
+        self.places = {}
         self.start()
 
     def start(self):
@@ -1495,6 +1530,7 @@ class Canvas:
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
         self.names = 0
+        self.shared = {}
         self.open()
 
     def open(self):
@@ -2040,6 +2076,18 @@ class Canvas:
 
 
 def scene(canvas, nodes):
+    """Draws a screen, and again if a view needs to know where a later one stands."""
+    extra = layers(canvas, nodes)
+    if None in canvas.places.values():
+        canvas.places = {name: canvas.shared.get(name) for name in canvas.places} | canvas.shared
+        canvas.boxes = {}
+        canvas.start()
+        extra = layers(canvas, nodes)
+        canvas.places = {}
+    return extra
+
+
+def layers(canvas, nodes):
     """Draws a screen over those behind it. Returns how much taller the picture must be to show all of it."""
     top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
     if top is None:
@@ -2052,7 +2100,7 @@ def scene(canvas, nodes):
             return content(canvas, top["children"])
     start = len(canvas.lines)
     with canvas.aside():
-        scene(canvas, top["backdrop"])
+        layers(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
@@ -2092,8 +2140,10 @@ def over(canvas, top, style):
 
 def content(canvas, nodes):
     canvas.open()
-    views = Builder(canvas).views(nodes, {}, 1)
+    builder = canvas.builder()
+    views = builder.views(nodes, {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    root = builder.haunted(root, nodes)
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
@@ -2204,6 +2254,8 @@ def valid_step(step):
         return len(values) == 2 and (values[0] is None or real(values[0], 1e-6)) and values[1] in ("fit", "fill")
     if kind == "fixed":
         return len(values) == 2 and all(type(v) is bool for v in values)
+    if kind == "match":
+        return len(values) == 6 and isinstance(values[0], str) and all(type(v) is bool for v in (*values[1:3], values[5])) and paint.reals(values[3:5], 2)
     if kind == "clip":
         return len(values) == 1 and paint.valid_shape(values[0])
     if kind == "blend":

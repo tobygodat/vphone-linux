@@ -14,8 +14,10 @@ enum MainThread {
     /// Call this on the main thread first.
     static func note() { _ = main }
 
+    static var isCurrent: Bool { pthread_equal(main.id, pthread_self()) != 0 }
+
     static func require(for what: StaticString) {
-        if pthread_equal(main.id, pthread_self()) == 0 {
+        if !isCurrent {
             fatalError("\(what) from a background thread. This host needs the main thread for it. Use DispatchQueue.main.async or @MainActor.")
         }
     }
@@ -38,6 +40,9 @@ enum MainThread {
         // The property holds its new value by then, also when another thread sets it.
         return withObservationTracking(code, didSet: { tracking in
             tracking.cancel()
+            #if VPHONE_EVENTUALLY
+            Motion.willChange()
+            #endif
             Changes.shared.add(reader)
         })
         #else
@@ -65,6 +70,9 @@ final class Probe: Observable, @unchecked Sendable {
                 self.tracking = tracking
             } else {
                 tracking.cancel()
+                #if VPHONE_EVENTUALLY
+                Motion.willChange()
+                #endif
                 Changes.shared.add(reader)
             }
         })
@@ -185,6 +193,9 @@ final class Watch {
             subscription.request(.unlimited)
         }
         func receive(_ input: Input) -> Subscribers.Demand {
+            #if VPHONE_EVENTUALLY
+            Motion.willChange()
+            #endif
             Changes.shared.add(reader, again: pthread_equal(main, pthread_self()) == 0)
             return .none
         }
