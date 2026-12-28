@@ -708,6 +708,26 @@ def default_gap(first, second):
     return max(gaps) if gaps else 8 if above and below else 0
 
 
+class Inset(Wrapper):
+    """The view beside a bar of `safeAreaInset`. If the bar touches the safe area, the view reaches the edge of the screen behind it."""
+
+    def __init__(self, child, bar, gap, top):
+        super().__init__(child)
+        self.bar, self.gap, self.top = bar, gap, top
+        self.depth = bar.depth - 1
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        taken = self.bar.size(width, None)[1] + self.gap
+        before = draw.edge, draw.bottom
+        if self.top:
+            draw.edge = y if abs(y - taken - draw.edge) < 0.5 else draw.edge
+        elif draw.ends(Rect(x, y, w, h + taken)):
+            draw.bottom += taken
+        self.child.place(x, y, width, height, draw)
+        draw.edge, draw.bottom = before
+
+
 def together(children):
     """The top and bottom of views that stand side by side or on each other."""
     return tuple(frozenset().union(*(child.ends[i] for child in children)) for i in (0, 1))
@@ -1603,7 +1623,11 @@ class Builder:
                 top.top = 0
             return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
-        return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
+        views = self.views(nodes, env, 0 if kind == "row" else 1)
+        if node.get("inset") in ("top", "bottom") and len(views) == 2:
+            top = node["inset"] == "top"
+            views[top] = Inset(views[top], views[not top], node.get("gap", 0), top)
+        return Stack(0 if kind == "row" else 1, views, node.get("gap"), PLACES.get(across, across))
 
     def progress(self, node, env):
         """The label of a bar is above it and its value below. A spinner has both below it."""
@@ -2669,6 +2693,8 @@ def valid_node(node):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
+        elif key == "inset":
+            good = value in ("top", "leading", "bottom", "trailing") and len(node.get("children", [])) == 2
         elif key == "buttonRadius":
             good = real(value)
         elif key == "fontSize":
