@@ -177,13 +177,14 @@ class SwiftLayout(unittest.TestCase):
                 ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#34c759")
                 self.assertEqual([ring.get(k) for k in ("width", "height", "stroke-width")], ["37", "37", "3"])
 
-    def test_styles_behind_a_screen_fill_its_safe_area(self):
+    def test_styles_behind_or_over_a_screen_fill_its_safe_area(self):
         fade = "LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)"
         full, inside = ("0", "874"), ("62", "778")
         forms = [(f"({fade})", full), ("(.thickMaterial)", full), (f"({fade}, ignoresSafeAreaEdges: .top)", ("0", "840")),
                  (f"({fade}, ignoresSafeAreaEdges: [])", inside), ("(Color.red, ignoresSafeAreaEdges: [])", inside),
                  (f" {{ {fade} }}", inside), (f"({fade}, in: Rectangle())", inside)]
-        pages = "".join(f"case {index}: screen.background{form}\n" for index, (form, _) in enumerate(forms))
+        forms = [(way + form, place) for way in (".background", ".overlay") for form, place in forms]
+        pages = "".join(f"case {index}: screen{form}\n" for index, (form, _) in enumerate(forms))
         trees = self.run_app(f"""import SwiftUI
             struct Root: View {{
                 @State private var page = 0
