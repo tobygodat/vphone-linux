@@ -163,6 +163,9 @@ struct Reports {
 
     fileprivate(set) var nodes: [Node] = []
     fileprivate var result = Group([])
+    fileprivate final var environment = EnvironmentValues()
+    /// Whether the body asked for all of the environment. Then any change in it runs the body again.
+    fileprivate final var readsAll = false
     fileprivate var reports = Reports()
     fileprivate var choices = 0
     fileprivate var kept: [[Identity]: AnyObject] = [:]
@@ -202,6 +205,12 @@ struct Reports {
     fileprivate func runBody(in tree: ViewTree) {}
     /// Hands on values that a view further out passed down.
     fileprivate func take(_ environment: EnvironmentValues, in tree: ViewTree) {}
+
+    /// The values around this view, for a style that chooses by them.
+    final func readEnvironment() -> EnvironmentValues {
+        readsAll = true
+        return environment
+    }
 
     func reader(for part: Reading.Part) -> Reader {
         if let reader = part == .body ? readers.body : readers.result { return reader }
@@ -327,7 +336,6 @@ struct Reports {
 private final class ViewRecord<V: View>: Record {
     private var view: V
     private var cells: [AnyObject] = []
-    private var environment: EnvironmentValues
     private var readsEnvironment = false
     #if VPHONE_EVENTUALLY
     private var mover: Mover?
@@ -335,8 +343,8 @@ private final class ViewRecord<V: View>: Record {
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
         self.view = tree.isStill ? Inputs.fresh(view) : Inputs.unshared(view)
-        environment = tree.environment
         super.init(key: key, depth: depth, parent: parent)
+        environment = tree.environment
         attach(in: tree)
     }
 
@@ -370,6 +378,7 @@ private final class ViewRecord<V: View>: Record {
         guard self.environment.storage !== environment.storage else { return }
         self.environment = environment
         resultChanged = true
+        if readsAll { bodyChanged = true }
         guard readsEnvironment else { return }
         let outer = Reading.record
         defer { Reading.record = outer }
