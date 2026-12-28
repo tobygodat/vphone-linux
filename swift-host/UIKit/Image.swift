@@ -81,6 +81,20 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
     }
 
+    /// The same picture, shown as large as fits in this size. Its bytes stay those of the whole picture.
+    open func preparingThumbnail(of size: CGSize) -> UIImage? {
+        guard points.width > 0, points.height > 0, size.width > 0, size.height > 0 else { return nil }
+        let part = min(size.width / points.width, size.height / points.height)
+        return UIImage(source, points: CGSize(width: points.width * part, height: points.height * part), scale: scale, orientation: imageOrientation, mode: renderingMode)
+    }
+    open func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { preparingThumbnail(of: size) }
+    open func prepareThumbnail(of size: CGSize, completionHandler: @escaping @Sendable (UIImage?) -> Void) {
+        let made = preparingThumbnail(of: size)
+        DispatchQueue.global().async { completionHandler(made) }
+    }
+    open func preparingForDisplay() -> UIImage? { points == .zero ? nil : self }
+    open func byPreparingForDisplay() async -> UIImage? { preparingForDisplay() }
+
     /// The picture before it is turned as `imageOrientation` says. Nil for a symbol.
     open var cgImage: CGImage? {
         guard case .symbol = source else {
@@ -151,16 +165,17 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     }()
 
     /// What SwiftUI shows.
-    @MainActor var image: Image {
+    @MainActor var image: Image { shown(as: "image") }
+    @MainActor func shown(as label: String) -> Image {
         let template = renderingMode == .alwaysTemplate
         switch source {
         case .none:
-            return Image(name: "image", file: Self.nothing, width: 0.01, height: 0.01, template: false)
+            return Image(name: label, file: Self.nothing, width: 0.01, height: 0.01, template: false)
         case .symbol(let name): return Image(systemName: name)
         case .asset(let asset):
             return Image(name: asset.name, file: asset.file, width: points.width, height: points.height,
                          template: renderingMode == .automatic ? asset.isTemplate : template)
-        case .data: return Image(name: "image", file: stored!, width: points.width, height: points.height, template: template)
+        case .data: return Image(name: label, file: stored!, width: points.width, height: points.height, template: template)
         }
     }
 
@@ -261,4 +276,9 @@ struct Header {
 
 extension Image {
     public init(uiImage: UIImage) { self = uiImage.image }
+    /// The picture is drawn the way its own data says, whatever the orientation.
+    public init(_ cgImage: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
+        self = UIImage(cgImage: cgImage, scale: scale, orientation: .up).shown(as: label.plain)
+    }
+    public init(decorative cgImage: CGImage, scale: CGFloat, orientation: Orientation = .up) { self.init(uiImage: UIImage(cgImage: cgImage, scale: scale, orientation: .up)) }
 }
