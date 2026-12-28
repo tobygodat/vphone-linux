@@ -310,7 +310,9 @@ The apps of a [grid](GRID.md) share one library instead, which holds the host, C
 ./swift-host/cache import --grid grid.zip
 ```
 
-It also has to match the static Swift libraries and the linker. A single check doesn't use it. No release has this archive yet, so `./vphone swift grid` builds the library on its first start.
+It also has to match the static Swift libraries and the linker. No release has this archive yet, so `./vphone swift grid` builds the library on its first start.
+
+Ordinary checks use an imported library too. The archive above has two of the many variants of the host, and the library fits all of them, so an app with Combine or `@Observable` compiles no host either. Some checks still build their own host: those that can jump to the app's next timer, and those of an app that needs something the library doesn't have. A library that the grid built on this machine is not used for checks.
 
 ### Platform checks
 

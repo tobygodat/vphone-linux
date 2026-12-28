@@ -306,7 +306,7 @@ def alone_marker(args, library):
 def build(args, *, eventual=False, portable=False, pooled=False, flow=False, host_only=None, program=None):
     """With program, the path of the shared library, the app is a program of its own that uses it."""
 
-    tried = False
+    tried, unlinked = False, None
     if not (portable or pooled or flow or host_only or any(getattr(args, name, None) for name in ("hot_build", "hot_host", "prepare"))):
         library, tried = shared_library(args, eventual)
         if library and not alone_marker(args, library).exists():
@@ -315,7 +315,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             try:
                 return build(args, eventual=eventual, pooled=True, program=library)
             except Unlinked:
-                alone_marker(args, library).touch()
+                unlinked = alone_marker(args, library)
             except Unavailable:
                 pass
     compiler = shutil.which("swiftc")
@@ -575,7 +575,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 if support.rewritten:
                     files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
-                work = compile_incrementally(command if pooled else [*command, "app"], tmp, previous, files)
+                work = compile_incrementally([*command, "-module-name", "app"] if pooled else [*command, "app"], tmp, previous, files)
             if pooled:
                 objects = [work / f"{i}.o" for i in range(len(files))] if incremental else [tmp / "app.o"]
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
@@ -596,6 +596,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             with alone(target):
                 if not target.exists():
                     tmp.rename(target)
+        if unlinked:
+            unlinked.touch()
         return target / "app", "built"
 
 

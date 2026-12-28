@@ -74,18 +74,25 @@ def link(run, compiler, clang, work, library, modules, network, objects, *, prog
     names = work / "names"
     asked = ("main", "swift_host_start", "swift_host_settle", "swift_host_note")
     names.write_text("{ global: " + "".join(f"{name}; " for name in asked) + "local: *; };\n")
+    start = next(swift_folder(compiler).glob("*/swiftrt.o"), None)
+    if not start:
+        raise Unavailable("This toolchain has no static Swift libraries.")
     if program:
         # A patch may name anything in the app.
         shape = ["-pie", "-Wl,--wrap=main", f"-Wl,-rpath,{library}", *(
-            ["-Wl,--export-dynamic"] if hot else [f"-Wl,--export-dynamic-symbol={name}" for name in asked])]
+            ["-Wl,--export-dynamic"] if hot else [f"-Wl,--export-dynamic-symbol={name}" for name in asked]),
+            # The library calls main, and would only notice at the start that there is none.
+            "-Wl,--defsym=swift_host_app=main"]
     else:
         shape = ["-shared", "-Wl,-Bsymbolic", f"-Wl,--version-script={names}", "-Wl,--undefined-version"]
     try:
-        run([clang, *shape, "-fuse-ld=lld", "-o", work / "app", next(swift_folder(compiler).glob("*/swiftrt.o")), *objects,
+        run([clang, *shape, "-fuse-ld=lld", "-o", work / "app", start, *objects,
              *(part for part in modules if not str(part).startswith("-l")), library / "libvphone.so",
              *(["-Wl,--no-as-needed", "-lcurl"] if network else []), "-Wl,--as-needed", "-lstdc++", "-lm",
              "-Wl,--no-undefined", *([] if hot else ["-Wl,--gc-sections", "-Wl,-z,nostart-stop-gc"])])
     except ValueError as error:
+        if "symbol not found: main" in str(error):
+            raise ValueError(str(error).replace("symbol not found: main", "undefined symbol: main")) from None
         raise Unlinked(str(error)) from None
     names.unlink()
     (work / "app.o").unlink(missing_ok=True)

@@ -85,5 +85,101 @@ class HostTransfer(unittest.TestCase):
                 self.assertFalse(list(self.folder.glob("vphone-swift-host/*/Batch.o")))
 
 
+COUNTER = """import SwiftUI
+import UIKit
+
+struct Screen: View {
+    @State private var count = 1
+    var body: some View {
+        VStack {
+            Text(Model().title(count)).foregroundStyle(Color(uiColor: .systemTeal))
+            Text(1234.5, format: .number)
+            Text(#fileID)
+            Button("More") { withAnimation { count += 1 } }
+        }
+    }
+}
+"""
+MODEL = """import Foundation
+
+struct Model {
+    let old = "unused".capitalized
+    func title(_ count: Int) -> String { "Boxes: \\(count)" }
+}
+"""
+CLOCK = """import SwiftUI
+
+struct Screen: View {
+    @State private var late = false
+    var body: some View {
+        Text(late ? "late" : "early").onAppear { Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in late = true } }
+    }
+}
+"""
+
+
+@unittest.skipUnless(shutil.which("swiftc") and shutil.which("ld.lld"), "needs Swift and lld on PATH")
+class LibraryTransfer(unittest.TestCase):
+    """An archive with the shared library serves every ordinary check, whatever the app uses."""
+
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.work = Path(temp.name)
+        cls.file = cls.work / "grid.zip"
+        env = dict(os.environ, XDG_CACHE_HOME=str(cls.work / "donor"), VPHONE_HOST_DOWNLOAD="0")
+        env.pop("VPHONE_HOST_STORE", None)
+        subprocess.run([ROOT / "swift-host/cache", "export", "--grid", cls.file], check=True, capture_output=True, env=env)
+        cls.env = dict(env, XDG_CACHE_HOME=str(cls.work / "cache"))
+        subprocess.run([ROOT / "swift-host/cache", "import", "--grid", cls.file], check=True, capture_output=True, env=cls.env)
+        cls.cache = cls.work / "cache/vphone-swift-host"
+
+    def check(self, files, steps, env=None, view="Screen", status=0):
+        folder = self.work / "app"
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        sources = [folder / name for name in files]
+        for source, text in zip(sources, files.values()):
+            source.write_text(text)
+        (folder / "checks.json").write_text(json.dumps({"screen": steps}))
+        result = subprocess.run([ROOT / "swift-host/run", *sources, *(["--view", view] if view else []), "--checks",
+                                 folder / "checks.json", "--output", folder / "out"], env=env or self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        if status:
+            return json.loads(result.stdout)["error"]
+        screens = {path.name: path.read_text() for path in (folder / "out/0001").iterdir()}
+        return json.loads(result.stdout)["build"], screens, result.stderr
+
+    def compiled(self):
+        """The hosts and support modules in the cache."""
+        return {path.parent.name for pattern in ("*/include", "support-*/*.swiftmodule") for path in self.cache.glob(pattern)}
+
+    def test_checks_and_edits_compile_no_host_and_show_the_same(self):
+        before = self.compiled()
+        local = dict(os.environ, XDG_CACHE_HOME=str(self.work / "local"))
+        steps = [["expect", "1,234.5"], ["tap", "More"]]
+        for title in ("Boxes", "Crates"):
+            files = {"Screen.swift": COUNTER, "Model.swift": MODEL.replace("Boxes", title)}
+            build, screens, diagnostics = self.check(files, [*steps, ["expect", f"{title}: 2"]])
+            self.assertEqual(build, "built")
+            self.assertEqual(self.check(files, [*steps, ["expect", f"{title}: 2"]])[0], "hit")
+            _, expected, _ = self.check(files, [*steps, ["expect", f"{title}: 2"]], local)
+            self.assertEqual(screens, expected)
+            self.assertEqual(diagnostics, "")
+        self.assertEqual(self.compiled(), before)
+
+    def test_a_check_that_jumps_to_a_timer_keeps_its_own_host(self):
+        before = self.compiled()
+        _, screens, _ = self.check({"Screen.swift": CLOCK}, [["eventually", "late", "6000"]])
+        self.assertIn("late", screens["001.svg"])
+        self.assertGreater(len(self.compiled() - before), 0)
+        self.assertFalse(list(self.cache.glob("alone-*")))
+
+    def test_an_app_without_a_start_is_refused(self):
+        for files in ({"Screen.swift": CLOCK}, {"Screen.swift": COUNTER, "Model.swift": MODEL}):
+            self.assertIn("undefined symbol: main", self.check(files, [["expect", "early"]], view=None, status=2))
+
+
 if __name__ == "__main__":
     unittest.main()
