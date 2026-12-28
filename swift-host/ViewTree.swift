@@ -11,6 +11,16 @@ enum Identity: Hashable {
     case id(AnyHashable)
     case beside
     case presented(AnyHashable)
+
+    #if VPHONE_EVENTUALLY
+    /// Whether views at this place can come and go.
+    var isChosen: Bool {
+        switch self {
+        case .branch, .item, .id, .screen, .presented: true
+        default: false
+        }
+    }
+    #endif
 }
 
 #if VPHONE_COMBINE
@@ -43,6 +53,8 @@ struct Report {
     var outerFirst = false
     /// Whether that is so for changes alone, and it appears in the usual order.
     var appearsInOrder = false
+    /// Whether this is `onAppear` or `onDisappear`, which a navigation screen that takes over from another one skips.
+    var isAppearance = false
 }
 
 struct Reporter {
@@ -196,7 +208,7 @@ struct Reports {
         return reader
     }
 
-    fileprivate func mark(_ part: Reading.Part) {
+    func mark(_ part: Reading.Part) {
         if part == .body { bodyChanged = true } else { resultChanged = true }
         var above = parent
         while let record = above, !record.insideChanged {
@@ -293,6 +305,9 @@ private final class ViewRecord<V: View>: Record {
     private var cells: [AnyObject] = []
     private var environment: EnvironmentValues
     private var readsEnvironment = false
+    #if VPHONE_EVENTUALLY
+    private var mover: Mover?
+    #endif
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
         self.view = view
@@ -307,6 +322,9 @@ private final class ViewRecord<V: View>: Record {
         if tree.isRedrawing { Inputs.checkObjects(of: view, new) } else if Inputs.isSame(view, new) { return }
         #else
         guard !Inputs.isSame(view, new) else { return }
+        #endif
+        #if VPHONE_EVENTUALLY
+        Motion.current?.retarget(&mover, from: view, to: new, for: self)
         #endif
         view = new
         attach(in: tree)
@@ -344,7 +362,11 @@ private final class ViewRecord<V: View>: Record {
     override func runBody(in tree: ViewTree) {
         // The same view may stand in two places, and its body has to read the values of this one.
         if readsEnvironment, isRepeated { attach(in: tree) }
+        #if VPHONE_EVENTUALLY
+        let view = mover?.moved(view) ?? view
+        #else
         let view = view
+        #endif
         result = Reading.track { view.body.group }
     }
 }
@@ -355,7 +377,7 @@ private final class ViewRecord<V: View>: Record {
     private var root: Record!
     private(set) var path: [Identity] = []
     var reports = Reports()
-    private var choices = 0
+    var choices = 0
     private var shown: [Reporter] = []
     private(set) var environment = EnvironmentValues()
     let tasks = RunningTasks()
@@ -386,16 +408,21 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
+    /// Places in navigation stacks where another screen took over since the last actions ran.
+    var replacedScreens: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
     var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
+    /// Set whenever the app says where the focus goes, also if it stays.
+    var choseFocus = false
     weak var focus: FieldFocus? {
         didSet {
+            choseFocus = true
             guard oldValue !== focus else { return }
             oldValue?.draft = nil
-            oldValue?.changed()
-            focus?.changed()
+            oldValue?.state.changed()
+            focus?.state.changed()
             focusChange.changed()
         }
     }
@@ -434,7 +461,7 @@ private final class ViewRecord<V: View>: Record {
             unsettled = windowing == nil || settled != nil ? 0 : unsettled + 1
             if unsettled == 0 || unsettled > 2, geometry?.settle(root.nodes) != true, unsettled == 0 { return }
             mark()
-            build()
+            construct()
         }
         Host.unsupported = "The rows in view or the content of a GeometryReader never settle."
     }
@@ -449,6 +476,8 @@ private final class ViewRecord<V: View>: Record {
 
     var nodes: [Node] {
         #if VPHONE_COMBINE
+        // What is told at the end of an action may send values.
+        Outside.lookAll()
         receivers.deliver()
         #endif
         mark()
@@ -466,8 +495,7 @@ private final class ViewRecord<V: View>: Record {
             #if VPHONE_HOT
             turn += 1
             #endif
-            if root.isMarked || rebuildsAll { build() }
-            settleRows()
+            if root.isMarked || rebuildsAll { build() } else { settleRows() }
             cause = "A view changes a value each time it is built"
             var again = false
             #if VPHONE_COMBINE
@@ -508,6 +536,20 @@ private final class ViewRecord<V: View>: Record {
         var before: [[Identity]: Report] = [:]
         for view in shown { before[view.place] = view.report }
         let now = Set(appearing.map(\.place))
+        let replaced = replacedScreens
+        replacedScreens = []
+        func isReplaced(_ view: Reporter) -> Bool {
+            guard view.report.isAppearance, !replaced.isEmpty,
+                  let screen = view.place.lastIndex(where: { if case .screen = $0 { true } else { false } }),
+                  replaced.contains(Array(view.place[...screen])) else { return false }
+            // Only what holds the whole screen.
+            return view.place[screen...].allSatisfy {
+                switch $0 {
+                case .position, .branch, .item, .presented: false
+                default: true
+                }
+            }
+        }
         var changes: [(view: Reporter, action: () -> Void)] = []
         var actions: [() -> Void] = []
         for view in appearing.reversed() {
@@ -515,7 +557,7 @@ private final class ViewRecord<V: View>: Record {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
             } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
-            } else if let action = view.report.appear {
+            } else if let action = view.report.appear, !isReplaced(view) {
                 actions.append(action)
             }
         }
@@ -525,8 +567,14 @@ private final class ViewRecord<V: View>: Record {
                 changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
             }
         }
+        let gone = shown.filter { !now.contains($0.place) && !isReplaced($0) }.compactMap(\.report.disappear)
         let changing = changes.map(\.action)
-        actions = (isGoingBack ? actions + changing : changing + actions) + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
+        actions = isGoingBack ? actions + changing : changing + actions
+        #if VPHONE_EVENTUALLY
+        if let animation = Motion.current?.leaving { gone.forEach { Animation.finish(animation, removed: true, $0) } } else { actions += gone }
+        #else
+        actions += gone
+        #endif
         (shown, isGoingBack) = (appearing, false)
         for action in actions { action() }
         return !actions.isEmpty
@@ -534,7 +582,7 @@ private final class ViewRecord<V: View>: Record {
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
     func render(_ group: Group, onAppear appear: (() -> Void)? = nil, onDisappear disappear: (() -> Void)? = nil) -> [Node] {
-        report { render(group) } as: { Report(appear: appear, disappear: disappear) }
+        report { render(group) } as: { Report(appear: appear, disappear: disappear, isAppearance: true) }
     }
 
     /// `first` puts the report before those of the content, so that it hears first that both are gone.
@@ -607,7 +655,29 @@ private final class ViewRecord<V: View>: Record {
 
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
+    #if VPHONE_EVENTUALLY
+    var shownNodes: [Node] { screenNodes }
+
+    /// Builds a screen in the middle of an action, for changes with an animation of their own. What appears is told later.
+    func rebuild(looking: Bool = true) {
+        if looking { mark() }
+        if root.isMarked { build() }
+    }
+    #endif
+
+    /// Rows that come into view belong to the same change as the build that moved them there.
     private func build() {
+        func settled() {
+            construct()
+            settleRows()
+        }
+        #if VPHONE_EVENTUALLY
+        if let motion = Motion.current { return motion.around(self, settled) }
+        #endif
+        settled()
+    }
+
+    private func construct() {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
         place(root)
@@ -660,11 +730,26 @@ private final class ViewRecord<V: View>: Record {
         default: break
         }
         switch group.content {
-        case .ready(let nodes): return nodes
+        case .ready(let nodes):
+            #if VPHONE_EVENTUALLY
+            if let motion = Motion.current, let identity, identity.isChosen {
+                var nodes = nodes
+                motion.stamp(&nodes, at: path + [identity])
+                return nodes
+            }
+            #endif
+            return nodes
         case .deferred(let build):
             guard let identity else { return build(self) }
             path.append(identity)
             defer { path.removeLast() }
+            #if VPHONE_EVENTUALLY
+            if let motion = Motion.current, identity.isChosen {
+                var nodes = build(self)
+                motion.stamp(&nodes, at: path)
+                return nodes
+            }
+            #endif
             return build(self)
         }
     }

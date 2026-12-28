@@ -99,12 +99,15 @@ extension String {
                 self += "]"
                 if let count = node.labelSteps { self += ",\"labelSteps\":\(node.steps.prefix(count).count { !$0.isPlace })" }
             }
+            #if VPHONE_EVENTUALLY
+            if let detail = Motion.detail { self += detail(node) }
+            #endif
             self += "}"
         }
         self += "]"
     }
 
-    private mutating func appendStep(_ step: LayoutStep) throws {
+    mutating func appendStep(_ step: LayoutStep) throws {
         func list(_ values: [Double?]) -> String {
             values.map { $0.map { $0 == .infinity ? "\"infinity\"" : "\($0)" } ?? "null" }.joined(separator: ",")
         }
@@ -138,7 +141,7 @@ extension String {
     }
 }
 
-private extension LayoutStep {
+extension LayoutStep {
     var isPlace: Bool { if case .place = self { true } else { false } }
 }
 

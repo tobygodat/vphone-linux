@@ -116,6 +116,9 @@ class SwiftRows(unittest.TestCase):
     def test_styles_headers_and_footers_have_apples_frames(self):
         self.compare("ListStyles", skip=[7])
 
+    def test_spacing_of_rows_and_sections_has_apples_frames(self):
+        self.compare("ListSpacing")
+
     def test_rows_insets_and_backgrounds_have_apples_frames(self):
         # The row of a `Label` is one element on Apple and two here.
         with patch.object(self, "run_app", lambda source, *rest, run=self.run_app: run(

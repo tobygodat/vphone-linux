@@ -2,11 +2,14 @@
 
 import json
 import os
+import runpy
 import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 RUN = HERE / "run"
@@ -39,6 +42,20 @@ class HostTests(unittest.TestCase):
         if status == 2:
             return summary["error"]
         return json.loads((self.output / "report.json").read_text())["results"]
+
+    def test_a_different_mount_is_not_a_different_toolchain(self):
+        toolchain = runpy.run_path(str(RUN))["toolchain"]
+        driver = self.work / "swift-driver"
+        clang = self.work / "clang"
+        for path in (driver, clang, self.work / "swift-frontend"):
+            path.touch()
+        stat = SimpleNamespace(st_dev=1, st_ino=2, st_size=3, st_ctime_ns=4, st_mtime_ns=5)
+        with patch.object(Path, "stat", return_value=stat):
+            before = toolchain(driver, clang)
+            stat.st_dev += 1
+            self.assertEqual(toolchain(driver, clang), before)
+            stat.st_mtime_ns += 1
+            self.assertNotEqual(toolchain(driver, clang), before)
 
     def test_parallel_market(self):
         results = self.invoke(*MARKET, "--jobs", "2", "--repeat", "3")
