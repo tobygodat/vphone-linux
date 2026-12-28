@@ -27,6 +27,7 @@ NEEDS = {
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b"),
     "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
@@ -57,7 +58,7 @@ NEEDS = {
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
-            "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "ImageIO": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -77,7 +78,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
-           "SystemConfiguration": "frameworks/SystemConfiguration/*.swift",
+           "ImageIO": "frameworks/ImageIO/*.swift", "SystemConfiguration": "frameworks/SystemConfiguration/*.swift",
            "Security": "frameworks/Security/*.swift",
            "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift",

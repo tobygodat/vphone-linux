@@ -40,6 +40,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/font/metrics.json
         swift-host/font/serif.json
         swift-host/frameworks
+        swift-host/packages
         swift-host/grid.py
         swift-host/icons.py
         swift-host/icons/LICENSE.txt
@@ -79,6 +80,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/support.py
         swift-host/text.py
         swift-host/thirdparty.py
+        swift-host/adapted.py
         swift-host/typeset.py
         swift-host/web/Adapter.swift
         swift-host/web/Dockerfile
