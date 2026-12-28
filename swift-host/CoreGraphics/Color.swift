@@ -1,4 +1,9 @@
 @_exported import Foundation
+@_exported import class SwiftUI.CGMutablePath
+@_exported import class SwiftUI.CGPath
+@_exported import enum SwiftUI.CGPathFillRule
+@_exported import typealias SwiftUI.CGLineCap
+@_exported import typealias SwiftUI.CGLineJoin
 
 /// A color as numbers, in sRGB or gray. Other color spaces are not available.
 public final class CGColor: Hashable, @unchecked Sendable {
