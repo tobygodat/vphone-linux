@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "swift-host"
 sys.path.insert(0, str(HOST))
 
+import one_library
 import support
 
 
@@ -21,8 +22,11 @@ class RunnerFiles(unittest.TestCase):
             subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
             with tarfile.open(archive) as packed:
                 names = set(packed.getnames())
-        needed = {str(file.relative_to(ROOT)) for pattern in support.SOURCES.values() for file in HOST.glob(pattern)}
-        self.assertEqual(needed - names, set())
+        for module in support.SOURCES:
+            needed = {str(file.relative_to(ROOT)) for file in support.module_files(module)}
+            self.assertTrue(needed, module)
+            self.assertEqual(needed - names, set(), module)
+        self.assertEqual({str(file.relative_to(ROOT)) for file in one_library.SOURCES} - names, set())
 
 
 if __name__ == "__main__":

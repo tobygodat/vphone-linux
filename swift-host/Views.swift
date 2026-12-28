@@ -270,6 +270,14 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Touching: AnyObject {
+    /// Runs one step. Returns why it can't, or nil if no view with that name has a gesture.
+    func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
+    /// Whether the text or control had a gesture and took the tap.
+    func tap(_ leaf: Node, on root: ViewTree) -> Bool
+    /// The name of the only symbol beside a text with the same gesture.
+    func value(of target: String, in tree: [Node]) -> String?
+}
 @MainActor protocol Adjusting: AnyObject {
     func perform(_ step: [String], in tree: [Node]) -> String?
     /// The value of a control, or nil if there isn't exactly one with that name.
@@ -297,7 +305,13 @@ extension View {
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
-    public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    public func accessibilityLabel(_ label: Text) -> some View {
+        #if VPHONE_VIEW_LOCALE
+        return modify(label) { $0.label = $1 }
+        #else
+        return accessibilityLabel(label.title)
+        #endif
+    }
     /// Only an accessibility service reads hints, so nothing shows them.
     @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
     public func accessibilityHint(_ hint: Text) -> some View { self }
@@ -377,7 +391,13 @@ extension View {
         modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = $0.navigationTitle ?? title } }
-    public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
+    public func navigationTitle(_ title: Text) -> some View {
+        #if VPHONE_VIEW_LOCALE
+        return modify(title) { $0.navigationTitle = $0.navigationTitle ?? $1 }
+        #else
+        return navigationTitle(title.title)
+        #endif
+    }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
     public func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
@@ -427,7 +447,7 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
-        if name.isEmpty { return Group([]) }
+        if name.isEmpty { return Group([Node.noImage([.frame(0, 0, .center)])]) }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
     }
 }
@@ -459,6 +479,7 @@ public struct ResizableImage: View, Primitive {
         guard var box = image.picture else {
             var symbol = SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
             symbol.steps = (fit.map { [.aspect(nil, $0)] } ?? []) + [.frame(width, height, .center)]
+            if image.name.isEmpty { symbol.steps = [.limits([nil, 0, nil, nil, 0, nil], .center), .frame(width, height, .center)] }
             symbol.look = image.look
             return symbol
         }
@@ -472,8 +493,8 @@ public struct ResizableImage: View, Primitive {
     }
 
     public var body: Group {
+        if image.name.isEmpty { return Group([Node.noImage([.limits([nil, 0, nil, nil, 0, nil], .center)])]) }
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
-        if image.name.isEmpty { return Group([Node.noImage(steps)]) }
         guard let box = image.picture else {
             return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, steps: steps, ordered: true, extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
@@ -500,11 +521,11 @@ public struct SizedImage: View, Primitive {
     fileprivate var look: SymbolLook?
 
     public var body: Group {
+        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
             Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
         }
-        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         if let steps {
             return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, steps: steps, ordered: true,
                                extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
@@ -746,6 +767,15 @@ public struct ForEach: View, Primitive {
     ) where Data.Element: Identifiable {
         self.init(data, id: \.id, content: content)
     }
+
+    /// A closure with a `return` is no `ViewBuilder`, so it gives the view itself.
+    @_disfavoredOverload public init(_ data: Range<Int>, content: (Int) -> some View) { self.init(data) { content($0).group } }
+    @_disfavoredOverload public init<Data: RandomAccessCollection>(
+        _ data: Data, content: (Data.Element) -> some View
+    ) where Data.Element: Identifiable { self.init(data, id: \.id) { content($0).group } }
+    @_disfavoredOverload public init<Data: RandomAccessCollection, ID: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, content: (Data.Element) -> some View
+    ) { self.init(data, id: id) { content($0).group } }
 
     public init<Data: RandomAccessCollection, ID: Hashable>(
         _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
