@@ -111,8 +111,13 @@ struct BarItem {
     let nodes: [Node]
     /// Whether no bar shows it. A failing check then says why.
     var isLost = false
-    /// For BarFills.swift: the background asked for, instead of nodes.
-    var look: (bar: ToolbarPlacement, look: BarLook)?
+    /// The background of a bar, instead of nodes. BarFills.swift sets it, so that only apps with one link that file.
+    var fill: BarFilling?
+}
+
+/// Something that colors the row of a bar.
+@MainActor protocol BarFilling {
+    func apply(_ bar: ToolbarPlacement, in items: [BarItem], to row: inout Node)
 }
 
 extension Node {
