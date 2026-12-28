@@ -691,7 +691,7 @@ One difference is known: iOS runs the `body` of views in a `ScrollView` before t
 
 ### The keyboard
 
-While a field with `.focused` has the focus, a keyboard covers the lower 328 points of the phone. The safe area ends above it, so the content moves up, a `GeometryReader` gets less room, and `.keyboard` toolbar items stand on top. These places were recorded on iOS 27.2 with the default keyboard; other kinds take the same room here. A tap on the field or `enter` opens it, and clearing the `@FocusState` closes it.
+While a text field has the focus, a keyboard covers the lower 328 points of the phone. The safe area ends above it, so the content moves up, a `GeometryReader` gets less room, and `.keyboard` toolbar items stand on top. These places were recorded on iOS 27.2 with the default keyboard; other kinds take the same room here. A `tap` on any field opens it, and clearing the field's `@FocusState` closes it. A button leaves it open, as on iOS. Another field takes it, Return ends it with `submit`, and it closes when its field goes away.
 
 `.scrollDismissesKeyboard` decides what a `drag` step or a finger or wheel on a page does to it:
 
@@ -703,7 +703,7 @@ While a field with `.focused` has the focus, a keyboard covers the lower 328 poi
 
 A page adds `keyboard` to the `end` of a `pan` step if the finger lifts over the keyboard: `["pan", "1", "end keyboard"]`. The `scroll` step leaves the keyboard open.
 
-A field without `.focused` never opens it, and a field low in a list or scroll view does not scroll into view.
+`enter` opens it only for a field with `.focused`. For any other field it types and leaves in one step. On the pages, a click into a field is a `tap`, so what you record there keeps the keyboard. A search field doesn't open it, and a field low in a list or scroll view does not scroll into view. On iOS a plain field also writes its unchanged text back when it gets and loses the focus, which a `didSet` can see; here it doesn't.
 
 Text with `.textSelection(.enabled)` keeps a long press for itself, as on iOS, so an `onLongPressGesture` on it doesn't run. Taps still reach the gestures and buttons around it. Nothing shows a selection or the Copy menu.
 
