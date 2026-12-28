@@ -56,14 +56,14 @@ Run the same command again. Step 4 fails with exit `1`: the log omits the note.
 Open the reported `003.svg` and the [trace.json](#read-the-evidence) beside it.
 Undo the edit and rerun. Each replay creates fresh results.
 
-**Move the passing test to a small worker.** On x86-64 Linux, build a [private bundle](#pack-checks-for-an-offline-worker):
+**Move the passing test to a small worker.** On x86-64 or Arm64 Linux, build a [private bundle](#pack-checks-for-an-offline-worker):
 
 ```sh
 ./vphone swift "$kit"/*.swift --checks "$kit/checks.json" --docker --pack "$kit/trail.tar.xz"
 ```
 
 Packing compiles the app but runs no checks. Repack after source edits using a new archive path.
-Transfer `trail.tar.xz` privately to an empty directory on an Ubuntu 24.04 x86-64 worker with Python 3 and `xz-utils`.
+Transfer `trail.tar.xz` privately to an empty directory on an Ubuntu 24.04 worker with the same processor type, Python 3 and `xz-utils`.
 Compare `sha256sum trail.tar.xz` with the printed digest. Run there without Swift, Docker or a network:
 
 ```sh
@@ -176,7 +176,7 @@ The host time in the summary excludes the image pull and container startup.
 Use this for **trusted, private tests**. The bundle runs native Linux code with
 your permissions. It is not a sandbox, an iOS runtime or a signed build.
 
-From a plain checkout on x86-64 Linux, build Market and its checks with the
+From a plain checkout on x86-64 or Arm64 Linux, build Market and its checks with the
 same pinned Docker toolchain as the demo:
 
 ```sh
@@ -243,7 +243,7 @@ Use only deterministic apps without external side effects. Each interaction
 repeats earlier actions. Don't expose or proxy the server. Packed preview
 accepts `--port` and `--timeout` (1–86400 seconds), not source files or `--watch`.
 
-**Worker requirements.** Use x86-64 Ubuntu 24.04 with Python 3.10+ (standard library),
+**Worker requirements.** Use Ubuntu 24.04 on the same processor type as the builder, x86-64 or Arm64, with Python 3.10+ (standard library),
 `libc6`, `libstdc++6` and `libgcc-s1`. Extraction uses `tar` and `xz-utils`.
 The worker needs an executable filesystem and writable temporary and results directories.
 It needs no Swift installation, checkout, Docker engine, GPU, network or root access.
