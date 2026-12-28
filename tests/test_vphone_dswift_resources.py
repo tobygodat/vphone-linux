@@ -189,6 +189,12 @@ class SwiftResources(Case):
             output, _ = many.communicate("".join(f'[{i},1,["expect","4 birds"]]\n' for i in (1, 2)), timeout=60)
             self.assertEqual(many.returncode, 0, output)
 
+    def test_uikit_has_the_names_of_the_assets(self):
+        summary = self.view('Image(uiImage: bird).accessibilityLabel("Bird"); Text("Paper").foregroundStyle(Color(UIColor.fieldPaper))',
+                            [["expect", "Bird"], ["expect", "Paper"]], files=self.root / CATALOG, state="var bird: UIImage = .heron")
+        nodes = {node["title"]: node for node in titles(self.trace(summary)["frames"][0]["tree"])}
+        self.assertIn("HeronImage", nodes)
+
     def test_missing_names_fail_with_the_name(self):
         for body, message in [
             ('Text("Hi").foregroundStyle(Color("marsh"))', 'No color named "marsh" in the app\'s assets. Did you mean "Marsh"?'),
@@ -200,6 +206,24 @@ class SwiftResources(Case):
                 self.assertEqual(summary["first_failure"]["error"], message)
         summary = self.view('Image("otter")', [["expect", "x"]], status=1)
         self.assertIn('No image named "otter"', summary["first_failure"]["error"])
+
+    def test_an_empty_image_name_shows_nothing_and_keeps_its_place(self):
+        """As Apple recorded: no size of its own, the space it is given once resizable, and a gap on both sides."""
+        read = """
+            struct Read: View {
+                let name: String
+                var body: some View { GeometryReader { p in Color.clear.onAppear { print(name, p.size.width, p.size.height) } } }
+            }
+            """
+        summary = self.view("""
+            HStack { Text("a"); Image(name); Text("b") }.fixedSize()
+            Image(name).background(Read(name: "bare"))
+            Image(name).resizable().background(Read(name: "given")).frame(width: 200, height: 120)
+            Image(name).resizable().fixedSize().background(Read(name: "free"))
+            Image(name).resizable().frame(width: 100, height: 100).background(Read(name: "framed"))
+            """, [["expect", "a"], ["expect", "b"], ["absent", ""]], helpers=read, state='let name = ""')
+        log = (Path(summary["output"]) / "0001/app.log").read_text().split("\n")
+        self.assertEqual(set(filter(None, log)), {"bare 0.0 0.0", "given 200.0 120.0", "free 0.0 0.0", "framed 100.0 100.0"})
 
     def test_damaged_asset_stops_only_the_app_that_draws_it(self):
         catalog = self.root / CATALOG
@@ -389,6 +413,8 @@ class SwiftResources(Case):
         summary = self.swift(source, cwd=self.work, checks="steps.json")
         self.assertNotIn("resources", summary)
         self.assertFalse((Path(summary["output"]) / "assets").exists())
+        self.assertEqual(support.Support([Path(source)]).modules, ["VPhoneNumbers"])  # Market has numbers in its texts.
+        Path(source).write_text(re.sub(r"\\\([^()\n]*\)", "", Path(source).read_text()))
         needs = support.Support([Path(source)])
         self.assertFalse(needs)
         self.assertEqual((needs.flags, needs.identity(), needs.inputs()), ([], [], []))

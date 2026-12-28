@@ -255,6 +255,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `["scroll", "Row 90"]` scrolls a list or lazy stack until a text shows, and `["scroll", "300"]` by that many points. Rows out of view can't be tapped or checked. See [Scrolling and appearing](#scrolling-and-appearing).
 - `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
+- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 0.5"]` holds it for half a second first. See [Gestures](#gestures).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
@@ -378,6 +379,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
+| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
@@ -395,12 +397,19 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
+| [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations compile, but no step plays them. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
-| [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
+| [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
+| [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
+| [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
+| `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
+| `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
+| `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |
+| `import simd` | Vectors of 2 to 4 numbers and their usual functions. No matrices or quaternions. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -449,7 +458,7 @@ These work:
 - **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
 - **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
-- **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
+- **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`, `.background(.shadow(.drop(radius: 4)))`, `.fill` and `.fill.tertiary`
 
 The Phone layout agrees with 153 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
 
@@ -492,7 +501,7 @@ VStack(alignment: .leading) {
 
 What Apple's recordings show, and the host does too:
 
-- The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `lineLimit(nil)` lifts a limit around it.
+- The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `.environment(\.multilineTextAlignment, .center)` aligns text too. A view reads that value only if it was set with `.environment`. `lineLimit(nil)` lifts a limit around it.
 - `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
 - `lineLimit` and `@Environment(\.lineLimit)` don't know about each other yet: reading the value gives nil, and setting it doesn't shorten text.
 - `lineSpacing` starts from the height of a line. Body lines are 20.33 points high and normally 22 apart, so `lineSpacing(6)` puts them 26.33 apart.
@@ -541,6 +550,23 @@ These follow the clock of [`pump`](#animation). Without it:
 
 **What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Whether the two views of a pair fade into each other just as here hasn't been compared.
 
+### Read a view's size and position
+
+```swift
+GeometryReader { proxy in
+    Rectangle().fill(.blue).frame(width: proxy.size.width / 2)
+}
+.frame(height: 12)
+```
+
+The reader takes all the space its parent offers. When the parent leaves one dimension open, the reader takes 10 points along that axis. This happens inside a `ScrollView` in the direction it scrolls. The reader puts its children on top of each other at the top leading corner.
+
+`proxy.frame(in:)` takes `.local`, `.global`, `.scrollView`, or `.named("deck")`. Put `.coordinateSpace(name: "deck")` on an enclosing view to measure from its origin. A missing name means the whole screen. `proxy.safeAreaInsets` reports the space above and below the safe area for a reader that touches those edges.
+
+To watch a size without taking more space, use `.onGeometryChange(for: CGSize.self, of: { $0.size }) { size in ... }`. The action runs on arrival and when the value changes. The two-argument form gets the old and new values. They start equal.
+
+The app uses the same Swift layout pass as [visible rows](#scrolling-and-appearing). It builds the reader's content after it knows the size, before appearance actions. Nested readers take another pass per level. Sizes always refer to the 402 × 874 point phone. The Swift text measurements omit kerning, so a reader beside text can disagree with the drawing. Rotation and scale do not change the reported frame.
+
 ### Markdown in string literals
 
 `Text("**Ferry** at 55&deg;")` shows "**Ferry** at 55°", as on iOS. So do the titles of buttons, toggles, links, sections, alerts and other controls, and text from the app's string tables. A `String` variable and `Text(verbatim:)` show every character as written, and so does a value in `\(...)`. Checks see the text without the marks: `["expect", "Ferry at 55°"]`.
@@ -548,6 +574,14 @@ These follow the clock of [`pump`](#animation). Without it:
 This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, links, entities, lists (which stay as written) and values. The recording holds no styles, so those are checked only by text and width. Fields, pickers and navigation titles show their text without styles. A link has the accent color and does nothing when tapped. Of the named entities, the common ones of HTML 4 work; others, such as `&bigstar;`, stay as written. `&#9733;` always works.
 
 `Text` also takes an `AttributedString`, with the font, colors, underline, strikethrough, kerning and offset of each part. `AttributedString(markdown:)` reads the same inline Markdown. With the default `.full` syntax, headings, list items and paragraphs follow each other without a break, as `Text` shows them on iOS. A part's background color isn't drawn, and `NSAttributedString` isn't converted.
+
+### Numbers in string literals
+
+`Text("\(count) \(price)")` writes 1234567 and 0.25 as "1,234,567 0.250000" in English, as on iOS. So do the titles of buttons, toggles, fields, links, sections and other controls. A `String` variable and `Text(verbatim:)` keep Swift's own form, "1234567 0.25".
+
+Plain numeric literals use English separators by default. They don't need ICU. Set the view's locale to use other grouping and decimal separators.
+
+Use `specifier:` for a fixed number of places or `format:` for a price or percentage. For example, `Text("\(price, specifier: "%.2f")")` shows "1,234.50" for 1234.5. With `.environment(\.locale, Locale(identifier: "de_DE"))`, the same view shows "1.234,50", and `Text(price, format: .currency(code: "EUR"))` shows "1.234,50 €". Changing the view's locale does not change `Locale.current` or a `String` the app has already made.
 
 ### Scrolling and appearing
 
@@ -692,7 +726,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.redacted(reason: .placeholder)` draws gray bars instead of text and `.unredacted()` undoes it.
 
-`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't pull a list down, open a URL in the app or press a key: `.refreshable`, `.onOpenURL` and `.keyboardShortcut`. `.statusBarHidden` changes nothing, because the drawing has no status bar.
+`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't pull a list down, open a URL in the app, continue an activity or press a key: `.refreshable`, `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. `.statusBarHidden` changes nothing, because the drawing has no status bar.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -712,7 +746,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. The sizes and spacing of `ContentUnavailableView` are estimated from Apple's look.
 
-`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -746,6 +780,8 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
 
 **Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
+
+**A body can miss a change that another thread makes while it runs.** If it has already read a property of an `@Observable` model, and the change comes before it returns, the screen keeps the old value until the body runs again for another reason. iOS 27.2 did the same in all 15 recorded runs. Make a change that a check waits for on the main thread, for example in `DispatchQueue.main.async`.
 
 The host runs every body when you set `VPHONE_REBUILD=1`. If a check passes only that way, the screen depends on a value SwiftUI doesn't track.
 
@@ -785,13 +821,13 @@ An app that imports `CoreData` gets managed objects, contexts, stores, predicate
 - **Stores last as long as the process**, whatever their type or URL, so each scenario starts with an empty one.
 - `@FetchRequest`, `@SectionedFetchRequest` and `FetchedResults` follow every change in the context. An action still sees the results from before its own change, so `items.count` right after an insert is the old count.
 - Saving, `rollback`, delete rules, inverse relationships and the order of the change notifications follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CoreDataStack.main.json).
+- Merge policies, uniqueness constraints, child contexts, sums, batch inserts and batch deletes follow [another](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CoreDataContexts.main.json).
 
 These differ from iOS:
 
 - `perform` and `performBackgroundTask` run their block at once, on the calling thread.
 - A fetched object already holds its values, so `isFault` is false until you refresh it.
-- Merge policies are recorded but have no effect. The values being saved win, and uniqueness constraints are not enforced.
-- A model built in code has to name its classes with `NSStringFromClass(Item.self)`. With `"Item"` or an `@objc` name, `Item(context:)` stops the app.
+- A fetch gives objects without unsaved changes the values that other contexts saved. On iOS, a context that doesn't merge changes automatically keeps the old ones until you refresh them.
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
@@ -809,17 +845,59 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 
+### Web pages
+
+An app that imports `WebKit` gets a `WKWebView` that shows the page's address on a gray area. It loads no page and runs no script. A check that reaches it prints a `Not real:` line. The delegate and observers hear what happened after the call returns, so wait for it with [`eventually`](#check-your-own-code).
+
+- **A page from the web fails** with "not connected to the internet", as on a phone without a network. The delegate can refuse it first.
+- **A page that the app has itself finishes**: `loadHTMLString`, a file or data. `title` comes from its `<title>`, and going back and forward works between such pages.
+- `evaluateJavaScript` always fails, and script message handlers are never called.
+- `observe` works for every property, and `addObserver(_:forKeyPath:)` for the usual ones.
+- There is no `WebView` or `WebPage` of SwiftUI, no cookies and no snapshots.
+
 ### Sounds, films and speech
 
-An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox` or `CoreMedia` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
+An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMedia` or `Speech` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
 
 - **`AVAudioPlayer` ends when the sound would.** The length comes from WAV and M4A files; any other sound counts as one second. A missing file throws, as on iOS.
 - **`AVPlayer` runs its time** for local WAV, MP4 and M4A files, and posts `AVPlayerItemDidPlayToEndTime`. A film from the web never starts, like on a phone without a network. `VideoPlayer` and `AVPlayerLayer` are black, without controls.
 - `AVSpeechSynthesizer` calls its delegate for the start and the end of each utterance. The time in between is a guess from the number of letters.
 - `AVAudioSession` keeps what you set. The microphone is refused, and there are no inputs or voices.
-- There is no `AVAudioEngine`, `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
+- **`AVAudioEngine` plays in silence.** `AVAudioPlayerNode` calls each handler when its buffer or file would end, away from the main thread. A tap is never called, on the microphone or on any other node.
+- `AVAudioPCMBuffer` holds real samples, `AVAudioConverter` changes their rate, channels and type, and `AVAudioFile` reads and writes WAV. Other files read as silence. A converter to or from AAC is nil.
+- There are no audio units: no `AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ` or `AVAudioSourceNode`.
+- **Speech recognition is refused.** `SFSpeechRecognizer` answers `denied`, isn't available, and its tasks fail. There is no `SpeechAnalyzer` or `SpeechTranscriber`.
+- **There is no camera.** `AVCaptureDevice` refuses permission and has no device. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
+- There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Notifications
+
+An app that imports `UserNotifications` gets a stand-in. Other apps don't compile or link it. A check that reaches it prints a `Not real:` line.
+
+- **Permission is refused**, as if the person had tapped Don't Allow. The answer comes on the main thread after the call has returned, so wait for what it changes with [`eventually`](#check-your-own-code).
+- **`["did", "notification", "Drink water"]` checks that an app scheduled one**, by its title, or by its text if it has no title. No notification is shown, so the delegate is never called.
+- Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
+- `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
+
+### Files and health data
+
+Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other apps don't compile or link them. A check that reaches a file browser or the health store prints a `Not real:` line.
+
+- **No file browser opens.** `fileImporter`, `fileExporter` and `fileMover` close at once, as if the person had tapped Cancel.
+- **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
+- Units, quantities, samples and workouts work as values. Predicates take everything. There are no workout sessions, live builders, characteristics or clinical records.
+
+### The App Store
+
+An app that imports `StoreKit` gets a store that sells nothing. Other apps don't compile or link it. A check that reaches the store prints a `Not real:` line.
+
+- **No product loads.** `Product.products(for:)` returns an empty list, and `StoreView`, `ProductView` and `SubscriptionStoreView` say that nothing is available. Their texts are guesses, not Apple's.
+- **Nothing was bought.** `Transaction.currentEntitlements` and `all` end without an element. `updates` waits forever, as on an iPhone where nothing happens. `AppTransaction.shared` throws.
+- **No App Store sheet opens.** `manageSubscriptionsSheet`, `offerCodeRedemption` and `refundRequestSheet` close at once. `SKStoreReviewController` shows nothing either: check it with `["did", "review", "request"]`.
+- `SKCloudServiceController` answers as if the person refused access to Apple Music.
+- Without the older `SKProduct`, `SKPaymentQueue` and receipts.
 
 ### Sheets, alerts and dialogs
 
@@ -840,7 +918,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 `.badge(3)` or `.badge("New")` puts a red badge on a tab and a gray text at the end of a list row. 0 or `nil` shows none. Check it as iOS reads it aloud: `["value", "Inbox", "3"]` for a row and `["value", "Mail", "3 items"]` for a tab. A tab without one has the value `selected` while it is on show. The place and size of the badge on a tab are estimates from a few recorded pixels.
 
-`.tabViewStyle(.page)` shows one page at a time, and each row of a `ForEach` directly in the `TabView` is a page. A page without a `.tag` is selected by its `ForEach` ID, or in a bare range by its position from zero, as on iOS. `["swipe", "Welcome", "left"]` turns the page that shows this text, unless the text is in a list row with actions on that side. At the last page nothing happens, as on iOS. `["value", "page dots", "2 of 3"]` checks the dots, which `indexDisplayMode: .never` removes. A symbol in a page's `.tabItem` is drawn as a dot too, where iOS shows the symbol. The dots are white, so a white page hides them unless `PageIndexViewStyle(backgroundDisplayMode: .always)` puts a background behind them. A swipe brings `onAppear` of the new page before the selection changes. On iOS, the first swipe can also bring that of the page after the new one, but not always, and the recordings don't show what decides it. Here each page waits until it is swiped to.
+`.tabViewStyle(.page)` shows one page at a time, and each row of a `ForEach` directly in the `TabView` is a page, unless its `if` shows nothing. A page without a `.tag` is selected by its `ForEach` ID, or in a bare range by its position from zero, as on iOS. `["swipe", "Welcome", "left"]` turns the page that shows this text, unless the text is in a list row with actions on that side. At the last page nothing happens, as on iOS. `["value", "page dots", "2 of 3"]` checks the dots, which `indexDisplayMode: .never` removes. A symbol in a page's `.tabItem` is drawn as a dot too, where iOS shows the symbol. The dots are white, so a white page hides them unless `PageIndexViewStyle(backgroundDisplayMode: .always)` puts a background behind them. A swipe brings `onAppear` of the new page before the selection changes. On iOS, the first swipe can also bring that of the page after the new one, but not always, and the recordings don't show what decides it. Here each page waits until it is swiped to.
 
 Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
 
@@ -912,6 +990,8 @@ Places follow recordings of Apple's simulator. Text sizes, the width of a segmen
 
 `DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
+`Measurement.formatted()`, `.measurement(width:usage:)` and `MeasurementFormatter` have English unit names. As on Apple, a length, temperature, speed, mass or volume is shown in the unit that the locale's region uses, unless you ask for `.asProvided`. They aren't compared with a recording from Apple.
+
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 
 ### Control labels and form metadata
@@ -956,9 +1036,9 @@ Pass `--dark` to start a run, `explore` or the preview in dark mode. A check can
 - `.colorScheme` and `.environment(\.colorScheme, .dark)` change what the views inside read and how they are drawn. The inner one wins.
 - Named colors, [`UIColor`s](UIKIT.md), catalog colors and images, controls, lists and materials all have a dark look, in Phone layout. The default layout draws everything in light mode.
 
-What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. In Phone layout the colors of alerts, dialogs, sheets and switches that are off come from light and dark recordings. Panels use fixed colors rather than glass that changes with the view behind it. The dark shades of text fields and materials are estimates.
+What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. In Phone layout the colors of alerts, dialogs, sheets and switches that are off come from light and dark recordings. Bars and materials take their color from what is behind them, as recorded over plain colors and gradients. Over a picture, and in alerts, dialogs and menus, the colors are fixed. On a dark sheet, lists and the system's background colors are one shade lighter than on the screen, as on iOS. A rounded text field has a hairline around the plain background. The dark shades of other fields are estimates.
 
-`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
+`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font, and otherwise in Inter.
 
 When two `.font` or `.foregroundColor` calls apply to the same view, the inner one wins, as on Apple platforms.
 
@@ -977,6 +1057,26 @@ These controls follow [Apple's recordings](conformance/README.md) in values, ord
 - **`DatePicker`** takes a day, a time, both, or seconds since 1970. What you leave out stays as it was. A date outside the range becomes the nearest one inside. In the graphical style you can also tap `Friday, September 25`, `Next Month` and `Previous Month`. **A compact picker does not open its calendar.** Dates are written in English, whatever the language.
 - **`ColorPicker`** takes `#rrggbb` or `#rrggbbaa`. Its panel does not open.
 - `.labelsHidden()` leaves out the label. Checks still find the control by it.
+
+### Gestures
+
+```json
+[["tap", "Card"], ["taps", "Photo", "2"], ["press", "Photo", "0.8"], ["drag", "Card", "60 20"]]
+```
+
+Name any text, symbol or control inside the view with the gesture, or give the view an accessibility label or identifier. A gesture without a name inside, such as one on a `Circle`, goes by its number: `Gesture 1`. The finger touches the middle of what you name.
+
+Who hears a touch follows [Apple's recordings](conformance/README.md):
+
+- The innermost gesture or button wins. `.highPriorityGesture` comes before those inside, and `.simultaneousGesture` runs beside them, first.
+- With `.onTapGesture` and `.onTapGesture(count: 2)` on a view, in either order, one tap goes to the first and two go to the second only.
+- A finger held for 0.8 seconds is a long press if a gesture around it wants one, and otherwise still a tap.
+- `@GestureState` changes before `onChanged` runs, and has its first value again when `onEnded` runs.
+- A drag after a long press starts from where the finger first moves to, so it is a little shorter than the finger's way.
+- `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
+- A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
+
+A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
 
 ### Preview declarations
 
@@ -1077,5 +1177,7 @@ Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` f
 Run `python3 tests/test_vphone_dswift_layout.py -v` to compare screens with frames recorded on iOS.
 
 Run `python3 tests/test_vphone_dswift_values.py -v` for colors, fonts, model bindings and Foundation names.
+
+`tests/test_vphone_dswift_app_sizes.py` limits the stripped size of Market and of an app with one text, on x86-64 with Swift 6.4.4. When one is over its limit, the failure names the object files that grew. An app should only link what it uses, so first look for a small type or function that brings a whole file in. If the growth is meant, run `python3 tests/test_vphone_dswift_app_sizes.py record` and say why in the pull request.
 
 Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 tests/test_vphone_dswift_edits.py -v` to check edits, errors and warnings across files. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.

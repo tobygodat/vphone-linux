@@ -95,9 +95,7 @@
     open func didMoveToSuperview() {}
     open func didMoveToWindow() {}
 
-    func enterWindow(_ isShown: Bool) { enter(isShown ? UIWindowScene.main.keyWindow ?? Self.stage : nil) }
-    /// Stands for the window of an app that starts through SwiftUI.
-    private static let stage = UIWindow()
+    func enterWindow(_ isShown: Bool) { enter(isShown ? UIWindowScene.hosted ?? UIWindowScene.main.keyWindow : nil) }
     private func enter(_ window: UIWindow?) {
         self.window = window
         didMoveToWindow()
@@ -275,14 +273,21 @@
     @_spi(Resources) public final func closeScreen() { if let parent { parent.closeScreen() } else { close() } }
 
     func show(_ isShown: Bool) {
+        startShowing(isShown, animated: false)
+        endShowing(isShown, animated: false)
+    }
+    func startShowing(_ isShown: Bool, animated: Bool) {
         if isShown {
-            viewWillAppear(false)
-            viewIsAppearing(false)
+            viewWillAppear(animated)
+            viewIsAppearing(animated)
             viewWillLayoutSubviews()
             viewDidLayoutSubviews()
-        } else { viewWillDisappear(false) }
-        for child in children { child.show(isShown) }
-        if isShown { viewDidAppear(false) } else { viewDidDisappear(false) }
+        } else { viewWillDisappear(animated) }
+        for child in children { child.startShowing(isShown, animated: animated) }
+    }
+    func endShowing(_ isShown: Bool, animated: Bool) {
+        for child in children { child.endShowing(isShown, animated: animated) }
+        if isShown { viewDidAppear(animated) } else { viewDidDisappear(animated) }
     }
 
     open func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {

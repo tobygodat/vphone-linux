@@ -24,7 +24,7 @@
             appear(state.shown + step)
         }
         let look: String = tree.environment[.pageDots, default: "automatic"]
-        if look != "never", count > 1 || look == "always" {
+        if look != "never", count > 1 || look == "always" && count > 0 {
             var dots = Node(kind: "dots", value: "\(shown + 1) of \(count)", label: "page dots")
             dots.isProminent = tree.environment[.pageBackground, default: false]
             dots.isSymbol = hasSymbols
@@ -122,5 +122,16 @@ extension View {
     public func indexViewStyle(_ style: some IndexViewStyle) -> some View {
         let isShown = style._hasBackground
         return group.environment { $0[.pageBackground, default: isShown] = isShown }
+    }
+}
+
+extension View {
+    /// The pages of a `TabView`, turned by UIKit instead.
+    @_spi(Resources) public func turned(dots: (count: Int, index: Int)?, by turn: @escaping (Int) -> Void) -> some View {
+        tabViewStyle(.page(indexDisplayMode: .never)).modify { node in
+            node.turnPage = turn
+            guard let dots else { return }
+            node.children?.append(Node(kind: "dots", value: "\(dots.index + 1) of \(dots.count)", label: "page dots"))
+        }
     }
 }

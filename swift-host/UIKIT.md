@@ -2,7 +2,7 @@
 
 Many SwiftUI apps use a few pieces of UIKit: a system color, a picture from bytes, the screen size, the pasteboard, a haptic. `import UIKit` works on the default host for these. As on Apple, `import SwiftUI` alone is enough too, and UIKit brings Foundation and `CGColor` with it.
 
-**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no Core Graphics drawing and no gesture recognizers, so code that uses them does not compile here.
+**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no `draw(_:)` of your own and no gesture recognizers, so code that uses them does not compile here.
 
 Apps that name none of this are built and linked as before. Other apps link only the files of the module that they use.
 
@@ -46,10 +46,11 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIView` | Background, alpha, corners, border, shadow, clipping, `CAGradientLayer`, sublayers and subviews |
 | `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
 | `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
-| `UIButton`, `UIStackView` | Titles, images and `UIAction`. There is no `addTarget`. |
+| `UIButton`, `UIStackView` | Titles, images, `UIAction` and `addTarget`. |
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
+| `UIPageViewController` | One page at a time. `["swipe", "Welcome", "left"]` asks the data source for the next page and calls the delegate. Each page keeps its state. The dots show if the data source counts the pages. Pages are never curled, and `spineLocation` and `interPageSpacing` change nothing. |
 | `UIActivityViewController`, `UIImagePickerController`, `SFSafariViewController` | A placeholder that names it, with a button that closes it |
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
@@ -65,16 +66,32 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | --- | --- |
 | `UIColor` | System and fixed colors with a light and a dark value, all initializers for numbers, `UIColor { traits in }`, `UIColor(named:)`, `resolvedColor(with:)`, `getRed`, `getHue`, `getWhite`, `cgColor`, `#colorLiteral`, and conversions from and to `Color`. They follow [dark mode](README.md#dark-mode). |
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
-| `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
+| `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `cgImage`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
+| `UIBezierPath`, `CGPath` | Lines, curves, arcs, rounded corners and `contains`. `Path(path.cgPath)` works in a shape. |
+| `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext` | [Drawings](#draw-a-picture) that views can show. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |
 | `UIDevice.current` | An iPhone with iOS 27.2. The battery is unknown. So is the orientation, until the app calls `beginGeneratingDeviceOrientationNotifications()`, which makes it portrait. `identifierForVendor` is the same in every run. |
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
 | `UIPasteboard.general` | Text, URLs and pictures. Empty when a run starts. |
 | Haptic generators | Recorded. |
+| `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, `SecItemDelete` | Generic and internet passwords, kept in memory. The keychain is empty when a run starts, and keys and certificates return `errSecUnimplemented`. |
 | `CALayer` | What [views](#show-uikit-views-in-swiftui) need |
 | `UIEdgeInsets`, `UITraitCollection` | Values only. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
+
+## Draw a picture
+
+`UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions` and `CGContext` keep what an app draws as an SVG picture. `Image(uiImage:)` and other drawings can show it. Paths, colors, line styles, clipping, masks, gradients, shadows, pictures, layers and blend modes work, including `sourceIn` for a tint. The screen's scale is 3.
+
+**There are no pixels.** The command says so under `Not real:` when an app needs them:
+
+- `pngData()` and `jpegData()` give the bytes of the SVG. `UIImage(data:)` reads them again, but no other program sees a PNG or JPEG in them.
+- `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
+- `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
+- A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
+
+There is no drawing of text into a picture, no `CGLayer`, no PDF and no pattern colors. The pixels are not compared with a recording from iOS.
 
 ## Start from an app delegate
 
@@ -91,11 +108,20 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 
 `sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)` and `endEditing(true)` on a window take the focus from the text field. They return `false` if none had it.
 
-**The compiler reads a changed copy of some files.** Swift on Linux has no Objective-C runtime, so `@UIApplicationMain` becomes `@main`, `@objc` is left out and `#selector(UIResponder.resignFirstResponder)` becomes a name. Your files stay as they are, and errors name their lines. Any other `#selector` does not compile.
+**The compiler reads a changed copy of some files.** Swift on Linux has no Objective-C runtime, so `@UIApplicationMain` becomes `@main`, `@objc` is left out and `#selector` becomes a reference to the method. Your files stay as they are, and errors name their lines.
+
+`#selector(save)`, `#selector(self.save)` and `#selector(Model.save(_:))` work in `NotificationCenter.addObserver`, `Timer`, `addTarget` and `sendAction` with a target. An observer that is gone hears nothing more. These differ from Apple:
+
+- `Selector("save")` and `NSSelectorFromString` know no method. Using one stops the app with a message.
+- Two `#selector` of the same method aren't equal. `removeTarget` needs the one that was added, or `nil`.
+- `#selector(getter: name)` does not compile, nor does `#selector` in the initial value of a property that isn't `lazy`.
+
+`UIKeyCommand`, `UICommand`, `UIMenu` and `buildMenu(with:)` compile but do nothing: the host has no hardware keyboard and no menu bar, so it never calls `buildMenu`, reads `keyCommands` or shows a `UIMenu`.
 
 - The app stays in front, so `applicationDidEnterBackground` and the like never run.
 - A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
 - `present` and `dismiss` on a view controller stop the app with a message. So does `presentedViewController` while SwiftUI shows a sheet or dialog.
+- An app that starts through SwiftUI has one window, which is in `UIApplication.shared.windows` and its scene's `windows` and is the `keyWindow`. Setting its `overrideUserInterfaceStyle` switches the screen to light or dark. Its `rootViewController` is `nil`, where Apple has a hosting controller.
 - `tintColor` and `backgroundColor` on a window or controller are accepted and listed as ignored.
 
 ## Differences from Apple
@@ -108,6 +134,6 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.
 - `UIImage(data:)` for GIF, WebP, HEIC, BMP or TIFF stops the app.
 - In a SwiftUI app without a delegate, the host never posts notifications such as `UIApplication.didBecomeActiveNotification`.
-- There is no `cgImage` and nothing that draws into a picture, such as `UIGraphicsImageRenderer`. That code does not compile.
+- A picture that the app draws [has no pixels](#draw-a-picture).
 
 The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v`, `python3 tests/test_vphone_dswift_uikit_views.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.

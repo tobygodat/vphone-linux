@@ -14,17 +14,20 @@ NEEDS = {
     "VPhoneStorage": re.compile(r"\bAppStorage\b"),
     "VPhoneRelativeDates": re.compile(r"\bRelativeDateTimeFormatter\b"),
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
+    "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
+    "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
-    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
+    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
+    "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
@@ -35,14 +38,29 @@ NEEDS = {
     "CoreMedia": re.compile(r"\bimport\s+(?:\w+\s+)?CoreMedia\b"),
     "AVFoundation": re.compile(r"\bimport\s+(?:\w+\s+)?AVFoundation\b"),
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
+    "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
+    "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
+    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
+    "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
+    "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
+    "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
+    "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
+    "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
+    "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
-            "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
+            "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
-SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
+            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
+           "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
+           "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
@@ -50,7 +68,17 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
-           "SystemConfiguration": "frameworks/SystemConfiguration/*.swift"}
+           "SystemConfiguration": "frameworks/SystemConfiguration/*.swift",
+           "Security": "frameworks/Security/*.swift",
+           "Speech": "frameworks/Speech/*.swift",
+           "WebKit": "frameworks/WebKit/*.swift",
+           "UserNotifications": "frameworks/UserNotifications/*.swift",
+           "LocalAuthentication": "frameworks/LocalAuthentication/*.swift",
+           "HealthKit": "frameworks/HealthKit/*.swift",
+           "UniformTypeIdentifiers": "frameworks/UniformTypeIdentifiers/*.swift",
+           "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
+           "StoreKit": "frameworks/StoreKit/*.swift",
+           "simd": "frameworks/simd/*.swift"}
 
 # The frameworks that come with iOS.
 APPLE = set("""
@@ -68,19 +96,24 @@ UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConn
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
                "NSComparisonPredicate", "NSExpression", "NSSortDescriptor")
-MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{=/;]+)")
+MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{}=/;]+)")
 RELATED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|dynamic)\s+)*)func\s+(addTo|removeFrom|insertInto|replace)(\w+)\(([^)\n]*)\)")
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
+# A value in a string literal. Texts and titles write its numbers in another way than a String does.
+INTERPOLATION = re.compile(r"\\#*\(")
 # What a view may read as Markdown in a string literal. A match too many only makes the app larger.
 MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
-# from the compiler still points at the right place. Any other #selector fails to compile.
+# from the compiler still points at the right place. `_S` takes the method itself. See UIKit/Selectors.swift.
 REWRITES = [
     (re.compile(r"@UIApplicationMain\b"), "@main"),
     (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
     (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
+    (re.compile(r"#selector\((?=\s*\w+(?:\([\w:]*\))?\s*\))"), "  _S(Self."),
+    (re.compile(r"#selector\(self\.(?=\w+(?:\([\w:]*\))?\s*\))"), "       _S(Self."),
+    (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
     (re.compile(r"(?<=import )Darwin\b(?:\.\w+)*"), "Glibc"),
     (re.compile(r"(?<=import )os\.(?:log|signpost|lock)\b"), "os"),
@@ -126,9 +159,16 @@ def decimal(match):
     return match[1] + "NSDecimalNumber?" + body.replace("newValue", "newValue?.decimalValue")
 
 
+def bought(text):
+    """SwiftUI is visible in every file here and has a Transaction, too. On Apple, a file without it gets StoreKit's."""
+    if "Transaction" not in text or re.search(r"^\s*(?:@\w+\s+)?import SwiftUI\b", text, re.M):
+        return text
+    return re.sub(r"^(\s*(?:@\w+\s+)?import StoreKit)\b(?!\.)", r"\1; import struct StoreKit.Transaction", text, count=1, flags=re.M)
+
+
 def rewrite(text):
     """The source as Linux can compile it, or the same text if nothing in it needs that."""
-    text = managed(text)
+    text = bought(managed(text))
     if not any(pattern.search(text) for pattern, _ in REWRITES):
         return text
     masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)
@@ -147,7 +187,13 @@ def needed(text):
         literals = (m[0].strip('"#') for m in re.finditer(COMMENT_OR_STRING, text, flags=re.S) if m[0][0] != "/")
         if any(map(MARKDOWN.search, literals)):
             names.append("VPhoneStrings")
+    if "VPhoneStrings" not in names and INTERPOLATION.search(text):
+        names.append("VPhoneNumbers")
     return names
+
+
+def module_files(name):
+    return sorted(path for part in SOURCES[name].split() for path in HERE.glob(part))
 
 
 class Support:
@@ -159,21 +205,28 @@ class Support:
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
         self.compiled = compiled
         self.modules = needed(text)
+        self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
             for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json"),
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
-        self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        self.flags = [flag for name in sorted(self.modules) if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
         # What only a package needs is built and linked, but not visible in the app's own files.
         self.modules += [name for name in more if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
             if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text)) if "CoreData" in self.modules else ""
+        named = re.findall(r"^@objc\((\w+)\)\s*(?:(?:public|open|internal|final)\s+)*class\s+(\w+)\s*:\s*NSManagedObject\b", text, re.M)
+        if self.chosen and (named := {name: kind for name, kind in named if name != kind}):
+            self.chosen += ("public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] { ["
+                            + ", ".join(f'"{name}": {kind}.self' for name, kind in named.items()) + "] }\n}\n")
         self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
@@ -185,7 +238,7 @@ class Support:
 
     def built(self):
         """The modules to compile and their files, each after what it is built on."""
-        return [(name, sorted(HERE.glob(pattern))) for name, pattern in SOURCES.items() if name in self.modules]
+        return [(name, module_files(name)) for name in SOURCES if name in self.modules]
 
     def inputs(self):
         return [path for _, files in self.built() for path in files]
@@ -240,6 +293,8 @@ class Support:
                 continue
             options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
                        "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+            if name == "VPhoneNumbers" and self.view_locale:
+                options.extend(["-D", "VPHONE_VIEW_LOCALE"])
             if len(files) == 1:
                 run([*options, "-o", work / f"{name}.o"])
                 continue

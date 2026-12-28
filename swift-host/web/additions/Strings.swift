@@ -50,12 +50,10 @@ extension _VphoneKey {
 extension _VphoneKey.StringInterpolation {
     fileprivate mutating func append(_ value: Any, text: String, specifier: String?) {
         switch value {
-        case let value as any SignedInteger & FixedWidthInteger:
-            append(.integer(Int64(value)), specifier ?? (value.bitWidth > 32 ? "%lld" : "%d"))
-        case let value as any UnsignedInteger & FixedWidthInteger:
-            append(.unsigned(UInt64(value)), specifier ?? (value.bitWidth > 32 ? "%llu" : "%u"))
-        case let value as Double: append(.real(value), specifier ?? "%lf")
-        case let value as Float: append(.real(Double(value)), specifier ?? "%f")
+        case let value as any SignedInteger & FixedWidthInteger: appendInterpolation(value, specifier: specifier)
+        case let value as any UnsignedInteger & FixedWidthInteger: appendInterpolation(value, specifier: specifier)
+        case let value as Double: appendInterpolation(value, specifier: specifier ?? "%lf")
+        case let value as Float: appendInterpolation(value, specifier: specifier ?? "%f")
         default: append(.text(text), specifier ?? "%@")
         }
     }
