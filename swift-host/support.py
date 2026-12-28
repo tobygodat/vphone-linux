@@ -20,14 +20,17 @@ NEEDS = {
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|\b[cC][gG]Color\b|\bColor\(\s*\."),
-    "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
 }
+# Stand-ins for frameworks that only do their work on a phone, each used only by the apps that import it.
+FRAMEWORKS = {"SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocation": (), "CoreLocationUI": ("CoreLocation",),
+              "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "os": (), "OSLog": ("os",)}
+NEEDS |= {name: re.compile(rf"\bimport\s+(?:\w+\s+)?{name}\b") for name in FRAMEWORKS}
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
+BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), **FRAMEWORKS}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
-           "SafariServices": "frameworks/SafariServices/*.swift"}
+           **{name: f"frameworks/{name}/*.swift" for name in FRAMEWORKS}}
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
@@ -40,6 +43,7 @@ REWRITES = [
     (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
     (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
+    (re.compile(r"(?<=import )os\.\w+"), "os"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
