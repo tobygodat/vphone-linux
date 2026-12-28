@@ -17,6 +17,7 @@ SOURCE = r'''import Glibc
 import SwiftUI
 
 @MainActor var saved = 0
+enum Slow { static let value: Int = { usleep(50_000); return 7 }() }
 @main struct Counter: App {
     init() {
         let file = fopen(getenv("LEDGER"), "a")!
@@ -36,6 +37,12 @@ struct Panel: View {
         Text("Saved \(saved)")
         Button("Save") { saved += 1 }
         Button("Block") { sleep(60) }
+        Button("Race") {
+            let group = DispatchGroup()
+            for _ in 0..<2 { DispatchQueue.global().async(group: group) { _ = Slow.value } }
+            saved = Slow.value
+            group.wait()
+        }
     }
 }
 '''
@@ -141,6 +148,13 @@ class CompactPool(unittest.TestCase):
         p.stdin.close()
         self.assertEqual(p.wait(5), 2)
         self.assertFalse(any(Path(s[2]).exists() for s in starts))
+
+    def test_threads_can_wait_for_the_same_lazy_value(self):
+        p, _ = self.start()
+        p.stdin.write(b'[1,1,["tap","Race"]]\n[2,1,["tap","Race"]]\n')
+        for row in (self.read(p), self.read(p)):
+            self.assertTrue(row["ok"], row)
+            self.assertIn({"kind": "text", "title": "Saved 7"}, row["items"])
 
     def test_sessions_share_nothing_of_their_own(self):
         work = self.base / "private"
