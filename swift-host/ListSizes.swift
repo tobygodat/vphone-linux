@@ -1,0 +1,159 @@
+/// The places of a list's rows, headers and footers, by the rules of lists.py.
+final class ListBox: ScrollBox {
+    private struct Style {
+        var margin = 0.0, inset = 16.0, top = 0.0, gap = 0.0
+        var hasCards = false, hasNotes = true
+
+        init(_ name: String) {
+            switch name {
+            case "plain": hasNotes = false
+            case "inset": break
+            case "grouped": (top, gap, hasCards) = (35, 35, true)
+            default: (margin, inset, top, gap, hasCards) = (16, 20, 35, 35, true)
+            }
+        }
+    }
+
+    private struct Part {
+        var header: [Node] = [], rows: [Node] = [], footer: [Node] = []
+        var spacing: Double?
+    }
+
+    static let row = 52.0
+    /// The least height of a row. The larger sizes for accessibility need more anyway.
+    private var least: Double {
+        guard let size = face.typeSize, !size.hasPrefix("accessibility") else { return Self.row }
+        return Self.row + Font.TextStyle.body.scaled(size).pitch - Font.TextStyle.body.lines[3]
+    }
+    /// What the round sign of a row in edit mode takes from its text.
+    static let markRoom = 38.0
+
+    /// Whether it follows a large title or a search field, which no space parts from the first card.
+    var isBelowTitle = false
+
+    private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
+    private var parts: [Part] = []
+    private var known: [Double: [(spot: Spot, view: Sized?, insets: [Double], width: Double)]] = [:]
+    private var tails: [Double: Double] = [:]
+
+    init(_ node: Node, _ face: Typeface, in measurer: Measurer) {
+        traits = node.listTraits ?? ListTraits()
+        style = Style(traits.style ?? "insetGrouped")
+        (self.face, self.measurer) = (face, measurer)
+        super.init(node.spot ?? ScrollSpot())
+        var loose = Part()
+        func endLoose() {
+            if !loose.rows.isEmpty { parts.append(loose) }
+            loose = Part()
+        }
+        for child in Self.flat(node.children) {
+            guard child.isSection else {
+                loose.rows.append(child)
+                continue
+            }
+            endLoose()
+            var part = Part()
+            for node in Self.flat(child.children) {
+                switch node.rowTraits?.part {
+                case .header: part.header.append(node)
+                case .footer: part.footer.append(node)
+                case nil: part.rows.append(node)
+                }
+            }
+            part.spacing = child.rowTraits?.spacing
+            parts.append(part)
+        }
+        endLoose()
+    }
+
+    /// The button and the views of a disclosure group are rows of their own.
+    private static func flat(_ nodes: [Node]?) -> [Node] {
+        (nodes ?? []).flatMap { $0.isDisclosure && $0.children != nil ? flat($0.children) : [$0] }
+    }
+
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let width = width ?? 320
+        if let height { return Size(width: width, height: height) }
+        _ = spots(width)
+        return Size(width: width, height: tails[width]!)
+    }
+
+    override func content() -> Size { size(box.width, nil) }
+
+    override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
+        let rows = spots(box.width)
+        let clip = scene.clip
+        let holding = Holding(key: ObjectIdentifier(spot), spots: rows.map(\.spot), start: clip.y - y, end: clip.y + clip.height - y,
+                              scroll: self, top: spot.y, isList: true)
+        scene.holdings.append(holding)
+        for (row, view, insets, width) in rows {
+            if let id = scene.sought, scene.target == nil, row.has(id) {
+                scene.target = (self, Box(x: x, y: y + row.start, width: box.width, height: row.end - row.start), view != nil)
+            }
+            if let view, holding.shows(row) { view.put(x + style.margin + insets[1], y + row.start + insets[0], width, nil, in: scene) }
+        }
+    }
+
+    private func spots(_ width: Double) -> [(spot: Spot, view: Sized?, insets: [Double], width: Double)] {
+        if let spots = known[width] { return spots }
+        var spots: [(spot: Spot, view: Sized?, insets: [Double], width: Double)] = []
+        var y = 0.0
+        let room = max(0, width - 2 * style.margin)
+
+        func add(_ node: Node, _ face: Typeface, _ usual: [Double], least: Double) {
+            if let run = node.list as? SkipNote, let rows = run.rows {
+                for (index, id) in run.ids.enumerated() {
+                    if index > 0 { y += traits.rowSpacing ?? 0 }
+                    let length = rows.length(of: id)
+                    spots.append((Spot(content: .skipped(rows, id), start: y, end: y + length, outer: node.cell), nil, usual, 0))
+                    y += length
+                }
+                return
+            }
+            var insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }
+            if node.rowTraits?.mark != nil { insets[1] += Self.markRoom }
+            var content = node
+            if let edge = node.rowTraits?.opened, let children = node.children {
+                content = edge == .leading ? children[children.count - 1] : children[0]
+            }
+            let view = measurer.view(content, face)
+            let width = max(0, room - insets[1] - insets[3])
+            let height = max(least, view.size(width, nil).height + insets[0] + insets[2])
+            spots.append((Spot(content: .node(node), start: y, end: y + height), view, insets, width))
+            y += height
+        }
+
+        var (gap, isFooted) = (0.0, false)
+        for (index, part) in parts.enumerated() {
+            if !style.hasCards {
+                y += gap + (part.header.isEmpty ? 0 : 22)
+            } else if index == 0 {
+                y += part.header.isEmpty && !isBelowTitle ? style.top : 0
+            } else {
+                y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
+            }
+            for node in part.header {
+                var face = face
+                face.font = node.rowTraits?.isProminent == true ? .system(.title3, weight: .semibold) : .headline
+                add(node, face, [10, style.inset, 10, style.inset], least: 0)
+            }
+            var inner = face
+            inner.isInRow = true
+            for (offset, node) in part.rows.enumerated() {
+                add(node, inner, [15, style.inset, 15, style.inset], least: least)
+                // A footer that looks like a row keeps its distance like one.
+                if offset < part.rows.count - 1 || !style.hasNotes && !part.footer.isEmpty { y += traits.rowSpacing ?? 0 }
+            }
+            for node in part.footer {
+                var face = face
+                if style.hasNotes { face.font = .caption }
+                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: style.hasNotes ? 0 : least)
+            }
+            isFooted = !part.footer.isEmpty
+            gap = part.spacing ?? traits.sectionSpacing ?? style.gap
+        }
+        known[width] = spots
+        tails[width] = y + (parts.isEmpty || !style.hasCards ? 0 : 20)
+        return spots
+    }
+}

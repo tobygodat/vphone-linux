@@ -124,8 +124,8 @@ class SwiftMarkdown(unittest.TestCase):
                 self.assertEqual([(run["title"], look(run)) for run in node.get("parts", [[node]])[0]], expected)
 
     def test_titles_of_controls(self):
-        tree = self.view(f"NavigationStack {{ List {{ {CONTROLS} }}.navigationTitle(\"*n*\") }}", [["expect", "a"]])[0]
-        shown = json.dumps(tree)
+        trees = self.view(f"NavigationStack {{ List {{ {CONTROLS} }}.navigationTitle(\"*n*\") }}", [["expect", "a"], ["scroll", "m"]])
+        shown = json.dumps(trees)
         self.assertNotIn("*", shown)
         for letter in "abcdefghijklmn":
             self.assertRegex(shown, f'"(title|navigationTitle)": "{letter}"')

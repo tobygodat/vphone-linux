@@ -73,6 +73,25 @@ struct Root: View {
 """, "Root", [["expect", "closed"], ["tap", "Open"], ["expect", "open"], ["expect", "panel"], ["tap", "Quiet"], ["absent", "panel"]])
         self.assertIn("rotate\",90.0", json.dumps(frames[0]["tree"], separators=(",", ":")).replace("\\", ""))
 
+    def test_the_shorter_of_two_animations_ends_first(self):
+        source = """
+import SwiftUI
+struct Root: View {
+    @State private var x = 0.0
+    @State private var ends = "none"
+    var body: some View {
+        Button("Go") {
+            withAnimation(.linear(duration: 0.4)) { x += 1 } completion: { ends += " long" }
+            withAnimation(.linear(duration: 0.2)) { x += 1 } completion: { ends += " short" }
+            withAnimation(.linear(duration: 0.2)) { x += 1 } completion: { ends += " same" }
+        }
+        Text(ends).offset(x: x)
+    }
+}
+"""
+        self.run_app(source, "Root", [["tap", "Go"], ["expect", "none short same long"]])
+        self.run_app(source, "Root", [["tap", "Go"], ["pump", 1000], ["expect", "none short same long"]])
+
     def test_an_endless_chain_of_animations_is_reported(self):
         self.run_app("""
 import SwiftUI

@@ -154,6 +154,7 @@ class SwiftMotion(unittest.TestCase):
         moment = self.frames("way")[3]["motion"]
         self.assertTrue(motion.checked(moment))
         for change in (lambda m: m["updates"].clear(), lambda m: m["updates"][0].update(outside=9),
+                       lambda m: m["updates"][0].update(earlier=[[1, ["1"]]]),
                        lambda m: m["updates"][0]["parts"].__setitem__(0, "1"),
                        lambda m: m["now"][0].update(transit=[[["url", "x"]], [], None, None])):
             broken = copy.deepcopy(moment)
@@ -207,6 +208,150 @@ class OnlyPairs(unittest.TestCase):
             self.assertIn("@font-face", trace.with_name("002.svg").read_text())
 
 
+LONG = """
+import SwiftUI
+struct Root: View {
+    @State private var short = false
+    @State private var on = false
+    var body: some View {
+        VStack {
+            Button("Cut") { withAnimation(.linear(duration: 1)) { short = true; on = true } }
+            Far(x: on ? 100 : 0)
+            List { ForEach((0..<200).filter { !short || $0 != 9 }, id: \\.self) { Text("row \\($0)") } }.frame(height: 400)
+        }
+    }
+}
+struct Far: View, Animatable {
+    var x: Double
+    nonisolated var animatableData: Double {
+        get { x }
+        set { x = newValue }
+    }
+    var body: some View { Text("far \\(Int(x))") }
+}
+"""
+
+
+class LongList(unittest.TestCase):
+    """The screens before and after a change leave out the rows out of view, as the one that shows does."""
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_rows_in_view_move_and_the_others_keep_their_room(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(LONG)
+            (work / "checks.json").write_text(json.dumps({"a": [["scroll", "300"], ["tap", "Cut"], ["pump", 500], ["expect", "far 50"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            trace, = work.glob("out/swift-host/*/trace.json")
+            moment = json.loads(trace.read_text())["frames"][3]["motion"]
+
+        def rooms(nodes):
+            for node in nodes:
+                if node["kind"] == "skip":
+                    yield node["length"]
+                yield from rooms(node.get("children", ()))
+
+        update, = moment["updates"]
+        before, after = (list(rooms(update[side])) for side in ("before", "after"))
+        self.assertEqual(len(before), 2)
+        self.assertEqual(before[0], after[0])
+        self.assertGreater(before[0], 52)
+        self.assertGreater(after[1], 100 * 52)
+        spots = dict(motion.positions(moment))
+        self.assertAlmostEqual(spots["row 8"][1] - spots["row 7"][1], 52, delta=0.1)
+        self.assertAlmostEqual(spots["row 10"][1] - spots["row 8"][1], 1.5 * 52, delta=0.1)
+
+
+SPOT = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    var body: some View {
+        Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } }
+        Spot(point: on ? .bottomTrailing : .top)
+    }
+}
+struct Spot: View, Animatable {
+    var point: UnitPoint
+    nonisolated var animatableData: UnitPoint.AnimatableData {
+        get { point.animatableData }
+        set { point.animatableData = newValue }
+    }
+    var body: some View { Text("at \\(Int(point.x * 100)) \\(Int(point.y * 100))") }
+}
+"""
+
+
+class Points(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_a_unit_point_moves(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(SPOT)
+            (work / "checks.json").write_text(json.dumps({"a": [["tap", "Go"], ["pump", 500], ["expect", "at 75 50"], ["pump", 500], ["expect", "at 100 100"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+GAUGES = """
+import SwiftUI
+struct Root: View {
+    @State private var share = 0.0
+    @State private var on = false
+    var body: some View {
+        VStack(spacing: 0) {
+            Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle(); share = 0.5 } }
+            Button("Jump") { share = 0.5 }
+            Color.gray.frame(height: on ? 100 : 0)
+            Slider(value: $share) { Text("Level") } minimumValueLabel: { if on { Text("low") } } maximumValueLabel: { Text("high") }
+            ProgressView("Load", value: share)
+            ProgressView()
+            Toggle("Wifi", isOn: $on)
+        }.frame(width: 300)
+    }
+}
+"""
+
+
+class Gauges(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_knobs_and_bars_move_with_their_value(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(GAUGES)
+            (work / "checks.json").write_text(json.dumps({
+                "way": [["expect", "high"], ["tap", "Go"], ["pump", 500], ["pump", 500], ["value", "Level", "50%"]],
+                "still": [["expect", "high"], ["tap", "Jump"], ["pump", 0], ["value", "Level", "50%"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            folders = {saved["name"]: work / "out/swift-host" / saved["directory"] for saved in json.loads((work / "out/swift-host/report.json").read_text())["results"]}
+            moments = {frame["step"]: frame["motion"] for frame in json.loads((folders["way"] / "trace.json").read_text())["frames"] if "motion" in frame}
+            motion.checked(moments[3])
+            places = [dict(motion.positions(moments[step])) for step in (2, 3)]
+            boxes = [{(rect.get("width"), rect.get("height")): rect for rect in ElementTree.parse(folders[name] / picture).iter("{http://www.w3.org/2000/svg}rect")}
+                     for name, picture in (("way", "003.svg"), ("way", "004.svg"), ("still", "002.svg"))]
+        knobs = [float(rects["38", "24"].get("x")) for rects in boxes]
+        # Halfway the track is 16.5 points shorter than at first, and the knob is at 25% of it.
+        self.assertAlmostEqual(knobs[0], 61.5 + (260.67 - 16.5 - 38) * 0.25, delta=0.1)
+        self.assertGreater(knobs[2], 150)
+        self.assertIn(("75", "4"), boxes[0])
+        self.assertIn(("150", "4"), boxes[1])
+        self.assertIn(("150", "4"), boxes[2])
+        # A switch is 62 points wide, and its knob goes from 2 to 24.
+        switches = [(float(rects["62", "28"].get("x")), float(rects["36", "24"].get("x"))) for rects in boxes]
+        self.assertEqual([knob - track for track, knob in switches], [13, 24, 2])
+        # The gray view between them grows by 50 points around the middle.
+        for name, way in (("Jump", -25), ("Level", 25), ("high", 25), ("Load", 25), ("Wifi", 25)):
+            self.assertAlmostEqual(places[1][name][1] - places[0][name][1], way, delta=0.1)
+
+
 LOOKS = """
 import SwiftUI
 struct Root: View {
@@ -222,7 +367,6 @@ struct Root: View {
 
 class Looks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
-    @unittest.skipUnless((ROOT / "swift-host/Blending.swift").exists(), "needs blendMode (TOB-974)")
     def test_color_effects_move_and_a_blend_mode_changes_at_once(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -237,6 +381,70 @@ class Looks(unittest.TestCase):
             self.assertIn('feColorMatrix values="1 0 0 0 0.3 ', drawn)
             self.assertIn("mix-blend-mode:multiply", drawn)
             self.assertIn("<use ", drawn)
+
+
+CHANGES = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    private func go(_ name: String, _ animation: Animation) -> some View { Button(name) { withAnimation(animation) { on.toggle() } } }
+    var body: some View {
+        VStack(alignment: .leading) {
+            go("Smooth", .smooth(duration: 1))
+            go("Bouncy", .bouncy(duration: 0.6))
+            go("Physics", .interpolatingSpring(stiffness: 50, damping: 8))
+            go("Linear", .linear(duration: 1))
+            go("Ease", .easeInOut(duration: 1))
+            Color.gray.frame(width: 20, height: 20).accessibilityElement().accessibilityLabel("box").offset(x: on ? 300 : 0)
+            Reader(x: on ? 300 : 0)
+        }.frame(width: 320, alignment: .leading)
+    }
+}
+struct Reader: View, Animatable {
+    var x: Double
+    nonisolated var animatableData: Double { get { x } set { x = newValue } }
+    var body: some View { Text("x \\(Int(x.rounded()))") }
+}
+"""
+# Where iOS 27.2 has the box after each tenth of a second, from the recording HeldChange. None is a tap on the second button.
+RECORDED = {
+    ("Smooth", "Smooth"): ([41, 109.33, 170, None, 176.67, 139.67, 98.67, 64.67, 41.33], 5),
+    ("Smooth", "Bouncy"): ([41, 109.33, 170, None, 138.33, 57.67, 9.33, -6.67, -6.33], 5),
+    ("Physics", "Physics"): ([56.33, 162, 255, None, 253.33, 153.33, 49.67, -12.67], 0.5),
+    ("Bouncy", "Linear"): ([102, 229.67, None, 266, 250, 217, 182.33], 0.5),
+    # From RealChange, whose animations run in real time. Pairs have the milliseconds before each place.
+    ("Ease", "Smooth"): ([(320, 62.5), (50, 84), None, (50, 80), (50, 73), (50, 63), (50, 53.5), (50, 44), (50, 36.5), (50, 29.5), (50, 24), (50, 19)], 3),
+    ("Linear", "Bouncy"): ([(380, 110.5), (20, None), None, (30, 112.5), (50, 93.5), (50, 66.5), (50, 40.5), (50, 20.5), (50, 7.5), (50, -0.5), (50, -4), (50, -5)], 6),
+}
+
+
+class Interrupted(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_an_animation_that_takes_over_moves_as_recorded(self):
+        checks = {" ".join(pair): [["tap", pair[0]], *(["tap", pair[1]] if place is None else ["pump", place[0] if isinstance(place, tuple) else 100] for place in places), ["expect", "Smooth"]]
+                  for pair, (places, _) in RECORDED.items()}
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(CHANGES)
+            (work / "checks.json").write_text(json.dumps(checks))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for saved in json.loads((work / "out/swift-host/report.json").read_text())["results"]:
+                places, delta = RECORDED[tuple(saved["name"].split())]
+                trace = json.loads((work / "out/swift-host" / saved["directory"] / "trace.json").read_text())
+                frames = {frame["step"]: frame for frame in trace["frames"]}
+                for step, place in enumerate(places, 2):
+                    place = place[1] if isinstance(place, tuple) else place
+                    if place is None:
+                        continue
+                    with self.subTest(saved["name"], step=step):
+                        spots = motion.positions(frames[step]["motion"])
+                        left = {name: box[0] for name, box in spots}
+                        self.assertAlmostEqual(left["box"] - left["Smooth"], place, delta=delta)
+                        number, = (int(name[2:]) for name, _ in spots if name.startswith("x "))
+                        self.assertAlmostEqual(number, left["box"] - left["Smooth"], delta=0.6)
 
 
 class UnusedCode(unittest.TestCase):
