@@ -838,7 +838,7 @@ An app that imports `CoreData` gets managed objects, contexts, stores, predicate
 
 These differ from iOS:
 
-- `perform` and `performBackgroundTask` run their block at once, on the calling thread.
+- `perform` and `performBackgroundTask` run their block at once, on the calling thread. As on iOS, `NSFetchRequest.execute()` inside a block fetches from the context that runs it. Outside any block, it takes the main-queue context made last.
 - A fetched object already holds its values, so `isFault` is false until you refresh it.
 - A fetch gives objects without unsaved changes the values that other contexts saved. On iOS, a context that doesn't merge changes automatically keeps the old ones until you refresh them.
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.

@@ -870,14 +870,27 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     // MARK: Running work
 
+    /// The context whose block runs on this thread.
+    static var _running: NSManagedObjectContext? {
+        get { Thread.current.threadDictionary["vphone.CoreData.running"] as? NSManagedObjectContext }
+        set { Thread.current.threadDictionary["vphone.CoreData.running"] = newValue }
+    }
+
+    private func _run<T>(_ block: () throws -> T) rethrows -> T {
+        let outer = Self._running
+        Self._running = self
+        defer { Self._running = outer }
+        return try block()
+    }
+
     /// Runs the block (at once here; Core Data runs it on the context's queue).
-    open func perform(_ block: @escaping () -> Void) { block() }
+    open func perform(_ block: @escaping () -> Void) { _run(block) }
 
     /// Runs the block and returns when it has run.
-    open func performAndWait(_ block: () -> Void) { block() }
+    open func performAndWait(_ block: () -> Void) { _run(block) }
 
     /// Runs the block and returns its value.
-    public func performAndWait<T>(_ block: () throws -> T) rethrows -> T { try block() }
+    public func performAndWait<T>(_ block: () throws -> T) rethrows -> T { try _run(block) }
 
     /// How an asynchronous `perform` schedules its block.
     public enum ScheduledTaskType: Sendable {
@@ -886,7 +899,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     /// Runs the block on the context and returns its value.
     nonisolated(nonsending) public func perform<T>(schedule: ScheduledTaskType = .immediate, _ block: @escaping () throws -> T) async rethrows -> T {
-        try block()
+        try _run(block)
     }
 
     open var description: String { "<NSManagedObjectContext: \(name ?? "unnamed"), \(_registered.count) objects>" }
@@ -1000,9 +1013,9 @@ open class NSFetchRequest<ResultType>: NSPersistentStoreRequest, CustomStringCon
         _entity = _CDModelRegistry.entity(named: entityName)
     }
 
-    /// Fetches in the app's main-queue context.
+    /// Fetches in the context whose block this runs in, or else in the app's main-queue context.
     public func execute() throws -> [ResultType] {
-        guard let context = NSManagedObjectContext._vphoneMain else { fatalError("vphone: NSFetchRequest.execute() found no main-queue context") }
+        guard let context = NSManagedObjectContext._running ?? NSManagedObjectContext._vphoneMain else { fatalError("vphone: NSFetchRequest.execute() found no main-queue context") }
         return try context.fetch(self)
     }
 
