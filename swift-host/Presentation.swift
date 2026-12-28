@@ -153,6 +153,24 @@ extension View {
         presents(.popover, item, nil, content)
     }
 
+    /// For content given as a function.
+    @_disfavoredOverload public func sheet(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, content: @escaping () -> some View) -> some View {
+        presents(.sheet, isPresented, onDismiss) { content().group }
+    }
+    @_disfavoredOverload public func sheet<Item: Identifiable>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, content: @escaping (Item) -> some View
+    ) -> some View {
+        presents(.sheet, item, onDismiss) { content($0).group }
+    }
+    @_disfavoredOverload public func fullScreenCover(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, content: @escaping () -> some View) -> some View {
+        presents(.cover, isPresented, onDismiss) { content().group }
+    }
+    @_disfavoredOverload public func fullScreenCover<Item: Identifiable>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, content: @escaping (Item) -> some View
+    ) -> some View {
+        presents(.cover, item, onDismiss) { content($0).group }
+    }
+
     private func presents(
         _ style: Presentation.Style, _ isPresented: Binding<Bool>, _ onDismiss: (() -> Void)?, _ content: @escaping () -> Group
     ) -> Group {

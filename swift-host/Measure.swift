@@ -240,7 +240,7 @@ protocol RowPlacement {}
         if let own = line.own { return own.place(in: self, width, height) }
         let size = size(width, height), long = isAcross ? size.width : size.height
         return switch line.number {
-        case 0, 3: 0
+        case 0, 3, 7: 0
         case 1: long / 2
         case Line.first.number: baseline(width, height, last: false) ?? long
         case Line.last.number: baseline(width, height, last: true) ?? long

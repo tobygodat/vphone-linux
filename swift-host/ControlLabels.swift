@@ -30,6 +30,12 @@ enum ButtonLook: String { case bordered, borderedProminent, plain, borderless }
     init(_ make: @escaping (_ role: ButtonRole?, _ label: Group, _ isLink: Bool, _ action: @escaping () -> Void) -> Group) { self.make = make }
 }
 
+/// Turns a menu's parts into its views. It sits here because every app links this file, and one without menus shouldn't link those.
+@MainActor final class MenuMaker {
+    let make: (_ label: Group, _ items: Group, _ primary: (() -> Void)?) -> Group
+    init(_ make: @escaping (_ label: Group, _ items: Group, _ primary: (() -> Void)?) -> Group) { self.make = make }
+}
+
 extension Button {
     /// The button in the style around it.
     static func styled(role: ButtonRole?, label: Group, _ views: LabelMaker? = nil, isLink: Bool = false, action: @escaping () -> Void) -> Group {
