@@ -169,6 +169,46 @@ struct Root: View {
             self.assertIn('"symbolScale": "small"', tree)
             self.assertIn('"symbolMode": "hierarchical"', tree)
 
+    def trees(self, source, steps):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "Root.swift").write_text("import SwiftUI\n" + source)
+            (work / "check.json").write_text(json.dumps({"check": steps}))
+            proc = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+                                  cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            return [frame["tree"] for frame in json.loads((work / "out/swift-host/0001/trace.json").read_text())["frames"]]
+
+    def test_effects_leave_a_symbol_at_rest(self):
+        plain, moving = (self.trees(f"""
+struct Root: View {{
+    @State private var count = 0
+    var body: some View {{
+        VStack {{
+            Image(systemName: "bell"){'.symbolEffect(.bounce.up.byLayer, options: .repeating.speed(0.5), value: count)' if effects else ''}
+            Image(systemName: count > 0 ? "pause" : "play"){'.contentTransition(.symbolEffect(.replace.downUp))' if effects else ''}
+            Image(systemName: "wifi"){'.symbolEffect(.variableColor.iterative, isActive: count > 0)' if effects else ''}
+            Image(systemName: "sun.max"){'.symbolEffect(.breathe).symbolEffectsRemoved().transition(.symbolEffect(.appear))' if effects else ''}
+            Button("Next") {{ count += 1 }}
+        }}
+    }}
+}}
+""", [["expect", "play"], ["tap", "Next"], ["expect", "pause"]]) for effects in (False, True))
+        self.assertEqual(moving, plain)
+
+    def test_a_symbol_that_an_effect_hides_keeps_its_place(self):
+        trees = self.trees("""
+struct Root: View {
+    @State private var gone = false
+    var body: some View {
+        VStack { Image(systemName: "bell").symbolEffect(.disappear, isActive: gone); Button("Hide") { gone = true } }
+    }
+}
+""", [["expect", "bell"], ["tap", "Hide"], ["absent", "bell"], ["expect", "Hide"]])
+        before, after = ([item["rect"] for item in layout.positions(tree)] for tree in (trees[0], trees[-1]))
+        self.assertEqual(len(before), 2)
+        self.assertEqual(before[-1:], after)
+
 
 if __name__ == "__main__":
     unittest.main()
