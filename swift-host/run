@@ -305,8 +305,6 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         raise ValueError("--view requires a type name, e.g. ContentView")
     sources = [p.resolve(strict=True) for p in args.sources]
     module = sorted(HERE.glob("*.swift"))
-    if flow:
-        module.append(HERE / "maestro/Flow.swift")
     texts = [p.read_bytes() for p in sources]
     packages = None
     if plan := getattr(args, "packages", None):
@@ -318,6 +316,11 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         from app_tests import Tests
 
         tests = Tests(plan)
+        if tests.ui:
+            eventual = flow = True
+            module.append(HERE / "testing/Fingers.swift")
+    if flow:
+        module.append(HERE / "maestro/Flow.swift")
     test_texts = tests.texts() if tests else []
     # The app, its packages and its tests share one host.
     shared_texts = [*texts, *(packages.texts() if packages else ()), *test_texts]

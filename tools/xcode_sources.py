@@ -256,8 +256,8 @@ class Project:
         return chosen[0]
 
     def test_targets(self, app, wanted=()):
-        """The unit test targets that test this app, and the names of those with UI tests."""
-        units, others = {}, []
+        """The test targets of this app, and whether each holds UI tests."""
+        found = {}
         for ref in field(self.root, "targets", list):
             target = self.obj(ref)
             if target.get("productType") not in TESTS:
@@ -265,15 +265,12 @@ class Project:
             tested = {self.obj(item).get("target") for item in optional_refs(target, "dependencies")}
             if app not in tested and any(self.objects.get(other, {}).get("productType") == APP for other in tested):
                 continue
-            if target["productType"] == UI_TESTS:
-                others.append(field(target, "name"))
-            else:
-                units[field(target, "name")] = ref
-        if missing := set(wanted) - set(units):
-            raise ValueError(f"no unit test target named {', '.join(map(repr, sorted(missing)))}. The project has: {', '.join(map(repr, units)) or 'none'}")
-        if not units:
-            raise ValueError("the project has no unit test target for this app" + (f", only UI tests: {', '.join(others)}" if others else ""))
-        return [ref for name, ref in units.items() if not wanted or name in wanted], others
+            found[field(target, "name")] = ref, target["productType"] == UI_TESTS
+        if missing := set(wanted) - set(found):
+            raise ValueError(f"no test target named {', '.join(map(repr, sorted(missing)))}. The project has: {', '.join(map(repr, found)) or 'none'}")
+        if not found:
+            raise ValueError("the project has no test target for this app")
+        return [target for name, target in found.items() if not wanted or name in wanted]
 
     def conditions(self, target):
         """What `#if` finds set in a Debug build, which is what Xcode tests."""

@@ -1,4 +1,4 @@
-"""Run the unit tests of an Xcode project's app on Linux, inside the started app. Not an Xcode build, iOS or an IPA."""
+"""Run the unit tests and UI tests of an Xcode project's app on Linux. Not an Xcode build, iOS or an IPA."""
 
 import argparse
 import json
@@ -17,20 +17,19 @@ class TestSelection(Selection):
 
     def __init__(self, args):
         super().__init__(args)
-        self.plan, self.waiting = None, []
+        self.plan = None
 
     def visit(self, project, target):
         super().visit(project, target)
         app = project.obj(target)
-        units, self.waiting = project.test_targets(target, self.args.tests)
         names = {name for _, name in self.entries}
         targets = []
-        for ref in units:
+        for ref, is_ui in project.test_targets(target, self.args.tests):
             node = project.obj(ref)
             files = checked(project.sources(ref), project.observe)
             if not files:
                 raise ValueError(f"no Swift sources in test target {node['name']!r}")
-            targets.append({"name": node["name"], "module": self.module(project, node), "sources": [str(path) for path in files],
+            targets.append({"name": node["name"], "ui": is_ui, "module": self.module(project, node), "sources": [str(path) for path in files],
                             "conditions": project.conditions(node), **project.language(node)})
             found = [entry for group in optional_refs(node, "fileSystemSynchronizedGroups")
                      for entry in self.synchronized(project.path_for(group, SYNC_GROUP), project.excluded(group, ref), project.observe)]
@@ -40,7 +39,7 @@ class TestSelection(Selection):
                 else:
                     names.add(name)
                     self.entries.append((path, name))
-        self.plan = {"module": self.module(project, app), "conditions": project.conditions(app), "targets": targets}
+        self.plan = {"module": self.module(project, app), "bundle": (self.info or {}).get("CFBundleIdentifier"), "conditions": project.conditions(app), "targets": targets}
 
     def module(self, project, target):
         return project.module(self.settings(project, target))
@@ -51,7 +50,7 @@ def options(argv):
                                      epilog="Exit 0: pass, 1: a test failed or a test target didn't compile, 2: input, build or host error.")
     parser.add_argument("project", type=Path, help="an .xcodeproj, or a folder that holds one")
     parser.add_argument("--target", metavar="NAME", help="the app target, if the project has several iPhone apps")
-    parser.add_argument("--tests", metavar="NAME", action="append", default=[], help="only this unit test target (repeatable)")
+    parser.add_argument("--tests", metavar="NAME", action="append", default=[], help="only this test target (repeatable)")
     parser.add_argument("--timeout", type=int, default=60, help="seconds without progress before the running test fails (default 60)")
     parser.add_argument("--output", type=Path, help="new results directory (default runs/tests-<timestamp>)")
     parser.add_argument("--json", action="store_true", help="print the JSON summary instead of readable results")
@@ -98,8 +97,6 @@ def run(args):
             command += ["--packages", packages, "--package-language", args.package_language]
         status, summary = cli.invoke(command, project, report)
     summary["root"] = str(bundle.parent.resolve())
-    if selection.waiting:
-        summary["not_run"] = selection.waiting
     if args.problems:
         summary["left_out"] = args.problems
     if notes := getattr(args, "package_notes", None):
@@ -125,8 +122,6 @@ def show(summary):
         print("Not used:", problem)
     for note in summary.get("replaced_packages", ()):
         print("Package:", note)
-    for name in summary.get("not_run", ()):
-        print(f"Not run: {name!r} holds UI tests")
     if "error" in summary:
         print(f"vphone swift test: {summary['error']}", file=sys.stderr)
         return
@@ -135,6 +130,8 @@ def show(summary):
         name = f"{test['class']}/{test['test']}" if test.get("class") else test["test"]
         took = f" {test['seconds'] * 1000:.0f} ms" if "seconds" in test else ""
         print(f"{test['status'][:4].upper()} {name} ({place(test)}){took}" + (f": {test['reason']}" if test.get("reason") else ""))
+        for measured in test.get("measurements", ()):
+            print(f"     {measured['metric']}: {sum(measured['seconds']) / len(measured['seconds']) * 1000:.0f} ms, the average of {len(measured['seconds'])}")
         for failure in test["failures"]:
             print(f"     {place(failure)}: {failure['message']}" if failure.get("file") else f"     {failure['message']}")
     for target in summary.get("not_compiled", ()):

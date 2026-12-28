@@ -552,7 +552,7 @@ class Session:
         self.process = self.pid = None
         self.unanswered = []
 
-    def start(self):
+    def start(self, arguments=(), **environment):
         requests, send = os.pipe()
         self.receive, replies = os.pipe()
         self.send = os.fdopen(send, "wb")
@@ -560,9 +560,9 @@ class Session:
         try:
             with open(self.directory / "app.log", "ab") as log:
                 self.process = subprocess.Popen(
-                    [self.app, "--swift-host-live", str(requests), str(replies), str(os.getpid())],
+                    [self.app, "--swift-host-live", str(requests), str(replies), str(os.getpid()), *arguments],
                     pass_fds=(requests, replies), cwd=home, start_new_session=True,
-                    env=dict(os.environ, HOME=home, TMPDIR=home, XDG_CACHE_HOME=home),
+                    env=dict(os.environ, HOME=home, TMPDIR=home, XDG_CACHE_HOME=home, **environment),
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 )
         finally:

@@ -1,5 +1,9 @@
-"""Build an app's own unit tests into the app and run them there. `./run --tests PLAN` uses this for `vphone swift test`."""
+"""Build an app's own tests into the app and run them: unit tests inside it, and UI tests in a process beside it.
 
+`./run --tests PLAN` uses this for `vphone swift test`.
+"""
+
+import base64
 import hashlib
 import json
 import os
@@ -7,6 +11,7 @@ import re
 import select
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -14,6 +19,10 @@ from support import COMMENT_OR_STRING, Support
 
 RUNNER = Path(__file__).resolve().parent / "testing/Runner.swift"
 NAMES = RUNNER.with_name("VPhoneXCTest.swift")
+AUTOMATION = sorted(RUNNER.with_name("XCUIAutomation").glob("*.swift"))
+PREDICATES = RUNNER.with_name("Predicates.swift")
+# XCTest on Linux has no such property to override. Apple runs the test once for each look of the app, and we run it once.
+CONFIGURATIONS = re.compile(r"\boverride(?=\s+(?:open\s+|public\s+)?class\s+var\s+runsForEachTargetApplicationUIConfiguration\b)")
 TESTING = re.compile(rb"^\s*(?:@\w+\s+)*import\s+Testing\b", re.M)
 VOID = ("()", "Void", "")
 FIXTURE = re.compile(r"(@MainActor\s+)?\boverride\s+(?:class\s+)?func\s+(?:setUp|tearDown)(?:WithError)?\s*\(\s*\)\s*(throws\s*)?(?=\{)")
@@ -23,52 +32,59 @@ class Target:
     """One test target: its Swift files and how its project compiles them."""
 
     def __init__(self, given):
-        self.name, self.module, self.conditions = given["name"], given["module"], given["conditions"]
+        self.name, self.ui, self.module, self.conditions = given["name"], given["ui"], given["module"], given["conditions"]
         self.sources = [Path(path) for path in given["sources"]]
         self.language = ["-swift-version", given["swift_version"]]
         if given["default_isolation"] != "nonisolated":
             self.language += ["-default-isolation", given["default_isolation"]]
         self.support = Support(self.sources)
+        self.shims = [NAMES]
+        if "CoreData" not in self.support.modules and any(re.search(r"\bNSPredicate\(\s*format", path.read_text(errors="replace")) for path in self.sources):
+            self.support.modules.append("CoreData")  # It has the parser of formats.
+            self.shims.append(PREDICATES)
         for path in self.sources:
             text = self.support.rewritten.get(path) or path.read_text(encoding="utf-8", errors="replace")
-            if (new := on_main(text, given["default_isolation"] == "MainActor")) != text:
+            if (new := CONFIGURATIONS.sub(" " * len("override"), on_main(text, given["default_isolation"] == "MainActor"))) != text:
                 self.support.rewritten[path] = new
 
 
 class Tests:
     def __init__(self, plan):
         given = json.loads(plan.read_text())
-        self.module, self.conditions = given["module"], given["conditions"]
+        self.module, self.bundle, self.conditions = given["module"], given["bundle"], given["conditions"]
         self.targets = [Target(target) for target in given["targets"]]
+        self.ui = any(target.ui for target in self.targets)
         self.swift_testing = any(map(TESTING.search, self.texts()))
 
     def texts(self):
         return [path.read_bytes() for target in self.targets for path in target.sources]
 
     def app_flags(self):
-        """Xcode tests a Debug build. The app keeps its own start under another name, because the tests start it."""
+        """Xcode tests a Debug build. The app keeps its own start under another name, because the runner starts it."""
         return ["-Onone", "-enable-testing", "-module-name", self.module, *defines(self.conditions),
                 "-Xfrontend", "-entry-point-function-name", "-Xfrontend", "vphone_app_main"]
 
     def identity(self):
         files = [path for target in self.targets for path in target.sources]
-        return [self.module, self.conditions, [[target.name, target.module, target.conditions, target.language] for target in self.targets],
-                [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in [RUNNER, NAMES, Path(__file__), *files]]]
+        return [self.module, self.bundle, self.conditions, [[target.name, target.ui, target.module, target.conditions, target.language] for target in self.targets],
+                [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in [RUNNER, NAMES, PREDICATES, *AUTOMATION, Path(__file__), *files]]]
 
     def compile(self, run, compiler, flags, includes, names, modules, cache, tmp, combine):
         """Compile each target and the runner. Return their objects. A target that doesn't compile leaves the others to run."""
         objects, listed, files = [], [], []
+        run([*flags, "-O", "-wmo", "-swift-version", "6", "-module-name", "XCUIAutomation", *AUTOMATION,
+             "-emit-module", "-emit-module-path", modules / "XCUIAutomation.swiftmodule", "-emit-object", "-o", tmp / "automation.o"])
         for number, target in enumerate(self.targets):
             work = tmp / f"tests-{number}"
             work.mkdir()
-            record = {"name": target.name, "module": target.module, "files": len(target.sources), "tests": []}
+            record = {"name": target.name, "ui": target.ui, "module": target.module, "files": len(target.sources), "tests": []}
             listed.append(record)
-            inputs = [*target.sources, NAMES]
+            inputs = [*target.sources, *target.shims]
             if joined := target.support.core_data(run, compiler, cache, work):
                 inputs.append(joined[0])
             try:
                 run([*flags, "-Onone", "-wmo", "-enable-testing", "-module-name", target.module, *target.language, *defines(target.conditions),
-                     *names, *target.support.flags, *target.support.overlay(work), *includes, "-I", modules, *inputs,
+                     *names, "-Xfrontend", "-import-module", "-Xfrontend", "XCUIAutomation", *target.support.flags, *target.support.overlay(work), *includes, "-I", modules, *inputs,
                      "-emit-module", "-emit-module-path", modules / f"{target.module}.swiftmodule",
                      "-emit-symbol-graph", "-emit-symbol-graph-dir", work, "-symbol-graph-minimum-access-level", "internal",
                      "-emit-object", "-o", work / "tests.o"])
@@ -88,8 +104,8 @@ class Tests:
         run([*flags, "-Onone", "-wmo", "-suppress-warnings", "-swift-version", "5", "-module-name", "VPhoneTestRunner", *includes, "-I", modules,
              *defines([*(["VPHONE_COMBINE"] if combine else []), *(["VPHONE_SWIFT_TESTING"] if self.swift_testing else [])]),
              RUNNER, *files, "-emit-object", "-o", tmp / "runner.o"])
-        (tmp / "tests.json").write_text(json.dumps({"targets": listed, "swift_testing": self.swift_testing}))
-        return [*objects, tmp / "runner.o", "-lXCTest", *(["-lTesting"] if self.swift_testing else [])]
+        (tmp / "tests.json").write_text(json.dumps({"targets": listed, "swift_testing": self.swift_testing, "bundle": self.bundle}))
+        return [*objects, tmp / "automation.o", tmp / "runner.o", "-lXCTest", *(["-lTesting"] if self.swift_testing else [])]
 
 
 def on_main(text, isolated=False):
@@ -173,48 +189,70 @@ class Run:
     def __init__(self, app, output, timeout):
         self.app, self.output, self.timeout = app, output, timeout
         built = json.loads((app.parent / "tests.json").read_text())
-        self.targets, self.swift_testing = built["targets"], built["swift_testing"]
-        self.tests = {test["id"]: dict(test, target=target["name"], failures=[]) for target in self.targets for test in target["tests"]}
-        self.active, self.problem, self.launched, self.finished, self.serial = [], None, False, False, False
+        self.targets, self.swift_testing, self.bundle = built["targets"], built["swift_testing"], built["bundle"]
+        self.tests = {test["id"]: dict(test, target=target["name"], ui=target["ui"], failures=[]) for target in self.targets for test in target["tests"]}
+        self.active, self.problem, self.launched, self.finished, self.stopped, self.serial = [], None, False, False, False, False
+        self.ui, self.phone = False, None
 
     def go(self):
         self.output.mkdir(parents=True)
         (self.output / "home").mkdir()
+        for self.ui in sorted({target["ui"] for target in self.targets if "error" not in target}):
+            if self.ui:
+                sys.path.insert(0, str(RUNNER.parent))
+                from ui_session import Phone
+
+                self.phone = Phone(self.app, self.output, self.timeout)
+            self.finished = False
+            try:
+                self.rounds()
+            finally:
+                if self.phone:
+                    self.phone.stop()
+            for test in self.tests.values():
+                if "status" not in test and test.get("ui", False) == self.ui:
+                    test.update(status="failed", failures=[{"message": f"Did not run. {self.problem or 'The tests ended early.'}"}])
+        return list(self.tests.values())
+
+    def rounds(self):
         while not self.finished:
             before = sum("status" in test for test in self.tests.values()), self.serial
-            self.launched, self.active = False, []
+            self.launched, self.stopped, self.active = False, False, []
             ending = self.process()
             if not self.launched:
                 self.problem = self.problem or f"The app did not start: {ending}"
                 break
             if self.finished:
                 break
+            if self.stopped:
+                continue  # A test with continueAfterFailure = false failed.
             if len(self.active) > 1 and not self.serial:
                 self.serial = True  # Swift Testing ran these side by side. One at a time shows which of them it was.
                 continue
-            for name in self.active or [name for name, test in self.tests.items() if "status" not in test][:1]:
+            for name in self.active or [name for name, test in self.tests.items() if "status" not in test and test.get("ui", False) == self.ui][:1]:
                 self.fail(name, ending)
                 self.end(name)
             if before == (sum("status" in test for test in self.tests.values()), self.serial):
                 self.problem = f"The tests stopped: {ending}"
                 break
-        for test in self.tests.values():
-            if "status" not in test:
-                test.update(status="failed", failures=[{"message": f"Did not run. {self.problem or 'The tests ended early.'}"}])
-        return list(self.tests.values())
 
     def process(self):
         """Run what is left. Return how the process ended."""
         done = self.output / "done.txt"
-        done.write_text("".join(f"{name}\n" for name, test in self.tests.items() if "status" in test))
+        done.write_text("".join(f"{name}\n" for name, test in self.tests.items() if "status" in test or test.get("ui", False) != self.ui))
         home = str(self.output / "home")
         read, write = os.pipe()
         env = dict(os.environ, HOME=home, TMPDIR=home, XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no",
                    VPHONE_TESTS_EVENTS=str(write), VPHONE_TESTS_DONE=str(done), **({"VPHONE_TESTS_SERIAL": "1"} if self.serial else {}))
+        given = [write]
+        if self.ui:
+            given += self.phone.connect()
+            env.update(VPHONE_UI=",".join(map(str, given[1:])), VPHONE_UI_APP=self.bundle or "")
         with (self.output / "app.log").open("ab") as log, os.fdopen(read, "rb", buffering=0) as events:
             start = log.tell()
-            process = subprocess.Popen([self.app], cwd=home, env=env, pass_fds=[write], stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True)
-            os.close(write)
+            process = subprocess.Popen([self.app], cwd=home, env=env, pass_fds=given, stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True)
+            for pipe in given:
+                os.close(pipe)
             try:
                 process.stdin.write(b"[]")
                 process.stdin.close()
@@ -246,8 +284,12 @@ class Run:
         """Read events until the app closes the pipe. Return whether it stopped making progress instead."""
         rest = b""
         while True:
-            if not select.select([events], [], [], self.timeout)[0]:
+            ready = select.select([events, *([self.phone.requests] if self.ui else [])], [], [], self.timeout)[0]
+            if not ready:
                 return True
+            if events not in ready:
+                self.phone.serve()
+                continue
             data = events.read(1 << 16)
             if not data:
                 return False
@@ -262,7 +304,7 @@ class Run:
         kind = event.get("event")
         if kind is None:
             return self.take_swift_testing(event)
-        if kind in ("launched", "finished"):
+        if kind in ("launched", "finished", "stopped"):
             setattr(self, kind, True)
         elif kind == "problem":
             self.problem = f"The app did not start: {event['message']}"
@@ -270,6 +312,10 @@ class Run:
             self.active.append(event["test"])
         elif kind == "failed":
             self.fail(event["test"], event["message"], event["file"], event["line"])
+        elif kind == "attachment":
+            self.attach(event)
+        elif kind == "measured":
+            self.tests[self.active[-1]].setdefault("measurements", []).append({"metric": event["metric"], "seconds": event["seconds"]})
         else:
             self.end(event["test"], event["skipped"], event["seconds"])
 
@@ -307,9 +353,24 @@ class Run:
             file, line = test["file"], test["line"]
         test["failures"].append({"message": message, "file": file, "line": line})
 
+    def attach(self, event):
+        test = self.tests[self.active[-1]]
+        kept = test.setdefault("attachments", [])
+        folder = self.output / "attachments"
+        folder.mkdir(exist_ok=True)
+        name = re.sub(r"[^\w.-]+", "_", f"{test['class']}-{test['test']}-{len(kept) + 1}-{event['name']}".rstrip("-"))[:120]
+        name = name if name.endswith("." + event["ending"]) else f"{name}.{event['ending']}"
+        (folder / name).write_bytes(base64.b64decode(event["data"]))
+        kept.append({"name": event["name"], "file": f"attachments/{name}", "keep": event["keep"]})
+
     def end(self, name, skipped=False, seconds=None):
         test = self.tests[name]
         test["status"] = "failed" if test["failures"] else "skipped" if skipped else "passed"
+        for item in test.pop("attachments", []):
+            if item.pop("keep") or test["failures"]:
+                test.setdefault("attachments", []).append(item)
+            else:
+                (self.output / item["file"]).unlink()
         if seconds is not None:
             test["seconds"] = round(seconds, 4)
         if name in self.active:
@@ -338,6 +399,7 @@ def check(app, output, timeout, report, start):
     for test in tests:
         test.pop("async", None)
         test.pop("began", None)
+        test.pop("ui", None)
     with (output / "report.json").open("w") as file:
         json.dump(dict(report, results=tests), file, indent=1)
         file.write("\n")

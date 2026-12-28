@@ -631,7 +631,7 @@ extension Node {
         last = root
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
-        if args.count == 5, args[1] == "--swift-host-live",
+        if args.count >= 5, args[1] == "--swift-host-live",
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
             if Motion.films {
                 Motion.current = Motion(root)
