@@ -25,7 +25,8 @@ extension UIColor {
     public static let systemGray3 = system(0xc7c7cc, 0x48484a)
     public static let systemGray4 = system(0xd1d1d6, 0x3a3a3c)
     public static let systemGray5 = system(0xe5e5ea, 0x2c2c2e)
-    public static let systemGray6 = system(0xf2f2f7, 0x1c1c1e)
+    /// Written unlike `secondarySystemBackground`, which has the same colors but is lighter on a dark sheet.
+    public static let systemGray6 = system(0xf2f2f7, 0x1c1c1e, as: "#f2f2f7|#1c1c1eff")
     public static let systemRed = system(0xff383c, 0xff4245, as: "red")
     public static let systemOrange = system(0xff8d28, 0xff9230, as: "orange")
     public static let systemYellow = system(0xffcc00, 0xffd600, as: "yellow")
