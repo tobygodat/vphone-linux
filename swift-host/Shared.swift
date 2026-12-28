@@ -3,6 +3,14 @@ import FoundationEssentials
 // Every app links this file and Screens.swift, because ViewTree and Views name what is in them. Environment.swift,
 // Preferences.swift, Changes.swift and Stored.swift hold the rest, which only apps that use it need.
 
+public enum EditMode: Hashable, Sendable {
+    case inactive, transient, active
+    public var isEditing: Bool { self != .inactive }
+}
+
+/// Holds what the views of one screen share, such as whether its lists are being edited.
+final class ScreenScope { var editing: Source? }
+
 /// What a view passes down to everything inside it. Unset values read as an iPhone in portrait.
 public struct EnvironmentValues {
     enum Slot: Hashable {
