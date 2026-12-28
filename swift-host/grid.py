@@ -21,6 +21,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from live_pool import compact_pool
+from one_library import Unlinked
 from render import app_fonts, render
 
 HERE = Path(__file__).resolve().parent
@@ -67,17 +68,57 @@ class Drawings:
             return key, data
 
 
+class Launcher:
+    """Forks the sessions of one app, or of all apps that share a library. If it dies, the next session gets a new one."""
+
+    def __init__(self, program, timeout, count):
+        self.program, self.timeout, self.count = program, timeout, count
+        self.lock = threading.Lock()
+        self.resources = ExitStack()
+        self.pool = None
+        # Linux stops the launcher when the thread that started it ends, and a request's thread soon does.
+        self.thread = ThreadPoolExecutor(1)
+
+    def start(self):
+        self.thread.submit(self.replace).result()
+
+    def replace(self):
+        if self.pool and self.pool.alive():
+            return
+        self.close()
+        self.pool = self.resources.enter_context(compact_pool(
+            self.program, self.timeout, self.count, log=True, VPHONE_FILM="ask", LD_BIND_NOW=""))
+
+    def launch(self, number, app=None):
+        """The caller holds the lock."""
+        self.start()
+        return self.pool(number, app)
+
+    def memory(self):
+        pool = self.pool
+        return pool and pss(pool.pid) or 0
+
+    def close(self):
+        self.pool = None
+        with suppress(OSError, ValueError, subprocess.SubprocessError):
+            self.resources.close()
+
+
 class App:
     def __init__(self, number, name):
         self.number = number
         self.name = name
-        self.path = self.error = self.launch = None
-        self.lock = threading.Lock()
+        self.path = self.error = self.launcher = None
+        self.pooled = False
 
-    def start(self, stack, timeout, count):
+    def start(self, launcher, timeout, count):
         self.assets = self.path.resolve().parent / "vphone-assets"
         self.typefaces = app_fonts(self.assets)
-        self.launch = stack.enter_context(compact_pool(self.path, timeout, count, log=True, VPHONE_FILM="ask"))
+        self.launcher = launcher if self.pooled else Launcher(self.path, timeout, count)
+        self.launcher.start()
+
+    def launch(self, number):
+        return self.launcher.launch(number, self.path.resolve() if self.pooled else None)
 
 
 class Session:
@@ -106,7 +147,7 @@ class Session:
             self.steps = []
             self.update("starting")
             try:
-                with self.app.lock:
+                with self.app.launcher.lock:
                     self.process, self.send, self.receive = self.resources.enter_context(self.app.launch(self.number))
                 if self.stopping:
                     raise EOFError
@@ -195,8 +236,10 @@ class Session:
         if self.stopping:
             return self.update("stopped")
         if isinstance(error, (EOFError, BrokenPipeError)):
-            error = "The app ended." if code is None else f"The app exited with status {code}."
-            if code and code < 0:
+            error = f"The app exited with status {code}."
+            if code is None:
+                error = "The program that starts the apps stopped, and this app with it. Restart the app to go on."
+            elif code < 0:
                 error = f"The app crashed ({signal.Signals(-code).name})."
             error = "\n".join(filter(None, (error, log)))
         self.update("failed", str(error)[:4096])
@@ -207,7 +250,7 @@ class Session:
         code, log = None, ""
         if not process:
             return code, log
-        with self.app.lock:
+        with self.app.launcher.lock:
             with suppress(OSError, ValueError):
                 code = process.wait()
             with suppress(OSError), open(f"{process.folder}/app.log", "rb") as file:
@@ -349,6 +392,7 @@ class Grid:
         self.comparison_lock = threading.Lock()
         self.compared = 0
         self.apps = apps
+        self.launchers = {app.launcher for app in apps if app.launcher}
         self.drawings = Drawings()
         self.changed = threading.Condition()
         self.change = 0
@@ -359,7 +403,7 @@ class Grid:
 
     def memory(self):
         sizes = {number: session.memory() for number, session in self.sessions.items()}
-        launchers = sum(pss(app.launch.pid) or 0 for app in self.apps if app.launch)
+        launchers = sum(launcher.memory() for launcher in self.launchers)
         return {"sessions": sizes, "launchers": launchers, "server": pss(os.getpid())}
 
     def screens(self, numbers):
@@ -392,6 +436,8 @@ class Grid:
             self.comparison.cancelled = True
         for session in self.sessions.values():
             session.stop()
+        for launcher in self.launchers:
+            launcher.close()
 
 
 class Page(PREVIEW["Preview"]):
@@ -505,7 +551,21 @@ def swift_files(path):
     return files
 
 
-def build_apps(args):
+def shared_launcher(args):
+    """The launcher of the library that all apps share, or None if this machine can't build or load it."""
+    print("Preparing the library that the apps share…", file=sys.stderr)
+    options = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated")
+    try:
+        program = RUN["build"](options, eventual=True, pooled=True, host_only="prepare") / "launcher"
+        subprocess.run([program], check=True, capture_output=True, text=True, timeout=60)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        reason = (getattr(error, "stderr", None) or str(error)).strip().split("\n")[-1]
+        print(f"The apps can't share a library here, so each gets its own copy of Swift: {reason}", file=sys.stderr)
+        return None
+    return Launcher(program, args.timeout, args.sessions)
+
+
+def build_apps(args, pooled):
     from vphone_swift import build, resolve_sources
 
     apps = []
@@ -517,7 +577,13 @@ def build_apps(args):
         try:
             options.sources = swift_files(path)
             resolve_sources(options)
-            app.path = build(options, RUN, portable=True)
+            app.pooled = pooled
+            try:
+                app.path = build(options, RUN, portable=not pooled, pooled=pooled)
+            except Unlinked:
+                print(f"{app.name} can't use the shared library, so it gets its own copy of Swift.", file=sys.stderr)
+                app.pooled = False
+                app.path = build(options, RUN, portable=True)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             app.error = PREVIEW["diagnostic"](error)
@@ -564,9 +630,10 @@ def serve(args):
         recordings = RUN["scenarios"](RUN["scenario_pairs"](args.checks.read_text()))
         for steps in recordings.values():
             PREVIEW["validate"](steps)
-    apps = build_apps(args)
+    # Many sessions of a single app need less memory with a launcher that contains it.
+    launcher = shared_launcher(args) if len(args.sources) > 1 else None
+    apps = build_apps(args, pooled=launcher is not None)
     with (
-        ExitStack() as stack,
         ThreadingHTTPServer(("127.0.0.1", args.port), Page) as server,
         ThreadPoolExecutor(min(8, args.sessions)) as pool,
     ):
@@ -575,7 +642,7 @@ def serve(args):
         server.assets = {url: ((HERE / file).read_bytes(), mime) for url, (file, mime) in ASSETS.items()}
         for app in apps:
             if app.path:
-                app.start(stack, args.timeout, args.sessions)
+                app.start(launcher, args.timeout, args.sessions)
         grid = server.grid = Grid(apps, args.sessions, args.timeout, recordings)
         try:
             for session in grid.sessions.values():

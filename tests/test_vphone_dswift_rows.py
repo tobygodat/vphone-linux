@@ -114,7 +114,7 @@ class SwiftRows(unittest.TestCase):
                 before = here, there
 
     def test_styles_headers_and_footers_have_apples_frames(self):
-        self.compare("ListStyles", skip=[7])
+        self.compare("ListStyles")
 
     def test_spacing_of_rows_and_sections_has_apples_frames(self):
         self.compare("ListSpacing")
@@ -152,6 +152,50 @@ class SwiftRows(unittest.TestCase):
         self.assertLess(boxes["mail"][0], 0)
         self.assertGreater(boxes["Trash"][0], 200)
         self.assertGreater(boxes["Flag"][0], boxes["Trash"][0])
+
+    def test_outlines_and_sections_open_and_close(self):
+        source = """import SwiftUI
+struct Kind: Identifiable { let id: Int; let name: String; var parts: [Kind]? }
+let kinds = [Kind(id: 1, name: "Animals", parts: [Kind(id: 2, name: "Birds", parts: [Kind(id: 3, name: "Owl")]), Kind(id: 4, name: "Fish")]),
+             Kind(id: 5, name: "Stones"), Kind(id: 6, name: "Nothing", parts: [])]
+struct Root: View {
+    @State private var page = 0
+    @State private var pick: Int?
+    @State private var isOpen = true
+    var body: some View {
+        VStack {
+            HStack { Button("Next") { page += 1 }; Button("By code") { isOpen.toggle() }; Text("Pick \\(pick ?? 0) \\(isOpen)") }
+            switch page {
+            case 0: List(kinds, id: \\.id, children: \\.parts, selection: $pick) { Text($0.name) }
+            case 1: ScrollView { VStack { OutlineGroup(kinds[0], children: \\.parts) { Text("own \\($0.name)") } } }
+            case 2: List { sections }.listStyle(.sidebar).listStyle(.plain)
+            default: List { sections }
+            }
+        }
+    }
+    @ViewBuilder var sections: some View {
+        Section("Folds", isExpanded: $isOpen) { Text("inside").badge(2) }
+        Section(isExpanded: .constant(false)) { Text("never") } header: { HStack { Text("Own"); Button("More") { pick = 9 } } }
+        Section("Last") { Text("end") }
+    }
+}
+"""
+        results = self.run_app(source, "Root", {
+            "outline": [["absent", "Birds"], ["tap", "Animals"], ["tap", "Birds"], ["tap", "Owl"], ["expect", "Pick 3 true"], ["tap", "Animals"], ["absent", "Owl"],
+                        ["tap", "Nothing"], ["tap", "Animals"], ["expect", "Owl"], ["tap", "Stones"], ["expect", "Pick 5 true"]],
+            "outside": [["tap", "Next"], ["absent", "own Fish"], ["tap", "own Animals"], ["tap", "own Birds"], ["expect", "own Owl"]],
+            "sidebar": [["tap", "Next"], ["tap", "Next"], ["expect", "inside"], ["tap", "Folds"], ["absent", "inside"], ["expect", "Pick 0 false"],
+                        ["tap", "By code"], ["expect", "inside"], ["absent", "never"], ["tap", "More"], ["expect", "Pick 9 true"]],
+            "grouped": [["tap", "Next"], ["tap", "Next"], ["tap", "Next"], ["tap", "By code"], ["absent", "inside"], ["expect", "Folds"]],
+            "no button": [["tap", "Next"], ["tap", "Next"], ["tap", "Next"], ["expect", "Folds"], ["tap", "Folds"]],
+        })
+        for name in ("outline", "outside", "sidebar", "grouped"):
+            self.assertTrue(results[name]["ok"], (name, results[name].get("error")))
+        self.assertEqual(results["no button"]["failed_step"], 5)
+        for tree in results["sidebar"]["trees"] + results["outline"]["trees"]:
+            list(layout.checked(tree))
+            for phone in (False, True):
+                render.render(tree, phone=phone)
 
     def test_pictures_have_one_text_for_each_element(self):
         """The preview page pairs them in order. Rows that are not drawn have an empty one."""
