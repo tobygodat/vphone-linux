@@ -499,7 +499,7 @@ struct Pager: UIViewControllerRepresentable {
 }
 struct Root: View {
     @State private var shown = 0
-    @State private var pages = ["one", "two", "three"].map(Page.init)
+    @State private var pages = ["one", "two", "three"].map { Page($0) }
     var body: some View { VStack { Text("Shown \\(shown)"); Button("First") { print("tap"); shown = 0 }; Pager(pages: pages, shown: $shown) } }
 }
 """
