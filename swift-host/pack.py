@@ -98,7 +98,7 @@ def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", "icons.py", "icons/icons.json", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
-            *(str(path.relative_to(HERE)) for path in sorted((HERE / "frameworks").rglob("*.swift"))),
+            *(str(path.relative_to(HERE)) for path in sorted((HERE / "frameworks").rglob("*.swift"))), "web/modules/CoreLocationUI/CoreLocationUI.swift",
             *(f"{name}/{path.name}" for name in ("CoreData", "CoreData/ModelGen", "CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
     if folder := args.resources:
