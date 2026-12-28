@@ -201,6 +201,7 @@ final class Transit {
     private func advance() {
         // A change that is over still hides those before it, because it started from where they were.
         updates = Array(updates.drop(while: isOver))
+        guard !movers.isEmpty else { return }
         for (key, mover) in movers {
             mover.move()
             if mover.isDone || mover.record == nil { movers[key] = nil }
