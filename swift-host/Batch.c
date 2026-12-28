@@ -21,6 +21,10 @@
 extern int __real_main(int, char **);
 extern void swift_host_load_codecs(void);
 
+/* LivePool.c adds these to packed apps, for --compact. */
+extern __attribute__((weak)) void swift_host_pool(char **);
+__attribute__((weak)) void swift_host_idle(void) {}
+
 /* support/Responses.swift replaces these in apps that use --responses. */
 __attribute__((weak)) void swift_host_start(void) {}
 __attribute__((weak)) int swift_host_settle(int elapsed) { (void)elapsed; return 0; }
@@ -109,6 +113,7 @@ static void prepare(int index, const char *steps, size_t size) {
 }
 
 int __wrap_main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "--swift-host-fork") && swift_host_pool) swift_host_pool(argv);
     if (argc == 5 && !strcmp(argv[1], "--swift-host-live")) {
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != atoi(argv[4])) _exit(2);
         if (fcntl(atoi(argv[2]), F_SETFD, FD_CLOEXEC) ||

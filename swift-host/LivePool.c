@@ -1,17 +1,23 @@
 #define _GNU_SOURCE
+#include <malloc.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/single_threaded.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-typedef void (*initializer)(int, char **, char **);
-extern initializer __init_array_start[], __preinit_array_start[], __preinit_array_end[];
+enum { SESSIONS = 1024 };
+
+extern void swift_host_load_codecs(void);
+extern void swift_host_warm(void);
+
+static int pooled;
 
 static void follow(pid_t parent) {
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
@@ -30,17 +36,28 @@ static void prepare(int *fds, pid_t parent, char **argv) {
     snprintf(argv[4], 11, "%010d", parent);
 }
 
-/* Before the routine that Arm's compiler library runs first, which has priority 90. */
-__attribute__((constructor(1)))
-static void live_pool(int argc, char **argv, char **env) {
-    if (argc != 5 || strcmp(argv[1], "--swift-host-fork")) return;
+/* Gives back what only the last screen needed: free heap pages, and stack below this call. */
+void swift_host_idle(void) {
+    if (!pooled) return;
+    malloc_trim(0);
+    uintptr_t end = ((uintptr_t)__builtin_frame_address(0) - 4096) & -4096ul;
+    madvise((void *)(end - (1 << 20)), 1 << 20, MADV_DONTNEED);
+}
+
+/* Forks a session for each request and returns only in the sessions, which go on as live apps. Swift, Foundation
+   and the host are loaded by then, so sessions share those pages. Nothing of the app has run. */
+void swift_host_pool(char **argv) {
     if (strlen(argv[2]) != 10 || strlen(argv[3]) != 10 || strlen(argv[4]) != 10) _exit(2);
     follow(atoi(argv[4]));
-    if (__init_array_start[0] != live_pool ||
-        (uintptr_t)__preinit_array_end != (uintptr_t)__preinit_array_start ||
-        !__libc_single_threaded || signal(SIGCHLD, SIG_DFL) == SIG_ERR) _exit(2);
+    swift_host_load_codecs();
+    swift_host_warm();
+    pooled = 1;
+    swift_host_idle();
+    mallopt(M_TRIM_THRESHOLD, 64 << 20);
+    if (atoi(argv[3])) unsetenv("LD_BIND_NOW");
+    if (!__libc_single_threaded || signal(SIGCHLD, SIG_DFL) == SIG_ERR) _exit(2);
     int control = atoi(argv[2]);
-    pid_t parent = getpid(), children[256] = {0};
+    pid_t parent = getpid(), children[SESSIONS] = {0};
     for (;;) {
         int request, result, fds[3];
         struct iovec io = {&request, sizeof request};
@@ -50,7 +67,7 @@ static void live_pool(int argc, char **argv, char **env) {
         ssize_t size = recvmsg(control, &msg, MSG_CMSG_CLOEXEC);
         if (!size) _exit(0);
         if (size != sizeof request || msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC) ||
-            !request || request < -256 || request > 256) _exit(2);
+            !request || request < -SESSIONS || request > SESSIONS) _exit(2);
         pid_t *child = &children[abs(request) - 1];
         if (request < 0) {
             struct cmsghdr *h = CMSG_FIRSTHDR(&msg);
@@ -63,7 +80,6 @@ static void live_pool(int argc, char **argv, char **env) {
                 follow(parent);
                 close(control);
                 prepare(fds, parent, argv);
-                if (environ != env) _exit(2);
                 return;
             }
             for (int i = 0; i < 3; ++i) close(fds[i]);

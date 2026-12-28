@@ -21,9 +21,12 @@ def compact_pool(app, timeout, count):
 
     if any(os.environ.get(k) for k in ("LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH")):
         raise ValueError("--compact requires the system libraries without loader overrides")
-    limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
-    if limit != resource.RLIM_INFINITY and limit < 3 * count + 12:
-        raise ValueError("Not enough open file descriptors for --compact. Reduce --sessions")
+    limit, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = 3 * count + 12
+    if limit != resource.RLIM_INFINITY and limit < needed:
+        if most != resource.RLIM_INFINITY and most < needed:
+            raise ValueError("Not enough open file descriptors for --compact. Reduce --sessions")
+        resource.setrlimit(resource.RLIMIT_NOFILE, (needed, most))
 
     def call(index, fds=()):
         try:
@@ -73,8 +76,8 @@ def compact_pool(app, timeout, count):
 
     control, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
     with control, peer, subprocess.Popen(
-        [app, "--swift-host-fork", f"{peer.fileno():010}", "0000000000", f"{os.getpid():010}"],
-        env=dict(os.environ, HOME="", TMPDIR="", XDG_CACHE_HOME=""),
+        [app, "--swift-host-fork", f"{peer.fileno():010}", f"{int('LD_BIND_NOW' not in os.environ):010}", f"{os.getpid():010}"],
+        env=dict({"LD_BIND_NOW": "1"}, **os.environ, HOME="", TMPDIR="", XDG_CACHE_HOME=""),
         pass_fds=(peer.fileno(),), start_new_session=True, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     ) as launcher:

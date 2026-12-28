@@ -205,8 +205,8 @@ def explore_options(worker):
         parser.add_argument("--hot", action="store_true", help="with --live, edit the sources and send [\"reload\"]: "
                             "edited function bodies go into the running app, which keeps its state. Other edits restart it")
     else:
-        parser.add_argument("--compact", action="store_true", help="with --live --sessions, fork before Swift "
-                            "initialization to share loaded pages (1–256 sessions)")
+        parser.add_argument("--compact", action="store_true", help="with --live --sessions, fork once Swift "
+                            "is loaded to share its pages (1–1024 sessions)")
     parser.add_argument("--live", action="store_true", help="run each action once in one app until EOF; "
                         "use --verify or replay recorded checks to verify them")
     parser.add_argument("--sessions", type=int, metavar="N", help="with --live, start 1–64 independent apps; "
@@ -314,7 +314,7 @@ def explore(worker):
         compact = bool(worker and args.compact)
         if compact and not args.sessions:
             raise ValueError("Use --compact with --live --sessions")
-        limit = 256 if compact else 64
+        limit = 1024 if compact else 64
         if not worker and args.hot and (not args.live or args.sessions is not None):
             raise ValueError("Use --hot with --live, without --sessions")
         if args.sessions is not None and (not args.live or not 1 <= args.sessions <= limit):

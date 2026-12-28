@@ -10,6 +10,7 @@ import Combine
 
 @_silgen_name("swift_host_start") private func startResponses()
 @_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
+@_silgen_name("swift_host_idle") private func idle()
 @_silgen_name("swift_host_note") private func responsesNote(_ kind: Int32) -> UnsafePointer<CChar>?
 
 @preconcurrency @MainActor public protocol App {
@@ -398,6 +399,7 @@ extension Node {
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
         while true {
             try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
+            idle()
             let size = getline(&line, &capacity, input)
             if size < 0 {
                 guard feof(input) != 0 else { throw POSIXError(.EIO) }

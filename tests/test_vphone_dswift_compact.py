@@ -39,6 +39,53 @@ struct Panel: View {
 }
 '''
 
+PRIVATE = r'''import Glibc
+import SwiftUI
+
+@main struct Private: App {
+    var body: some Scene { WindowGroup { Panel() } }
+}
+
+struct Panel: View {
+    @State private var id = UUID()
+    @State private var draw = Int.random(in: 0...Int.max)
+    @State private var waited = "Idle"
+
+    private var facts: [String] {
+        let home = String(cString: getenv("HOME"))
+        let files = FileManager.default
+        func count(_ folder: String) -> Int { ((try? files.contentsOfDirectory(atPath: folder)) ?? []).count }
+        return [
+            "home \(NSHomeDirectory() == home) \(files.homeDirectoryForCurrentUser.path == home)",
+            "temporary \(files.temporaryDirectory.path == home) \(NSTemporaryDirectory().hasPrefix(home))",
+            "environment \(ProcessInfo.processInfo.environment["HOME"] == home) \(getenv("LD_BIND_NOW") == nil)",
+            "process \(ProcessInfo.processInfo.processIdentifier == getpid())",
+            "arguments \(CommandLine.arguments[1]) \(ProcessInfo.processInfo.arguments == CommandLine.arguments)",
+            "threads \(count("/proc/self/task"))",
+            "visits \(UserDefaults.standard.integer(forKey: "visits"))",
+        ]
+    }
+
+    var body: some View {
+        Text("files \(((try? FileManager.default.contentsOfDirectory(atPath: "/proc/self/fd")) ?? []).count)")
+        ForEach(facts, id: \.self) { Text($0) }
+        Text("id \(id)")
+        Text("draw \(draw)")
+        Text(waited)
+        Button("Visit") {
+            UserDefaults.standard.set(7, forKey: "visits")
+            UserDefaults.standard.synchronize()
+        }
+        Button("Wait") {
+            Task {
+                try? await Task.sleep(nanoseconds: 1_000_000)
+                waited = await Task.detached { "Done" }.value
+            }
+        }
+    }
+}
+'''
+
 
 @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64") and shutil.which("swiftc") and hasattr(os, "pidfd_open"),
                      "needs Linux x86-64 or Arm64 Swift and pidfd")
@@ -93,6 +140,46 @@ class CompactPool(unittest.TestCase):
         self.assertEqual(p.wait(5), 2)
         self.assertFalse(any(Path(s[2]).exists() for s in starts))
 
+    def test_sessions_share_nothing_of_their_own(self):
+        work = self.base / "private"
+        work.mkdir()
+        (work / "Private.swift").write_text(PRIVATE)
+        subprocess.run([ROOT / "vphone", "swift", "Private.swift", "--checks", ROOT / "swift-host/examples/market.json",
+                        "--pack", "worker.tar.xz"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["tar", "xf", "worker.tar.xz"], cwd=work, check=True)
+
+        def screens(*mode):
+            p = subprocess.Popen([work / "vphone-check/run", "explore", "--live", "--sessions", "2", *mode], cwd=work,
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+            self.addCleanup(p.stdout.close)
+            self.addCleanup(p.wait, 5)
+            self.addCleanup(p.kill)
+
+            def texts(*rows):
+                return {row["session"]: [i["title"] for i in row["items"] if i["kind"] == "text"] for row in rows}
+
+            first = texts(self.read(p), self.read(p))
+            p.stdin.write(b'[1,1,["tap","Visit"]]\n')
+            self.assertTrue(self.read(p)["ok"])
+            p.stdin.write(b'[1,2,["tap","Wait"]]\n[2,1,["tap","Wait"]]\n')
+            self.assertTrue(all(self.read(p)["ok"] for _ in range(2)))
+            p.stdin.write(b'[1,3,["eventually","Done","5000"]]\n[2,2,["eventually","Done","5000"]]\n')
+            last = texts(self.read(p), self.read(p))
+            p.stdin.close()
+            self.assertEqual(p.wait(10), 0)
+            return first, last
+
+        alone, together = screens(), screens("--compact")
+        for first, last in (alone, together):
+            self.assertIn("visits 0", first[1])
+            self.assertIn("visits 7", last[1])
+            self.assertIn("visits 0", last[2])
+            for kind in ("id ", "draw "):
+                self.assertEqual(len({t for texts in first.values() for t in texts if t.startswith(kind)}), 2)
+        same = [t for t in alone[0][1] if not t.startswith(("id ", "draw "))]
+        for texts in together[0].values():
+            self.assertEqual([t for t in texts if not t.startswith(("id ", "draw "))], same)
+
     def test_bad_exit(self):
         p, _ = self.start(FAIL="1")
         p.stdin.close()
@@ -114,7 +201,7 @@ class CompactPool(unittest.TestCase):
             self.assertTrue(select.select([fd], [], [], 5)[0])
 
     def test_limit_requires_opt_in(self):
-        for args in (["--sessions", "65"], ["--compact", "--sessions", "257"], ["--compact"]):
+        for args in (["--sessions", "65"], ["--compact", "--sessions", "1025"], ["--compact"]):
             proc = subprocess.run([*self.run_live[:3], *args], input=b"", capture_output=True, check=False, timeout=10)
             self.assertEqual(proc.returncode, 2)
             self.assertIn("--sessions", json.loads(proc.stdout)["error"])
