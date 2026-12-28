@@ -305,6 +305,14 @@ class Support:
             self.symbols = None
         self.symbols_digest = self.symbols and hashlib.sha256(self.symbols.read_bytes()).hexdigest()
 
+    def add(self, names):
+        """Modules that a package needs for its resources."""
+        for name in dict.fromkeys(names):
+            if name not in self.modules:
+                self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
+
     @property
     def flags(self):
         return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]

@@ -299,7 +299,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     if plan := getattr(args, "packages", None):
         from thirdparty import Packages
 
-        packages = Packages(plan)
+        packages = Packages(plan, getattr(args, "package_language", None))
     # The app and its packages share one host.
     shared_texts = [*texts, *(packages.texts() if packages else ())]
     combine = combine_sources(b"\n".join(shared_texts))
@@ -534,6 +534,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 work.rename(previous)
             if support:
                 support.install(tmp)
+            if packages:
+                packages.install(tmp)
             with alone(target):
                 if not target.exists():
                     tmp.rename(target)
@@ -947,6 +949,7 @@ def run(argv):
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--package-language", help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--web", metavar="ENGINE", help=argparse.SUPPRESS)
     parser.add_argument("--web-project", type=Path, help=argparse.SUPPRESS)
