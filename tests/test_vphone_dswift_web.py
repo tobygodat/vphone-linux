@@ -456,6 +456,12 @@ class RealEngine(WebEngine):
         self.assertGreaterEqual(svg.count('clip-rule="evenodd"'), 4)
         self.assertNotIn('<feComposite in="source" in2="destination" operator="out"', svg)
 
+    def test_swiftdata_restores_constant_attributes_in_a_new_context(self):
+        checks = self.work / "constants.json"
+        checks.write_text(json.dumps({"read": [["tap", "Save"], ["expect", "Café: 3 copies"]]}))
+        report = self.report(FIXTURE / "ConstantModel.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+
     def test_screens_of_several_views_and_tasks(self):
         report = self.report(FIXTURE / "Screens.swift", "--checks", FIXTURE / "screens.json")
         self.assertNotIn("lenient_steps", report)

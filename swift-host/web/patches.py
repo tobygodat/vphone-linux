@@ -1161,6 +1161,40 @@ value: Binding<V>, formatter: Formatter,
         self.init(titleKey,"""),
     ("Sources/WebCoreData/ManagedObject.swift", "    open class func fetchRequest()",
      "    @_disfavoredOverload open class func fetchRequest()"),
+    ("Sources/SwiftDataMacros/ModelMacro.swift", "        var entries: [String] = []\n", r'''        var entries: [String] = []
+        var constants: [String] = []
+        for member in declaration.memberBlock.members {
+            guard let field = member.decl.as(VariableDeclSyntax.self), field.bindingSpecifier.text == "let",
+                  !field.modifiers.contains(where: { $0.name.text == "static" }) else { continue }
+            let attributes = field.attributes.compactMap { $0.as(AttributeSyntax.self) }
+            if attributes.contains(where: { $0.attributeName.trimmedDescription == "Transient" }) { continue }
+            let unique = attributes.first { $0.attributeName.trimmedDescription == "Attribute" }?.arguments?.description.contains(".unique") ?? false
+            for binding in field.bindings where binding.initializer == nil {
+                guard let key = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+                      let type = binding.typeAnnotation?.type.trimmedDescription else { continue }
+                entries.append("""
+                _PersistedProperty(name: "\(key)", kind: .attribute, isUnique: \(unique),
+                    read: { ($0 as! \(name)).\(key)._storedValue },
+                    write: { model, value, _ in
+                        if (model as! \(name)).\(key)._storedValue != value {
+                            _vphoneReport("SwiftData", "an immutable attribute cannot change in place")
+                        }
+                    })._attribute(\(name).self, \\\(name).\(key))
+                """)
+                constants.append("""
+                guard let decoded = \(type)._fromStoredValue(_uninitialized["\(key)"] ?? .null) else {
+                    preconditionFailure("SwiftData: cannot restore \(name).\(key)")
+                }
+                self.\(key) = decoded
+                """)
+            }
+        }
+'''),
+    ("Sources/SwiftDataMacros/ModelMacro.swift", "            internal init(_uninitialized: Void) {}",
+     r'''            internal init(_uninitialized: [String: _StoredValue]) {
+                \(raw: constants.joined(separator: "\n"))
+            }'''),
+    ("Sources/SwiftDataMacros/ModelMacro.swift", "(_uninitialized: ())", "(_uninitialized: values)"),
     ("Sources/SwiftData/SwiftData.swift", "extension URL: _PersistableValue {\n",
      """\
 extension UUID: _PersistableValue {
