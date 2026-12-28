@@ -224,7 +224,7 @@ def compile_source(command, *, cwd=None, env=None):
     return output
 
 
-def compile_incrementally(command, tmp, previous, files):
+def compile_incrementally(command, tmp, previous, files, *, product=("app",)):
     """Let the Swift driver reuse optimized objects of files whose bytes and dependencies did not change."""
     work = tmp / "objects"
     try:
@@ -243,13 +243,13 @@ def compile_incrementally(command, tmp, previous, files):
         outputs[source] = {"object": obj, "swift-dependencies": f"objects/{i}.swiftdeps"}
     (tmp / "outputs.json").write_text(json.dumps(outputs))
     try:
-        diagnostics = compile_source([*command, "app"], cwd=tmp, env=link_environment())
+        diagnostics = compile_source([*command, *product], cwd=tmp, env=link_environment())
     except ValueError as error:
         if not prior or re.search(r"^\S.*:\d+:\d+: error: ", str(error), re.MULTILINE):
             raise
         # Not a source error, e.g. a failed link. Rule out the saved objects.
         shutil.rmtree(work)
-        return compile_incrementally(command, tmp, tmp / "none", files)
+        return compile_incrementally(command, tmp, tmp / "none", files, product=product)
     # Compile files with warnings again next time, so that every build repeats them.
     reported = re.findall(r"^(?![\s\d]).*?\b(?:warning|remark|note): ", diagnostics, re.MULTILINE)
     clean = {source: digest for source, digest in files if f"{source}:" not in diagnostics}
@@ -387,7 +387,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
         app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
-    incremental = not portable and not pooled and not tests and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
+    incremental = not portable and not pooled and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
+    whole_flags = [*app_flags, "-wmo"]
     if incremental:
         app_flags.extend([
             "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
@@ -395,6 +396,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         ])
     else:
         app_flags.append("-wmo")
+    first_link = len(app_flags)
     if pooled:
         app_flags.extend(support.flags)
     else:
@@ -581,14 +583,34 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif tests:
-                made = tmp / "modules"
-                made.mkdir()
-                includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + overlay + [
-                    *includes, *inputs, "-emit-module", "-emit-module-path", made / f"{tests.module}.swiftmodule", "-emit-object", "-o", tmp / "app.o"])
+                beside = [library / "include", *shared, *built]
+                includes = [option for folder in beside for option in ("-I", folder)]
+                command = flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-module", "-emit-module-path"]
+                if incremental:
+                    previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
+                    if support.rewritten:
+                        files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
+                    work = compile_incrementally([*command, f"objects/{tests.module}.swiftmodule", "-c"], tmp, previous, files, product=())
+                    app_objects = [work / f"{i}.o" for i in range(len(files))]
+                else:
+                    work = tmp / "objects"
+                    work.mkdir()
+                    app_objects = [work / "app.o"]
+                    compile_source([*command, work / f"{tests.module}.swiftmodule", "-emit-object", "-o", *app_objects])
+
+                def keep(name, parts, make):
+                    """The folder that `make` fills, from an earlier build if nothing that it is made of has changed."""
+                    def fill():
+                        folder = tmp / name
+                        folder.mkdir()
+                        make(folder)
+                        return folder
+
+                    return make_once(cache / ("tests-" + key(parts, [name.partition("-")[0], *map(str, macros), *(folder.name for folder in (*shared, *built))], library.name)), fill)
+
                 names = [flag for name in filter(None, models) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
-                objects += tests.compile(compile_source, compiler, flags + macros, includes, names, made, cache, tmp, len(combine) > 1)
-                compile_source([*flags, *app_flags, tmp / "app.o", *objects, *modules, *host, library / "Combine.o", "-o", tmp / "app"], env=link_environment())
+                objects += tests.compile(compile_source, compiler, flags + macros, includes, names, work / f"{tests.module}.swiftmodule", cache, tmp, len(combine) > 1, keep)
+                compile_source([*flags, *whole_flags, *app_flags[first_link:], *app_objects, *objects, *modules, *host, library / "Combine.o", "-o", tmp / "app"], env=link_environment())
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 if support.rewritten:
