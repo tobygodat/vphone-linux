@@ -76,3 +76,22 @@ extension DisclosureGroup {
     }
     public init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Group) { self.init(content: content) { Text(title) } }
 }
+
+extension ShareLink {
+    public init(_ key: LocalizedStringKey, item: some Transferable, subject: Text? = nil, message: Text? = nil, preview: SharePreview? = nil) {
+        self.init(Text(key), item: item)
+    }
+}
+
+extension SharePreview {
+    public init(_ key: LocalizedStringKey) { self.init(Text(key)) }
+    public init(_ key: LocalizedStringKey, image: Image) { self.init(Text(key)) }
+    public init(_ key: LocalizedStringKey, icon: Image) { self.init(Text(key)) }
+    public init(_ key: LocalizedStringKey, image: Image, icon: Image) { self.init(Text(key)) }
+}
+
+extension ContentUnavailableView {
+    public init(_ key: LocalizedStringKey, systemImage: String, description: Text? = nil) {
+        self.init { Label(key, systemImage: systemImage) } description: { if let description { description } }
+    }
+}
