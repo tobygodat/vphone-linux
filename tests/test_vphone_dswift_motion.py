@@ -151,6 +151,23 @@ class SwiftMotion(unittest.TestCase):
         self.assertAlmostEqual(rows[1] - rows[0], 1.5 * 52, delta=0.1)
         self.assertIn('height="130"', motion.draw(frames[2]["motion"]))
 
+    def test_a_film_shows_what_each_moment_does(self):
+        """A film keeps the layout from one picture to the next. Its moments must look as if each was drawn on its own."""
+        for name, step in (("way", 3), ("back", 2), ("again", 5), ("springs", 2), ("come", 2), ("come", 6), ("list", 2)):
+            now, updates = (self.frames(name)[step]["motion"][key] for key in ("now", "updates"))
+            moments = [[{**update, "parts": [min(1, part + more) for part in update["parts"]], "time": update["time"] + more} for update in updates]
+                       for more in (0, 0.1, 0.2, 1)]
+            shots = [{"now": None if index else now, "updates": [[number, update["parts"], update["time"]] for number, update in enumerate(moment)]}
+                     for index, moment in enumerate(moments)]
+            for phone in (False, True):
+                first, *later = motion.film({"changes": updates, "shots": shots, "loop": None}, phone=phone)["shots"]
+                films = [first]
+                for shot in later:
+                    films.append([shot.get(index, line) for index, line in enumerate(films[-1])] if isinstance(shot, dict) else shot)
+                for moment, lines in zip(moments, films):
+                    with self.subTest(name=name, step=step, phone=phone):
+                        self.assertEqual("\n".join(lines), motion.draw({"now": now, "updates": moment}, phone=phone))
+
     def test_a_replay_draws_the_moments_and_refuses_broken_ones(self):
         moment = self.frames("way")[3]["motion"]
         self.assertTrue(motion.checked(moment))

@@ -44,6 +44,7 @@ class Palette(dict):
         return fade(self[name], int(alpha, 16) / 255)
 
 
+@lru_cache(4096)
 def fade(color, opacity):
     """A #rgb, #rrggbb or #rrggbbaa color with its opacity multiplied."""
     if len(color) == 4:

@@ -1,6 +1,7 @@
 """Outlines, gradients and styles for `layout.py`: what a shape's path is and what fills it."""
 
 import math
+from functools import lru_cache
 
 from render import fade
 
@@ -24,6 +25,7 @@ def channels(color):
     return [int(color[i:i + 2] or "ff", 16) for i in (1, 3, 5, 7)]
 
 
+@lru_cache(4096)
 def lab(color):
     """A color in OKLab, where SwiftUI mixes the colors of a gradient."""
     red, green, blue = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in channels(color)[:3])]
@@ -42,6 +44,7 @@ def unlab(l, a, b):
     return [min(255, max(0, round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)))) for v in values]
 
 
+@lru_cache(4096)
 def mix(a, b, share):
     """A color between two others. Color weighs as much as it is opaque, so red to clear stays red."""
     first, last = channels(a)[3], channels(b)[3]
