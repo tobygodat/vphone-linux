@@ -10,17 +10,17 @@ public struct Animation: Hashable, Sendable {
         Animation(.bezier(x1, y1, x2, y2, duration: duration))
     }
     private static func spring(_ duration: Double, _ bounce: Double) -> Animation {
-        Animation(.spring(Spring(duration: duration, bounce: bounce), velocity: 0))
+        Animation(.fluid(Spring(duration: duration, bounce: bounce)))
     }
 
-    public static let `default` = spring(0.55, 0)
+    public static let `default` = spring(0.5, 0)
     public static let linear = linear(duration: 0.35)
     public static let easeIn = easeIn(duration: 0.35)
     public static let easeOut = easeOut(duration: 0.35)
     public static let easeInOut = easeInOut(duration: 0.35)
     public static let spring = spring(0.5, 0)
-    public static let interactiveSpring = interactiveSpring()
-    public static let interpolatingSpring = spring(0.5, 0)
+    public static let interactiveSpring = spring(0.15, 0.15)
+    public static let interpolatingSpring = interpolatingSpring(duration: 0.5)
     public static let smooth = spring(0.5, 0)
     public static let snappy = spring(0.5, 0.15)
     public static let bouncy = spring(0.5, 0.3)
@@ -33,17 +33,17 @@ public struct Animation: Hashable, Sendable {
         bezier(x1, y1, x2, y2, duration)
     }
 
-    public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: Double = 0) -> Animation {
-        Animation(.spring(Spring(response: response, dampingRatio: dampingFraction), velocity: 0))
+    @_disfavoredOverload public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: Double = 0) -> Animation {
+        Animation(.fluid(Spring(response: response, dampingRatio: dampingFraction)))
     }
-    @_disfavoredOverload public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation {
+    public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation {
         spring(duration, bounce)
     }
-    public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: Double = 0.25) -> Animation {
+    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: Double = 0.25) -> Animation {
         spring(response: response, dampingFraction: dampingFraction)
     }
-    @_disfavoredOverload public static func interactiveSpring(duration: Double = 0.15, extraBounce: Double = 0, blendDuration: Double = 0.25) -> Animation {
-        spring(duration, 0.14 + extraBounce)
+    public static func interactiveSpring(duration: Double = 0.15, extraBounce: Double = 0, blendDuration: Double = 0.25) -> Animation {
+        spring(duration, 0.15 + extraBounce)
     }
     public static func interpolatingSpring(mass: Double = 1, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation {
         Animation(.spring(Spring(mass: mass, stiffness: stiffness, damping: damping), velocity: initialVelocity))

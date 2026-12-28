@@ -56,12 +56,17 @@ public struct Spring: Hashable, Sendable {
         var time = (log(1 / share) + 4) / slowest
         while time > 0 {
             let (left, change) = rest(time, speed: speed)
-            if abs(left) > share || abs(change) > share * 10 { break }
+            if abs(left) > share { break }
             time -= 1.0 / 120
         }
         return max(0, time + 1.0 / 120)
     }
 
+    public init(settlingDuration: Double, dampingRatio: Double, epsilon: Double = 0.001) {
+        let ratio = max(dampingRatio, 1e-3), share = ratio < 1 ? epsilon * (1 - ratio * ratio).squareRoot() / ratio : epsilon
+        self.init(response: 2 * .pi * ratio * max(settlingDuration, 1e-5) / log(1 / share), dampingRatio: ratio)
+    }
+    /// Apple's rule for this number is not known. This one is up to a third shorter.
     public var settlingDuration: Double { settles(within: 0.001) }
     public func value<V: VectorArithmetic>(target: V, initialVelocity: V = .zero, time: Double) -> V {
         let still = rest(time), pushed = rest(time, speed: 1)
@@ -113,15 +118,19 @@ extension Animation {
     struct Built: CustomAnimation {
         let curve: Curve
         func animate<V: VectorArithmetic>(value: V, time: Double, context: inout AnimationContext<V>) -> V? {
-            context.isLogicallyComplete = time >= curve.logicalLength
-            return curve.part(at: time).map { value.scaled(by: $0) }
+            if let end = curve.logicalEnd, time >= end { context.isLogicallyComplete = true }
+            return (time > 0 && time == curve.length ? 1 : curve.part(at: time)).map { value.scaled(by: $0) }
         }
     }
 }
 
 /// How far a change is after some seconds: 0 at the old value and 1 at the new one. Springs go past 1 and come back.
+/// The numbers follow recordings of `CustomAnimation.animate` on iOS 27.2.
 indirect enum Curve: Hashable, Sendable {
     case bezier(Double, Double, Double, Double, duration: Double)
+    /// `.spring` and its relatives, which move in small steps.
+    case fluid(Spring)
+    /// `.interpolatingSpring`, which follows the formula.
     case spring(Spring, velocity: Double)
     case delay(Curve, Double)
     case speed(Curve, Double)
@@ -135,6 +144,13 @@ indirect enum Curve: Hashable, Sendable {
             guard time < duration else { return nil }
             let share = max(0, time / duration)
             return x1 == y1 && x2 == y2 ? share : UnitCurve(x1, y1, x2, y2).value(at: share)
+        case .fluid(let spring):
+            var part: Double?
+            Self.walk(spring) { now, place, _, _ in
+                part = place
+                return now + Self.stride < time
+            } atRest: { part = nil }
+            return part
         case .spring(let spring, let velocity):
             return time < length ? 1 - spring.rest(max(0, time), speed: velocity).left : nil
         case .delay(let curve, let delay): return time < delay ? 0 : curve.part(at: time - delay)
@@ -151,25 +167,62 @@ indirect enum Curve: Hashable, Sendable {
         }
     }
 
-    var length: Double {
-        switch self {
-        case .bezier(_, _, _, _, let duration): duration
-        case .spring(let spring, let velocity): spring.settles(within: 0.001, speed: velocity)
-        case .delay(let curve, let delay): curve.length + delay
-        case .speed(let curve, let speed): speed > 0 ? curve.length / speed : .infinity
-        case .repeats(let curve, let count, _): count.map { Double(max(0, $0)) * curve.length } ?? .infinity
-        case .custom: .infinity
+    private static let stride = 1.0 / 300
+
+    /// Follows a spring step by step while `goOn` says so, and until it is slow and hardly pulled. Apple measures that in the
+    /// units of the value, so a short way ends earlier. This takes a way of 50 points for all.
+    private static func walk(_ spring: Spring, _ goOn: (_ time: Double, _ place: Double, _ speed: Double, _ pull: Double) -> Bool, atRest: () -> Void) {
+        let (k, c) = (spring.stiffness / spring.mass, spring.damping / spring.mass)
+        var (time, place, speed, pull) = (0.0, 0.0, 0.0, k)
+        while goOn(time, place, speed, pull) {
+            speed += pull * stride
+            place += speed * stride
+            time += stride
+            pull = k * (1 - place) - c * speed
+            if abs(speed) * 50 < 3, abs(pull) * 50 < 3 { return atRest() }
         }
     }
 
-    /// When a completion runs. A spring still settles after that.
-    var logicalLength: Double {
+    var length: Double {
         switch self {
-        case .spring(let spring, _): min(spring.response, length)
-        case .delay(let curve, let delay): curve.logicalLength + delay
-        case .speed(let curve, let speed): speed > 0 ? curve.logicalLength / speed : .infinity
-        case .repeats(let curve, let count, _): count.map { Double(max(0, $0 - 1)) * curve.length + curve.logicalLength } ?? .infinity
-        default: length
+        case .bezier(_, _, _, _, let duration): return duration
+        case .fluid(let spring):
+            guard spring.damping > 0 else { return .infinity }
+            var end = Double.infinity
+            var last = 0.0
+            Self.walk(spring) { now, _, _, _ in
+                last = now
+                return now < 600
+            } atRest: { end = last + Self.stride }
+            return end
+        case .spring(let spring, let velocity): return spring.settles(within: 0.0006, speed: velocity)
+        case .delay(let curve, let delay): return curve.length + delay
+        case .speed(let curve, let speed): return speed > 0 ? curve.length / speed : .infinity
+        case .repeats(let curve, let count, _): return count.map { Double(max(1, $0)) * curve.length } ?? .infinity
+        case .custom: return .infinity
+        }
+    }
+
+    /// A spring takes over the place and speed of a spring before it. Other animations start from where the one before is now.
+    var isSpring: Bool {
+        switch self {
+        case .fluid, .spring: true
+        case .delay(let curve, _), .speed(let curve, _): curve.isSpring
+        default: false
+        }
+    }
+
+    /// When a completion runs. A spring still settles after that, and says so in the first round if it repeats.
+    var logicalLength: Double { logicalEnd ?? length }
+
+    var logicalEnd: Double? {
+        switch self {
+        case .fluid(let spring): spring.response
+        case .spring(let spring, _): 2 * .pi / spring.stiffness.squareRoot()
+        case .delay(let curve, let delay): curve.logicalEnd.map { $0 + delay }
+        case .speed(let curve, let speed): speed > 0 ? curve.logicalEnd.map { $0 / speed } : nil
+        case .repeats(let curve, _, _): curve.logicalEnd
+        default: nil
         }
     }
 }
@@ -230,8 +283,8 @@ extension Animation {
     private struct Timed: CustomAnimation {
         let curve: UnitCurve, duration: Double
         func animate<V: VectorArithmetic>(value: V, time: Double, context: inout AnimationContext<V>) -> V? {
-            time < duration ? value.scaled(by: curve.value(at: time / duration)) : nil
+            time <= duration ? value.scaled(by: curve.value(at: time / max(duration, 1e-9))) : nil
         }
     }
-    public static func spring(_ spring: Spring, blendDuration: Double = 0) -> Animation { Animation(.spring(spring, velocity: 0)) }
+    public static func spring(_ spring: Spring, blendDuration: Double = 0) -> Animation { Animation(.fluid(spring)) }
 }

@@ -67,6 +67,9 @@ struct Scope {
         return animations.count - 1
     }
 
+    /// What views on their way out wait for before they report that they are gone.
+    var leaving: Animation? { holds ? transaction.animation : nil }
+
     /// Builds one screen and keeps what it animates.
     func around(_ tree: ViewTree, _ construct: () -> Void) {
         build += 1
@@ -75,10 +78,10 @@ struct Scope {
         let outside = index(transaction.animation)
         construct()
         defer { hasScreen = true }
-        guard hasScreen, !animations.isEmpty else { return }
+        guard hasScreen, !animations.isEmpty || !updates.isEmpty else { return }
         let after = json(tree.shownNodes)
         guard before != after else { return }
-        if updates.count == 32 { updates.removeFirst() }
+        if updates.count == 32 { updates.remove(at: updates.firstIndex(where: isOver) ?? 0) }
         updates.append(Update(before: before, after: after, build: build, start: Self.clock, animations: animations, outside: outside))
     }
 
@@ -125,11 +128,15 @@ struct Scope {
     // MARK: Numbers of the app's own that move
 
     func retarget<V>(_ mover: inout Mover?, from old: V, to new: V, for record: Record) {
-        guard let animation = transaction.animation, let old = old as? any Animatable, let new = new as? any Animatable else { return }
+        guard transaction.animation != nil || mover != nil, let old = old as? any Animatable, let new = new as? any Animatable else { return }
         func open<A: Animatable>(_ old: A) {
             guard let new = new as? A, !(A.AnimatableData.self == EmptyAnimatableData.self) else { return }
             let way = new.animatableData - old.animatableData
             guard way != .zero else { return }
+            guard let animation = transaction.animation else {
+                movers[ObjectIdentifier(mover!)] = nil
+                return mover = nil
+            }
             let runs = mover as? Runs<A.AnimatableData> ?? Runs(record)
             runs.add(way, animation)
             mover = runs
@@ -175,11 +182,16 @@ struct Scope {
     }
 
     private func advance() {
-        updates.removeAll { update in update.animations.allSatisfy { $0.curve.part(at: Self.clock - update.start) == nil } }
+        // A change that is over still hides those before it, because it started from where they were.
+        updates = Array(updates.drop(while: isOver))
         for (key, mover) in movers {
             mover.move()
             if mover.isDone { movers[key] = nil }
         }
+    }
+
+    private func isOver(_ update: Update) -> Bool {
+        update.animations.allSatisfy { $0.curve.part(at: Self.clock - update.start) == nil }
     }
 
     // MARK: The trace
@@ -197,7 +209,8 @@ struct Scope {
         guard holds, !updates.isEmpty else { return nil }
         let list = updates.map { update in
             let parts = update.animations.map { "\($0.curve.part(at: Self.clock - update.start) ?? 1)" }.joined(separator: ",")
-            return "{\"build\":\(update.build),\"outside\":\(update.outside.map(String.init) ?? "null"),\"parts\":[\(parts)],"
+            let springs = update.animations.map { $0.curve.isSpring ? "true" : "false" }.joined(separator: ",")
+            return "{\"build\":\(update.build),\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),\"parts\":[\(parts)],"
                 + "\"before\":\(update.before),\"after\":\(update.after)}"
         }
         return "{\"now\":\(json(nodes)),\"updates\":[\(list.joined(separator: ","))]}"
@@ -239,14 +252,20 @@ private final class Runs<Data: VectorArithmetic>: Mover {
     override var isDone: Bool { runs.isEmpty }
     override func move() {
         super.move()
-        runs.removeAll { $0.animation.curve.part(at: Motion.clock - $0.start) == nil }
+        runs = Array(runs.drop { $0.animation.curve.part(at: Motion.clock - $0.start) == nil })
     }
     override var running: [(Double, [Animation])] { runs.map { ($0.start, [$0.animation]) } }
     override func moved<V>(_ view: V) -> V {
         guard Motion.current?.holds == true, !runs.isEmpty, let animatable = view as? any Animatable else { return view }
         func open<A: Animatable>(_ view: A) -> Any {
             var (view, data) = (view, view.animatableData as! Data)
-            for run in runs { data -= run.way.scaled(by: 1 - (run.animation.curve.part(at: Motion.clock - run.start) ?? 1)) }
+            var rest = Data.zero, wasSpring = false
+            for run in runs {
+                let left = 1 - (run.animation.curve.part(at: Motion.clock - run.start) ?? 1), isSpring = run.animation.curve.isSpring
+                rest = wasSpring && isSpring ? rest + run.way.scaled(by: left) : (rest + run.way).scaled(by: left)
+                wasSpring = isSpring
+            }
+            data -= rest
             view.animatableData = data as! A.AnimatableData
             return view
         }

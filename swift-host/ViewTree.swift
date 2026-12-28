@@ -475,7 +475,13 @@ private final class ViewRecord<V: View>: Record {
                 changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
             }
         }
-        actions = changes.map(\.action) + actions + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
+        let gone = shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
+        actions = changes.map(\.action) + actions
+        #if VPHONE_EVENTUALLY
+        if let animation = Motion.current?.leaving { gone.forEach { AnimationEnds.add($0, after: animation, removed: true) } } else { actions += gone }
+        #else
+        actions += gone
+        #endif
         shown = appearing
         for action in actions { action() }
         return !actions.isEmpty
