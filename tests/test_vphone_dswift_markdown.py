@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "swift-host"))
 try:
+    import layout
     from render import leaves
     from support import needed
 finally:
@@ -185,7 +186,11 @@ struct Root: View {
 """
         tree = self.frames(source, "Root", [
             ["expect", "Call 555 now or not"], ["expect", "Earn 5% or less, code, gone, site"], ["expect", "HeadOne twoitemnext"],
-            ["expect", "One two"], ["expect", "One\n  two"], ["expect", "https://example.com/x"]])[0]
+            ["expect", "One\n  two"], ["expect", "https://example.com/x"]])[0]
+        # Where Apple has them in the AttributedRuns recording. The empty text between the last two shows only by its height.
+        tops = [item["rect"][1] for item in layout.positions(tree) if item["title"]]
+        for top, expected in zip(tops, [317.67, 365.67, 397, 429.33, 483.67, 564], strict=True):
+            self.assertAlmostEqual(top - tops[0], expected - 317.67, delta=1)
         first, second = [node["parts"][0] for node, _ in list(leaves(tree))[:2]]
         self.assertEqual(first[0], {"kind": "text", "title": "Call ", "font": "title3"})
         self.assertEqual({key: first[1].get(key) for key in ("title", "fontSize", "fontWeight", "foreground", "underline", "kerning")},
