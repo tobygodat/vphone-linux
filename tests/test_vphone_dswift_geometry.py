@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "swift-host"))
 
 import layout
+import random_views
 
 SHARED = """
 struct Box: View {
@@ -56,6 +57,15 @@ class Geometry(unittest.TestCase):
     def frames(self, log):
         """The last frame each reader printed: its own, its place in the space named outer, and its bottom safe area."""
         return {line.split()[1]: [float(part) for part in line.split()[2:]] for line in log if line.startswith("frame ")}
+
+    def test_readers_without_rows_do_not_link_the_list_or_lazy_stack(self):
+        source = self.base / "Root.swift"
+        for content, uses_rows in (('Text("\\(Int(p.size.width))")', False), ('List { LazyVStack { Text("row") } }', True)):
+            source.write_text("import SwiftUI\nstruct Root: View { var body: some View { GeometryReader { p in " + content + " } } }")
+            app = random_views.build(source).read_bytes()
+            self.assertIn(b"GeometryProxy", app)
+            for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
+                self.assertEqual(name in app, uses_rows, name)
 
     def test_sizes_are_apples_and_the_drawings(self):
         log, trees = self.play("""

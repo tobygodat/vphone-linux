@@ -203,6 +203,23 @@ struct EdgeKind: OptionSet {
     }
 }
 
+extension Optional where Wrapped == Cell {
+    func has(_ id: AnyHashable) -> Bool {
+        var cell = self
+        while let found = cell {
+            if found.id == id { return true }
+            cell = found.outer
+        }
+        return false
+    }
+}
+
+protocol RowMeasuring {
+    @MainActor func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized
+}
+
+protocol RowPlacement {}
+
 /// A view with a size for each proposal. nil in a proposal asks for the ideal size.
 @MainActor class Sized {
     var priority = 0.0
@@ -256,7 +273,7 @@ struct EdgeKind: OptionSet {
     /// The length of the scroll view around, by which a lazy stack builds more on each side.
     fileprivate(set) var length = (width: screen.width, height: screen.height)
     var scrolls: [ScrollBox] = []
-    var holdings: [Holding] = []
+    var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
     var target: (scroll: ScrollBox, box: Box, isExact: Bool)?
     /// The scroll views of the screen in front.
@@ -1013,8 +1030,7 @@ extension Alignment {
         let children = node.children ?? []
         if node.kind == "layers" { return LayersBox(views(children, face), node.layerAlignment ?? .center) }
         if node.kind == "scroll" { return ScrollViewBox(node, stack(children, face)) }
-        if node.isList { return ListBox(node, face, in: self) }
-        if let lazy = node.list as? LazyNote { return LazyBox(node, lazy, face, in: self) }
+        if let rows = node.list as? RowMeasuring { return rows.box(node, face, in: self) }
         if node.kind == "skip" { return Sized() }
         if node.isTabs || node.isDocked { return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree) }
         if node.navigationBar != nil, let bar = children.first?.children {
