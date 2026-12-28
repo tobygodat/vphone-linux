@@ -1,6 +1,10 @@
 """Picker styles and paged tabs. Expected places and printed lines come from recordings of Apple's simulator."""
 
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_vphone_dswift_bars as bars
 from render import render
