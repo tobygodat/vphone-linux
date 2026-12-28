@@ -121,6 +121,31 @@ struct Root: View {
 }
 """
 
+PICKERS = """import SwiftUI
+struct Root: View {
+    @State private var pick = 1
+    var body: some View {
+        NavigationStack { List {
+            Text("Short")
+            ForEach(0..<60, id: \\.self) { n in
+                VStack { Text("Row \\(n)"); sample(n % 6) }
+            }
+        } }
+    }
+    @ViewBuilder func sample(_ n: Int) -> some View {
+        switch n {
+        case 0: Picker("Kind", selection: $pick) { options }
+        case 1: Picker("Kind", selection: $pick) { options }.pickerStyle(.segmented)
+        case 2: Picker("Kind", selection: $pick) { options }.pickerStyle(.wheel)
+        case 3: Picker("Kind", selection: $pick) { options }.pickerStyle(.navigationLink).font(.title)
+        case 4: TabView { Text("one").tag(1); Text("two").tag(2) }.tabViewStyle(.page).frame(height: 90)
+        default: HStack { Picker("Kind", selection: $pick) { options }.pickerStyle(.menu); Text("a") }
+        }
+    }
+    @ViewBuilder var options: some View { Text("First").tag(1); Text("Second one").tag(2) }
+}
+"""
+
 EDGES = """import SwiftUI
 struct Root: View {
     @State private var name = ""
@@ -343,6 +368,9 @@ struct Root: View {
     def test_gaps_between_mixed_views_match_those_that_are_drawn(self):
         self.places_match(EDGES)
 
+    def test_places_of_pickers_and_pages_match_those_that_are_drawn(self):
+        self.places_match(PICKERS)
+
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
@@ -350,7 +378,7 @@ struct Root: View {
         for tree in run["trees"]:
             offset = next((node["offset"][1] for node in self.nodes(tree) if "offset" in node), 0)
             for item in layout.positions(tree):
-                if item["title"].startswith("Row "):
+                if item.get("title", "").startswith("Row "):
                     known.setdefault(item["title"], []).append(item["rect"][1] + offset)
         self.assertTrue(any(len(places) > 1 for places in known.values()))
         for title, places in known.items():

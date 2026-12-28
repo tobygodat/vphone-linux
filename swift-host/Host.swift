@@ -142,6 +142,13 @@ extension Node {
             || content?.contains { $0.leaves().contains { $0.shows(text) } } == true
     }
 
+    /// What turns the innermost page that shows this text.
+    func page(showing text: String) -> ((Int) -> Void)? {
+        guard !isHidden else { return nil }
+        return children?.lazy.compactMap { $0.page(showing: text) }.first
+            ?? (turnPage != nil && leaves().contains { $0.shows(text) } ? turnPage : nil)
+    }
+
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
         if isHidden { return [] }
         let disabled = parent || self.disabled == true
@@ -303,9 +310,12 @@ extension Node {
             } else if op == "swipe" || op == "move" || op == "scroll" {
                 SideEffects.begin(step: trace.completed + 1)
                 let answer = op == "scroll" ? root.windowing.map { $0.perform(step, on: root) } : root.rowActions.map { $0.perform(step, in: tree) }
-                if let failure = answer ?? "Nothing to \(op): this screen has no list" {
-                    trace.failure = failure
-                    break
+                if let failure = answer ?? "Nothing to \(op): this screen has no list" + (op == "scroll" ? "" : " with actions") {
+                    guard op == "swipe", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first else {
+                        trace.failure = failure
+                        break
+                    }
+                    turn(step[2] == "left" ? 1 : -1)
                 }
                 tree = settled(root)
                 trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
@@ -327,7 +337,7 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || ["progress", "dots"].contains($0.kind) && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
@@ -336,8 +346,9 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    guard let value = control.value, value == step[2] else {
-                        trace.failure = "Expected \(step[2].debugDescription), got \(control.value?.debugDescription ?? "no value")"
+                    let value = control.value ?? (control.isSelected ? "selected" : nil)
+                    guard value == step[2] else {
+                        trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break
                     }
                 } else {
