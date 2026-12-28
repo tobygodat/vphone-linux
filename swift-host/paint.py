@@ -298,7 +298,7 @@ def valid_paint(paint, colors, depth=0):
     if not isinstance(paint, dict) or not isinstance(paint.get("kind"), str) or paint["kind"] not in KINDS or depth > 1:
         return False
     kind = paint["kind"]
-    if paint.keys() - {"kind", "opacity", "shadow", "levels"} != KINDS[kind]:
+    if paint.keys() - {"kind", "opacity", "shadow", "levels"} - ({"tint"} if kind == "material" else set()) != KINDS[kind]:
         return False
 
     def color(value):
@@ -309,8 +309,10 @@ def valid_paint(paint, colors, depth=0):
             good = True
         elif key == "color":
             good = color(value)
+        elif key == "tint":
+            good = value == "tint" or color(value)
         elif key == "material":
-            good = value in ("ultraThin", "thin", "regular", "thick", "bar")
+            good = value in ("ultraThin", "thin", "regular", "thick", "bar", "glass", "clear")
         elif key == "level":
             good = type(value) is int and value in FADE
         elif key == "opacity":
