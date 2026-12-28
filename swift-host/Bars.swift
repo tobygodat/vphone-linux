@@ -78,7 +78,12 @@ extension View {
     public func toolbar(@ToolbarContentBuilder content: () -> ToolbarItems) -> some View {
         let (items, group) = (content().items, group)
         return Group { tree in
-            @MainActor func render(_ item: ToolbarItems.Item) -> [Node] { tree.render(item.content, id: item.path) }
+            @MainActor func render(_ item: ToolbarItems.Item) -> [Node] {
+                let outer = tree.isInBar
+                tree.isInBar = [.leading, .trailing, .bottom].contains(item.placement.slot)
+                defer { tree.isInBar = outer }
+                return tree.render(item.content, id: item.path)
+            }
             let nodes = tree.render(beside: group)
             if items.contains(where: { $0.placement == .keyboard }) { tree.focusChange.read() }
             for item in items where item.placement != .keyboard || tree.focus != nil {
