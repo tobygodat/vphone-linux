@@ -24,7 +24,7 @@ NEEDS = {
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+                        r"|\bui(?:Color|Image)\s*:|\bImageRenderer\b|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
@@ -320,8 +320,20 @@ def copy_images(app, trace, directory):
             target.parent.mkdir(exist_ok=True)
             part = target.with_name(f"{name}.{os.getpid()}.{id(trace)}")
             made = directory / "vphone-assets" / name
-            shutil.copyfile(made if made.is_file() else Path(app).resolve().parent / "vphone-assets" / name, part)
+            own = Path(app).resolve().parent / "vphone-assets"
+            if name.endswith(".svg") and made.is_file():
+                part.write_bytes(drawn(made.read_bytes(), [made.parent, own]))
+            else:
+                shutil.copyfile(made if made.is_file() else own / name, part)
             part.rename(target)
+
+
+def drawn(picture, folders):
+    """A picture that the app drew, with the views of an `ImageRenderer` in it."""
+    from render import app_fonts
+    from rendered import drawn
+
+    return drawn(picture, folders, app_fonts(folders[-1]))
 
 
 def copy_fonts(typefaces, directory):

@@ -311,7 +311,7 @@ private final class ViewRecord<V: View>: Record {
     #endif
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
-        self.view = view
+        self.view = tree.isStill ? Inputs.fresh(view) : view
         environment = tree.environment
         super.init(key: key, depth: depth, parent: parent)
         attach(in: tree)
@@ -327,7 +327,7 @@ private final class ViewRecord<V: View>: Record {
         #if VPHONE_EVENTUALLY
         Motion.current?.retarget(&mover, from: view, to: new, for: self)
         #endif
-        view = new
+        view = tree.isStill ? Inputs.fresh(new) : new
         attach(in: tree)
         (bodyChanged, isNew) = (true, true)
     }
@@ -368,7 +368,7 @@ private final class ViewRecord<V: View>: Record {
         #else
         let view = view
         #endif
-        result = Reading.track { view.body.group }
+        result = Reading.track { Inputs.updated(view).body.group }
     }
 }
 
@@ -439,8 +439,13 @@ private final class ViewRecord<V: View>: Record {
     var isRedrawing = false
     #endif
 
-    init(_ root: any View) {
-        if Appearance.scheme == .dark { Appearance.apply(to: self) }
+    /// Whether it is drawn once for a picture. Its views may be on the screen too, and leave the state and environment of
+    /// those alone.
+    let isStill: Bool
+
+    init(_ root: any View, isStill: Bool = false) {
+        self.isStill = isStill
+        if !isStill, Appearance.scheme == .dark { Appearance.apply(to: self) }
         func record<V: View>(_ view: V) -> Record { ViewRecord(view, key: [], depth: 0, parent: nil, in: self) }
         self.root = record(root)
     }
@@ -478,6 +483,14 @@ private final class ViewRecord<V: View>: Record {
         let changes = Changes.shared.take()
         for reader in changes.readers { reader.record?.mark(reader.part) }
         return changes.isOwn
+    }
+
+    /// The views of a still tree, without the actions of the views in it.
+    var still: [Node] {
+        let isInBody = Host.buildingBody
+        defer { Host.buildingBody = isInBody }
+        build()
+        return screenNodes
     }
 
     /// The screen with the rows that are built but out of view.

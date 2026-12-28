@@ -76,11 +76,16 @@ def item(node, disabled, sliders):
     }
 
 
-def collect_images(folder):
+def collect_images(folder, app):
     """Keep the pictures that the app made itself, for the browser."""
     for path in (folder / "vphone-assets").glob("*"):
         if path.name not in MADE and IMAGE_PATH.fullmatch(f"/assets/{path.name}") and path.is_file():
-            MADE[path.name] = path.read_bytes()
+            data = path.read_bytes()
+            if path.suffix == ".svg":
+                from support import drawn
+
+                data = drawn(data, [path.parent, Path(app).resolve().parent / "vphone-assets"])
+            MADE[path.name] = data
     while sum(map(len, MADE.values())) > MADE_LIMIT:
         del MADE[next(iter(MADE))]
 
@@ -108,7 +113,7 @@ def frame(app, steps, timeout):
         if not path.is_file():
             raise ValueError("No Swift trace. Check the app entry point or use --view.")
         trace = json.loads(path.read_text())
-        collect_images(Path(temp))
+        collect_images(Path(temp), app)
     if not trace["frames"] or ("failure" not in trace and trace["completed"] != len(steps)):
         raise ValueError("Incomplete Swift trace.")
     if "failure" in trace and trace["completed"] >= len(steps):
@@ -267,7 +272,7 @@ class Live:
         reply, _ = RUN["describe"](trace, self.count, [])
         if reply["step"] != self.count:
             raise ValueError("Unexpected live step.")
-        collect_images(Path(f"/proc/{self.app.pid}/cwd"))
+        collect_images(Path(f"/proc/{self.app.pid}/cwd"), self.server.app)
         return screen(trace, self.server.app, self.layout)
 
     def request(self, handler, steps):

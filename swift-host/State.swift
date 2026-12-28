@@ -10,6 +10,16 @@ import Combine
     func fresh() -> Self
 }
 
+/// A property wrapper of the app's own, with state inside that belongs to the view. `update` runs before each body of that
+/// view, once the state inside is connected.
+@preconcurrency @MainActor public protocol DynamicProperty {
+    mutating func update()
+}
+
+extension DynamicProperty {
+    public mutating func update() {}
+}
+
 extension StateProperty {
     func fresh() -> Self { self }
     func install() {}
@@ -48,18 +58,13 @@ extension StateProperty {
         }
     }
 
-    private enum Place { case none, root, view }
     private let initial: Value
     private var cell: Cell
-    private var place: Place
+    private var isPlaced = false
 
     public init(wrappedValue: Value) {
         initial = wrappedValue
         cell = Cell(wrappedValue)
-        place = Host.buildingRoot ? .root : .none
-        if place == .none && !Host.buildingBody {
-            Host.unsupported = "Declare @State on the root View or a child built in its body."
-        }
     }
 
     public convenience init(initialValue: Value) {
@@ -74,11 +79,11 @@ extension StateProperty {
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         defer { cell.belong(to: Reading.record!) }
         if previous === cell { return cell }
-        guard place != .view else {
+        guard !isPlaced else {
             Host.unsupported = "Cannot reuse a child with @State. Construct a fresh view at each position."
             return cell
         }
-        place = .view
+        isPlaced = true
         if let previous {
             guard let stored = previous as? Cell else {
                 Host.unsupported = "Inconsistent @State type for a child view."
@@ -90,7 +95,7 @@ extension StateProperty {
     }
 
     private var storage: Cell {
-        if place == .none {
+        if !isPlaced {
             Host.unsupported = "Use @State only as a stored view property after initialization."
         }
         return cell

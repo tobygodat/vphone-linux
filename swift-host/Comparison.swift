@@ -24,6 +24,8 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     private static var known: [ObjectIdentifier: Inputs] = [:]
     private let type: Any.Type
     private(set) var properties: [Property] = []
+    /// The app's own dynamic properties. Those inside another come first.
+    private var updates: [(offset: Int, run: (UnsafeMutableRawPointer) -> Void)] = []
     private lazy var fields = makeFields()
     private var isKnown = false
 
@@ -74,6 +76,17 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
         }
     }
 
+    /// The view for its body, after the `update` of its dynamic properties.
+    static func updated<V>(_ view: V) -> V {
+        let updates = of(V.self).updates
+        guard !updates.isEmpty else { return view }
+        var copy = view
+        withUnsafeMutableBytes(of: &copy) { bytes in
+            for update in updates { update.run(bytes.baseAddress! + update.offset) }
+        }
+        return copy
+    }
+
     /// A copy with state of its own.
     static func fresh<V>(_ value: V) -> V {
         let properties = of(V.self).properties
@@ -104,10 +117,15 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     }
 
     private func find(in type: Any.Type, at offset: Int) {
+        defer { if let type = type as? any DynamicProperty.Type, !(type is AnyObject.Type) { addUpdate(type, at: offset) } }
         if Self.isPlain(type) { return }
         if let property = type as? any StateProperty.Type { return add(property, at: offset) }
         if type is AnyObject.Type { return }
         for (offset, type) in Self.members(of: type, at: offset) ?? [] { find(in: type, at: offset) }
+    }
+
+    private func addUpdate<P: DynamicProperty>(_ type: P.Type, at offset: Int) {
+        updates.append((offset, { $0.assumingMemoryBound(to: P.self).pointee.update() }))
     }
 
     private func add<P: StateProperty>(_ type: P.Type, at offset: Int) {

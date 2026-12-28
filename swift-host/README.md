@@ -608,7 +608,7 @@ A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its 
 
 `ScrollViewReader` finds rows that are not built yet, by the `ForEach` ID or `.id`. `proxy.scrollTo(id, anchor:)` puts the anchor of the row at the same anchor of the view. Without an anchor it moves as little as shows the row.
 
-`.defaultScrollAnchor(.bottom)` starts a scroll view at its end and keeps it there while its content grows, until a check scrolls away. With `.center` or `for: .initialOffset` it goes back to that anchor too, whenever its content changes its length before the first scroll. Content shorter than the scroll view stands at the anchor too. The form with `for:` sets the anchor for one of these roles. These places are those recorded on iOS 27.2. What happens after a finger has scrolled follows Apple's documentation and was not compared.
+`.defaultScrollAnchor(.bottom)` starts a scroll view at its end and keeps it there while its content grows, until a check scrolls away. With `.center` or `for: .initialOffset` it goes back to that anchor too, whenever its content changes its length before the first scroll. Content shorter than the scroll view stands at the anchor too. The form with `for:` sets the anchor for one of these roles. These places are those recorded on iOS 27.2. After a finger or `scrollTo` has moved it, it stays where it is, unless it is at its anchor for changes of size, as recorded.
 
 In **Phone layout**, the picture of a list with rows out of view is one phone screen. The other layout is up to 874 points longer. When a plain `ScrollView`, or a list that shows all its rows, reaches the bottom of the screen, the picture grows to show all of it.
 
@@ -747,7 +747,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.redacted(reason: .placeholder)` draws gray bars instead of text and `.unredacted()` undoes it.
 
-`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. A check can't pull a list down either, so the action of `.refreshable` runs only when a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
+`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `GroupBox` puts its views on a gray card, with the places recorded on iOS 27.2. Its corners and color are estimates. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. A check can't pull a list down either, so the action of `.refreshable` runs only when a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -825,6 +825,8 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 
 - `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` follows [dark mode](#dark-mode). `editMode` is always nil.
 - `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
+- `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
+- `DynamicProperty`: property wrappers of your own, with `@State` or `@ObservedObject` inside. `update()` runs before each body of the view.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
 - `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
@@ -922,7 +924,7 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 
 ### Sheets, alerts and dialogs
 
-`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
+`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone, unless its content asks for `.presentationCompactAdaptation(.popover)`), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
 
 - `dismiss`, `presentationMode` and the binding all close a sheet. `onDismiss` runs before the content's `onDisappear`. A sheet for a new item closes the old one first.
 - An alert's button runs its action and then clears the binding. The older `Alert` clears it first. An alert without buttons gets **OK**, and one with only destructive buttons gets **Cancel**.

@@ -27,10 +27,11 @@ extension ViewTree {
         }
         slot.id = id
         level.showing = slot
-        if style == .dialog || style == .menu, !nodes.isEmpty { nodes[0].isAnchor = true }
+        var isPointing = style == .dialog || style == .menu
         _ = report(first: true, { () -> [Node] in
             let screen = screen(style, id, slot, close, content)
             reports.presented.append(screen)
+            if screen.presentation?.style == .popover { isPointing = true }
             return []
         }, as: {
             Report(disappear: {
@@ -38,6 +39,7 @@ extension ViewTree {
                 level.changed()
             })
         })
+        if isPointing, !nodes.isEmpty { nodes[0].isAnchor = true }
         return nodes
     }
 
@@ -72,6 +74,7 @@ extension ViewTree {
                     options.isResizable = options.isResizable || own.isResizable
                     options.cancel = options.cancel ?? own.cancel
                     options.staysOpen = options.staysOpen || own.staysOpen
+                    options.adaptation = options.adaptation ?? own.adaptation
                 }
                 if let children = node.children { read(children) }
             }
@@ -83,10 +86,11 @@ extension ViewTree {
             cancel?()
             close()
         }
-        let canDismiss = style == .dialog || style == .menu || style == .sheet && !options.staysOpen
+        let style = style == .popover ? options.adaptation ?? .sheet : style
+        let canDismiss = style == .dialog || style == .menu || (style == .sheet || style == .popover) && !options.staysOpen
         var node = Node(kind: "presentation", children: children)
         node.ordered = true
-        if !environment.isEnabled, style == .sheet || style == .cover { node.disabled = true }
+        if !environment.isEnabled, style == .sheet || style == .cover || style == .popover { node.disabled = true }
         node.sheetOptions = options
         let presentation = Presentation(style: style, next: next, dismiss: canDismiss ? dismiss : nil)
         if let scheme = slot.scheme, scheme != Appearance.scheme { presentation.scheme = scheme }
@@ -130,19 +134,19 @@ extension View {
         presents(.cover, item, onDismiss, content)
     }
 
-    /// An iPhone shows a popover as a sheet.
+    /// An iPhone shows a popover as a sheet, unless its content asks for something else with `presentationCompactAdaptation`.
     public func popover(
         isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil,
         @ViewBuilder content: @escaping () -> Group
     ) -> some View {
-        presents(.sheet, isPresented, nil, content)
+        presents(.popover, isPresented, nil, content)
     }
 
     public func popover<Item: Identifiable>(
         item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil,
         @ViewBuilder content: @escaping (Item) -> Group
     ) -> some View {
-        presents(.sheet, item, nil, content)
+        presents(.popover, item, nil, content)
     }
 
     private func presents(
@@ -196,6 +200,19 @@ extension View {
     public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
         sheetOption { $0.staysOpen = $0.staysOpen || isDisabled }
     }
+    public func presentationCompactAdaptation(_ adaptation: PresentationAdaptation) -> some View {
+        sheetOption { $0.adaptation = $0.adaptation ?? adaptation.style }
+    }
+    /// An upright iPhone is compact only from side to side.
+    public func presentationCompactAdaptation(
+        horizontal: PresentationAdaptation, vertical: PresentationAdaptation
+    ) -> some View { presentationCompactAdaptation(horizontal) }
+}
+
+public struct PresentationAdaptation: Sendable {
+    fileprivate let style: Presentation.Style?
+    public static let automatic = Self(style: nil), none = Self(style: .popover), popover = Self(style: .popover)
+    public static let sheet = Self(style: .sheet), fullScreenCover = Self(style: .cover)
 }
 
 public enum PopoverAttachmentAnchor: Sendable {
