@@ -38,6 +38,8 @@ private final class Responses: @unchecked Sendable {
     private var horizon = 0
     private var before: [String: String] = [:]
     private var watchdog: String?
+    /// With --orders, draws which of the answers due at the same time comes next. iOS doesn't promise an order either.
+    private var draw = getenv("VPHONE_ORDER").flatMap { UInt64(String(cString: $0)) }
 
     func start() {
         do {
@@ -110,7 +112,9 @@ private final class Responses: @unchecked Sendable {
     private func deliver() -> Bool {
         let next: Waiting? = lock.withLock {
             let due = waiting.indices.filter { waiting[$0].due <= horizon }
-            guard let index = due.min(by: { order(waiting[$0]) < order(waiting[$1]) }) else { return nil }
+                .sorted { order(waiting[$0]) < order(waiting[$1]) }
+            guard let first = due.first else { return nil }
+            let index = pick(due.filter { waiting[$0].due == waiting[first].due })
             clock = max(clock, waiting[index].due)
             return waiting.remove(at: index)
         }
@@ -128,6 +132,15 @@ private final class Responses: @unchecked Sendable {
         client.urlProtocol(next.load, didLoad: data)
         client.urlProtocolDidFinishLoading(next.load)
         return true
+    }
+
+    private func pick(_ together: [Int]) -> Int {
+        guard together.count > 1, let state = draw else { return together[0] }
+        let next = state &+ 0x9e37_79b9_7f4a_7c15
+        draw = next
+        var mixed = (next ^ (next >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94d0_49bb_1331_11eb
+        return together[Int((mixed ^ (mixed >> 31)) % UInt64(together.count))]
     }
 
     private func order(_ item: Waiting) -> (Int, Int, String) { (item.due, item.rank, item.name) }
