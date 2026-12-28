@@ -20,7 +20,7 @@ struct Box {
 struct Typeface {
     var font: Font?
     var isBold: Bool?
-    var style: ButtonStyle?
+    var style: ButtonLook?
     var isInRow = false
     var exactWeight: Font.Weight?
     /// What modifiers such as `lineLimit` set for the texts inside.
@@ -644,7 +644,7 @@ private final class ButtonBox: Around {
         alignment = (0.5, 0.5)
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
-        isBordered ? (width.map { max(0, $0 - 24) }, height.map { max(0, $0 - 14) }) : (width, height)
+        isBordered ? (width.map { max(0, $0 - 24) }, height.map { max(0, $0 - 14) }) : (isFull ? width.map { max(0, $0 - 20) } : width, height)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = super.measure(width, height)
@@ -665,7 +665,8 @@ final class StackBox: Sized {
             gap ?? (isRow ? 8 : EdgeKind.gap(first.edge, second.edge))
         }
         super.init()
-        edge = EdgeKind.all(children)
+        // A spacer in a row says nothing about the row.
+        edge = EdgeKind.all(isRow ? children.filter { !($0 is SpacerBox) } : children)
     }
 
     private func ask(_ child: Sized, _ along: Double?, _ across: Double?) -> (Double, Double) {
@@ -928,10 +929,11 @@ extension Alignment {
         guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...], face) }
         let count = min(node.labelSteps ?? 0, node.steps.count)
         let label = steps(label(node, face), node.steps[..<count], face)
+        let isBordered = !node.isGesture && (face.style == .bordered || face.style == .borderedProminent)
         let control: Sized = switch node.kind {
         case "toggle": ToggleBox(label)
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7)
-        default: ButtonBox(label, isBordered: face.style != nil, isFull: node.isNavigationLink && face.isInRow && face.style == nil)
+        default: ButtonBox(label, isBordered: isBordered, isFull: node.isNavigationLink && face.isInRow && !isBordered)
         }
         return steps(control, node.steps[count...], face)
     }
@@ -974,6 +976,10 @@ extension Alignment {
     }
 
     private func label(_ node: Node, _ face: Typeface) -> Sized {
+        if let content = node.content {
+            let views = views(content, face, isRow: true)
+            return views.count == 1 ? views[0] : StackBox(isRow: true, views, gap: nil, alignment: 0.5)
+        }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"
         let title = isField ? node.value.flatMap { $0.isEmpty ? nil : $0 } ?? node.title : node.title

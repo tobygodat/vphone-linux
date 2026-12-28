@@ -201,6 +201,20 @@ struct Holding {
     func shows(_ spot: Spot) -> Bool { spot.end > spot.start && spot.end > start + 0.01 && spot.start < end - 0.01 }
 }
 
+private extension Node {
+    /// All views in this one: its children, those of a label, and those before, behind or masking it.
+    var inside: [[Node]] {
+        var inside = [children, content].compactMap { $0 } + (parts ?? [])
+        for step in steps {
+            switch step {
+            case .behind(let nodes, _), .front(let nodes, _), .mask(let nodes, _): inside.append(nodes)
+            default: break
+            }
+        }
+        return inside
+    }
+}
+
 @MainActor final class Windows: Windowing {
     private var known: [[Identity]: Rows] = [:]
     /// One for each list and depth, because a row of an outer `ForEach` is as long as all those inside it.
@@ -344,14 +358,8 @@ struct Holding {
                     cell = known.outer
                 }
             }
-            found = wantAll(node.children ?? [], seen: seen) || found
             if let presentation = node.presentation { found = wantAll(presentation.backdrop, seen: seen) || found }
-            for step in node.steps {
-                switch step {
-                case .behind(let nodes, _), .front(let nodes, _), .mask(let nodes, _): found = wantAll(nodes, seen: seen) || found
-                default: break
-                }
-            }
+            for nodes in node.inside { found = wantAll(nodes, seen: seen) || found }
         }
         return found
     }
@@ -416,7 +424,7 @@ struct Holding {
 
     private static func markAll(_ node: Node, _ places: inout Set<[Identity]>) {
         mark(node, &places)
-        for child in node.children ?? [] { markAll(child, &places) }
+        for child in node.inside.joined() { markAll(child, &places) }
     }
 
     /// Runs `["scroll", text]` or `["scroll", points]` on the largest list or scroll view. Returns why it can't.
