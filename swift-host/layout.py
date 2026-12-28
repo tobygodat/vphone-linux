@@ -913,7 +913,10 @@ class Message(View):
             tall = text.size(room, None)[1]
             yield (text.node, text), Rect(self.INSET, y, room, tall)
             y += tall
-        y += (20 if len(self.texts) == 1 else 20.33) if self.texts else 0
+        if len(self.texts) == 1:
+            y += 18 if self.style == "dialog" else 20
+        elif self.texts:
+            y += 20.33
         full = self.width - 2 * self.EDGE
         for index, part in enumerate(self.fields):
             y += 13 if index else 3
@@ -1738,10 +1741,10 @@ def over(canvas, top, style):
     if message.fields and canvas.top:
         y = max(safe.y, 304 - h / 2)
     if style == "dialog" and anchor:
-        x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
-        y = anchor.y - 13 - h
-        if y < safe.y:
-            y = min(anchor.y + anchor.h + 13, safe.y + safe.h - h)
+        above, below = anchor.y - 13 - h, anchor.y + anchor.h + 13
+        if above >= safe.y or below + h <= safe.y + safe.h:
+            x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+            y = above if above >= safe.y else below
     message.place(x, y, None, None, canvas)
     return 0
 
