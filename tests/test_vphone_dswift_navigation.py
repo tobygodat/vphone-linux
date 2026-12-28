@@ -155,6 +155,11 @@ struct Root: View {
         header = frame["tree"][0]["children"][0]
         self.assertEqual(header["children"][0]["font"], "headline")
 
+    def test_a_navigation_view_shows_its_title_without_links(self):
+        self.check({"title": [["expect", "Shelf"], ["expect", "Row"]]}, """
+struct Root: View { var body: some View { NavigationView { VStack { Text("Row") }.navigationBarTitle(Text("Shelf")) } } }
+""")
+
     def test_window_stack_is_live_and_a_popped_task_cannot_rewrite_the_new_visit(self):
         self.check({"late": [
             ["enter", "Name", "Mira"], ["tap", "Start"], ["tap", "Submit"], ["tap", "Back"],
