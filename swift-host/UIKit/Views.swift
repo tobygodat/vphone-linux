@@ -74,6 +74,9 @@
         layer.view = self
         return layer
     }()
+    /// Of its scale, rotation and offset. The view keeps its room.
+    open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
+    open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
 
     // MARK: Subviews

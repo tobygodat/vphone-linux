@@ -39,7 +39,7 @@ def combine_sources(text):
 def timed_calls(texts, publishers, modules, packages):
     """Whether checks can jump to the app's next timer: it has one, and nothing in it waits on a clock of its own."""
     real = (rb"\bThread\s*\.\s*sleep\b|(?<![.\w])u?sleep\s*\(|\bmakeTimerSource\b|\bwait\s*\(\s*(?:wallT|t)imeout\b"
-            rb"|\bTimer\b[^{}]{0,300}\bselector\s*:")
+            rb"|\bTimer\b[^{}]{0,300}\bselector\s*:|\bCADisplayLink\b")
     if (any(re.search(real, text) for text in texts)
             or any(re.search(rb"\.asyncAfter\b|\bmakeTimerSource\b", text) for text in modules)
             or any(re.search(rb"\b(?:asyncAfter|makeTimerSource|scheduledTimer|u?sleep)\b", text) for text in packages)):
