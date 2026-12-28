@@ -17,10 +17,20 @@ public enum _Paint: Sendable {
 }
 
 public protocol ShapeStyle: Sendable {
+    /// What an app's own style resolves to. Apple calls it `Resolved`, which is another type in `Color`.
+    associatedtype _Resolved: ShapeStyle = Never
+    func resolve(in environment: EnvironmentValues) -> _Resolved
     var _paint: _Paint { get }
 }
+extension Never: ShapeStyle { public var _paint: _Paint { fatalError() } }
+extension ShapeStyle where _Resolved == Never {
+    public func resolve(in environment: EnvironmentValues) -> Never { fatalError("The host's own styles have no resolve(in:).") }
+}
 
-extension Color: ShapeStyle { public var _paint: _Paint { .color(self) } }
+extension Color: ShapeStyle {
+    public typealias _Resolved = Never
+    public var _paint: _Paint { .color(self) }
+}
 
 extension ShapeStyle where Self == Color {
     @_alwaysEmitIntoClient public static var red: Color { .red }

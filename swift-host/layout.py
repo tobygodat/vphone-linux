@@ -1114,7 +1114,7 @@ class Screen(View):
         first = self.bars[0] if self.bars else None
         while isinstance(first, (BarFill, Scheme)):
             first = first.child
-        if isinstance(first, (TopBar, SearchRow)) and abs(y - draw.edge) >= 0.5:
+        if isinstance(first, (TopBar, SearchRow, ScopeRow)) and abs(y - draw.edge) >= 0.5:
             first.drop = max(first.drop, LOW)
         for bar in self.bars:
             bars.append((bar, y))
@@ -1146,10 +1146,27 @@ class TopBar(View):
                 view.place(ends[0] if side == 0 else ends[1] - w, y, None, None, draw)
                 ends[side] += -w - 8 if side else w + 8
         if self.middle:
+            if isinstance(self.middle, Names) and self.sides[1]:
+                ends[1] -= 4
             room = max(0, ends[1] - ends[0])
             w, h = self.middle.size(room, None)
             at = max(ends[0], min(x + (width - w) / 2, ends[1] - w))
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
+
+
+class Names(Stack):
+    """A title with a subtitle in the middle of a bar, as recorded in Subtitles. If they need all the room, both start at its left."""
+
+    def __init__(self, names):
+        super().__init__(1, names, 0, 0.5)
+
+    def measure(self, width, height):
+        # A text that is cut off may leave a little of its room.
+        return width if width is not None and self.size(None, None)[0] > width else super().measure(width, height)[0], super().measure(width, height)[1]
+
+    def place(self, x, y, width, height, draw):
+        self.alignment = 0 if width is not None and self.size(None, None)[0] > width else 0.5
+        super().place(x, y, width, height, draw)
 
 
 class BarFill(Wrapper):
@@ -1197,6 +1214,21 @@ class SearchRow(View):
         if len(self.parts) == 2:
             draw.glass(Rect(x + width - 60, y, 44, 44), 22, 6)
             self.parts[1].place(x + width - 60, y, 44, 44, draw)
+
+
+class ScopeRow(View):
+    """The scopes of an open search, below its field or at the top. The segments are higher than those of a picker, as recorded."""
+
+    def __init__(self, segments, drop):
+        super().__init__()
+        self.segments, self.drop = segments, drop
+        segments.HIGH = 35
+
+    def measure(self, width, height):
+        return 0 if width is None else width, 36 + self.drop
+
+    def place(self, x, y, width, height, draw):
+        self.segments.place(x + 16, y + self.drop, width - 32, None, draw)
 
 
 class Middle(Wrapper):
@@ -1253,17 +1285,24 @@ class Dock(View):
                 self.over.place(x + (w - bw) / 2, y + h - 32, w - 32, None, draw)
             return
         close = self.free or not self.tabs and draw.bottom > 34
+        above = getattr(self.bar, "above", None)
         room = 48 if close else (49 if self.tabs else 52) if draw.bottom else 66
-        draw.bottom += room
-        cw, ch = self.content.size(w, h - room)
-        self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
-        draw.bottom -= room
+        over = 56 if above else 0
+        draw.bottom += room + over
+        cw, ch = self.content.size(w, h - room - over)
+        self.content.place(x + (w - cw) / 2, y + (h - room - over - ch) / 2, w, h - room - over, draw)
+        draw.bottom -= room + over
         bw, bh = self.bar.size(w - 32, None)
         top = y + h - room + (0 if self.tabs else 2 if close else 12)
         if self.tabs and self.bar.paint:
             strip = Rect(x, top, w, draw.height - top)
             draw.rect(strip, draw.ink({"paint": self.bar.paint}, strip))
         self.bar.place(x + (w - bw) / 2, top, w - 32, None, draw)
+        if above:
+            box = Rect(x + 21, top - 56, w - 42, 48)
+            draw.glass(box, 24, 8)
+            aw, ah = above.size(box.w, box.h)
+            above.place(box.x + (box.w - aw) / 2, box.y + (box.h - ah) / 2, box.w, box.h, draw)
 
 
 class Choice(View):
@@ -1426,13 +1465,13 @@ class PageView(View):
 
 
 class Glass(View):
-    """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
+    """The shared background of neighboring bar items, recorded for titles, and for a title or symbol beside the "More" menu."""
 
     def __init__(self, items, is_bare=False):
         super().__init__()
         # Without glass, as recorded in ToolbarGroups, an item reaches the margin.
         self.items, self.is_bare, self.edge = items, is_bare, 0 if is_bare else 4
-        self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
+        self.gaps = [16] * (len(items) - 1)
 
     def measure(self, width, height):
         return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 2 * self.edge, 44
@@ -1464,17 +1503,19 @@ class Back(View):
 
 
 class TabBar(View):
-    """Tabs as wide as recorded for three. With more than fit, they share the width of the screen, as recorded for five."""
+    """Tabs as wide as recorded for three. With more than fit, they share the width of the screen, as recorded for five. Below another view, a few share it too."""
 
     TAB, STEP, HIGH, OVER, ROOM, LONGEST = 94, 86, 54, 20, 41, 360
 
-    def __init__(self, tabs, tint, paint=None):
+    def __init__(self, tabs, tint, paint=None, above=None):
         super().__init__()
-        self.tabs, self.tint, self.paint = tabs, tint, paint
+        self.tabs, self.tint, self.paint, self.above = tabs, tint, paint, above
 
     def widths(self, width):
         """How wide each tab is, and how far it reaches over the next one. A long name gets its room if the others have some to spare."""
         count, over, room = len(self.tabs), self.TAB - self.STEP, min(width, self.LONGEST) - 8
+        if self.above and count < 4:
+            return [room / count] * count, 0
         if self.STEP * (count - 1) + self.TAB <= room:
             return [self.TAB] * count, over
         needs = [(name.size(None, None)[0] if name else 0) + self.ROOM for _, _, name, _ in self.tabs]
@@ -1939,7 +1980,7 @@ class Builder:
             top = content
             while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
                 top = top.children[0]
-            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill, Scheme)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill, Scheme)) and "navigationBar" in node and not (isinstance(bars[-1], ScopeRow) or isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
         if "grid" in node:
@@ -1968,14 +2009,15 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Back(n) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
-        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing", "search")}
-        if not back and not title and not any(groups.values()):
+        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "subtitle", "trailing", "search", "scopes")}
+        if not back and not title and not any(groups[slot] for slot in groups if slot != "subtitle"):
             return []
         inline = node["navigationBar"] == "inline"
         search = [SearchRow([self.search_part(item, env) for item in group["children"]], 16 if self.draw.roof else 0, group["children"][0])
                   for group in groups["search"]]
-        if any(len(row.parts) == 2 for row in search):
-            return search
+        scopes = [ScopeRow(self.view(group["children"][0], env, 0), 16 if self.draw.roof and not search else 0) for group in groups["scopes"]]
+        if scopes or any(len(row.parts) == 2 for row in search):
+            return search + scopes
         for row in search:
             row.drop = 0
         middle = None
@@ -1985,6 +2027,12 @@ class Builder:
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
             middle = Label(title[0], {**env, "font": "headline", **self.titled(title[0])}, self.draw, lines=1)
+        # As recorded in Subtitles, one without a title doesn't show.
+        under = [Label(item, {**env, "fontSize": 12 if inline else 11, "foreground": "secondary"}, self.draw, lines=1)
+                 for group in groups["subtitle"][:1] for item in group["children"][:1] if item.get("title") and title and not groups["title"]]
+        if under and inline:
+            name = Label(title[0], {**env, "fontSize": 15, "fontWeight": 600, **self.titled(title[0])}, self.draw, lines=1)
+            middle = Names([name, *under])
         leading = back + [part for n in groups["leading"] for part in self.glasses(n, env)]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [part for n in trailing for part in self.glasses(n, env)], 16 if self.draw.roof else 0)]
@@ -1996,6 +2044,9 @@ class Builder:
             (_, tall), (_, high) = usual.size(None, None), name.size(None, None)
             drop = usual.baseline(None, None, False) - name.baseline(None, None, False)
             bars.append(Limits(Padding(name, 11 / 3 + drop, 16, 23 / 3 + tall - high - drop, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
+            if under:
+                name = Padding(name, 20 / 3 + drop, 16, 0, 16)
+                bars[-1] = Limits(Stack(1, [name, Padding(under[0], 0, 16, 13, 16)], -7 / 3, 0), [None, None, math.inf, None, None, None], ("leading", "center"))
         bars += search
         if "paint" in bar:
             behind = bars[1] if bar.get("hidesTitle") and title and not inline else None
@@ -2020,12 +2071,18 @@ class Builder:
 
     def glasses(self, node, env):
         """The items that share a glass, and those that asked for none, each on its own."""
-        runs = []
+        runs, apart = [], False
         for item in node["children"]:
-            if "isBare" in item or not runs or "isBare" in runs[-1][0]:
-                runs.append([])
-            runs[-1].append(item)
-        return [self.glass({**node, "children": run}, env) for run in runs]
+            if "isApart" in item:
+                apart = bool(runs)
+                continue
+            if apart or "isBare" in item or not runs or "isBare" in runs[-1][1][0]:
+                runs.append((apart, []))
+            runs[-1][1].append(item)
+            apart = False
+        # As recorded in ToolbarPlaces, a ToolbarSpacer leaves 12 points between two glasses, which are 8 apart without one.
+        glasses = [(apart, self.glass({**node, "children": run}, env)) for apart, run in runs]
+        return [Padding(glass, 0, 4, 0, 0) if apart else glass for apart, glass in glasses]
 
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item. Symbols are large ones."""
@@ -2069,7 +2126,7 @@ class Builder:
         for group in bar["children"]:
             run = []
             for item in [*group["children"], None]:
-                if item is None or item["kind"] == "spacer":
+                if item is None or item["kind"] == "spacer" and not ("isApart" in item and "gap" in item):
                     if run:
                         parts += self.glasses({**group, "children": run}, env)
                     if item:
@@ -2081,7 +2138,10 @@ class Builder:
 
     def tab_bar(self, bar, env):
         tabs, tint = [], env.get("tint", bar.get("tint", "accentColor"))
+        extra = [item for node in bar["children"] if node.get("slot") == "accessory" for item in node["children"]]
         for node in bar["children"]:
+            if node.get("slot") == "accessory":
+                continue
             color = tint if node.get("selected") else "primary"
             # A tab bar shows the solid form of a symbol that has one.
             own = {"foreground": color, "disabled": node.get("disabled"), "symbolVariant": "fill"}
@@ -2091,7 +2151,8 @@ class Builder:
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
             badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
             tabs.append((node, icon, name, badge))
-        return TabBar(tabs, tint, bar.get("paint"))
+        above = self.views(extra, env, 0)
+        return TabBar(tabs, tint, bar.get("paint"), (above[0] if len(above) == 1 else Stack(0, above, 8, 0.5)) if above else None)
 
     def layers(self, values, env):
         env = {key: value for key, value in env.items() if key not in ("row", "foreground", "paint")}
@@ -3215,13 +3276,13 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare", "isAway", "keyboard"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare", "isApart", "isAway", "keyboard"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "subtitle", "trailing", "bottom", "keyboard", "search", "lowSearch", "scopes", "accessory"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},

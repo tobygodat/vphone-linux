@@ -23,13 +23,24 @@ extension View {
     public func compositingGroup() -> some View { effect("group", []) }
 }
 
-public struct ButtonBorderShape: Hashable, Sendable {
+public struct ButtonBorderShape: InsettableShape, Primitive, Hashable, Sendable {
     fileprivate let name: String
     fileprivate var radius: Double?
     public static let automatic = Self(name: "capsule"), capsule = Self(name: "capsule"), circle = Self(name: "circle")
     public static let roundedRectangle = Self(name: "rounded")
     public static func roundedRectangle(radius: Double) -> Self { Self(name: "rounded", radius: radius) }
+
+    nonisolated public var _look: _Look {
+        switch name {
+        case "circle": Circle()._look
+        case "rounded": RoundedRectangle(cornerRadius: radius ?? 8)._look
+        default: Capsule()._look
+        }
+    }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
+extension Shape where Self == ButtonBorderShape { public static var buttonBorder: ButtonBorderShape { .automatic } }
 
 extension View {
     /// Changes the bordered buttons in the view.

@@ -304,3 +304,7 @@ extension Text {
     }
     public init(_ resource: LocalizedStringResource) { self = resource.shown }
 }
+
+extension View {
+    public func navigationSubtitle(_ resource: LocalizedStringResource) -> some View { navigationSubtitle(Text(resource)) }
+}

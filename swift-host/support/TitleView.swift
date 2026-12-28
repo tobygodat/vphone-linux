@@ -2,6 +2,7 @@ import SwiftUI
 
 extension View {
     public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.text()) }
+    public func navigationSubtitle(_ key: LocalizedStringKey) -> some View { navigationSubtitle(key.text()) }
     public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.text()) }
     public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
         navigationBarTitle(key.text(), displayMode: displayMode)
