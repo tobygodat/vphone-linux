@@ -13,16 +13,18 @@ public struct Path: @unchecked Sendable {
     struct Later {
         let outline: Outline
         let x, y, width, height: Double
+        /// Set for the line along the shape. Only its style is kept here, because `strokedPath` would link Path.swift.
+        let stroke: StrokeStyle?
     }
 
     public init() {}
 }
 
 extension Outline {
-    func later(in rect: CGRect) -> Path {
+    func later(in rect: CGRect, along stroke: StrokeStyle? = nil) -> Path {
         var path = Path()
         path.later = .init(outline: self, x: Double(rect.origin.x), y: Double(rect.origin.y),
-                           width: Double(rect.size.width), height: Double(rect.size.height))
+                           width: Double(rect.size.width), height: Double(rect.size.height), stroke: stroke)
         return path
     }
 }
