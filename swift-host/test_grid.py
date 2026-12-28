@@ -245,6 +245,21 @@ class GridTests(unittest.TestCase):
             expect(tiles.nth(1)).to_contain_text("Count 1")
             expect(tiles.nth(0)).to_contain_text("Count 0")
 
+            # An answer that a later step overtakes must not leave the tile on the older screen.
+            overtaken = []
+
+            def overtake(route):
+                if overtaken:
+                    return route.continue_()
+                overtaken.append(route)
+                answer = route.fetch()
+                self.step(3, "tap", "Add", revision=2)
+                time.sleep(0.5)
+                route.fulfill(response=answer)
+            page.route("**/screens/*", overtake)
+            self.step(3, "tap", "Add")
+            expect(tiles.nth(2)).to_contain_text("Count 2")
+
             other = browser.new_page()
             other.goto(self.origin + "/#2")
             expect(other.locator("#screen")).to_contain_text("Reads Night ferry")
@@ -254,7 +269,7 @@ class GridTests(unittest.TestCase):
             expect(other.locator("#error")).to_contain_text("Paper jam")
             expect(page.locator("#states")).to_have_text("39 running · 1 failed")
             expect(tiles.nth(1)).to_contain_text("Paper jam")
-            other.goto(self.origin + "/#3")
+            other.goto(self.origin + "/#30")
             other.reload()
             other.get_by_role("button", name="Stop app").click()
             expect(page.locator("#states")).to_have_text("38 running · 1 stopped · 1 failed")

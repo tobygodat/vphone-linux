@@ -199,7 +199,7 @@ class Session:
             self.grid.changed.notify_all()
 
     def summary(self):
-        return {"session": self.number, "revision": self.revision, "state": self.state, "error": self.error}
+        return {"session": self.number, "change": self.change, "revision": self.revision, "state": self.state, "error": self.error}
 
     def memory(self):
         """Measured KiB of this app, counting its share of the pages that it has in common with others."""

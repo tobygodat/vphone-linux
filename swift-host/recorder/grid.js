@@ -78,10 +78,12 @@ function count() {
     .map(state => `${totals[state]} ${names[state].toLowerCase()}`).join(" · ");
 }
 
-function apply({session: number, revision, state, error}) {
+function apply({session: number, change, revision, state, error}) {
   const session = sessions.get(number);
   if (!session) return location.reload();
-  Object.assign(session, {revision, state, error});
+  // An answer can be older than an event that overtook it.
+  if (change < session.change) return;
+  Object.assign(session, {change, revision, state, error});
   if (state !== "running") session.queue.length = 0;
   describe(session);
 }
@@ -280,7 +282,10 @@ async function start() {
     count();
     load();
   };
+  let lost = false;
+  events.onopen = () => lost && location.reload();
   events.onerror = () => {
+    lost = true;
     $("#states").className = "error";
     $("#states").textContent = "Disconnected. The server stopped or can't be reached.";
   };
