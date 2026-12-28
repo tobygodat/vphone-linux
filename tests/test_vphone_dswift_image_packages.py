@@ -103,7 +103,8 @@ class ImagePackages(unittest.TestCase):
               ["eventually", "Slow", "2000"], ["absent", "Waiting"]],
             {"wide": [{"file": "wide.png"}, {"error": "timedOut"}], "slow": {"file": "wide.png", "wait": 300}, "gone": {"status": 404, "text": "gone"}})
         places = self.places(trees[max(trees)])
-        self.assertEqual([places["Filled"][2:], places["Plain"][2:]], [[100, 60], [80, 40]])
+        # A filling picture covers its frame and keeps its shape.
+        self.assertEqual([places["Filled"][2:], places["Plain"][2:]], [[120, 60], [80, 40]])
 
     def test_a_new_address_shows_its_own_picture(self):
         self.exercise("""
@@ -138,7 +139,7 @@ class ImagePackages(unittest.TestCase):
               ["eventually", "Slow", "2000"], ["absent", "Waiting"]],
             {"wide": {"file": "wide.png"}, "slow": {"file": "wide.png", "wait": 200}, "late": {"error": "timedOut"}})
         places = self.places(trees[max(trees)])
-        self.assertEqual([places["Round"][2:], places["Slow"][2:]], [[50, 50], [60, 30]])
+        self.assertEqual([places["Round"][2:], places["Slow"][2:]], [[100, 50], [60, 30]])
 
 
 if __name__ == "__main__":
