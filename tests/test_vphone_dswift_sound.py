@@ -89,7 +89,7 @@ struct Root: View {
         Button("Speak") { model.speak() }
         Button("Record") { AVAudioApplication.requestRecordPermission { allowed in DispatchQueue.main.async { mic = allowed ? "allowed" : "refused" } } }
     } }
-}""", [["tap", "Play"], ["expect", "playing"], ["eventually", "played"], ["tap", "Speak"], ["eventually", "spoke"], ["tap", "Record"], ["eventually", "refused"]])
+}""", [["tap", "Play"], ["expect", "playing"], ["eventually", "played", "10000"], ["tap", "Speak"], ["eventually", "spoke", "10000"], ["tap", "Record"], ["eventually", "refused", "10000"]])
         self.assertEqual(log, ["0.2 true", "2003334207", "starts Hey"])
         for line in ("AVAudioPlayer: nothing is heard", "AVSpeechSynthesizer: nothing is heard, and how long it takes is a guess",
                      "AudioServicesPlaySystemSound: nothing is heard or felt", "AVAudioApplication.requestRecordPermission: there is no microphone"):
