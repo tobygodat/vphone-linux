@@ -17,6 +17,7 @@ let watch;
 let revision;
 let live;
 let changed = false;
+let playing;
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -105,9 +106,18 @@ function draw(frame) {
   drawScreen(frame);
 }
 
-phone.onchange = () => drawScreen(lastFrame);
+phone.onchange = () => {
+  stopFilm();
+  drawScreen(lastFrame);
+};
+
+function stopFilm() {
+  playing?.stop();
+  playing = null;
+}
 
 function drawScreen({svg, phone: light, items, failed}) {
+  stopFilm();
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = parsePicture(phone.checked ? light : svg);
@@ -115,9 +125,9 @@ function drawScreen({svg, phone: light, items, failed}) {
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
   const counts = controlCounts(items);
-  let editing = controls.querySelector("input:focus");
+  let editing = controls.querySelector('input[data-kind="field"]:focus');
   let index = 0;
-  items.forEach(({kind, title, target, value, disabled}, i) => {
+  items.forEach(({kind, title, name, target, value, disabled, fraction}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -144,7 +154,8 @@ function drawScreen({svg, phone: light, items, failed}) {
       return;
     }
 
-    const tag = field ? "input" : "button";
+    const slider = kind === "slider";
+    const tag = field || slider ? "input" : "button";
     let control = controls.children[index++];
     if (editing && field && !disabled && matches.enabled === 1 && editing.dataset.target === target) {
       while (control !== editing) {
@@ -154,16 +165,17 @@ function drawScreen({svg, phone: light, items, failed}) {
       editing = null;
     }
     if (control === editing || control?.dataset.kind !== kind || control.dataset.target !== target ||
-        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (title || target))) {
+        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (name || title || target))) {
       const next = document.createElement(tag);
       next.dataset.kind = kind;
       next.dataset.target = target;
+      if (slider) Object.assign(next, {type: "range", min: 0, max: 1, step: 0.01});
       if (control === editing) editing.before(next);
       else if (control) control.replaceWith(next);
       else controls.append(next);
       control = next;
     }
-    control.setAttribute("aria-label", title || target);
+    control.setAttribute("aria-label", name || title || target);
     if (kind === "button" && value !== null) control.setAttribute("aria-description", value);
     else control.removeAttribute("aria-description");
     control.disabled = disabled;
@@ -186,6 +198,10 @@ function drawScreen({svg, phone: light, items, failed}) {
       control.onkeydown = event => {
         if (event.key === "Enter" && !event.isComposing) control.blur();
       };
+    } else if (slider) {
+      control.value = fraction;
+      control.setAttribute("aria-valuetext", value);
+      control.onchange = () => record(["slide", target, control.value]);
     } else {
       if (kind === "toggle") {
         control.setAttribute("role", "switch");
@@ -266,7 +282,10 @@ function unavailable(label, detail, hint) {
 }
 
 function show(frame, elapsed, replay) {
+  const goesOn = playing?.film.loop != null && !frame.film && isCheck(steps.at(-1)?.[0]) ? playing.film : null;
   draw(frame);
+  const film = frame.film ?? goesOn;
+  if (film && !frame.failed) playing = {film, stop: playFilm($("#picture"), film, $("#picture").firstElementChild)};
   displaySteps(frame);
   if (frame.failed) {
     const step = steps[frame.failed - 1];
@@ -294,7 +313,7 @@ function show(frame, elapsed, replay) {
 function postLive(action, token, body, options) {
   return fetch(`/live/${action}`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", "X-Revision": token},
+    headers: {"Content-Type": "application/json", "X-Revision": token, "X-Layout": phone.checked ? "phone" : "plain"},
     body: JSON.stringify(body),
     ...options,
   });
