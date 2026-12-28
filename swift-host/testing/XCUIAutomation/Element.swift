@@ -1,4 +1,5 @@
 import Foundation
+@_exported import struct SwiftUI.CGVector
 import XCTest
 
 public class XCUIElement: XCUIElementTypeQueryProvider, CustomStringConvertible, CustomDebugStringConvertible, @unchecked Sendable {
