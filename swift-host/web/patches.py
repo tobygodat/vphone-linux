@@ -640,7 +640,8 @@ options: Any?) -> CGColor? {
                 list.append(.drawText(view.placeholder, DisplayFont(font)""",
      """\
             if !view.placeholder.isEmpty, rect.width > 0 {
-                let layout = runtime.layoutText([StyledRun(view.placeholder, font: font)], options: TextLayoutOptions(lineLimit: 1), width: rect.width)
+                let width = frame.width - insets.leading - insets.trailing
+                let layout = runtime.layoutText([StyledRun(view.placeholder, font: font)], options: TextLayoutOptions(lineLimit: 1), width: width)
                 let prompt = layout.lines.first?.fragments.map(\\.text).joined() ?? ""
                 list.withSavedState { list in
                     list.append(.clipRect(rect))

@@ -503,6 +503,8 @@ class RealEngine(WebEngine):
             folder = Path(report["output"], result["directory"])
             for frame in json.loads((folder / "trace.json").read_text())["frames"]:
                 rects = {item["title"]: item["rect"] for item in frame["tree"]}
+                svg = (folder / "{:03}.svg".format(frame["step"])).read_text()
+                points = re.findall(r'<use [^>]* x="([\d.]+)" y="([\d.]+)"', svg)
                 with self.subTest(name=result["name"], step=frame["step"]):
                     _, y, _, height = rects["Folders"]
                     self.assertAlmostEqual(rects["Messages"][1] - (y + height), 10, delta=1)
@@ -514,11 +516,14 @@ class RealEngine(WebEngine):
                     prompts = [title for title in rects if title.startswith("Search messages")]
                     self.assertEqual(prompts, ["Search messages, senders, dates and attachments"])
                     x, y, width, height = rects[prompts[0]]
-                    svg = (folder / "{:03}.svg".format(frame["step"])).read_text()
-                    points = re.findall(r'<use [^>]* x="([\d.]+)" y="([\d.]+)"', svg)
                     origins = [float(px) for px, py in points if y < float(py) < y + height]
                     self.assertTrue(origins)
                     self.assertLess(max(origins), x + width)
+                with self.subTest(name=result["name"], step=frame["step"], field="trailing"):
+                    x, y, width, height = rects["User name"]
+                    origins = [float(px) for px, py in points if y < float(py) < y + height]
+                    self.assertEqual(len(origins), len("User name"))
+                    self.assertGreater(min(origins), x + width / 2)
 
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"

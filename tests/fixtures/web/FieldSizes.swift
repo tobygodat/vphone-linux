@@ -31,6 +31,9 @@ struct Inbox: View {
                 }
                 .padding(12)
                 .background(Color.gray.opacity(0.25))
+                TextField("User name", text: .constant(""))
+                    .multilineTextAlignment(.trailing)
+                    .padding(.horizontal, 12)
                 Color.clear
             }
             .searchable(text: $query, prompt: "Search messages, senders, dates and attachments")
