@@ -67,32 +67,54 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
-    def test_scroll_transitions_change_the_views_at_the_edges(self):
-        steps = [["expect", "Top"], ["scroll", "30"], ["expect", "Top"], ["scroll", "3000"], ["expect", "Top"]]
-        for configuration, moves in (("", True), (".animated, ", False), (".identity, ", False)):
-            call = f"scrollTransition({configuration[:-2]})" if configuration else "scrollTransition"
-            _, trees = self.play("""
-                struct Root: View {
-                    var body: some View {
-                        VStack(spacing: 0) {
-                            Text("Top")
-                            ScrollView {
-                                VStack(spacing: 10) {
-                                    ForEach(0..<12) { row in
-                                        Box("row \\(row)").frame(width: 200, height: 100).CALL { content, phase in content.offset(x: phase.value * 100) }
-                                    }
+    def test_scroll_transitions_move_the_views_that_apple_moves(self):
+        """The places are from ScrollTransitions in swiftui-reference: x, or y for the cards, of views near an edge."""
+        _, trees = self.play("""
+            struct Root: View {
+                @State private var page = 0
+                let names = ["plain", "animated", "identity", "half", "across", "sides"]
+                var body: some View {
+                    VStack(spacing: 0) {
+                        Button("Next \\(names[page])") { page += 1 }.frame(height: 40)
+                        screen
+                    }
+                }
+                @ViewBuilder private var screen: some View {
+                    switch names[page] {
+                    case "plain":
+                        column { $0.scrollTransition { content, phase in content.offset(x: phase.value * 100).scaleEffect(phase.isIdentity ? 1 : 0.5) } }
+                    case "animated": column { $0.scrollTransition(.animated) { content, phase in content.offset(x: phase.value * 100) } }
+                    case "identity": column { $0.scrollTransition(.identity) { content, phase in content.offset(x: phase.value * 100) } }
+                    case "half": column { $0.scrollTransition(.interactive.threshold(.visible(0.5))) { content, phase in content.offset(x: phase.value * 100) } }
+                    case "across":
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 10) {
+                                ForEach(0..<8) { row in
+                                    Box("card \\(row)").frame(width: 120, height: 100)
+                                        .scrollTransition { content, phase in content.offset(y: phase.value * 50) }
                                 }
                             }
                         }
+                    default:
+                        column { $0.scrollTransition(topLeading: .identity, bottomTrailing: .interactive) { content, phase in content.offset(x: phase.value * 100) } }
                     }
                 }
-            """.replace("CALL", call), steps)
-            left = {step: {item["label"]: item["rect"][0] for item in layout.positions(tree) if "label" in item} for step, tree in trees.items()}
-            with self.subTest(configuration):
-                self.assertAlmostEqual(left[0]["row 0"], 101, delta=0.5)
-                self.assertAlmostEqual(left[1]["row 3"], 101, delta=0.5)
-                self.assertEqual(left[1]["row 0"] < 100, moves)
-                self.assertAlmostEqual(left[3]["row 11"], 101, delta=0.5)
+                private func column(@ViewBuilder _ change: @escaping (AnyView) -> some View) -> some View {
+                    ScrollView { VStack(spacing: 10) { ForEach(0..<12) { row in change(AnyView(Box("row \\(row)").frame(width: 200, height: 100))) } } }
+                }
+            }
+        """, [["expect", "Next plain"], ["scroll", "30"], ["scroll", "130"], ["tap", "Next plain"], ["scroll", "30"], ["scroll", "100"],
+              ["tap", "Next animated"], ["scroll", "30"], ["tap", "Next identity"], ["scroll", "30"], ["scroll", "40"],
+              ["tap", "Next half"], ["scroll", "60"], ["tap", "Next across"], ["expect", "Next sides"]])
+        places = {step: {item["label"]: item["rect"] for item in layout.positions(tree) if "label" in item} for step, tree in trees.items()}
+        for step, name, axis, expected in (
+            (0, "row 5", 0, 101), (0, "row 6", 0, 115.41), (1, "row 0", 0, 93.39), (1, "row 6", 0, 101), (2, "row 1", 0, 88.5), (2, "row 8", 0, 197.5),
+            (3, "row 6", 0, 101), (4, "row 0", 0, 101), (5, "row 7", 0, 101), (6, "row 6", 0, 101), (7, "row 0", 0, 101),
+            (9, "row 0", 0, 101), (10, "row 0", 0, 67.81), (10, "row 7", 0, 112.88), (10, "row 1", 0, 101),
+            (11, "card 2", 1, 421), (11, "card 3", 1, 470.01), (12, "card 0", 1, 396), (12, "card 3", 1, 437.59), (13, "row 6", 0, 110.93),
+        ):
+            with self.subTest(step=step, name=name):
+                self.assertAlmostEqual(places[step][name][axis], expected, delta=0.5)
 
     def test_a_coordinate_space_is_not_a_transition_step(self):
         self.play("""
