@@ -247,6 +247,9 @@ final class AppearMark {
     init(_ place: [Identity], _ next: AppearMark?) { (self.place, self.next) = (place, next) }
 }
 
+/// When scrolling puts the keyboard away. Here because every app links it.
+enum KeyboardLeave { case never, immediately, interactively }
+
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
@@ -260,6 +263,7 @@ final class ScrollSpot {
     var number = 0
     var isFixed = false
     var refresh: Refreshing?
+    var dismisses = KeyboardLeave.never
     #endif
 }
 
@@ -275,6 +279,8 @@ final class ScrollSpot {
     /// Plays a `drag` step on a view that has no drag gesture. Returns nil if nothing around it scrolls that way.
     func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool
+    /// The finger is about to lift, this far below the top of the view with the mark.
+    func lift(at y: Double, on root: ViewTree)
     func end(speed: (x: Double, y: Double), on root: ViewTree)
 }
 #endif
@@ -294,8 +300,8 @@ final class ScrollSpot {
 
 /// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
 @MainActor protocol RowShowing: AnyObject {
-    /// Takes the IDs of all rows and says which to build, or nil for all of them.
-    func shown(of ids: [AnyHashable]) -> Set<AnyHashable>?
+    /// Takes the IDs of all rows and gives the offsets of those to build, or nil for all of them.
+    func shown(of ids: [AnyHashable]) -> [Int]?
     #if VPHONE_HOT
     /// New code has to reach rows out of view too, and be refused if it would lose their state.
     func wantKnown()
@@ -383,10 +389,7 @@ extension View {
     public func font(_ font: Font?) -> some View {
         let font = font ?? .body
         return modify {
-            if let size = font.exact?.size, !(1...1024).contains(size) {
-                Host.unsupported = "Use a system font size from 1 to 1024."
-                return
-            }
+            guard font.checkSize() else { return }
             $0.font = $0.font ?? font
         }
     }
@@ -482,7 +485,11 @@ public enum ContentMode: Sendable { case fit, fill }
 
 public enum AccessibilityChildBehavior: Hashable, Sendable { case ignore, contain, combine }
 
-public struct Image: View, Primitive {
+public struct Image: View, Primitive, Equatable {
+    public nonisolated static func == (a: Image, b: Image) -> Bool {
+        a.name == b.name && a.picture?.file == b.picture?.file && a.isResizable == b.isResizable
+    }
+
     public enum TemplateRenderingMode: Sendable { case template, original }
 
     fileprivate let name: String

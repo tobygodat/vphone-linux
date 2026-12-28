@@ -151,6 +151,7 @@ open class UIControl: UIView {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let normal: Self = [], highlighted = Self(rawValue: 1), disabled = Self(rawValue: 2), selected = Self(rawValue: 4)
+        public static let focused = Self(rawValue: 8), application = Self(rawValue: 0x00ff_0000), reserved = Self(rawValue: 0xff00_0000)
     }
 
     private struct Target {

@@ -382,12 +382,14 @@ def valid_shape(shape):
 
 
 
-RECOLORS = {"multiply", "saturation", "brightness", "contrast", "hue"}
+RECOLORS = {"luminance", "multiply", "saturation", "brightness", "contrast", "hue"}
 LIGHT = 0.213, 0.715, 0.072
 
 
 def recolor(kind, values):
     """The SVG filter that changes the colors of a picture."""
+    if kind == "luminance":
+        return '<feColorMatrix type="luminanceToAlpha"/>'
     scale, add, alpha = [[float(i == j) for j in range(3)] for i in range(3)], 0, 1
     if kind == "multiply":
         *scales, alpha = (value / 255 for value in values)

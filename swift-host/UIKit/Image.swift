@@ -58,6 +58,11 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         guard let asset = CatalogImage(name, bundle: bundle) else { return nil }
         self.init(.asset(asset), points: asset.size, scale: 3)
     }
+    public convenience init?(named name: String, in bundle: Bundle?, with configuration: Configuration?) {
+        self.init(named: name, in: bundle, compatibleWith: nil)
+    }
+    /// The host has one look for each picture, so nothing in here changes one.
+    open class Configuration: NSObject, @unchecked Sendable {}
     /// Stops the app if there is no such picture, as Apple's does.
     public required convenience init(imageLiteralResourceName name: String) {
         let asset = CatalogImage(name, bundle: nil)
@@ -270,18 +275,14 @@ struct Header {
 
 extension Image {
     public init(uiImage: UIImage) { self = uiImage.image }
-    /// The picture is drawn the way its own data says. An orientation only turns its size.
-    public init(_ cgImage: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
-        self = UIImage(cgImage: cgImage, scale: scale, orientation: orientation.turned).shown(as: label.plain)
+    public init(decorative image: CGImage, scale: CGFloat, orientation: Orientation = .up) {
+        self = Self.picture(image, scale, orientation).image
     }
-    public init(decorative cgImage: CGImage, scale: CGFloat, orientation: Orientation = .up) {
-        self.init(uiImage: UIImage(cgImage: cgImage, scale: scale, orientation: orientation.turned))
+    public init(_ image: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
+        self = Self.picture(image, scale, orientation).shown(as: label.plain)
     }
-}
-
-private extension Image.Orientation {
-    var turned: UIImage.Orientation {
-        switch self {
+    private static func picture(_ image: CGImage, _ scale: CGFloat, _ orientation: Orientation) -> UIImage {
+        let turned: UIImage.Orientation = switch orientation {
         case .up: .up
         case .upMirrored: .upMirrored
         case .down: .down
@@ -291,5 +292,6 @@ private extension Image.Orientation {
         case .right: .right
         case .rightMirrored: .rightMirrored
         }
+        return UIImage(cgImage: image, scale: scale, orientation: turned)
     }
 }

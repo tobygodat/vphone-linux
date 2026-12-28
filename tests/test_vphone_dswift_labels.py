@@ -114,6 +114,28 @@ class Labels(unittest.TestCase):
         self.assertEqual({title: node["kind"] for title, node in found.items() if title != "Log none"},
                          {"Card": "button", "Inner": "button", "Deep": "button", "Over": "button", "After": "text", "Both": "button", "Twice": "button"})
 
+    def test_a_button_without_a_style_opens_the_link_of_its_list_row(self):
+        """As recorded in NestedButtons: only in a list, only in a link, and only without a style."""
+        source = """
+            struct Root: View {
+                @State private var log = "none"
+                var body: some View {
+                    NavigationStack {
+                        NavigationLink { Text("Outside") } label: { HStack { Text("Free"); Button("Loose") { log = "loose" } } }
+                        List {
+                            NavigationLink { Text("Page g") } label: { HStack { Text("Link g"); Button("in g") { log = "g" } } }
+                            NavigationLink { Text("Page h") } label: { HStack { Text("Link h"); Button("in h") { log = "h" }.buttonStyle(.plain) } }
+                            NavigationLink { Text("Page o") } label: { HStack { Text("Link o").overlay { Button("in o") { log = "o" } }; Text("end") } }
+                            Button { log = "row" } label: { HStack { Text("Button j"); Button("in j") { log = "j" } } }
+                        }
+                        Text("Log \\(log)")
+                    }
+                }
+            }
+        """
+        self.exercise(source, [["tap", "Loose"], ["expect", "Log loose"], ["tap", "in h"], ["expect", "Log h"], ["tap", "in j"], ["expect", "Log j"],
+                               ["tap", "in g"], ["expect", "Page g"], ["tap", "Back"], ["expect", "Log j"], ["tap", "in o"], ["expect", "Page o"]])
+
     def test_controls_in_a_label_take_the_touches_on_them(self):
         """As recorded in ButtonInside: the outer action runs for the rest of the label, and its name leaves out the inner buttons."""
         _, trees = self.exercise("""

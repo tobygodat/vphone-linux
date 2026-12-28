@@ -408,6 +408,8 @@ private final class ViewRecord<V: View>: Record {
     private(set) var level = PresentationSlot()
     /// Whether the views being built belong to a navigation screen, which has bars.
     var hasBars = false
+    /// Whether the views being built are items of a bar, where a `Label` shows only its icon.
+    var isInBar = false
     /// The `TabView` whose tabs are being built, and the tag of the view being built.
     var tabs: Source?
     var tag: AnyHashable?
@@ -739,15 +741,15 @@ private final class ViewRecord<V: View>: Record {
 
     /// Builds a screen of its own. Returns the screens that it shows over itself.
     func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ content: () -> Void) -> [Node] {
-        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows), reports.end)
-        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, nil, nil, false, false)
+        let (outer, start) = ((level, screen, reports.preferences, hasBars, isInBar, tabs, tag, namesRows, windows), reports.end)
+        (level, screen, reports.preferences, hasBars, isInBar, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, false, nil, nil, false, false)
         path.append(.presented(id))
         let list = section
         section = nil
         defer {
             section = list
             path.removeLast()
-            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = outer
+            (level, screen, reports.preferences, hasBars, isInBar, tabs, tag, namesRows, windows) = outer
         }
         content()
         return reports.removePresented(since: start)

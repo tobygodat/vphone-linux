@@ -20,11 +20,13 @@ Only what the app imports is fetched and built. An app that imports no package b
 | Kingfisher | 5.13 to 8.11, with [changes](adapted.py). It loads, caches, resizes, crops and shows PNG and JPEG pictures, and draws round corners and borders. Blur, tint and color controls print "Not real" and leave the picture as it was. Animated pictures are refused, and pictures from videos and the photo library are left out. |
 | SDWebImageSwiftUI | Not the package, which is Objective-C underneath, but [this host's own `WebImage`](RESOURCES.md#answer-requests-from-a-file) under its name. `import SDWebImage` is refused. |
 | Lottie | Not the package, but some of its names, also for a package that needs it, such as LottieUI. An animation keeps its room and draws nothing. |
-| FancyScrollView, Request | With [changes](adapted.py), because the host has no `TupleView` and no `UINavigationController` behind a stack. |
+| FancyScrollView, Request, SnapKit | With [changes](adapted.py), because the host has no `TupleView`, no `UINavigationController` behind a stack and no Objective-C runtime. The host follows only constraints for fixed sizes and to the same edge of the superview. |
 | Reachability | Always reports Wi-Fi, and never a change. |
 | Other packages | Built as they are, with their C targets and resources. `#if os(iOS)` is true in a target that never mentions Linux, and false in one that does. C++ and Objective-C are refused. Most that use UIKit drawing, Core Image or Metal stop with the first error. |
 
 A package finds its own files, strings, colors and pictures in `Bundle.module`. Its fonts don't show, Xcode's generated names for its assets don't compile, and a Core Data model in a package is refused.
+
+An app project's own frameworks are built the same way, with their resources and Core Data models. Classes that Xcode would generate from such a model are not made for the framework.
 
 Requests get their answers from [`--responses`](RESOURCES.md#answer-requests-from-a-file).
 

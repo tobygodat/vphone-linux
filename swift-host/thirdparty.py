@@ -20,7 +20,7 @@ from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
 from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
-from support import APPLE, SOURCES, Support, rewrite  # noqa: E402
+from support import APPLE, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
@@ -101,9 +101,40 @@ def newer(wanted, recorded):
     return dict(wanted, remote=remote, pods=pods, pins=pins, problems=problems), notes
 
 
-def prepare(root, references, sources, cache, container, update=False):
-    """Fetch the packages behind what the app imports. Return the file that `Packages` reads, or None if there are none."""
-    names = {name for path in sources for name in source.imports(path.read_text(encoding="utf-8", errors="replace"))} - OURS
+def imported(paths):
+    return {name for path in paths for name in source.imports(path.read_text(encoding="utf-8", errors="replace"))} - OURS
+
+
+def prepare(root, references, sources, cache, container, update=False, own=()):
+    """Find what the app imports besides Apple's frameworks: packages, and the project's own frameworks, which are built the same way.
+    Return the file that `Packages` reads, or None if there is nothing."""
+    asked, every, names = imported(sources), {made["name"]: imported(made["sources"]) for made in own}, {}
+    while more := (asked & set(every)) - set(names):
+        names.update((name, every[name]) for name in more)
+        asked = asked.union(*(every[name] for name in more))
+    own = [made for made in own if made["name"] in names]
+    plan = fetched(root, references, asked - set(every), cache, container, update)
+    if not own:
+        return plan
+    data = json.loads(plan.read_text()) if plan else {"modules": [], "problems": {}, "notes": [], "packages": {}}
+    known = {*names, *data["modules"]}
+    for made in own:
+        name = made["name"]
+        target = {"name": name, "type": "regular", "path": ".", "sources": [str(path.relative_to(root)) for path in made["sources"]],
+                  "dependencies": [{"byName": [other, None]} for other in sorted(names[name] & known - {name})]}
+        data["packages"][f"own {name}"] = (str(root), {
+            "name": f"{name} framework", "own": True, "toolsVersion": {"_version": "5.0"}, "swiftLanguageVersions": [made["swift_version"]],
+            "isolation": made["default_isolation"], "products": [{"name": name, "targets": [name]}], "targets": [target]})
+    data["modules"] = [*data["modules"], *sorted(names)]
+    text = json.dumps(data)
+    cache.mkdir(parents=True, exist_ok=True)
+    plan = cache / f"own-{hashlib.sha256(text.encode()).hexdigest()[:24]}.json"
+    plan.write_text(text)
+    return plan
+
+
+def fetched(root, references, names, cache, container, update):
+    """Fetch the packages with these modules. Return the plan for them, or None if there are none."""
     if not names:
         return None
     wanted = named(root, references)
@@ -164,6 +195,12 @@ class Packages(Builder):
             raise ValueError(str(error)) from error
         self.sources = {key: self.swift(key) for key in self.order}
         self.support = Support([path for files in self.sources.values() for path in files if path.suffix == ".swift"])
+        self.managed = {}  # The managed object classes of each module, for the app's models.
+        for key, files in self.sources.items():
+            text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in files if path.suffix == ".swift")
+            if NEEDS["CoreData"].search(text):
+                self.managed[key] = managed_names(text, module(key[1]))
+        self.support.managed = [module(key[1]) for key, text in self.managed.items() if "_VPhoneClassNames_" in text]
         self.language = language or "en"
         self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
         self.support.add(name for found in self.resources.values() for path, _ in found
@@ -276,6 +313,8 @@ class Packages(Builder):
             modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
             found = [(path, change.apply(path, name, text, modules)) for path, text in found]
             found += [(path, path.read_text(encoding="utf-8")) for path in change.files(name, [text for _, text in found])]
+        if key in self.managed:
+            found.append((Path("CoreDataNames.swift"), self.managed[key]))
         if key in self.resources:
             found.append((Path("resource_bundle_accessor.swift"), bundle_accessor(self.bundle(key))))
         return found
@@ -303,7 +342,10 @@ class Packages(Builder):
                 found.append(self.build_c(run, once, clang, key, files, [folder for folder in found if (folder / "module.modulemap").exists()], cache, tmp))
                 continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
-            options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
+            language = self.options(self.targets[key], manifest)
+            if manifest.get("own"):
+                language = language[:2] + (["-default-isolation", "MainActor"] if manifest["isolation"] == "MainActor" else [])
+            options = [*flags, *language, "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
             contents = [(path.name, hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()

@@ -17,13 +17,13 @@ NEEDS = {
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
-                              r"|\.value\(\s*forKey\s*:|\.setValue\(|\bmach_task_basic_info\b"),
+                              r"|\.value\(\s*forKey\s*:|\bsetValue\(|\bmach_task_basic_info\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
-    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b|\.data\((?:from|for):\)"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "SwiftData": re.compile(r"\bimport\s+(?:\w+\s+)?SwiftData\b"),
@@ -198,6 +198,7 @@ REWRITES = [
     (re.compile(r"\bfunc < ?(?=\(\s*lhs\s*:\s*NSNumber\s*,\s*rhs\s*:\s*NSNumber\s*\))"), "func _l"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
+    (re.compile(r"(?<=\bextension Button) where Label == [\w.]+(?:<[^{}\n]*>)?(?=\s*\{)"), ""),
 ]
 # The host stands for an iPhone simulator. Packages choose their own way on Linux, so this is only for an app's files.
 CONDITION = re.compile(r"^[ \t]*#(?:if|elseif)\b.*", re.M)
@@ -278,6 +279,21 @@ def needed(text):
     return names
 
 
+def managed_names(text, module=None):
+    """The names that a module with Core Data takes from there in place of Foundation's, and its classes by the names that a model may
+    give them. The app finds its own classes unless `@objc` names them otherwise; those of another `module` are all listed."""
+    chosen = "import CoreData\n" + "".join(
+        f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
+        if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text))
+    named = re.findall(r"^[ \t]*(?:@objc\((\w+)\)\s*)?(?:(?:public|open|internal|final|@objcMembers)\s+)*class\s+(\w+)\s*:\s*NSManagedObject\b", text, re.M)
+    # A model may name a class of another module by its Swift name too.
+    if classes := {key: kind for name, kind in named if module or name and name != kind for key in ((kind, name or kind) if module else (name,))}:
+        chosen += (f"public enum _VPhoneClassNames{f'_{module}' if module else ': _ObjCClassNames'} {{\n"
+                   "    public static var classes: [String: NSManagedObject.Type] { ["
+                   + ", ".join(f'"{name}": {kind}.self' for name, kind in classes.items()) + "] }\n}\n")
+    return chosen
+
+
 def module_files(name):
     return sorted(path for part in SOURCES[name].split() for path in HERE.glob(part))
 
@@ -292,6 +308,7 @@ class Support:
         self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
         self.module = "app"
+        self.managed = []  # The modules of packages that hold managed object classes.
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
@@ -318,13 +335,14 @@ class Support:
             other.visible = sorted(other.modules)
             self.modules += [name for name in other.modules if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
-        self.chosen = "import CoreData\n" + "".join(
-            f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
-            if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text)) if "CoreData" in self.modules else ""
-        named = re.findall(r"^@objc\((\w+)\)\s*(?:(?:public|open|internal|final)\s+)*class\s+(\w+)\s*:\s*NSManagedObject\b", text, re.M)
-        if self.chosen and (named := {name: kind for name, kind in named if name != kind}):
-            self.chosen += ("public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] { ["
-                            + ", ".join(f'"{name}": {kind}.self' for name, kind in named.items()) + "] }\n}\n")
+        self.chosen = managed_names(text) if "CoreData" in self.modules else ""
+        if managed := [name for other in others for name in other.managed]:
+            made = re.search(r"(?s)public enum _VPhoneClassNames.*", self.chosen)
+            own = re.search(r"\{ (\[.*\]) \}", made[0])[1] if made else "[:]"
+            self.chosen = "".join(f"import {name}\n" for name in managed) + (self.chosen[:made.start()] if made else self.chosen) + (
+                "public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] {\n        let own: "
+                f"[String: NSManagedObject.Type] = {own}\n        return own" + "".join(
+                    f".merging(_VPhoneClassNames_{name}.classes) {{ own, _ in own }}" for name in managed) + "\n    }\n}\n")
         self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
@@ -459,6 +477,8 @@ class Support:
         if self.compiled:
             shutil.copytree(self.compiled / "bundle", target / "App.app")
             (target / "app").rename(target / "App.app" / "app")
+            for path in self.models:  # Bundle.url finds the model, and Core Data has what is in it.
+                (target / "App.app" / f"{path.stem}.{'momd' if path.suffix == '.xcdatamodeld' else 'mom'}").mkdir(exist_ok=True)
             (target / "app").symlink_to("App.app/app")
 
 
