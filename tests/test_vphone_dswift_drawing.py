@@ -535,6 +535,18 @@ struct Demo: View {
             {"kind": "text", "title": "Page"}, {"kind": "row", "children": tabs}]}], phone=True)
         self.assertLess(svg.index('rx="27"'), svg.index("Long name 1"))
 
+    def test_five_tabs_have_the_recorded_widths(self):
+        """A long name gets a wider tab, and the highlight is as wide as the chosen one."""
+        names = ["One", "Two", "Three", "Shipping List", "More"]
+        for chosen, (left, width) in {"One": (25, 81.33), "Two": (86.33, 81.33), "Three": (147.65, 81.33),
+                                      "Shipping List": (208.98, 106.69), "More": (295.67, 81.33)}.items():
+            tabs = [{"kind": "button", "title": name, "value": "star", "selected": name == chosen} for name in names]
+            svg = render([{"kind": "column", "ordered": True, "tabs": True, "children": [
+                {"kind": "text", "title": "Page"}, {"kind": "row", "children": tabs}]}], phone=True)
+            x, wide = re.search(r'<rect x="([\d.]+)" y="795" width="([\d.]+)" height="54" rx="27"', svg).groups()
+            self.assertAlmostEqual(float(x), left, delta=0.1)
+            self.assertAlmostEqual(float(wide), width, delta=0.1)
+
     def test_bordered_buttons_take_a_shape(self):
         (tree,) = self.exercise("""
             VStack {

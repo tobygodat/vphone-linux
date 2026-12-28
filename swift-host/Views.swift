@@ -247,6 +247,9 @@ final class AppearMark {
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
+    /// The average length of its rows, for each depth, because a row of an outer `ForEach` is as long as all those inside
+    /// it. Kept here so that it goes away with the list. See Windows.swift.
+    var averages: [Int: AnyObject] = [:]
     var rules: ScrollRuling?
     var pull: ScrollPull?
     #if VPHONE_EVENTUALLY
@@ -266,6 +269,8 @@ final class ScrollSpot {
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?
     /// Starts to scroll what is around the view with the mark. Returns false if nothing there scrolls that way.
     func drag(around mark: PlaceMark, _ x: Double, _ y: Double, in tree: [Node], on root: ViewTree) -> Bool
+    /// Plays a `drag` step on a view that has no drag gesture. Returns nil if nothing around it scrolls that way.
+    func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool
     func end(speed: (x: Double, y: Double), on root: ViewTree)
 }
@@ -286,8 +291,8 @@ final class ScrollSpot {
 
 /// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
 @MainActor protocol RowShowing: AnyObject {
-    /// Takes the IDs of all rows and says which to build, or nil for all of them.
-    func shown(of ids: [AnyHashable]) -> Set<AnyHashable>?
+    /// Takes the IDs of all rows and gives the offsets of those to build, or nil for all of them.
+    func shown(of ids: [AnyHashable]) -> [Int]?
     #if VPHONE_HOT
     /// New code has to reach rows out of view too, and be refused if it would lose their state.
     func wantKnown()
@@ -371,8 +376,10 @@ extension View {
     public func disabled(_ flag: Bool) -> some View {
         group.environment { $0.isEnabled = $0.isEnabled && !flag }.modify { $0.disabled = flag || $0.disabled == true }
     }
-    public func font(_ font: Font) -> some View {
-        modify {
+    /// `nil` is the standard font, also inside a view with another one.
+    public func font(_ font: Font?) -> some View {
+        let font = font ?? .body
+        return modify {
             if let size = font.exact?.size, !(1...1024).contains(size) {
                 Host.unsupported = "Use a system font size from 1 to 1024."
                 return

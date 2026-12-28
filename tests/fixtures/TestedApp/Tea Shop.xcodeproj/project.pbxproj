@@ -1,0 +1,52 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    objectVersion = 77;
+    objects = {
+        project = {isa = PBXProject; mainGroup = main; targets = (app, units, screens); buildConfigurationList = configs; };
+        main = {isa = PBXGroup; children = (shop, specs, taps); sourceTree = "<group>"; };
+        shop = {isa = PBXFileSystemSynchronizedRootGroup; path = "Tea Shop"; sourceTree = "<group>"; };
+        specs = {isa = PBXFileSystemSynchronizedRootGroup; path = "Tea ShopTests"; sourceTree = "<group>"; };
+        taps = {isa = PBXFileSystemSynchronizedRootGroup; path = "Tea ShopUITests"; sourceTree = "<group>"; };
+        app = {
+            isa = PBXNativeTarget;
+            name = "Tea Shop";
+            productType = "com.apple.product-type.application";
+            fileSystemSynchronizedGroups = (shop);
+            buildConfigurationList = configs;
+            buildPhases = (sources);
+        };
+        units = {
+            isa = PBXNativeTarget;
+            name = "Tea ShopTests";
+            productType = "com.apple.product-type.bundle.unit-test";
+            fileSystemSynchronizedGroups = (specs);
+            buildConfigurationList = configs;
+            buildPhases = (sources);
+            dependencies = (dependency);
+        };
+        screens = {
+            isa = PBXNativeTarget;
+            name = "Tea ShopUITests";
+            productType = "com.apple.product-type.bundle.ui-testing";
+            fileSystemSynchronizedGroups = (taps);
+            buildConfigurationList = configs;
+            buildPhases = (sources);
+            dependencies = (dependency);
+        };
+        dependency = {isa = PBXTargetDependency; target = app; };
+        sources = {isa = PBXSourcesBuildPhase; files = (); };
+        configs = {isa = XCConfigurationList; buildConfigurations = (debug, release); };
+        debug = {
+            isa = XCBuildConfiguration;
+            name = Debug;
+            buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; };
+        };
+        release = {
+            isa = XCBuildConfiguration;
+            name = Release;
+            buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; };
+        };
+    };
+    rootObject = project;
+}

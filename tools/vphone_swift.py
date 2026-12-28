@@ -17,6 +17,10 @@ IMAGE = "swift:6.4.4-jammy@sha256:4249be9d1cdb1bd41d99d0c47c3df8f8bbeb5e89d844cc
 def run_options(parser):
     parser.add_argument("--parallel", "--jobs", type=int, help="simultaneous scenarios (default 2)")
     parser.add_argument("--repeat", type=int, help="run the whole suite N times (default 1)")
+    order = parser.add_mutually_exclusive_group()
+    order.add_argument("--orders", type=int, metavar="N", help="run the suite in N orders of the --responses answers that "
+                       "are due at the same time, to find bugs that depend on the order")
+    order.add_argument("--order", type=int, metavar="K", help="run only order K of those, for example to repeat a failure")
     parser.add_argument("--timeout", type=int, help="seconds per scenario (default 10)")
     parser.add_argument("--output", type=Path, help="new results directory (default runs/swift-<timestamp>)")
     parser.add_argument("--json", action="store_true", help="print the JSON summary instead of readable results")
@@ -169,8 +173,9 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
                         help="build a private Linux worker for this machine's processor instead of running the suite")
     run_options(parser)
     args = parser.parse_args()
-    if args.pack and any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout)):
-        parser.error("pass --output, --jobs, --repeat and --timeout to the extracted worker, not --pack")
+    ordered = args.orders is not None or args.order is not None
+    if args.pack and (ordered or any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout))):
+        parser.error("pass --output, --jobs, --repeat, --orders, --order and --timeout to the extracted worker, not --pack")
     if args.pack and args.dark:
         parser.error("pass --dark to the extracted worker, not --pack")
     if args.engine == "web" and (args.pack or args.docker):
@@ -182,6 +187,8 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         args.checks = HOST / "examples/market.json"
     elif not args.sources or not args.checks:
         parser.error("pass Swift files or an .xcodeproj with --checks FILE, or --demo")
+    if ordered and (not args.responses or args.engine == "web" or is_flow(args.checks)):
+        parser.error("--orders and --order need --responses and JSON checks, and the default host")
     args.env = dict(args.env)
     if args.env and not is_flow(args.checks):
         parser.error("-e sets variables for Maestro flows. JSON checks have none")
@@ -581,6 +588,8 @@ def execute(args, worker, resources=None, report=None):
             "--jobs", str(2 if args.parallel is None else args.parallel),
             "--repeat", str(1 if args.repeat is None else args.repeat),
             "--timeout", str(10 if args.timeout is None else args.timeout),
+            *(("--orders", str(args.orders)) if args.orders is not None else ()),
+            *(("--order", str(args.order)) if args.order is not None else ()),
         ], args.project, report)
     if args.problems:
         summary["left_out"] = args.problems
@@ -651,7 +660,11 @@ def show(summary):
         print(f"{lenient} steps passed only by lenient matching; see 'lenient' in the report")
     if notes := summary.get("notes"):
         print(f"Notes: {notes}, such as where this host differs from Maestro. See 'notes' in the report")
+    if "orders" in summary and not summary["order_draws"] and summary["orders"][1] > 1:
+        print('No two answers were due together, so every order was the same. Give such answers the same "wait"')
     if failure := summary.get("first_failure"):
+        if "order" in failure:
+            print(f"Order {failure['order']} failed. Repeat it with --order {failure['order']}")
         step = f" step {failure['failed_step']}" if "failed_step" in failure else ""
         print(f"FAIL {failure['name']}{step}: {failure['error']}")
         print("Evidence:", evidence(path, failure))
@@ -668,6 +681,10 @@ def main(worker=None):
         from grid import main as grid
 
         return grid(sys.argv[2:])
+    if sys.argv[1:2] == ["test"] and not worker:
+        from swift_tests import main as test
+
+        return test(sys.argv[2:])
     args = options(worker)
     choose_scheme(args)
     args.project = None

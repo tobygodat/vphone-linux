@@ -3,22 +3,29 @@
 /// the rows seen so far.
 @MainActor final class Rows: Source, RowShowing {
     fileprivate let average: Average
-    fileprivate var ids: [AnyHashable] = []
+    private(set) var ids: [AnyHashable] = []
     private var extents: [AnyHashable: Extent] = [:]
     private var built: Set<AnyHashable> = []
     private var wanted: Set<AnyHashable> = []
-    private var known: Set<AnyHashable>?
+    /// Where each row is in `ids`, and its extent there. Most rows of a long list are out of view, and looking each of them up
+    /// by its ID in every layout would cost far more than the rows in view.
+    private var offsets: [AnyHashable: Int] = [:]
+    private var places: [Extent?] = []
     /// For rows that are sections, or that a stack holds inside a row.
     private var needsAll = false
 
     fileprivate init(_ average: Average) { self.average = average }
 
-    func shown(of ids: [AnyHashable]) -> Set<AnyHashable>? {
+    func shown(of ids: [AnyHashable]) -> [Int]? {
         read()
-        (self.ids, known) = (ids, nil)
+        if ids != self.ids {
+            self.ids = ids
+            offsets = Dictionary(zip(ids, ids.indices), uniquingKeysWith: { first, _ in first })
+            places = ids.map { extents[$0] }
+        }
         if needsAll { return nil }
         built = wanted
-        return wanted
+        return wanted.compactMap { offsets[$0] }.sorted()
     }
 
     #if VPHONE_HOT
@@ -31,15 +38,15 @@
 
     func skip(_ ids: ArraySlice<AnyHashable>) -> Node { Node(kind: "skip", extras: NodeExtrasBox(NodeExtras(list: SkipNote(self, ids)))) }
 
+    func offset(of id: AnyHashable) -> Int? { offsets[id] }
+
     func isSkipped(_ id: AnyHashable) -> Bool {
-        guard !needsAll, !built.contains(id) else { return false }
-        if known == nil { known = Set(ids) }
-        return known!.contains(id)
+        !needsAll && !built.contains(id) && offsets[id] != nil
     }
 
     /// Until it is seen, a list row counts as 52 points, as on Apple, and other rows as the average of those seen.
-    func length(of id: AnyHashable) -> Double { extents[id]?.length ?? (average.isList ? ListBox.row : average.value) }
-    func extent(of id: AnyHashable) -> Extent? { extents[id] }
+    func length(at offset: Int) -> Double { places[offset]?.length ?? (average.isList ? ListBox.row : average.value) }
+    func extent(at offset: Int) -> Extent? { places[offset] }
 
     /// Takes the lengths of the rows on screen, and returns whether one is new. Rows that turned out to hold nothing stay
     /// built, since they may change.
@@ -49,13 +56,14 @@
             isNew = true
             average.change(extents[id]?.length ?? 0, to: extent.length, isNew: extents[id] == nil)
             extents[id] = extent
+            if let offset = offsets[id] { places[offset] = extent }
         }
         return isNew
     }
     /// `isSlow` keeps what is built, so that rows can't come and go forever.
     fileprivate func want(_ shown: Set<AnyHashable>, besides found: [AnyHashable: Extent], isSlow: Bool) {
         let empty = built.filter { isSlow || found[$0] == nil }
-        want(empty.isEmpty ? shown : shown.union(empty.intersection(ids)))
+        want(empty.isEmpty ? shown : shown.union(empty.filter { offsets[$0] != nil }))
     }
 
     private func want(_ ids: Set<AnyHashable>) {
@@ -121,7 +129,9 @@ final class SkipNote: Note {
 struct Spot {
     enum Content {
         case node(Node)
-        case skipped(Rows, AnyHashable)
+        /// A row that is not built, by its place in `ids`.
+        case skipped(Rows, Int)
+        case run(Run)
     }
     let content: Content
     /// Its place in the content of the list or stack. In a grid, that of its whole line.
@@ -133,11 +143,56 @@ struct Spot {
     /// The rows around one that is skipped.
     var outer: Cell?
 
-    func has(_ id: AnyHashable) -> Bool {
+    @MainActor func has(_ id: AnyHashable) -> Bool {
         switch content {
         case .node(let node): node.cell.has(id)
-        case .skipped(_, let own): own == id
+        case .skipped(let rows, let offset): rows.ids[offset] == id
+        case .run(let run): run.start(of: id) != nil
         }
+    }
+
+    /// Where the row with this mark starts, if it is this one, around it or one of these.
+    @MainActor fileprivate func start(of mark: Mark) -> Double? {
+        var cell: Cell?
+        switch content {
+        case .node(let node): cell = node.cell
+        case .skipped(let rows, let offset):
+            if ObjectIdentifier(rows) == mark.rows, rows.ids[offset] == mark.id { return start }
+            cell = outer
+        case .run(let run): return ObjectIdentifier(run.rows) == mark.rows ? run.start(of: mark.id) : nil
+        }
+        while let known = cell {
+            if let rows = known.rows, ObjectIdentifier(rows) == mark.rows, known.id == mark.id { return start }
+            cell = known.outer
+        }
+        return nil
+    }
+}
+
+/// Rows out of view that follow each other. They are placed as one, since a long list has thousands of them.
+final class Run {
+    let rows: Rows, offsets: Range<Int>
+    /// Where each of them starts.
+    let starts: ArraySlice<Double>
+    init(_ rows: Rows, _ offsets: Range<Int>, starts: ArraySlice<Double>) { (self.rows, self.offsets, self.starts) = (rows, offsets, starts) }
+
+    func start(at offset: Int) -> Double { starts[starts.startIndex + offset - offsets.lowerBound] }
+    @MainActor func start(of id: AnyHashable) -> Double? { rows.offset(of: id).flatMap { offsets.contains($0) ? start(at: $0) : nil } }
+
+    /// Each row that shows on its own, and one run on each side of them.
+    @MainActor func split(in window: (start: Double, end: Double), isExact: Bool) -> [Spot] {
+        func end(_ offset: Int) -> Double { start(at: offset) + rows.length(at: offset) }
+        func isShown(_ offset: Int) -> Bool { isExact || Holding.shows(start(at: offset), end(offset), in: window) }
+        func part(_ part: Range<Int>) -> [Spot] {
+            guard let first = part.first, let last = part.last else { return [] }
+            let from = starts.startIndex - offsets.lowerBound
+            let run = Run(rows, part, starts: starts[from + part.lowerBound..<from + part.upperBound])
+            return [Spot(content: .run(run), start: start(at: first), end: end(last))]
+        }
+        guard let first = offsets.first(where: isShown), let last = offsets.last(where: isShown) else { return part(offsets) }
+        return part(offsets.lowerBound..<first)
+            + (first...last).map { Spot(content: .skipped(rows, $0), start: start(at: $0), end: end($0)) }
+            + part(last + 1..<offsets.upperBound)
     }
 }
 
@@ -158,9 +213,10 @@ extension Spot {
     }
 
     /// The rows it belongs to, the innermost first.
-    var marks: [Mark] {
+    @MainActor var marks: [Mark] {
         switch content {
-        case .skipped(let rows, let id): return [Mark(rows, id)] + Self.marks(outer)
+        case .skipped(let rows, let offset): return [Mark(rows, rows.ids[offset])] + Self.marks(outer)
+        case .run(let run): return [Mark(run.rows, run.rows.ids[run.offsets.lowerBound])]
         case .node(let node): return Self.marks(node.cell)
         }
     }
@@ -174,6 +230,10 @@ struct Holding: RowPlacement {
     /// The start of its scroll view, which it moves with.
     let scroll: ScrollBox?, top: Double
     let isList: Bool
+    @MainActor fileprivate func start(of mark: Mark) -> Double? {
+        for spot in spots { if let start = spot.start(of: mark) { return start } }
+        return nil
+    }
     /// Whether each spot shows. One that doesn't includes the space around it, which the drawing can't know.
     fileprivate var seen: [(Bool, Spot)] {
         guard !isList else { return spots.map { (shows($0), $0) } }
@@ -190,8 +250,10 @@ struct Holding: RowPlacement {
     /// Whether it is a list whose rows are all as long as the ones not seen yet count.
     var hasEqualRows: Bool { isList && spots.allSatisfy { abs($0.end - $0.start - ListBox.row) < 0.01 } }
     func shows(_ spot: Spot, from first: Double? = nil) -> Bool {
-        let beginning = first ?? spot.start
-        return spot.end > beginning && spot.end > start + 0.01 && beginning < end - 0.01
+        Self.shows(first ?? spot.start, spot.end, in: (start, end))
+    }
+    static func shows(_ first: Double, _ last: Double, in window: (start: Double, end: Double)) -> Bool {
+        last > first && last > window.start + 0.01 && first < window.end - 0.01
     }
 }
 
@@ -211,8 +273,6 @@ extension Node {
 
 @MainActor final class Windows: Windowing {
     private var known: [[Identity]: Rows] = [:]
-    /// One for each list and depth, because a row of an outer `ForEach` is as long as all those inside it.
-    private var averages: [ObjectIdentifier: [Int: Average]] = [:]
     private var container: ScrollSpot?
     /// The scroll views of the screen in front.
     private var scrolls: [ScrollBox] = []
@@ -244,9 +304,8 @@ extension Node {
 
     func rows(at path: [Identity]) -> RowShowing {
         if let rows = known[path] { return rows }
-        let key = ObjectIdentifier(container!)
-        let average = averages[key]?[path.count] ?? Average()
-        averages[key, default: [:]][path.count] = average
+        let average = container!.averages[path.count] as? Average ?? Average()
+        container!.averages[path.count] = average
         let rows = Rows(average)
         known[path] = rows
         return rows
@@ -310,13 +369,15 @@ extension Node {
         for case let holding as Holding in scenery.holdings {
             hiding[holding.key] = holding
             var (isFirst, room, starts) = (true, 0.0, [Mark: Double]())
+            /// The start of the line of a grid that has a place on the screen.
+            var line: Double?
             if let scroll = holding.scroll, let (mark, start) = marks[holding.key],
-               let now = holding.spots.first(where: { $0.marks.contains(mark) })?.start, abs(now - start) > 0.01 {
+               let now = holding.start(of: mark), abs(now - start) > 0.01 {
                 scroll.shift(by: now - start)
                 isMissing = true
             }
             marks[holding.key] = holding.spots.first { $0.end > holding.top + 0.01 }?.marks.first.map { mark in
-                (mark, holding.spots.first { $0.marks.contains(mark) }!.start)
+                (mark, holding.start(of: mark)!)
             }
             /// Adds a spot to what the rows around it take up, whether or not it is built.
             func take(_ cell: Cell?, _ spot: Spot) {
@@ -340,17 +401,22 @@ extension Node {
                 let isShown = holding.shows(spot)
                 switch spot.content {
                 case .node(let node): take(node.cell, spot)
-                case .skipped(let rows, let id):
+                case .run(let run):
+                    run.rows.average.isList = holding.isList
+                    if found[ObjectIdentifier(run.rows)] == nil { found[ObjectIdentifier(run.rows)] = (run.rows, [], [:]) }
+                case .skipped(let rows, let offset):
                     rows.average.isList = holding.isList
                     // Before any row is known, build one to learn how long they are.
                     if isShown, isFirst { room = holding.end - max(spot.start, holding.start) }
-                    let isWanted = isShown && (isFirst || rows.average.count > 0 && room > 0.01)
+                    let isBeside = spot.own != nil && line == spot.start
+                    let isWanted = isShown && (isFirst || isBeside || rows.average.count > 0 && room > 0.01)
                     if isWanted {
                         (isFirst, isMissing) = (false, true)
-                        room -= rows.average.value
+                        if !isBeside { room -= rows.average.value }
+                        line = spot.start
                     }
                     if found[ObjectIdentifier(rows)] == nil { found[ObjectIdentifier(rows)] = (rows, [], [:]) }
-                    if isWanted { found[ObjectIdentifier(rows)]!.wanted.insert(id) }
+                    if isWanted { found[ObjectIdentifier(rows)]!.wanted.insert(rows.ids[offset]) }
                     take(spot.outer, spot)
                 }
             }
@@ -437,7 +503,13 @@ extension Node {
                 mark(node, &left)
                 result.append(section)
             } else if node.kind == "skip", let run = node.list as? SkipNote {
-                let taken = spots.prefix { if case .skipped(let rows, _) = $0.1.content { rows === run.rows } else { false } }
+                let taken = spots.prefix {
+                    switch $0.1.content {
+                    case .skipped(let rows, _): rows === run.rows
+                    case .run(let part): part.rows === run.rows
+                    case .node: false
+                    }
+                }
                 spots = spots.dropFirst(taken.count)
                 if let first = taken.first, let last = taken.last { skip(first.1, last.1, part: nil) }
             } else if let (isShown, spot) = spots.popFirst() {

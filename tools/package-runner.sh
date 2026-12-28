@@ -21,8 +21,10 @@ if [[ $linux_only == 1 ]]; then
         swift-host/PREVIEW.md
         swift-host/README.md
         swift-host/RESOURCES.md
+        swift-host/TESTS.md
         swift-host/UIKIT.md
         swift-host/UIKit
+        swift-host/app_tests.py
         swift-host/appfont.py
         swift-host/broken_previews.py
         swift-host/cache
@@ -85,6 +87,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/support
         swift-host/support.py
         swift-host/text.py
+        swift-host/testing
         swift-host/thirdparty.py
         swift-host/adapted.py
         swift-host/typeset.py
@@ -105,6 +108,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/web/source.py
         swift-host/web/symbols.py
         tools/app_resources.py
+        tools/swift_tests.py
         tools/vphone_swift.py
         tools/xcode_sources.py
     )

@@ -255,7 +255,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `["scroll", "Row 90"]` scrolls a list or lazy stack until a text shows, and `["scroll", "300"]` by that many points. Rows out of view can't be tapped or checked. See [Scrolling and appearing](#scrolling-and-appearing).
 - `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
-- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 0.5"]` holds it for half a second first. See [Gestures](#gestures).
+- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 0.5"]` holds it for half a second first. If the view has no drag gesture, the scroll view around it follows the finger, less the 10 points a finger loses first on iOS, and a list with `.refreshable` that is pulled down far enough refreshes. See [Gestures](#gestures).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
@@ -326,6 +326,10 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 
 - **Some warnings do not appear on Apple.** Apple ties `@State`, `Binding`, `@ViewBuilder`, `@Environment`, `@FocusState`, `@SceneStorage`, `@Bindable`, `PresentationMode`, `ToolbarItemGroup`, `@ToolbarContentBuilder`, `Alert`, `ActionSheet` and the binding of `@AppStorage` to no actor. Here they belong to the main actor, so Swift 6 mode warns about code that Apple accepts silently.
 - **Using state from a background thread stops the app.** Apple updates the screen when `DispatchQueue.global().async { count = 1 }` sets a `@State`. Here `app.log` says "@State was set from a background thread". The same goes for reading it, for setting it through a `Binding`, and for `@SceneStorage`, `@FocusState`, `dismiss` and `openURL`. Move the change into `DispatchQueue.main.async` and check it with [`eventually`](#check-a-delayed-update).
+
+## Run the app's own unit tests
+
+`./vphone swift test Store.xcodeproj` runs the project's XCTest and Swift Testing tests in the started app. See [Run an app's own unit tests](TESTS.md) for what runs and what differs from Xcode.
 
 ## Run Maestro flows
 
@@ -1116,7 +1120,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 `.tabViewStyle(.page)` shows one page at a time, and each row of a `ForEach` directly in the `TabView` is a page, unless its `if` shows nothing. A page without a `.tag` is selected by its `ForEach` ID, or in a bare range by its position from zero, as on iOS. `["swipe", "Welcome", "left"]` turns the page that shows this text, unless the text is in a list row with actions on that side. `["drag", "Welcome", "-190 0"]` turns it too, if no gesture there takes the drag and it goes at least 100 points sideways. iOS stays on the page after 30 points and turns it after 190; the limit between them is a guess. At the last page nothing happens, as on iOS. `["value", "page dots", "2 of 3"]` checks the dots, which `indexDisplayMode: .never` removes. A symbol in a page's `.tabItem` is drawn as a dot too, where iOS shows the symbol. The dots are white, so a white page hides them unless `PageIndexViewStyle(backgroundDisplayMode: .always)` puts a background behind them. A swipe brings `onAppear` of the new page before the selection changes. On iOS, the first swipe can also bring that of the page after the new one, but not always, and the recordings don't show what decides it. Here each page waits until it is swiped to.
 
-Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
+Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of three and of five tabs are recorded. Those of four, and of five long names, are estimates, like the gaps around symbols in a tool bar.
 
 ### Combine
 
@@ -1198,7 +1202,7 @@ Button(action: { editing = false }) { Text("Finish") }
     .disabled(!editing)
 ```
 
-The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text.
+The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text. As on iOS, `.font(nil)` goes back to the body font, also inside a view with another one.
 
 Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. [Other views and alignments](#layers-frames-and-shapes) work too. The frame counts from the inside out, as on iOS: `.padding().frame(width: 100)` includes the padding. A fixed height reserves space but does not clip overflowing content.
 
@@ -1396,5 +1400,7 @@ Run `python3 tests/test_vphone_dswift_layout.py -v` to compare screens with fram
 Run `python3 tests/test_vphone_dswift_values.py -v` for colors, fonts, model bindings and Foundation names.
 
 `tests/test_vphone_dswift_app_sizes.py` limits the stripped size of Market and of an app with one text, on x86-64 with Swift 6.4.4. When one is over its limit, the failure names the object files that grew. An app should only link what it uses, so first look for a small type or function that brings a whole file in. If the growth is meant, run `python3 tests/test_vphone_dswift_app_sizes.py record` and say why in the pull request.
+
+`tests/test_vphone_dswift_speed.py` notices when the host gets slower. It runs ten small screens from `tests/fixtures/Speed.swift`, each of which stresses one thing, such as 1,000 list rows or a fetch of 2,000 objects. It fails if one takes over 15% more instructions or memory than `tests/speed.json` says, and names the screen and by how much. Instructions hardly depend on what else the machine does: runs of the same build stay within 1% of each other, and those of the Core Data screen within 3%. The test takes the median of three. The count leaves out the Python side, which draws the screens. The kernel has to let a process count its own instructions, which Docker forbids unless the container runs with `--security-opt seccomp=unconfined`; otherwise the test is skipped and says so. If a screen is meant to get slower, or got faster, run `python3 tests/test_vphone_dswift_speed.py record [CASE ...]` and say why in the pull request.
 
 Run `python3 swift-host/test_host.py -v` for the integration tests. Run `python3 tests/test_vphone_dswift_edits.py -v` to check edits, errors and warnings across files. Run `python3 swift-host/bench.py` to time a fresh edit after a priming build. The benchmark checks both scenarios and verifies the edited label in every SVG.
