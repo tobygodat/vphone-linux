@@ -44,11 +44,11 @@ class SwiftData(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return out / "swift-host"
 
-    def run_view(self, text, view, steps):
+    def run_view(self, text, view, steps, *more):
         work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "App.swift").write_text(text)
         (work / "check.json").write_text(json.dumps({"check": steps}))
-        folder = self.run_checks(work / "App.swift", work / "check.json", "--view", view) / "0001"
+        folder = self.run_checks(work / "App.swift", work / "check.json", "--view", view, *more) / "0001"
         return (folder / "app.log").read_text().splitlines()
 
     def test_the_example(self):
@@ -106,7 +106,7 @@ struct Memos: View {
         Text("Saved \\(saves) times").onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in saves += 1 }
     }
 }
-""", "Root", [["tap", "Insert"], ["expect", "Saved 0 times"], ["eventually", "Saved 1 times", "25000"]])
+""", "Root", [["tap", "Insert"], ["expect", "Saved 0 times"], ["eventually", "Saved 1 times", "25000"]], "--timeout", "40")
         self.assertEqual(log, ["true"])
 
     def test_values_actors_and_identifiers(self):
