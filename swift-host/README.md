@@ -264,11 +264,11 @@ The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` me
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
 
-When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses optimized Swift (`-O`).
+When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. The host stays optimized.
 
 After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
 
-Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
+Ordinary checks use `-Onone` for your app with release assertions, so `assert` stays off. Swift uses the same flags from the first check so that it can reuse unchanged files on an edit. The Clang importer keeps `-Os` so the app can reuse the host's C modules. CPU-heavy app code may run slower. Prepared apps, [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) and the grid use `-O`.
 
 ### Download a verified Linux host
 
@@ -1149,7 +1149,7 @@ SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appe
 | Trace | Nested tree | Flat list with a `rect` for each element |
 | An asset that is missing or damaged | Fails the scenario | Draws nothing |
 | Fonts | SVG text in Inter, at [widths close to an iPhone's](font/README.md) | Outlines of Inter at the same widths and line breaks. Serif and monospaced text, and scripts that Inter lacks, use DejaVu, Droid Sans Fallback and Noto Color Emoji outlines |
-| Optimization | `-O` | `-Onone` for the app, for faster builds |
+| Optimization | `-Onone` with release assertions for ordinary checks; `-O` for prepared apps | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.
 
