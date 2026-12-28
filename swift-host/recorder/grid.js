@@ -292,7 +292,7 @@ async function start() {
     event.preventDefault();
     back();
   };
-  dialog.onclose = () => current && back();
+  dialog.onclose = () => current && !dialog.open && back();
   $("#close").onclick = back;
   $("#stop").onclick = async () => {
     const {number} = current;
