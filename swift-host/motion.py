@@ -571,6 +571,11 @@ class Between(Still):
     def fill(self, node, env, box):
         box = self.moved(node["at"], None, box)
         node, env, _ = self.changed(node, env)
+        if "made" in node:
+            # An app's own shape has the path for its size at the end.
+            wide, high = (now / made if made else 1 for now, made in zip((box.w, box.h), node["made"]))
+            node = {**node, "path": [[mark, *(value * (high if index % 2 else wide) for index, value in enumerate(points))]
+                                     for mark, *points in node["path"]]}
         Canvas.fill(self, node, env, box)
 
     def gauge(self, node, box):

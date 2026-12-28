@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -445,6 +446,66 @@ class Interrupted(unittest.TestCase):
                         self.assertAlmostEqual(left["box"] - left["Smooth"], place, delta=delta)
                         number, = (int(name[2:]) for name, _ in spots if name.startswith("x "))
                         self.assertAlmostEqual(number, left["box"] - left["Smooth"], delta=0.6)
+
+
+WEDGE = """
+import SwiftUI
+struct Wedge: Shape {
+    var part: Double
+    var animatableData: Double {
+        get { part }
+        set { part = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * part, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+struct Root: View {
+    @State private var on = false
+    var body: some View {
+        VStack {
+            Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } }
+            Button("Jump") { on.toggle() }
+            Wedge(part: on ? 1 : 0.2).fill(.blue).frame(width: on ? 200 : 100, height: 100)
+            Wedge(part: on ? 1 : 0.2).scale(0.5).stroke(.red, lineWidth: 2).frame(width: 200, height: 50)
+            Text("clip").frame(width: 100, height: 40).background(.green).clipShape(Wedge(part: on ? 1 : 0.2))
+        }
+    }
+}
+"""
+
+
+class OwnShapes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_the_numbers_of_an_own_shape_move(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(WEDGE)
+            (work / "checks.json").write_text(json.dumps({
+                "way": [["expect", "clip"], ["tap", "Go"], ["pump", 0], ["pump", 500], ["pump", 500], ["expect", "clip"]],
+                "still": [["expect", "clip"], ["tap", "Jump"], ["pump", 0], ["expect", "clip"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            folders = {saved["name"]: work / "out/swift-host" / saved["directory"] for saved in json.loads((work / "out/swift-host/report.json").read_text())["results"]}
+
+            def widths(name, picture):
+                """How far the top edge of each wedge goes, in the order of the screen."""
+                paths = [path.get("d") for path in ElementTree.parse(folders[name] / picture).iter("{http://www.w3.org/2000/svg}path")]
+                corners = [[float(number) for number in re.findall(r"-?\d+(?:\.\d+)?", path)] for path in paths if path.count("L") == 3]
+                return sorted(round(numbers[2] - numbers[0], 1) for numbers in corners)
+
+            # The first one also gets wider, from 100 to 200, so halfway it goes to 0.6 of 150.
+            self.assertEqual(widths("way", "003.svg"), [20, 20, 20])
+            self.assertEqual(widths("way", "004.svg"), [60, 60, 90])
+            self.assertEqual(widths("way", "005.svg"), [100, 100, 200])
+            self.assertEqual(widths("still", "003.svg"), [100, 100, 200])
 
 
 class UnusedCode(unittest.TestCase):
