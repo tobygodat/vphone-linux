@@ -132,7 +132,7 @@ struct Desk: View {
     var body: some View {
         Button("Show") { expanded = true }
         if expanded {
-            Button {} label: { HStack { Button("Inner") {} } }
+            Toggle(isOn: .constant(true)) { HStack { Button("Inner") {} } }
         }
     }
 }
