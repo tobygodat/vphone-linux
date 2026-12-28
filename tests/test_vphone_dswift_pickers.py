@@ -99,6 +99,34 @@ class Pickers(unittest.TestCase):
             }
         """, [["enter", "City", "Oslo"], ["value", "Both", "Oslo"], ["value", "Edits", "Oslo"]])
 
+    def test_options_can_be_labels(self):
+        def source(style, around):
+            return """
+                enum Look: String, CaseIterable { case light = "Light", dark = "Dark" }
+                struct Root: View {
+                    @State private var look = Look.light
+                    var body: some View {
+                        AROUND {
+                            Picker("Look", selection: $look) {
+                                ForEach(Look.allCases, id: \\.self) { Label($0.rawValue, systemImage: $0 == .dark ? "moon" : "sun.max").tag($0) }
+                            }.pickerStyle(.STYLE)
+                            Text("Uses \\(look.rawValue)")
+                        }
+                    }
+                }
+            """.replace("AROUND", around).replace("STYLE", style)
+
+        for style in ("segmented", "inline", "wheel", "menu", "navigationLink"):
+            for around in ("VStack", "NavigationStack { Form"):
+                with self.subTest(style=style, around=around):
+                    text = source(style, around) + ("}" if "Form" in around else "")
+                    closed = style in ("menu", "navigationLink")
+                    if closed and style == "navigationLink" and around == "VStack": continue
+                    steps = [["tap", "Look"]] * closed + [["tap", "Dark"], ["expect", "Uses Dark"]] + [["value", "Look", "Dark"]] * closed
+                    _, trees = self.exercise(text, steps)
+                    open_tree = json.dumps(trees[1] if closed else trees[0])
+                    self.assertEqual("moon" in open_tree, style != "segmented")
+                    if closed: self.assertNotIn("moon", json.dumps(trees[len(steps)]))
 
 if __name__ == "__main__":
     unittest.main()

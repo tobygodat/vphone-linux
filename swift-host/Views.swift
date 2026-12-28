@@ -725,7 +725,7 @@ public struct ForEach: View, Primitive {
         nodes = edits?.mark(nodes, offset, at: tree.path + [.item(id)]) ?? nodes
         if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(id, of: nil, in: nodes[index].cell) } }
         if tree.namesRows {
-            if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
+            if nodes.count != 1 { Host.unsupported = "Picker needs one Text or Label per ForEach option." }
             let tag = tagsAreOffsets ? AnyHashable(offset) : id
             for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
         }
