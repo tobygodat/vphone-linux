@@ -76,6 +76,10 @@ extension View {
     public func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { self }
     public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { self }
     public func scrollDisabled(_ disabled: Bool) -> some View { self }
+    /// Content is always cut off at the edge of its scroll view.
+    public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
+    /// The host lays everything out from left to right.
+    public func flipsForRightToLeftLayoutDirection(_ enabled: Bool) -> some View { self }
     /// How content fades out under a bar.
     public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View { self }
     public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View { self }

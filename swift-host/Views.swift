@@ -87,10 +87,23 @@ public struct RoundedColor: Sendable {
 
 public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
-public struct RoundedBorderTextFieldStyle: Sendable {
+public protocol TextFieldStyle { var _hasBorder: Bool { get } }
+public struct RoundedBorderTextFieldStyle: TextFieldStyle, Sendable {
     public init() {}
-    public static var roundedBorder: Self { Self() }
+    public var _hasBorder: Bool { true }
 }
+public struct PlainTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+    public var _hasBorder: Bool { false }
+}
+/// On an iPhone, a field without a style has no border.
+public struct DefaultTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+    public var _hasBorder: Bool { false }
+}
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { public static var roundedBorder: Self { Self() } }
+extension TextFieldStyle where Self == PlainTextFieldStyle { public static var plain: Self { Self() } }
+extension TextFieldStyle where Self == DefaultTextFieldStyle { public static var automatic: Self { Self() } }
 public enum Edge: Int8, Hashable, Sendable, CaseIterable {
     case top, leading, bottom, trailing
 
@@ -380,8 +393,8 @@ extension View {
         navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
     }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
-    public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
-        modify { $0.textFieldStyle = style }
+    public func textFieldStyle(_ style: some TextFieldStyle) -> some View {
+        modify { $0.textFieldStyle = style._hasBorder ? RoundedBorderTextFieldStyle() : nil }
     }
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
