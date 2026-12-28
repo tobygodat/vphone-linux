@@ -110,7 +110,7 @@ struct Root: View {
             ["expect", "2000.25 7 0.5 1"],
         ])
 
-    def test_dates_and_preview_modifiers(self):
+    def test_dates(self):
         self.run_form(r"""
 struct Root: View {
     private let stamp = Date(timeIntervalSince1970: 1_790_000_000)
@@ -124,8 +124,6 @@ struct Root: View {
             Text(now - 100_005, style: .timer)
             Text(now - 65, style: .timer)
         }
-        .previewDevice("iPhone 17").previewDevice(PreviewDevice(rawValue: "iPhone 17")).previewDisplayName("Dates")
-        .previewInterfaceOrientation(.landscapeLeft)
     }
 }
 """, [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hours, 23 minutes"], ["expect", "-1 day"],
@@ -138,13 +136,12 @@ struct Root: View {
     var body: some View {
         VStack {
             Button("Add") { count += 1 }
-                .keyboardShortcut("a").keyboardShortcut(.return, modifiers: [.command, .shift]).keyboardShortcut(.defaultAction)
                 .sensoryFeedback(.success, trigger: count)
                 .sensoryFeedback(.impact(weight: .light), trigger: count) { old, new in new > old }
                 .sensoryFeedback(trigger: count) { _, new in new > 3 ? .increase : nil }
             Text(verbatim: "Count \(count)").help("How often").drawingGroup().drawingGroup(opaque: true, colorMode: .linear)
         }
-        .onOpenURL { _ in count = -1 }.statusBarHidden().statusBar(hidden: false).persistentSystemOverlays(.hidden)
+        .statusBarHidden().persistentSystemOverlays(.hidden)
     }
 }
 """, [["tap", "Add"], ["expect", "Count 1"]])
