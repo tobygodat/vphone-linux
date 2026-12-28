@@ -365,6 +365,7 @@ class Support:
         if "SwiftData" not in self.modules:
             return []
         syntax = Path(compiler).resolve().parent.parent / "lib/swift/host"
+        source = MACROS.read_bytes()
 
         def make():
             made = folder / "macros"
@@ -372,10 +373,12 @@ class Support:
             run([compiler, "-O", "-swift-version", "5", "-parse-as-library", "-emit-library", "-module-name", "SwiftDataMacros", "-I", syntax,
                  "-L", syntax, "-lSwiftSyntax", "-lSwiftSyntaxMacros", "-lSwiftDiagnostics", "-lSwiftSyntaxBuilder",
                  "-Xlinker", "-rpath", "-Xlinker", syntax, MACROS, "-o", made / "libSwiftDataMacros.so"])
+            if MACROS.read_bytes() != source:
+                raise ValueError("Host changed during compilation; rerun")
             return made
 
         # Another toolchain may later stand under the same path.
-        name = hashlib.sha256(MACROS.read_bytes() + json.dumps([str(syntax), identity()]).encode()).hexdigest()
+        name = hashlib.sha256(source + json.dumps([str(syntax), identity()]).encode()).hexdigest()
         plugin = once(cache / f"swiftdata-{name}", make) / "libSwiftDataMacros.so"
         return ["-load-plugin-library", plugin]
 
@@ -387,9 +390,12 @@ class Support:
         text = self.chosen
         if self.models:
             program = HERE / "CoreData/ModelGen/main.swift"
-            tool = cache / f"modelgen-{hashlib.sha256(program.read_bytes() + str(compiler).encode()).hexdigest()}"
+            source = program.read_bytes()
+            tool = cache / f"modelgen-{hashlib.sha256(source + str(compiler).encode()).hexdigest()}"
             if not tool.exists():
                 run([compiler, "-O", program, "-o", folder / "modelgen"])
+                if program.read_bytes() != source:
+                    raise ValueError("Host changed during compilation; rerun")
                 (folder / "modelgen").rename(tool)
             run([tool, folder / "Models.swift", "app", *self.models])
             made = (folder / "Models.swift").read_text(encoding="utf-8")
