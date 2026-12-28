@@ -20,12 +20,12 @@ class HostTransfer(unittest.TestCase):
         cls.addClassCleanup(temp.cleanup)
         cls.work = Path(temp.name)
         cls.file = cls.work / "hosts.zip"
-        cls.host = cls.work / "copy"
-        shutil.copytree(ROOT / "swift-host", cls.host)
-        with tempfile.TemporaryDirectory() as donor:
-            subprocess.run([cls.host / "cache", "export", cls.file], check=True, capture_output=True,
-                           env=dict(os.environ, XDG_CACHE_HOME=donor))
-        shutil.rmtree(cls.host)
+        with tempfile.TemporaryDirectory(dir=cls.work) as donor:
+            bundle = Path(donor) / "runner.tar.gz"
+            subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", bundle], check=True)
+            subprocess.run(["tar", "xf", bundle], cwd=donor, check=True)
+            subprocess.run([Path(donor) / "swift-host/cache", "export", cls.file], check=True, capture_output=True,
+                           env=dict(os.environ, HOME=donor, XDG_CACHE_HOME=donor))
 
     def setUp(self):
         self.folder = self.work / self._testMethodName
