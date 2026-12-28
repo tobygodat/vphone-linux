@@ -121,8 +121,6 @@ enum LayoutStep {
     var told: String? { nil }
     /// The steps that a gesture on the view hears. See Touch.swift.
     nonisolated var touches: [String]? { nil }
-    /// Whether the text inside can be selected, if the app says so.
-    final var selects: Bool?
 }
 @MainActor protocol Settling: AnyObject {
     /// Places the screen. Returns whether views have to be built again for it.

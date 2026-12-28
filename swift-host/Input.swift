@@ -54,9 +54,7 @@ extension View {
     /// Text that can be selected takes a long press for itself, as recorded in TextSelects. The innermost modifier counts.
     public func textSelection<Selectability: TextSelectability>(_ selectability: Selectability) -> some View {
         modify {
-            let mark = PlaceMark()
-            mark.selects = Selectability.allowsSelection
-            $0.steps.append(.place(mark))
+            $0.steps.append(.place(SelectMark(Selectability.allowsSelection)))
         }
     }
 

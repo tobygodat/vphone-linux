@@ -345,6 +345,12 @@ final class TouchMark: PlaceMark {
     }
 }
 
+/// Whether the text inside can be selected.
+final class SelectMark: PlaceMark {
+    let isOn: Bool
+    init(_ isOn: Bool) { self.isOn = isOn }
+}
+
 @MainActor final class Toucher: Touching {
     var pointer: Pointer?
     typealias Listener = (rank: TouchMark.Rank, hears: (Play, Double) -> TouchMark.Outcome)
@@ -474,7 +480,7 @@ final class TouchMark: PlaceMark {
         for (index, step) in target.node.steps.enumerated() {
             if index == control { press() }
             guard case .place(let mark) = step else { continue }
-            selects = selects ?? mark.selects
+            if selects == nil { selects = (mark as? SelectMark)?.isOn }
             guard let mark = mark as? TouchMark, selects != true || mark.touches != ["press"] || target.node.kind != "text" || target.node.isSymbol else { continue }
             if mark.coversInside { listeners = [] }
             if mark.isEnabled { listeners.append((mark.rank, mark.ready(play, target.name, in: root))) }
