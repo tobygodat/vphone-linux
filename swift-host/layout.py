@@ -1044,6 +1044,10 @@ class Spinner(View):
         draw.spinner(self.node, self.env, Rect(x, y, self.side, self.side))
 
 
+# How far the items of a bar start below its top at least when other views are above it, as recorded. A sheet's start lower anyway.
+LOW = 10
+
+
 class Screen(View):
     """A navigation or tool bar at the top, and the rest of the screen centered below it."""
 
@@ -1054,6 +1058,8 @@ class Screen(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         start, bars = y, []
+        if self.bars and isinstance(self.bars[0], (TopBar, SearchRow)) and abs(y - draw.edge) >= 0.5:
+            self.bars[0].drop = max(self.bars[0].drop, LOW)
         for bar in self.bars:
             bars.append((bar, y))
             tall = bar.size(w, None)[1]

@@ -114,7 +114,7 @@ class SwiftRows(unittest.TestCase):
                 before = here, there
 
     def test_styles_headers_and_footers_have_apples_frames(self):
-        self.compare("ListStyles", skip=[7])
+        self.compare("ListStyles")
 
     def test_spacing_of_rows_and_sections_has_apples_frames(self):
         self.compare("ListSpacing")

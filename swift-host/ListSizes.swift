@@ -129,12 +129,13 @@ final class ListBox: ScrollBox {
 
         var (gap, isFooted) = (0.0, false)
         for (index, part) in parts.enumerated() {
+            let own = part.spacing ?? traits.sectionSpacing ?? style.gap
             if !style.hasCards {
                 y += gap + (part.header.isEmpty ? 0 : 22)
             } else if index == 0 {
                 y += traits.margins[0] ?? (part.header.isEmpty && !isBelowTitle ? style.top : 0)
             } else {
-                y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
+                y += (isFooted ? 0 : gap / 2) + (part.header.isEmpty ? own / 2 : 0)
             }
             for node in part.header {
                 var face = face
@@ -151,10 +152,10 @@ final class ListBox: ScrollBox {
             for node in part.footer {
                 var face = face
                 if style.hasNotes { face.font = .caption }
-                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: traits.minHeader ?? (style.hasNotes ? 0 : least))
+                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: traits.minHeader ?? (style.hasNotes ? 0 : traits.minRow ?? least))
             }
             isFooted = !part.footer.isEmpty
-            gap = part.spacing ?? traits.sectionSpacing ?? style.gap
+            gap = own
         }
         known[width] = spots
         tails[width] = y + (traits.margins[2] ?? (parts.isEmpty || !style.hasCards ? 0 : 20))
