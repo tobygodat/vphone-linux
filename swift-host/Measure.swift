@@ -889,7 +889,7 @@ private final class ScreenBox: Sized {
         (self.bar, self.content) = (bar, content)
         var top = content
         while let inside = (top as? StackBox)?.children ?? (top as? LayersBox)?.children, inside.count == 1 { top = inside[0] }
-        if isBelowTitle { (top as? ListBox)?.isBelowTitle = true }
+        if isBelowTitle { (top as? ScrollBox)?.isBelowTitle = true }
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
@@ -919,6 +919,8 @@ private final class DockBox: Sized {
 /// A list or scroll view. Its content keeps its ideal length along the scrolling axes.
 @MainActor class ScrollBox: Sized {
     let spot: ScrollSpot
+    /// Whether it follows a large title or a search field, which no space parts from the first card.
+    var isBelowTitle = false
     private(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     private(set) var isPlacing = false
 

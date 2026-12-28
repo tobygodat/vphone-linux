@@ -23,9 +23,6 @@ final class ListBox: ScrollBox {
     /// What the round sign of a row in edit mode takes from its text.
     static let markRoom = 38.0
 
-    /// Whether it follows a large title or a search field, which no space parts from the first card.
-    var isBelowTitle = false
-
     private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
     private var parts: [Part] = []
     private var known: [Double: [(spot: Spot, view: Sized?, insets: [Double], width: Double)]] = [:]
