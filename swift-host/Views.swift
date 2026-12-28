@@ -334,9 +334,6 @@ extension View {
         modify { $0.autocapitalization = type }
     }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
-    public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.tapped(action)
-    }
 }
 
 @_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
@@ -510,10 +507,10 @@ extension Node {
 }
 
 extension Group {
-    func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
+    func control(_ kind: String, _ views: LabelMaker?, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
             let short = children.count == 1 ? children[0].shortControl(kind, tap: tap) : nil
-            guard var control = short ?? Node.control(kind, holding: children) else { return [] }
+            guard var control = short ?? views?.make(kind, children) else { return [] }
             control.isNavigationLink = navigationLink
             if let value { control.value = value }
             control.tap = tap
@@ -525,10 +522,7 @@ extension Group {
 public struct Button: View, Primitive {
     public let body: Group
     @_disfavoredOverload public init(_ title: some StringProtocol, action: @escaping () -> Void) {
-        self.init(action: action) { Text(String(title)) }
-    }
-    public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
-        body = Self.styled(role: nil, label: label(), action: action)
+        body = Self.styled(role: nil, label: Text(String(title)).body, action: action)
     }
     init(body: Group) { self.body = body }
 }
@@ -536,13 +530,12 @@ public struct Button: View, Primitive {
 public struct Toggle: View, Primitive {
     public let body: Group
     @_disfavoredOverload public init(_ title: some StringProtocol, isOn: Binding<Bool>) {
-        self.init(isOn: isOn) { Text(String(title)) }
+        self.init(Text(String(title)).body, nil, isOn: isOn)
     }
-    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
-        let label = label()
+    init(_ label: Group, _ views: LabelMaker?, isOn: Binding<Bool>) {
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
-            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
         }
     }
 }
@@ -671,14 +664,14 @@ struct Destination: View {
 }
 
 private extension ViewTree {
-    func link(_ label: Group, destination: @escaping () -> Group) -> [Node] {
+    func link(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) -> [Node] {
         guard let selections = screen?.selections else {
             Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
             return []
         }
         let key = path
         report(link: destination)
-        return render(Button.styled(role: nil, label: label, isLink: true) { selections.wrappedValue.append(key) })
+        return render(Button.styled(role: nil, label: label, views, isLink: true) { selections.wrappedValue.append(key) })
     }
 
     func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
@@ -832,21 +825,16 @@ public struct NavigationView: View {
 public struct NavigationLink: View, Primitive {
     public let body: Group
 
-    public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        let label = label()
-        body = Group { $0.link(label, destination: destination) }
+    init(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) {
+        body = Group { $0.link(label, views, destination: destination) }
     }
 
     @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(String(title)) }
-    }
-
-    public init(destination: some View, @ViewBuilder label: () -> Group) {
-        self.init(destination: { destination }, label: label)
+        self.init(Text(String(title)).body, nil, destination: destination)
     }
 
     @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
-        self.init(destination: destination) { Text(String(title)) }
+        self.init(Text(String(title)).body, nil) { destination.group }
     }
 }
 
@@ -1046,7 +1034,7 @@ public struct Picker<Selection: Hashable>: View {
         switch style {
         case .automatic:
             return VStack(alignment: .leading) {
-                Button { expanded.toggle() } label: { label }
+                Button(body: Button.styled(role: nil, label: label) { expanded.toggle() })
                 if expanded { choices(options, selected) { expanded = false } }
             }.body
         case .segmented:
@@ -1057,7 +1045,7 @@ public struct Picker<Selection: Hashable>: View {
         case .navigationLink:
             return Group { tree in
                 let path = tree.screen?.selections
-                return tree.link(label) {
+                return tree.link(label, nil) {
                     VStack {
                         choices(options, selected) { path?.wrappedValue.removeLast() }
                     }.padding().navigationTitle(title).group
