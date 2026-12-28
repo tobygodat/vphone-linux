@@ -31,8 +31,9 @@ DIFFERENCE = re.compile(r"step (?P<step>\d+).*?, (?P<what>item|printed line) (?P
 ABSENT = re.compile(r"no such module '([^']+)'|cannot find (?:type )?'([^']+)' in scope|has no member '([^']+)'"
                     r"|unknown attribute '([^']+)'|no exact matches in call to (?:\w+ )*'([^']+)'|extra argument '([^']+)'")
 sys.dont_write_bytecode = True
-sys.path[:0] = [str(HOST), str(HOST / "web"), str(ROOT / "tools")]
+sys.path[:0] = [str(HERE), str(HOST), str(HOST / "web"), str(ROOT / "tools")]
 
+import colors  # noqa: E402
 import layout  # noqa: E402
 import motion  # noqa: E402
 
@@ -275,7 +276,20 @@ def explain(text):
     return result
 
 
-def judge(outcome, folder, recording, compare, pumped=False):
+def looks(trace, recording, record):
+    """What differs in the colors that the recorder read, and how many were read here."""
+    commands = {step["step"]: step for step in recording["steps"] if step.get("command", [""])[0] in COLORS}
+    if not commands or not colors.browser():
+        return [], 0
+    found, wrong = colors.read(trace, recording, record), []
+    for number, ours in found.items():
+        command, apple = commands[number]["command"], commands[number]["color"]
+        if colors.wrong(command[0], ours, apple):
+            wrong.append({"text": f"step {number} {command}: Linux {ours[0]}, Apple {apple}", "step": number, "part": "color", "ours": ours[0], "apple": apple})
+    return wrong, len(found)
+
+
+def judge(outcome, folder, recording, compare, record, pumped=False, looked=True):
     result = {"seconds": outcome["seconds"]}
     if outcome["status"] == "build":
         errors = re.findall(r"error: (.*)", outcome["error"])
@@ -284,13 +298,14 @@ def judge(outcome, folder, recording, compare, pumped=False):
     if outcome["status"] != "ok":
         return dict(result, status=CRASHED if outcome["status"] == "crashed" else TIMED_OUT, error=outcome["error"])
     printed = (folder / "printed.txt").read_text(errors="replace").splitlines()
-    differences, compared = [], len(printed)
+    differences, compared, wrong, read = [], len(printed), [], 0
     if recording["window"]:
         if not (folder / "trace.json").is_file():
             return dict(result, status=CRASHED, error="The app wrote no trace")
         trace = json.loads((folder / "trace.json").read_text())
         if pumped:
             unpump(trace)
+        wrong, read = looks(trace, recording, record) if looked else ([], 0)
         convert(trace)
         result["frames"] = frames(trace, recording)
         result["screens"] = {"unplaced": sum(not frame.get("placed") for frame in trace["frames"]), "of": len(trace["frames"])}
@@ -300,18 +315,24 @@ def judge(outcome, folder, recording, compare, pumped=False):
     difference, _ = compare.compare_lines(printed, recording)
     if difference:
         differences.append(explain(difference))
+    # A screen that already differs says nothing new about its colors.
+    end = min((item.get("step", 0) for item in differences), default=len(recording["steps"]))
+    if wrong := [item for item in wrong if item["step"] < end]:
+        differences.append(wrong[0])
+        result["wrong colors"] = len(wrong)
     if differences:
         differences.sort(key=lambda item: item.get("step", len(recording["steps"])))
         return dict(result, status=DIFFERS, difference=differences[0], also=differences[1:])
     nodes = [node["kind"] in compare.KINDS for step in recording["steps"] for node in step["nodes"]]
     compared = sum(nodes) + len(printed)
-    result.update(compared=compared, recorded=len(nodes) + len(printed))
-    if colors := sum(step.get("command", [""])[0] in COLORS for step in recording["steps"]):
-        result["colors"] = colors
+    result.update(compared=compared + read, recorded=len(nodes) + len(printed) + read)
+    if left := sum(step.get("command", [""])[0] in COLORS for step in recording["steps"]) - read:
+        result["colors"] = left
+    compared += read
     if 2 * compared < result["recorded"]:
         return dict(result, status=UNKNOWN, error=f"only {compared} of {result['recorded']} recorded items are text, "
-                    "controls or printed lines, and those agree")
-    return dict(result, status=PARTLY if colors else MATCH)
+                    "controls, colors or printed lines, and those agree")
+    return dict(result, status=PARTLY if left else MATCH)
 
 
 def check_wrong_step(played, folder):
@@ -337,7 +358,7 @@ def measure(args):
         results = {}
         for (name, scenario), recording in recordings.items():
             key = f"{name}.{scenario}"
-            results[key] = judge(played[key], folder / key, recording, compare, cases[name]["pumped"])
+            results[key] = judge(played[key], folder / key, recording, compare, record, cases[name]["pumped"], args.engine == "default")
         wrong = check_wrong_step(played, folder) if "Studio.wrong" in played else "not run"
         if args.keep:
             shutil.copytree(folder, args.keep)
@@ -363,8 +384,8 @@ def reason(result):
         return (result["missing"][0] + ": " if result["missing"] else "") + result["error"]
     if result["status"] == DIFFERS:
         return result["difference"]["text"]
-    colors = f", {result['colors']} colors left out" if "colors" in result else ""
-    return (result.get("error") or f"{result['compared']} items agree") + colors
+    left = f", {result['colors']} colors left out" if "colors" in result else ""
+    return (result.get("error") or f"{result['compared']} items agree") + left
 
 
 def show(summary):
@@ -386,8 +407,8 @@ def show(summary):
         print("Frames: not scored, because this engine's traces have no positions")
     if skipped := [name for name, result in summary["results"].items() if result.get("screens", {}).get("unplaced")]:
         print(f"Not scored: {summary['screens']['unplaced']} of {summary['screens']['of']} screens without positions, in " + ", ".join(skipped))
-    if colors := sum(result.get("colors", 0) for result in summary["results"].values()):
-        print(f"Not compared: {colors} colors in recordings where everything else agrees or too little can be compared")
+    if left := sum(result.get("colors", 0) for result in summary["results"].values()):
+        print(f"Not compared: {left} colors in recordings where everything else agrees or too little can be compared")
     print(f"Deliberately wrong step: {summary['wrong step']}")
 
 
