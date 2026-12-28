@@ -211,6 +211,37 @@ class Presentation(unittest.TestCase):
         """, [["tap", "Add"], ["expect", "2"]])
         self.assertEqual(log, ["parent 1", "text 1", "appear text", "parent 2", "text 2", "change text", "change parent"])
 
+    def test_dialog_on_a_full_screen_is_centered(self):
+        tree = [{"kind": "presentation", "ordered": True, "presentation": "dialog", "indicator": False,
+                 "backdrop": [{"kind": "fill", "foreground": "white", "anchor": True}],
+                 "children": [{"kind": "text", "title": "Question", "font": "headline"},
+                              {"kind": "button", "title": "Normal"},
+                              {"kind": "button", "title": "Delete", "role": "destructive"}]}]
+        self.near(self.places(tree), {
+            "Question": [111, 382, 180, 20.33], "Normal": [97, 420.33, 208, 48], "Delete": [97, 476.33, 208, 48]})
+        for dark, colors in ((False, ("#fdfeff", "#dfdfdf", "#f22f32")), (True, ("#1f2121", "#3c3c3c", "#ff686b"))):
+            svg = render([{**tree[0], "dark": dark}], phone=True)
+            for color in colors:
+                self.assertIn(color, svg)
+            self.assertNotIn('fill="#0000007a"', svg)
+            self.assertNotIn('fill="#0003"', svg)
+
+    def test_alert_and_partial_sheet_colors(self):
+        """Background, panel, buttons and ink from the light and dark PresentationColors recordings."""
+        panel = {"kind": "presentation", "ordered": True, "indicator": False, "backdrop": []}
+        alert = [{"kind": "text", "title": "Notice", "font": "headline"}, {"kind": "text", "title": "Message"},
+                 {"kind": "button", "title": "Delete", "role": "destructive"}]
+        for dark, dim, fill, button, ink, red, sheet in (
+            (False, "#0003", "#e9ecee", "#cecece", "#878787", "#eb2a2d", "#e6e6e7"),
+            (True, "#0000007a", "#1f2223", "#3c3c3c", "#6d6d6d", "#ff686b", "#202020"),
+        ):
+            svg = render([dict(panel, presentation="alert", children=alert, dark=dark)], phone=True)
+            for color in (dim, fill, button, ink, red):
+                self.assertIn(color, svg)
+            svg = render([dict(panel, presentation="sheet", children=[], dark=dark, detent=469.67)], phone=True)
+            self.assertIn(dim, svg)
+            self.assertIn(sheet, svg)
+
     def test_dialog_points_at_its_view(self):
         log, trees = self.exercise("""
             struct Root: View {
