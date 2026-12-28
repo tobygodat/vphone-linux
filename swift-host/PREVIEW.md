@@ -16,6 +16,10 @@ Select **Phone layout** by the view name for a light, 402 × 874 preview with ce
 
 When a list or lazy stack has rows out of view, **Scroll down** and **Scroll up** move it by 600 points and record a `scroll` step.
 
+Hold the mouse button on a view with a long press, or drag a view with a `DragGesture`. The screen follows your pointer, even outside the view. Changing windows cancels the gesture. In `--live` the same app takes each movement once. In the default preview every update replays the recording, so longer recordings can take more time.
+
+The recorder writes [`pointer` steps](README.md#gestures) for the press, moves and release. While Swift draws, the recorder keeps the newest waiting position. These steps count toward the 128-step limit. Use **Inspect** to check text covered by a gesture.
+
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.
 
 ## Run each action once

@@ -9,6 +9,7 @@ let loading = false;
 let comparison;
 let listing = 0;
 let stopFilm = () => {};
+const cancelPointer = trackPointer($("#screen"), () => current?.state === "running" && !busy(), send);
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -170,19 +171,19 @@ function apply({session: number, change, revision, state, error, step}) {
 }
 
 /** Draws what the server sent. Sessions with the same screen share one drawing. */
-function show({sessions: states, drawings, film}) {
+function show({sessions: states, drawings, film}, tracking = false) {
   const pictures = new Map();
   for (const state of states) {
     apply(state);
     const session = sessions.get(state.session);
-    if (!state.drawing) continue;
+    if (!state.drawing || state.revision !== session.revision) continue;
     const drawing = drawings[state.drawing];
     if (!pictures.has(state.drawing)) pictures.set(state.drawing, parsePicture(drawing.svg));
     const picture = pictures.get(state.drawing).cloneNode(true);
     picture.style.cssText = "display:block;width:100%;height:auto";
     session.picture.shadowRoot.replaceChildren(picture);
     session.drawn = state.revision;
-    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items, film);
+    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items, film, tracking);
   }
   count();
 }
@@ -209,7 +210,8 @@ async function load() {
 function send(step) {
   const {queue} = current;
   const last = queue.at(-1);
-  if (last && last[0] !== "tap" && last[0] === step[0] && last[1] === step[1]) queue.pop();
+  if (last && last[0] !== "tap" && last[0] === step[0] && last[1] === step[1] &&
+      (step[0] !== "pointer" || moving(last) && moving(step))) queue.pop();
   queue.push(step);
   run(current);
 }
@@ -229,7 +231,7 @@ async function run(session) {
         break;
       }
       say(session, "");
-      const film = session === current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const film = !following(step) && session === current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
       const response = await post("/step", {session: session.number, revision: session.revision, step, film});
       const result = await response.json();
       if (!response.ok) {
@@ -237,7 +239,7 @@ async function run(session) {
         say(session, result.error);
         break;
       }
-      show(result);
+      show(result, following(step));
     }
   } catch {
     session.queue.length = 0;
@@ -286,12 +288,16 @@ async function play({number, revision}, picture) {
   else stopFilm();
 }
 
-function showCurrent(picture, items, film) {
+function showCurrent(picture, items, film, tracking) {
+  stopFilm();
+  if (tracking) {
+    $("#picture").replaceChildren(picture);
+    return;
+  }
   const labels = picture.querySelectorAll("text:not([data-aside])");
   const old = new Map([...controls.children].map(node => [node.dataset.key, node]));
   current.items = items;
   listSteps(current);
-  stopFilm();
   if (film) play(current, picture);
   else $("#picture").replaceChildren(picture);
   const nodes = [];
@@ -326,6 +332,7 @@ function showCurrent(picture, items, film) {
 function route() {
   const next = sessions.get(Number(location.hash.slice(1)));
   if (next === current) return;
+  cancelPointer();
   current = next;
   controls.replaceChildren();
   stopFilm();

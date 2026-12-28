@@ -176,6 +176,10 @@ function describe(i) {
   if (!i) return "Launch";
   const [op, target, value] = current.steps[i - 1];
   if (op === "maestro") return `${value} (${target})`;
+  if (op === "pointer") {
+    const [phase, x, y, ms] = value.split(" ");
+    return `Pointer ${phase} at (${x}, ${y}) · ${ms} ms`;
+  }
   let label = `${verbs[op]} ${target}`;
   if (op === "taps") return value === "1" ? label : `${label} ${value} times`;
   if (op === "press") return `${label} for ${value} s`;

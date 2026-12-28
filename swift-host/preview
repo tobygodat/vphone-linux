@@ -119,8 +119,11 @@ def frame(app, steps, timeout):
 def screen(trace, app, layout=None):
     last, typefaces = trace["frames"][-1], app_fonts(app.resolve().parent / "vphone-assets")
     sliders = itertools.count(1)
-    result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "svg": picture(last, typefaces=typefaces),
-              "phone": picture(last, phone=True, typefaces=typefaces), "scrolls": skips(last["tree"])}
+    result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "scrolls": skips(last["tree"])}
+    if layout != "follow-phone" or "failure" in trace:
+        result["svg"] = picture(last, typefaces=typefaces)
+    if layout != "follow-plain" or "failure" in trace:
+        result["phone"] = picture(last, phone=True, typefaces=typefaces)
     if layout and "film" in last:
         import motion
 
@@ -272,7 +275,6 @@ class Live:
 
     def request(self, handler, steps):
         action = handler.path
-        self.layout = handler.headers.get("X-Layout")
         if len(steps) != int(action == "/live/step"):
             return handler.reply(400, {"error": "Expected exactly one step, or none to start or stop."})
         revisions = handler.headers.get_all("X-Revision", [])
@@ -288,6 +290,7 @@ class Live:
         if not self.server.lock.acquire(timeout=0.05):
             return handler.reply(409, {"error": "Another live request is running."})
         try:
+            self.layout = handler.headers.get("X-Layout")
             if self.stopped:
                 return handler.reply(409, {"error": "Preview stopped."})
             if action == "/live/start":

@@ -53,6 +53,35 @@ class Gestures(unittest.TestCase):
         subprocess.run([ROOT / "swift-host/replay", out.parent, "--output", out / "replay.html"], check=True, capture_output=True)
         return [part.split("\n")[1:-1] for part in ("\n" + (out / "app.log").read_text()).split("--")[1:]], json.loads((out / "trace.json").read_text())["frames"]
 
+    def test_pointer_keeps_the_grab_and_resets_on_cancel_or_another_step(self):
+        move = ["pointer", "1", "move 65 19 45"]
+        down = ["pointer", "1", "begin 12 7 0"]
+        out = self.run_host(r"""
+            @GestureState private var down = false
+            @State private var moves = 0
+            @State private var drops = 0
+        """, r"""
+            Text(down ? "down" : "up").frame(width: 300, height: 50)
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($down) { _, s, _ in s = true }
+                    .onChanged { value in
+                        moves += 1
+                        print("from \(short(value.startLocation)) by \(short(value.translation))")
+                    }
+                    .onEnded { value in drops += 1; print("end \(short(value.location))") })
+            Text("Moves \(moves) drops \(drops)")
+            Button("Reset") { print(down ? "still down" : "cancelled") }
+        """, {"check": [down, move, ["pointer", "1", "move 105 39 60"], ["pointer", "1", "end 105 39 100"],
+                        ["expect", "up"], ["expect", "Moves 3 drops 1"], down, move, ["pointer", "1", "cancel 65 19 80"],
+                        ["expect", "up"], down, ["tap", "Reset"], ["expect", "up"], ["expect", "Moves 6 drops 1"]]}) / "0001"
+        self.assertEqual((out / "app.log").read_text().splitlines(), [
+            "from 12,7 by 0,0", "from 12,7 by 53,12", "from 12,7 by 93,32", "end 105,39",
+            "from 12,7 by 0,0", "from 12,7 by 53,12", "from 12,7 by 0,0", "cancelled",
+        ])
+        frames = json.loads((out / "trace.json").read_text())["frames"]
+        self.assertEqual([next(render.leaves(f["tree"]))[0]["title"] for f in frames[:5]], ["up", "down", "down", "down", "up"])
+        subprocess.run([ROOT / "swift-host/replay", out.parent, "--output", out / "replay.html"], check=True, capture_output=True)
+
     def test_explore_does_not_count_controls_that_ignore_touches(self):
         screen = runpy.run_path(str(ROOT / "swift-host/run"))["screen"]
         button = {"kind": "button", "title": "Add"}
