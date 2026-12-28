@@ -1,12 +1,12 @@
 {
  "cases": {
   "list": {
-   "instructions": 223970875,
-   "memory": 25915392
+   "instructions": 181873568,
+   "memory": 24100864
   },
   "grid": {
-   "instructions": 9617251526,
-   "memory": 33771520
+   "instructions": 1030133546,
+   "memory": 26832896
   },
   "stack": {
    "instructions": 541716178,
