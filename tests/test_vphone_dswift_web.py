@@ -645,6 +645,15 @@ struct Request: View {{
             with self.subTest(name):
                 self.assertEqual(self.report(*arguments).get("lenient_steps"), lenient)
 
+    def test_hidden_tab_bar_releases_its_space_and_restores_its_controls(self):
+        report = self.report(FIXTURE / "HiddenTabs.swift", "--checks", FIXTURE / "hidden-tabs.json")
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        positions = [item["rect"][1] for frame in frames for item in frame["tree"] if item["title"] == "Show bar"]
+        self.assertGreater(positions[0], positions[1] + 50)
+        self.assertEqual(positions[0], positions[-2])
+        self.assertEqual(positions[1], positions[-1])
+
     def test_mixer_names_differ(self):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')

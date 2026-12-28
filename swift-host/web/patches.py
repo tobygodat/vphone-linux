@@ -832,6 +832,33 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
                 colors.foregroundColor = colors._tint ?? tint
             }
             item.environment = colors"""),
+    ("Sources/SwiftUIWebCore/API/Toolbar.swift", "    public init(visibility: Visibility) { self.visibility = visibility }",
+     """\
+    package var tabBar: Visibility = .automatic
+    public init(visibility: Visibility) { self.visibility = visibility }
+    fileprivate init(_ visibility: Visibility, for bars: [ToolbarPlacement]) {
+        self.visibility = bars.isEmpty || bars.contains(where: { $0 == .automatic || $0 == .windowToolbar || $0 == .navigationBar }) ? visibility : .automatic
+        if bars.contains(.tabBar) { tabBar = visibility }
+    }"""),
+    *(("Sources/SwiftUIWebCore/API/Toolbar.swift",
+       f"func {api}(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {{\n"
+       "        modifier(_ToolbarVisibilityModifier(visibility: bars.isEmpty || bars.contains(where: { $0 == .automatic || $0 == .windowToolbar || $0 == .navigationBar }) ? visibility : .automatic))",
+       f"func {api}(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {{\n"
+       "        modifier(_ToolbarVisibilityModifier(visibility, for: bars))") for api in ("toolbar", "toolbarVisibility")),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "runtime.setToolbarVisibility(self, modifier.visibility)",
+     "runtime.setToolbarVisibility(self, modifier)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "runtime.setToolbarVisibility(self, view.modifier.visibility)",
+     "runtime.setToolbarVisibility(self, view.modifier)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "func setToolbarVisibility(_ node: ViewNode, _ visibility: Visibility?)",
+     "func setToolbarVisibility(_ node: ViewNode, _ modifier: _ToolbarVisibilityModifier?)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "if let visibility { toolbarVisibility.append(ToolbarVisibilitySource(node: node, visibility: visibility)) }",
+     "if let modifier { toolbarVisibility.append(ToolbarVisibilitySource(node: node, modifier: modifier)) }"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "struct ToolbarVisibilitySource {\n    weak var node: ViewNode?\n    var visibility: Visibility",
+     """\
+struct ToolbarVisibilitySource {
+    weak var node: ViewNode?
+    var modifier: _ToolbarVisibilityModifier
+    var visibility: Visibility { modifier.visibility }"""),
     ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "func toolbarBackground(for bar: ToolbarPlacement)",
      "func toolbarBackground(for bar: ToolbarPlacement, in scope: ViewNode? = nil)"),
     ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            guard source.modifier.bars.contains(where:",
@@ -853,6 +880,29 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
      "let color = (BarColors.title(large: bar.showsLargeTitle) ?? environment.foregroundColor ?? .primary).resolve"),
     ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let tint = (environment.isEnabled ? Color.accentColor.resolve",
      "let tint = (environment.isEnabled ? (environment._tint ?? BarColors.tint ?? Color.accentColor).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let labelWidth = tabs.compactMap",
+     """\
+        if let selected, runtime.toolbarVisibility.contains(where: { source in
+            guard source.modifier.tabBar == .hidden, let node = source.node, node.isMounted else { return false }
+            let scope = tabs[selected].node
+            return node._vphoneIsInside(scope) || scope._vphoneIsInside(node)
+        }) {
+            for index in tabs.indices {
+                tabs[index].shown = nil
+                tabs[index].icon = nil
+                tabs[index].badgeLabel = nil
+            }
+            return (tabs, .zero, selected)
+        }
+        let labelWidth = tabs.compactMap"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "?? PlatformMetrics.tabBarHeight + contentSize.height",
+     "?? (plan.bar.isEmpty ? 0 : PlatformMetrics.tabBarHeight) + contentSize.height"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "frame.height - PlatformMetrics.tabBarContentBottomInset",
+     "frame.height - (bar.isEmpty ? 0 : PlatformMetrics.tabBarContentBottomInset)"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "    private var enabled: Bool { environment.isEnabled }",
+     "    package var isInteractive: Bool { !bottomBar || !bar.isEmpty }\n    private var enabled: Bool { isInteractive && environment.isEnabled }"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2",
+     "        guard !bar.isEmpty else { return }\n        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2"),
     ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let background = runtime.toolbarBackground(for: .tabBar)",
      """\
         let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
@@ -1148,7 +1198,7 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
 
     /// The bar's region is unsafe for the selected tab, so its background continues under the bar.
     override package func providedSafeAreaInsets(for child: ViewNode) -> EdgeInsets {
-        guard bottomBar, let selectedIndex, selectedIndex < tabs.count, tabs[selectedIndex].node === child else { return EdgeInsets() }
+        guard bottomBar, !bar.isEmpty, let selectedIndex, selectedIndex < tabs.count, tabs[selectedIndex].node === child else { return EdgeInsets() }
         return EdgeInsets(top: 0, leading: 0, bottom: PlatformMetrics.tabBarContentBottomInset, trailing: 0)
     }
 
