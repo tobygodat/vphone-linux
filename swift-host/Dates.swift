@@ -142,12 +142,15 @@ public struct DatePicker: View, Primitive {
             page.changed()
         }
         let start = first(0), count = calendar.dateComponents([.day], from: start, to: first(1)).day!
-        let before = (clock.parts(start).weekday! - calendar.firstWeekday + 7) % 7
-        let title = "\(Clock.months[month.month! - 1]) \(month.year!)"
+        let firstDay = clock.parts(start).weekday!
+        let before = (firstDay - calendar.firstWeekday + 7) % 7
+        let monthName = Clock.months[month.month! - 1]
+        let title = "\(monthName) \(month.year!)"
         @MainActor func cell(_ day: Int) -> some View {
-            let old = clock.parts(shown), name = "\(Clock.days[(calendar.firstWeekday - 1 + (before + day - 1) % 7) % 7]), \(Clock.months[month.month! - 1]) \(day)"
+            let weekday = Clock.days[(firstDay - 1 + day - 1) % 7]
+            let name = "\(weekday), \(monthName) \(day)"
             let date = calendar.date(from: DateComponents(
-                year: month.year, month: month.month, day: day, hour: old.hour, minute: old.minute, second: old.second)) ?? start
+                year: month.year, month: month.month, day: day, hour: chosen.hour, minute: chosen.minute, second: chosen.second)) ?? start
             let isChosen = (month.year, month.month, day) == (chosen.year, chosen.month, chosen.day)
             // A day counts if any of its time is allowed.
             let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date))!

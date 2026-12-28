@@ -367,6 +367,8 @@ private final class ViewRecord<V: View>: Record {
     var tag: AnyHashable?
     /// Whether a `ForEach` gives its rows their IDs as tags, for a `Picker`.
     var namesRows = false
+    /// Makes a section from a title and rows, while the views of a list are built.
+    var section: ((Node, [Node]) -> Node)?
     let focusChange = Source()
     var screen: NavigationScreen?
     var rowActions: RowActing?
@@ -553,7 +555,10 @@ private final class ViewRecord<V: View>: Record {
         let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows), reports.end)
         (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, nil, nil, false, false)
         path.append(.presented(id))
+        let list = section
+        section = nil
         defer {
+            section = list
             path.removeLast()
             (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = outer
         }
@@ -561,12 +566,14 @@ private final class ViewRecord<V: View>: Record {
         return reports.removePresented(since: start)
     }
 
-    /// Builds views that keep their state but are not on show unless `isShown` says so afterwards.
-    func hiding(unless isShown: () -> Bool, _ content: () -> [Node]) -> [Node] {
+    /// Builds views that keep their state but are not on show unless `isShown` says so afterwards. `hasAppeared` can
+    /// differ from that while a page turns.
+    func hiding(unless isShown: () -> Bool, hasAppeared: (() -> Bool)? = nil, _ content: () -> [Node]) -> [Node] {
         let (start, preferences) = (reports.end, reports.preferences)
         let nodes = content()
-        if isShown() { return nodes }
-        reports.removeAppearing(since: start)
+        let isShown = isShown()
+        if !(hasAppeared?() ?? isShown) { reports.removeAppearing(since: start) }
+        if isShown { return nodes }
         _ = reports.removePresented(since: start)
         reports.bars.removeSubrange(start.bars...)
         reports.preferences = preferences
