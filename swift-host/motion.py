@@ -518,8 +518,8 @@ class Screen(Still):
 class Update:
     """One change that is still moving."""
 
-    def __init__(self, change, phone):
-        self.parts, self.springs = change["parts"], change["springs"]
+    def __init__(self, change, phone, parts):
+        self.parts, self.springs = parts, change["springs"]
         self.outside = change["outside"]
         self.before = Screen(change["before"], phone, self.outside, change["build"])
         self.after = Screen(change["after"], phone, self.outside, change["build"])
@@ -582,13 +582,22 @@ def haunt(nodes, ghosts):
 
 def canvas(motion, phone, kind=Between):
     """The canvas of a moment, drawn."""
-    updates = [Update(change, phone) for change in motion["updates"]]
+    updates = [Update(change, phone, change["parts"]) for change in motion["updates"]]
+    members = {}
+    tree = annotate(motion["now"], (), None, None, members)
+    return moment(tree, members, updates, prepare(updates), phone, kind)
+
+
+def prepare(updates):
+    """Lays out both screens of every change. Returns the views that come or go."""
     watched = {place for update in updates for place in update.passed()}
     for update in updates:
         update.before.lay(watched)
         update.after.lay(watched)
-    members = {}
-    tree = annotate(motion["now"], (), None, None, members)
+    return watched
+
+
+def moment(tree, members, updates, watched, phone, kind=Between):
     ghosts, gone = {}, set()
     for update in reversed(updates):
         for place in update.passed():
@@ -604,6 +613,28 @@ def canvas(motion, phone, kind=Between):
             break
         drawn.height += math.ceil(extra)
     return drawn
+
+
+def film(data, *, phone=False):
+    """A movement for the live preview: the lines of its first picture, and for each later one the lines that differ."""
+    changes = [Update(change, phone, ()) for change in data["changes"]]
+    watched = prepare(changes)
+    shots, lines, tree, members = [], None, None, {}
+    for shot in data["shots"]:
+        if shot["now"] is not None:
+            members = {}
+            tree = annotate(shot["now"], (), None, None, members)
+        updates = []
+        for index, parts in shot["updates"]:
+            changes[index].parts = parts
+            updates.append(changes[index])
+        new = moment(tree, members, updates, watched, phone).svg().split("\n")
+        if lines is None or len(lines) != len(new):
+            shots.append(new)
+        else:
+            shots.append({index: line for index, (line, old) in enumerate(zip(new, lines)) if line != old})
+        lines = new
+    return {"shots": shots, "loop": data["loop"]}
 
 
 def draw(motion, *, phone=False):

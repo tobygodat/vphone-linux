@@ -1,5 +1,6 @@
 #if VPHONE_EVENTUALLY
 import FoundationEssentials
+import func Glibc.getenv
 
 /// Where the transactions of `.animation` and `.transaction` around a node begin, counted in its steps.
 struct Scope {
@@ -201,6 +202,54 @@ final class Transit {
         update.animations.allSatisfy { $0.curve.part(at: Self.clock - update.start) == nil }
     }
 
+    // MARK: The live preview
+
+    /// The live preview shows each action's whole movement. It gets it at once, and the app is then already at the end.
+    static let films = getenv("VPHONE_FILM") != nil
+
+    /// Plays every animation to its end, 60 times a second, and returns what motion.py needs to draw that. At most 4 seconds
+    /// are filmed. What never ends is filmed for one round more, from which the preview goes on by itself.
+    func film(_ nodes: [Node], _ settle: () -> [Node]) -> String? {
+        guard holds, !(updates.isEmpty && movers.isEmpty) else { return nil }
+        var changes: [Int: Int] = [:], list: [String] = [], shots: [String] = [], last = "", loop: Int?, end = 240
+        func shoot(_ nodes: [Node]) {
+            let now = json(nodes, .now)
+            let parts = updates.map { update in
+                if changes[update.build] == nil {
+                    changes[update.build] = list.count
+                    list.append(heading(update) + "}")
+                }
+                return "[\(changes[update.build]!),[" + self.parts(of: update) + "]]"
+            }
+            shots.append("{\"now\":\(now == last ? "null" : now),\"updates\":[\(parts.joined(separator: ","))]}")
+            last = now
+        }
+        shoot(nodes)
+        while shots.count < end {
+            let running = updates.map { ($0.start, $0.animations) } + movers.values.flatMap(\.running)
+            if running.isEmpty && AnimationEnds.isEmpty { break }
+            if loop == nil, AnimationEnds.isEmpty, let round = commonRound(running) {
+                loop = shots.count - 1
+                end = min(480, shots.count + Int((round * 60).rounded()))
+                if shots.count >= end { break }
+            }
+            shoot(pump(1000.0 / 60, settle))
+        }
+        return "{\"changes\":[\(list.joined(separator: ","))],\"shots\":[\(shots.joined(separator: ","))],\"loop\":\(loop.map(String.init) ?? "null")}"
+    }
+
+    /// The longest round, once nothing but rounds is left.
+    private func commonRound(_ running: [(Double, [Animation])]) -> Double? {
+        var longest: Double?
+        for (start, animations) in running {
+            for animation in animations where animation.curve.part(at: Self.clock - start) != nil {
+                guard let round = animation.curve.round, Self.clock >= start + round.start else { return nil }
+                longest = max(longest ?? 0, round.length)
+            }
+        }
+        return longest
+    }
+
     // MARK: The trace
 
     private enum Side { case before, after, now }
@@ -213,14 +262,22 @@ final class Transit {
     /// Set while the screens for motion.py are written, which say more than those of the trace.
     nonisolated(unsafe) static var detail: ((Node) -> String)?
 
+    private func parts(of update: Update) -> String {
+        update.animations.map { "\($0.curve.part(at: Self.clock - update.start) ?? 1)" }.joined(separator: ",")
+    }
+
+    /// What stays the same about a change, without the closing brace.
+    private func heading(_ update: Update) -> String {
+        let springs = update.animations.map { $0.curve.isSpring ? "true" : "false" }.joined(separator: ",")
+        return "{\"build\":\(update.build),\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),"
+            + "\"before\":\(update.before),\"after\":\(update.after)"
+    }
+
     /// What motion.py needs to draw this moment, or nil if nothing moves.
     func moment(_ nodes: [Node]) -> String? {
         guard holds, !updates.isEmpty else { return nil }
         let list = updates.map { update in
-            let parts = update.animations.map { "\($0.curve.part(at: Self.clock - update.start) ?? 1)" }.joined(separator: ",")
-            let springs = update.animations.map { $0.curve.isSpring ? "true" : "false" }.joined(separator: ",")
-            return "{\"build\":\(update.build),\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),\"parts\":[\(parts)],"
-                + "\"before\":\(update.before),\"after\":\(update.after)}"
+            heading(update) + ",\"parts\":[\(parts(of: update))]}"
         }
         return "{\"now\":\(json(nodes, .now)),\"updates\":[\(list.joined(separator: ","))]}"
     }

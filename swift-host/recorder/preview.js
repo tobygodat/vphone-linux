@@ -17,6 +17,8 @@ let watch;
 let revision;
 let live;
 let changed = false;
+let playing;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -130,9 +132,79 @@ function draw(frame) {
   drawScreen(frame);
 }
 
-phone.onchange = () => drawScreen(lastFrame);
+phone.onchange = () => {
+  stopFilm();
+  drawScreen(lastFrame);
+};
+
+/** Makes one picture look like the next and keeps the nodes that stay, so that images are not loaded again. */
+function morph(node, next) {
+  if (node.nodeType !== Node.ELEMENT_NODE || node.nodeName !== next.nodeName) {
+    if (!node.isEqualNode(next)) node.replaceWith(next);
+    return;
+  }
+  for (const {name} of [...node.attributes]) if (!next.hasAttribute(name)) node.removeAttribute(name);
+  for (const {name, value} of next.attributes) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  const [old, fresh] = [[...node.childNodes], [...next.childNodes]];
+  fresh.forEach((child, i) => old[i] ? morph(old[i], child) : node.append(child));
+  old.slice(fresh.length).forEach(child => child.remove());
+}
+
+function stopFilm() {
+  if (!playing) return;
+  cancelAnimationFrame(playing.request);
+  $("#picture").replaceChildren(playing.end);
+  playing = null;
+}
+
+/** Plays a movement that came with a screen. What repeats goes on until the next action. */
+function play(movement, end) {
+  const {shots, loop} = movement;
+  if (still.matches || shots.length < 2) return;
+  const parse = lines => new DOMParser().parseFromString(lines.join("\n"), "image/svg+xml").documentElement;
+  const film = playing = {end, film: movement};
+  let lines = shots[0];
+  let index = 0;
+  let begin;
+  let again;
+  const picture = parse(lines);
+  picture.style.pointerEvents = "none";
+  $("#picture").replaceChildren(picture);
+  const step = now => {
+    if (playing !== film) return;
+    begin ??= now;
+    let goal = Math.floor((now - begin) * 60 / 1000);
+    if (goal >= shots.length && loop === null) return stopFilm();
+    if (loop !== null && goal - index > 60) {
+      // The tab was in the background.
+      begin = now - index * 1000 / 60;
+      goal = index;
+    }
+    if (index < goal) {
+      while (index < goal) {
+        if (index + 1 === shots.length) {
+          begin += (index - loop) * 1000 / 60;
+          goal -= index - loop;
+          [index, lines] = [loop, [...again]];
+          continue;
+        }
+        const next = shots[++index];
+        if (Array.isArray(next)) lines = next;
+        else lines = lines.map((line, i) => next[i] ?? line);
+        if (index === loop) again = lines;
+      }
+      const next = parse(lines);
+      next.style.pointerEvents = "none";
+      morph(picture, next);
+    }
+    film.request = requestAnimationFrame(step);
+  };
+  if (loop === 0) again = lines;
+  film.request = requestAnimationFrame(step);
+}
 
 function drawScreen({svg, phone: light, items, failed}) {
+  stopFilm();
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
@@ -291,7 +363,10 @@ function unavailable(label, detail, hint) {
 }
 
 function show(frame, elapsed, replay) {
+  const goesOn = playing && !frame.film && isCheck(steps.at(-1)?.[0]) ? playing.film : null;
   draw(frame);
+  const film = frame.film ?? goesOn;
+  if (film && !frame.failed) play(film, $("#picture").firstElementChild);
   displaySteps(frame);
   if (frame.failed) {
     const step = steps[frame.failed - 1];
@@ -319,7 +394,7 @@ function show(frame, elapsed, replay) {
 function postLive(action, token, body, options) {
   return fetch(`/live/${action}`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", "X-Revision": token},
+    headers: {"Content-Type": "application/json", "X-Revision": token, "X-Layout": phone.checked ? "phone" : "plain"},
     body: JSON.stringify(body),
     ...options,
   });

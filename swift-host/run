@@ -476,7 +476,7 @@ def describe(trace, count, previous):
 
 
 @contextmanager
-def live_app(app):
+def live_app(app, **settings):
     with ExitStack() as stack:
         def pipe():
             read, write = os.pipe()
@@ -488,7 +488,7 @@ def live_app(app):
         fds = requests.fileno(), replies.fileno()
         process = subprocess.Popen(
             [app, "--swift-host-live", *map(str, fds), str(os.getpid())], pass_fds=fds, cwd=directory,
-            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory),
+            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory, **settings),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )

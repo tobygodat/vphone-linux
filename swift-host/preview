@@ -105,9 +105,13 @@ def frame(app, steps, timeout):
     return screen(trace)
 
 
-def screen(trace):
+def screen(trace, layout=None):
     last = trace["frames"][-1]
     result = {"items": [item(*leaf) for leaf in leaves(last["tree"])], "svg": picture(last), "phone": picture(last, phone=True)}
+    if layout and "film" in last:
+        import motion
+
+        result["film"] = motion.film(last["film"], phone=layout == "phone")
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1
@@ -166,7 +170,7 @@ class Live:
             self.server.app = self.hot.app
             self.counter = Counter()
             self.decode = self.counter.trace
-        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app))
+        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app, VPHONE_FILM="1"))
         os.set_blocking(self.send.fileno(), False)
 
     def close(self):
@@ -251,10 +255,11 @@ class Live:
         if reply["step"] != self.count:
             raise ValueError("Unexpected live step.")
         collect_images(Path(f"/proc/{self.app.pid}/cwd"))
-        return screen(trace)
+        return screen(trace, self.layout)
 
     def request(self, handler, steps):
         action = handler.path
+        self.layout = handler.headers.get("X-Layout")
         if len(steps) != int(action == "/live/step"):
             return handler.reply(400, {"error": "Expected exactly one step, or none to start or stop."})
         revisions = handler.headers.get_all("X-Revision", [])

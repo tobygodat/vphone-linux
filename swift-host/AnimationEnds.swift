@@ -13,6 +13,8 @@ enum AnimationEnds {
     /// The time of the next end, if it comes before `limit`.
     static func next(until limit: Double) -> Double? { waiting.map(\.due).min().flatMap { $0 <= limit ? $0 : nil } }
 
+    static var isEmpty: Bool { waiting.isEmpty }
+
     static func run(until time: Double) {
         let due = waiting.filter { $0.due <= time }
         waiting.removeAll { $0.due <= time }

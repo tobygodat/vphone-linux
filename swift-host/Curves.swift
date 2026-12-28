@@ -212,6 +212,16 @@ indirect enum Curve: Hashable, Sendable {
         }
     }
 
+    /// For an animation without an end: when it starts to repeat, and how long one round is.
+    var round: (start: Double, length: Double)? {
+        switch self {
+        case .delay(let curve, let delay): return curve.round.map { ($0.start + delay, $0.length) }
+        case .speed(let curve, let speed): return speed > 0 ? curve.round.map { ($0.start / speed, $0.length / speed) } : nil
+        case .repeats(let curve, nil, let reverses) where curve.length.isFinite: return (0, curve.length * (reverses ? 2 : 1))
+        default: return nil
+        }
+    }
+
     /// Whether it repeats forever. Then iOS never runs its completion.
     var isEndless: Bool {
         switch self {

@@ -49,13 +49,14 @@ struct Frame {
     let treeJSON: String
     let waitedMS: Int?
     var motionJSON: String?
+    var filmJSON: String?
 
     @MainActor init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
         self.step = step
         treeJSON = try Node.json(of: tree)
         self.waitedMS = waitedMS
         #if VPHONE_EVENTUALLY
-        motionJSON = Motion.current?.moment(tree)
+        if !Motion.films { motionJSON = Motion.current?.moment(tree) }
         #endif
     }
 }
@@ -72,6 +73,7 @@ struct Frame {
             json += "{\"step\":\(frame.step),\"tree\":"
             json += frame.treeJSON
             if let motion = frame.motionJSON { json += ",\"motion\":" + motion }
+            if let film = frame.filmJSON { json += ",\"film\":" + film }
             if let elapsed = frame.waitedMS { json += ",\"waited_ms\":\(elapsed)" }
             json += "}"
         }
@@ -279,6 +281,7 @@ extension Node {
     /// The change of the next step stays at its start if a `pump` comes before any other action.
     private static func holdIfPumped(_ later: ArraySlice<[String]>) {
         guard let motion = Motion.current else { return }
+        if Motion.films { return motion.hold(true) }
         motion.hold(later.first { !looksOnly.contains($0[0]) }?[0] == "pump")
         if !motion.holds { motion.finish() }
     }
@@ -299,7 +302,10 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
-                if !looksOnly.contains(op) { holdIfPumped(steps[(index + 1)...]) }
+                if Motion.films, op == "eventually" {
+                    motion.hold(false)
+                    motion.finish()
+                } else if !looksOnly.contains(op) { holdIfPumped(steps[(index + 1)...]) }
             } else if op == "pump" {
                 trace.failure = "This session finishes every animation at once, so it has no moment to show for pump. Use pump in a check, or in explore without --live."
                 break
@@ -419,6 +425,16 @@ extension Node {
         }
     }
 
+    /// Films what moves now, and leaves the app where that ends.
+    private static func film(_ root: ViewTree, _ tree: inout [Node]) -> String? {
+        guard let motion = Motion.current, motion.holds else { return nil }
+        let film = motion.film(tree) { settled(root) }
+        motion.hold(false)
+        motion.finish()
+        tree = settled(root)
+        return film
+    }
+
     private static func live(_ root: ViewTree, requests: Int32, replies: Int32) throws {
         guard let input = fdopen(requests, "r") else { throw POSIXError(.EIO) }
         var line: UnsafeMutablePointer<CChar>?
@@ -426,7 +442,9 @@ extension Node {
         defer { free(line); fclose(input) }
         let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
         var tree = settled(root)
+        let start = film(root, &tree)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
+        trace.frames[0].filmJSON = start
         while true {
             try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
             let size = getline(&line, &capacity, input)
@@ -458,6 +476,12 @@ extension Node {
             if trace.frames.isEmpty {
                 trace.frames.append(try Frame(step: trace.completed, tree: current))
             }
+            if trace.failure == nil, Motion.current?.holds == true, let last = trace.frames.popLast() {
+                let film = film(root, &tree)
+                trace.failure = unsupported
+                trace.frames.append(try Frame(step: last.step, tree: tree, waitedMS: last.waitedMS))
+                trace.frames[trace.frames.count - 1].filmJSON = film
+            }
         }
     }
     #endif
@@ -469,6 +493,10 @@ extension Node {
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
+            if Motion.films {
+                Motion.current = Motion(root)
+                Motion.current?.hold(true)
+            }
             Launch.finish(root)
             #if VPHONE_FLOW
             return try Flow.run(root, requests: requests, replies: replies)
