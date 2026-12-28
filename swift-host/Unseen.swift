@@ -1,4 +1,4 @@
-// Modifiers for what a check never does or never sees on the screen: what a keyboard offers, help for a pointer, the system's own bars, and touch feedback.
+// Modifiers for what a check never does or never sees on the screen: what a keyboard offers, what a pointer or a scrolling finger does, the system's own bars, and touch feedback.
 
 /// The named kinds play on an iPhone. The others play only on a watch or a Mac.
 public struct SensoryFeedback: Equatable, Sendable {
@@ -32,6 +32,15 @@ public struct UITextContentType: RawRepresentable, Hashable, Sendable {
     public static let newPassword = Self("new-password"), oneTimeCode = Self("one-time-code"), dateTime = Self("date-time"), birthdate = Self("bday")
 }
 
+public struct ScrollIndicatorVisibility: Equatable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), visible = Self(name: "visible"), hidden = Self(name: "hidden"), never = Self(name: "never")
+}
+public struct ScrollBounceBehavior: Equatable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), always = Self(name: "always"), basedOnSize = Self(name: "basedOnSize")
+}
+
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
 
 extension View {
@@ -40,6 +49,13 @@ extension View {
     public func help(_ text: Text) -> some View { self }
     @_disfavoredOverload public func help(_ text: some StringProtocol) -> some View { self }
     public func persistentSystemOverlays(_ visibility: Visibility) -> some View { self }
+
+    /// Every row is on the screen, so nothing scrolls. On an iPhone, indicators show only while it does.
+    public func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { self }
+    public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { self }
+    public func scrollDisabled(_ disabled: Bool) -> some View { self }
+    /// An iPhone has no pointer.
+    public func onHover(perform action: @escaping (_ isHovering: Bool) -> Void) -> some View { self }
 
     /// Checked with `["did", "haptic", "notification success"]`.
     public func sensoryFeedback<Trigger: Equatable>(_ feedback: SensoryFeedback, trigger: Trigger) -> some View {
