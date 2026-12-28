@@ -203,9 +203,14 @@ struct Child: View {
     }
 }
 struct Example: View { var body: some View { Child() } }
+struct Mirrored: View, CustomReflectable {
+    @State var greeting = "Hello"
+    nonisolated var customMirror: Mirror { Mirror(reflecting: "mirrored") }
+    var body: some View { Text(greeting) }
+}
 struct Shared: View {
     var body: some View {
-        let child = Child()
+        let child = Mirrored()
         child
         child
     }
