@@ -36,7 +36,7 @@ private final class Responses: @unchecked Sendable {
     private var clock = 0
     private var origin = 0
     private var horizon = 0
-    private var before: [String: String] = [:]
+    private var before: [String: [UInt8]] = [:]
     private var watchdog: String?
 
     func start() {
@@ -174,19 +174,26 @@ private final class Responses: @unchecked Sendable {
 
     /// How often each thread has slept and woken, or nil while one can run. Two equal results in a row mean
     /// that no thread ran in between, because one that wakes and sleeps again adds to its count.
-    private func threads(except ignored: Set<String>) -> [String: String]? {
+    private func threads(except ignored: Set<String>) -> [String: [UInt8]]? {
         let ignored = lock.withLock { ignored.union(watchdog.map { [$0] } ?? []) }
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: "/proc/self/task") else {
             fatalError("--responses needs /proc")
         }
-        var found: [String: String] = [:]
-        for name in names where !ignored.contains(name) {
-            guard let text = try? String(contentsOfFile: "/proc/self/task/\(name)/status", encoding: .utf8) else { return nil }
-            let lines = text.split(separator: "\n")
-            guard let state = lines.first(where: { $0.hasPrefix("State:") }), state.contains("S (sleeping)") else { return nil }
-            found[name] = lines.filter { $0.contains("ctxt_switches") }.joined()
+        var found: [String: [UInt8]] = [:]
+        // This runs several times per action, so it looks at the bytes. As text, it took more time than many apps do.
+        let isFound = withUnsafeTemporaryAllocation(byteCount: 8192, alignment: 1) { text in
+            for name in names where !ignored.contains(name) {
+                let file = open("/proc/self/task/\(name)/status", O_RDONLY | O_CLOEXEC)
+                guard file >= 0 else { return false }
+                defer { close(file) }
+                let size = read(file, text.baseAddress!, text.count)
+                guard size > 0, let state = memmem(text.baseAddress!, size, "\nState:\t", 8), state.load(fromByteOffset: 8, as: UInt8.self) == UInt8(ascii: "S"),
+                      let counts = memmem(text.baseAddress!, size, "\nvoluntary_ctxt_switches", 24) else { return false }
+                found[name] = Array(text[(counts - UnsafeMutableRawPointer(text.baseAddress!))..<size])
+            }
+            return true
         }
-        return found
+        return isFound ? found : nil
     }
 
     /// Delivers answers to code that blocks the main thread for them, such as Data(contentsOf:).
