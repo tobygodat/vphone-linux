@@ -907,6 +907,10 @@ class Spinner(View):
         draw.spinner(self.node, self.env, Rect(x, y, self.side, self.side))
 
 
+# How far the items of a bar start below its top at least when other views are above it, as recorded. A sheet's start lower anyway.
+LOW = 10
+
+
 class Screen(View):
     """A navigation or tool bar at the top, and the rest of the screen centered below it."""
 
@@ -917,6 +921,8 @@ class Screen(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         start, bars = y, []
+        if self.bars and isinstance(self.bars[0], (TopBar, SearchRow)) and abs(y - draw.edge) >= 0.5:
+            self.bars[0].drop = max(self.bars[0].drop, LOW)
         for bar in self.bars:
             bars.append((bar, y))
             tall = bar.size(w, None)[1]
@@ -1257,22 +1263,26 @@ class Scroll(View):
         self.axes, self.offset = node["axes"], node.get("offset", (0, 0))
         self.skips = lists.skips([node])
         self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
+        self.above, self.before, self.below, self.after = (margin or 0 for margin in node.get("margins", (0,) * 4))
+        self.spare = self.before + self.after, self.above + self.below
 
     def inner(self, width, height):
-        return tuple(None if scrolls else size for scrolls, size in zip(self.axes, (width, height)))
+        return tuple(None if scrolls or size is None else max(0, size - spare)
+                     for scrolls, size, spare in zip(self.axes, (width, height), self.spare))
 
     def content(self, width):
-        return self.child.size(*self.inner(width, self.shown.h))[1] - self.offset[1] if self.axes[1] else 0
+        return self.child.size(*self.inner(width, self.shown.h))[1] + self.spare[1] - self.offset[1] if self.axes[1] else 0
 
     def measure(self, width, height):
         own = self.child.size(*self.inner(width, height))
-        return tuple(size if scrolls and size is not None else ideal for scrolls, size, ideal in zip(self.axes, (width, height), own))
+        return tuple(size if scrolls and size is not None else ideal + spare
+                     for scrolls, size, ideal, spare in zip(self.axes, (width, height), own, self.spare))
 
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
         with draw.clip(draw.bleed(box), 0):
-            self.child.place(x - self.offset[0], y - self.offset[1], *self.inner(width, height), draw)
+            self.child.place(x + self.before - self.offset[0], y + self.above - self.offset[1], *self.inner(width, height), draw)
 
 
 class Anchor(Wrapper):
@@ -2798,8 +2808,10 @@ def valid_node(node):
             good = "lazy" in node and isinstance(value, list) and all(map(lists.valid_track, value))
         elif key == "listStyle":
             good = lists.valid_list(node)
-        elif key in ("form", "bare", "rowSpacing", "sectionSpacing"):
+        elif key in ("form", "bare", "rowSpacing", "sectionSpacing", "minRow", "minHeader"):
             good = "listStyle" in node
+        elif key == "margins":
+            good = ("listStyle" in node or "axes" in node) and isinstance(value, list) and len(value) == 4 and all(v is None or real(v, -100_000) for v in value)
         elif key == "row":
             good = lists.valid_row(value)
         elif key == "children":
