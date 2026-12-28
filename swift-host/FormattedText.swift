@@ -10,8 +10,12 @@ extension Text {
     }
 
     public init<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
+        self.init(value, format: format, fallback: Locale.autoupdatingCurrent.resolved(for: "LC_NUMERIC"))
+    }
+
+    init<F: FormatStyle>(_ value: F.FormatInput, format: F, fallback: Locale) where F.FormatOutput == String {
         self.init(localized: { locale in
-            let locale = locale ?? Locale.autoupdatingCurrent.resolved(for: "LC_NUMERIC")
+            let locale = locale ?? fallback
             return Text(verbatim: locale.numberText(format.locale(locale).format(value)))
         })
     }

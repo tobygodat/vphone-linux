@@ -114,6 +114,8 @@ class SwiftNumbers(unittest.TestCase):
                 Text("wide \(0.5, specifier: "%8.2f") \(1234567.891, specifier: "%012.1f") \(0.5, specifier: "%+.1f")")
                 Text(count, format: .number)
                 Text(1234.5, format: .number.precision(.fractionLength(2)))
+                Text(1234.5, format: .currency(code: "EUR"))
+                Text(40, format: .percent)
                 Text("left \(count)").bold() + Text(" right \(slider)")
                 Button("buy \(count)") {}
                 Text(verbatim: "literal \(count) \(slider)")
@@ -122,7 +124,7 @@ class SwiftNumbers(unittest.TestCase):
         '''
         german = ["price 1.234,50\u00a0€", "fixed 1.234,50", "count 1.234.567 rate 50\u00a0%", "exp 1,23457E+06 1,234568E+06",
                   "wide     0,50  1.234.567,9 +0,5", "1.234.567", "1.234,50",
-                  "left 1.234.567 right 0,250000", "buy 1.234.567", "literal 1234567 0.25", "string 1234567 0.25"]
+                  "1.234,50\u00a0€", "40\u00a0%", "left 1.234.567 right 0,250000", "buy 1.234.567", "literal 1234567 0.25", "string 1234567 0.25"]
         self.assertEqual(self.shown(extra), [SHOWN[0], *german, *SHOWN[1:]])
         self.assertEqual(self.shown('Text("**bold**")' + extra), [SHOWN[0], "bold", *german, *SHOWN[1:]])
 

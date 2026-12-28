@@ -927,11 +927,11 @@ extension Locale {
 
 extension Text {
     public init(_ value: Double, format: FloatingPointFormatStyle<Double>.Currency) {
-        self.init(format.locale(format.locale.resolved(for: "LC_MONETARY")).format(value))
+        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_MONETARY"))
     }
 
     public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
-        self.init(format.locale(format.locale.resolved(for: "LC_NUMERIC")).format(value))
+        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_NUMERIC"))
     }
 }
 
