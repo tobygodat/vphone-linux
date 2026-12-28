@@ -815,10 +815,12 @@ def leaves(tree, disabled=False, taps=False):
         elif node["kind"] == "slider" and "parts" in node:
             before, after = node["parts"]
             yield from leaves(before, blocked, own)
-            yield node, blocked
+            yield node, blocked or node.get("touch") == []
             yield from leaves(after, blocked, own)
         elif "title" in node:
-            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
+            hears = node.get("touch") and (node["kind"] == "text" or node.get("gesture"))
+            disabled_here = node.get("touch") == [] or blocked and not hears
+            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, disabled_here
         for index, step in enumerate(steps):
             if step[0] == "front":
                 yield from leaves(step[2], blocked, own if index < count else taps)

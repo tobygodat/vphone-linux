@@ -267,6 +267,8 @@ private struct Pattern {
                 node.tap?()
                 tree = Host.settled(root)
                 focus = Focus(name: name, place: earlier, screen: outline(tree))
+            } else if let touching = root.touching, touching.tap(node, on: root) {
+                press {}
             } else if let action = node.tap {
                 press(action)
             } else {
