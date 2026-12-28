@@ -660,7 +660,7 @@ Apps that `import Combine` build unchanged against [an independent module](Combi
 
 `Date()`, `Task.sleep` and `asyncAfter` keep using the real clock.
 
-As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject` and `@Published`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
+As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject`, `@Published` and `@Observable`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
 
 The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app. After a redraw, a finished publisher is also heard again in child views that Apple would not have rebuilt.
 
@@ -711,6 +711,8 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 | `.wheel`, and `.inline` elsewhere | The chosen option and up to three on each side. A tap chooses one. | `["value", "20%", "selected"]` |
 
 Places follow recordings of Apple's simulator. Text sizes, the width of a segmented picker that may choose its own, and wheel rows more than one away from the middle are estimates.
+
+`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 
