@@ -1583,6 +1583,8 @@ class Builder:
         return TabBar(tabs)
 
     def steps(self, view, steps, env):
+        if any(step[0] == "blend" for step in steps):
+            steps = blended(steps)
         for step in steps:
             kind, *values = step
             if kind == "padding":
@@ -1624,6 +1626,19 @@ class Builder:
             else:
                 view = Paint(view, step)
         return view
+
+
+def blended(steps):
+    """Moves blending outside of the effects right after it. Apple fades, clips or shadows a view first, and then mixes the result."""
+    result, held = [], []
+    for step in steps:
+        if step[0] == "blend":
+            held.append(step)
+            continue
+        if step[0] == "group" or step[0] not in EFFECTS:
+            result, held = result + held, []
+        result.append(step)
+    return result + held
 
 
 def alone(draw):
