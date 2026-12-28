@@ -291,6 +291,45 @@ struct Page: View {
 }
 """)
 
+    def test_a_replaced_screen_appears_without_its_action(self):
+        """The order is that of Apple's recordings NavChanges and NavInTabs."""
+        self.check({
+            "several": [["expect", "log stack home"], ["tap", "Clear"], ["tap", "Three"], ["expect", "log +3 +1 +2"]],
+            "replaced": [["tap", "Three"], ["tap", "Clear"], ["tap", "Last"], ["expect", "Screen 9 count 0"], ["expect", "log"],
+                         ["tap", "Both"], ["expect", "Screen 8 count 0"], ["expect", "log -9"]],
+            "middle": [["tap", "Three"], ["tap", "Add"], ["expect", "Screen 3 count 1"], ["tap", "Clear"], ["tap", "Middle"],
+                       ["expect", "Screen 3 count 0"], ["expect", "log -3"]],
+        }, """
+struct Root: View {
+    @State private var path: [Int] = []
+    @State private var log: [String] = []
+    var body: some View {
+        VStack {
+            Text((["log"] + log).joined(separator: " "))
+            Button("Clear") { log = [] }
+            Button("Three") { path = [1, 2, 3] }
+            Button("Last") { path[path.count - 1] = 9 }
+            Button("Both") { path = [7, 8] }
+            Button("Middle") { path.remove(at: 1) }
+            NavigationStack(path: $path) {
+                Text("Home").onAppear { log.append("home") }
+                    .navigationDestination(for: Int.self) { number in
+                        Screen(number: number).onAppear { log.append("+\\(number)") }.onDisappear { log.append("-\\(number)") }
+                    }
+            }
+            .onAppear { log.append("stack") }
+        }
+    }
+}
+struct Screen: View {
+    let number: Int
+    @State private var count = 0
+    var body: some View {
+        VStack { Text("Screen \\(number) count \\(count)"); Button("Add") { count += 1 } }
+    }
+}
+""")
+
     def test_a_link_without_a_value_is_disabled(self):
         disabled, = self.check({"nothing": [["expect", "Nothing"], ["tap", "Nothing"]]}, """
 struct Root: View { var body: some View { NavigationStack { NavigationLink("Nothing", value: Int?.none) } } }

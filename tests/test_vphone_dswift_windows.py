@@ -194,6 +194,20 @@ struct Root: View {
 }
 """
 
+PLAIN = """import SwiftUI
+struct Root: View {
+    var body: some View {
+        List {
+            Section("Short") { Text("Row 0") }
+            ForEach(1..<40, id: \\.self) { n in
+                Section { Text("Row a\\(n)"); Text("Row b\\(n)") } header: { Text("Head \\(n)") } footer: { if n % 2 == 0 { Text("Foot") } }
+                Section { Text("Row c\\(n)") } footer: { Text("Foot") }
+            }
+        }.listStyle(.plain).listRowSpacing(9)
+    }
+}
+"""
+
 MIXED = """import SwiftUI
 import UIKit
 let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
@@ -477,6 +491,9 @@ struct Root: View {
 
     def test_places_of_rows_being_edited_match_those_that_are_drawn(self):
         self.places_match(EDITED)
+
+    def test_places_in_a_plain_list_with_sections_match_those_that_are_drawn(self):
+        self.places_match(PLAIN)
 
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
