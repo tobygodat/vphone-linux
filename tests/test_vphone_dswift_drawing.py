@@ -171,6 +171,36 @@ struct Demo: View {
             fills = [node["path"] for node in walk(tree) if node.get("shape") == "path"]
             self.assertEqual([max(part[1] for part in fill if len(part) > 1) for fill in fills], [50 * count, 20 * count])
 
+    def test_a_stroke_is_a_shape(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Bolt: Shape {
+    func path(in rect: CGRect) -> Path { Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: rect.width, y: rect.height)) } }
+}
+struct Demo: View {
+    @State private var turn = Angle.degrees(10)
+    var body: some View {
+        VStack {
+            Circle().stroke(style: StrokeStyle(lineWidth: 20)).fill(.red).frame(width: 60, height: 60)
+            Bolt().stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round)).scale(2).offset(y: 5).fill(.blue).frame(width: 60, height: 60)
+            Rectangle().stroke(lineWidth: 3).foregroundStyle(.green).frame(width: 60, height: 60)
+            Button("Turn \\(Int(turn.degrees))") { turn += .degrees(5); turn *= 2 }
+        }
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "Turn 10"], ["tap", "Turn 10"], ["expect", "Turn 30"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tree = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"][0]["tree"]
+        shapes = [node for node in walk(tree) if node["kind"] == "fill"]
+        self.assertEqual([(node["shape"], node["line"]) for node in shapes], [("circle", 20), ("path", 8), ("rectangle", 3)])
+        self.assertEqual([part[1:] for part in shapes[1]["path"]], [[-30, -25], [90, 95]])
+        drawn = render(tree, phone=True)
+        for color, width in (("#ff383c", 20), ("#0088ff", 8), ("#34c759", 3)):
+            self.assertRegex(drawn, f'fill="none"[^>]* stroke="{color}"[^>]* stroke-width="{width}"')
+
     @unittest.skipUnless(CHROMIUM, "needs chromium")
     def test_canvases_match_apple(self):
         self.compare_pixels("CanvasPixels")
