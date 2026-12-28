@@ -587,6 +587,8 @@ An image alone goes by its symbol name in checks. With both text and an image, t
 
 Symbols draw as open icons that stand in for Apple's, which this project does not have: they show what is meant, not how it looks on an iPhone. The size of the font, its weight, the color, `.resizable()`, `.imageScale`, `.symbolVariant` and `.symbolRenderingMode` apply to them. A name without an icon draws as a plate with the name on it, and `symbols_without_icon` in the report lists these names. That does not say whether Apple has the symbol. `symbols_missing_on_ios` lists names that iOS 27.2 is known to lack; they draw nothing, as there. [icons/README.md](icons/README.md) has the source of the icons and how to add one.
 
+`.symbolEffect`, `.contentTransition(.symbolEffect(...))` and `.transition(.symbolEffect(...))` compile, but nothing moves: the symbol draws as it looks at rest. While `.symbolEffect(.disappear)` is active the symbol is invisible and keeps its place. An active `.scale` does not change the size.
+
 `Label` takes any views as its title and icon. `.labelStyle` sets `.titleAndIcon`, `.titleOnly`, `.iconOnly` or a `LabelStyle` of the app for all labels inside. With `.iconOnly`, checks find the label by its title and by its symbol name. As the label of a button, a `Label` still needs one text and at most one image.
 
 `TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` when a check presses Return with `["submit", "Name"]`. When iOS writes the value of a field with a formatter isn't recorded yet.
