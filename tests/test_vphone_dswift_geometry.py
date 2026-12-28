@@ -70,6 +70,10 @@ class Geometry(unittest.TestCase):
     def test_scroll_transitions_move_the_views_that_apple_moves(self):
         """The places are from ScrollTransitions in swiftui-reference: x, or y for the cards, of views near an edge."""
         _, trees = self.play("""
+            struct Row: View {
+                let row: Int
+                var body: some View { Box("row \\(row)").frame(width: 200, height: 100) }
+            }
             struct Root: View {
                 @State private var page = 0
                 let names = ["plain", "animated", "identity", "half", "across", "sides"]
@@ -99,8 +103,8 @@ class Geometry(unittest.TestCase):
                         column { $0.scrollTransition(topLeading: .identity, bottomTrailing: .interactive) { content, phase in content.offset(x: phase.value * 100) } }
                     }
                 }
-                private func column(@ViewBuilder _ change: @escaping (AnyView) -> some View) -> some View {
-                    ScrollView { VStack(spacing: 10) { ForEach(0..<12) { row in change(AnyView(Box("row \\(row)").frame(width: 200, height: 100))) } } }
+                private func column(@ViewBuilder _ change: @escaping (Row) -> some View) -> some View {
+                    ScrollView { VStack(spacing: 10) { ForEach(0..<12) { row in change(Row(row: row)) } } }
                 }
             }
         """, [["expect", "Next plain"], ["scroll", "30"], ["scroll", "130"], ["tap", "Next plain"], ["scroll", "30"], ["scroll", "100"],
