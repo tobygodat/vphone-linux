@@ -65,6 +65,20 @@ class Bars(unittest.TestCase):
         self.assertEqual([len(found) for found in glasses], [2, 2])
         self.assertNotEqual(*glasses)
 
+    def test_a_bare_bar_item_reaches_the_margin(self):
+        """The places are those of ToolbarGroups."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Bare") {} }.sharedBackgroundVisibility(.hidden) }
+                    }
+                }
+            }
+        """, [["expect", "Bare"]])
+        for ours, apples in zip(self.places(trees[0])["Bare"], (318, 66, 68, 36)):
+            self.assertAlmostEqual(ours, apples, delta=0.7)
+
     def test_an_item_that_shows_nothing_gets_no_glass(self):
         _, trees = self.exercise("""
             struct Root: View {
