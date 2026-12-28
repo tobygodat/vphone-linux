@@ -40,6 +40,7 @@ struct Root: View {
         let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
         let before = sheet.popoverPresentationController == nil
         sheet.isModalInPresentation = true
+        sheet.additionalSafeAreaInsets.top = 10
         sheet.modalPresentationStyle = UIModalPresentationStyle.popover
         sheet.popoverPresentationController?.sourceRect = CGRect(x: 5, y: 0, width: 0, height: 0)
         sheet.popoverPresentationController?.permittedArrowDirections = [.up, .down]
@@ -77,6 +78,7 @@ class Names(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             frames = json.loads((temp / "out/swift-host/0001/trace.json").read_text())["frames"]
         self.assertIn("NSDataAsset: the data set gif was not found", result.stdout + result.stderr)
+        self.assertIn("UIAlertController.additionalSafeAreaInsets", result.stdout + result.stderr)
         halfway = next(frame for frame in frames if frame["step"] == 7)
         self.assertIn("motion", halfway, [sorted(frame) for frame in frames])
         with_picture = sys.path[:]

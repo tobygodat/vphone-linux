@@ -119,6 +119,18 @@ class SwiftNumbers(unittest.TestCase):
         labels = ["count 1,234", "percent 50%", "price €1,234.50", "fixed 1,234.50", "name 1,234"]
         self.assertNotIn("libFoundation.so", self.libraries(source, labels))
 
+    def test_a_size_prints_as_on_ios_also_without_its_name(self):
+        """As in Apple's recording SceneStart. The linker finds the size of a proxy, which no source names."""
+        source = r'''
+            @State private var said = ""
+            var body: some View {
+                GeometryReader { proxy in Text("room \(proxy.size)").onAppear { said = "\([proxy.size])" } }.frame(width: 40, height: 20)
+                Text(said)
+            }
+        '''
+        self.assertIn("libFoundation.so", self.libraries(source, ["room (40.0, 20.0)", "[(40.0, 20.0)]"]))
+        self.libraries('var body: some View { Text("\\(CGPoint(x: 1, y: 2)) \\(CGRect(x: 1, y: 2, width: 3, height: 4))") }', ["(1.0, 2.0) (1.0, 2.0, 3.0, 4.0)"])
+
     def test_the_module_for_translations_writes_the_same(self):
         self.assertEqual(self.shown('Text("**bold**")'), [SHOWN[0], "bold", *SHOWN[1:]])
 

@@ -11,6 +11,8 @@ let comparison;
 let listing = 0;
 let stopFilm = () => {};
 const pointer = trackPointer($("#screen"), () => current?.state === "running" && !busy(), send);
+const scroll = trackScroll($("#screen"), () => current?.state === "running" && !busy(), send, pointer);
+const pinch = trackPinch($("#screen"), () => current?.state === "running" && !busy(), send);
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -219,8 +221,13 @@ async function load() {
 function send(step) {
   const {queue} = current;
   const last = queue.at(-1);
+  const joined = last && join(last, step);
+  if (joined) {
+    queue[queue.length - 1] = joined;
+    return run(current);
+  }
   if (last && last[0] !== "tap" && last[0] === step[0] && last[1] === step[1] &&
-      (step[0] !== "pointer" || moving(last) && moving(step))) queue.pop();
+      (!touches(step) || moving(last) && moving(step))) queue.pop();
   queue.push(step);
   run(current);
 }
@@ -264,7 +271,8 @@ function say(session, text) {
 
 function control(item) {
   const field = item.kind === "field";
-  const node = document.createElement(field ? "input" : "button");
+  const slider = item.kind === "slider";
+  const node = document.createElement(field || slider ? "input" : "button");
   node.dataset.key = `${item.kind} ${item.target}`;
   if (field) {
     const edit = () => send([node.dataset.action, item.target, node.value]);
@@ -277,6 +285,9 @@ function control(item) {
     node.onkeydown = event => {
       if (event.key === "Enter" && !event.isComposing) node.blur();
     };
+  } else if (slider) {
+    Object.assign(node, {type: "range", min: 0, max: 1, step: 0.01});
+    node.onchange = () => send(["slide", item.target, node.value]);
   } else {
     node.onclick = () => send(["tap", item.target]);
   }
@@ -322,6 +333,10 @@ function showCurrent(picture, items, film, tracking) {
         node.setAttribute("role", "switch");
         node.setAttribute("aria-checked", String(item.value === "on"));
       }
+      if (item.kind === "slider") {
+        node.value = item.fraction;
+        node.setAttribute("aria-valuetext", item.value);
+      }
       if (item.kind === "field") {
         node.placeholder = item.title;
         const typing = current.queue.some(step => step[1] === item.target);
@@ -344,6 +359,8 @@ function route() {
   const next = sessions.get(Number(location.hash.slice(1)));
   if (next === current) return;
   pointer.cancel();
+  scroll.cancel();
+  pinch.cancel();
   current = next;
   controls.replaceChildren();
   stopFilm();

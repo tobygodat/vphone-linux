@@ -115,10 +115,31 @@ extension Animation {
         return Built(curve: curve)
     }
 
+    private enum Rounds: AnimationStateKey { static var defaultValue: (done: Int, start: Double) { (0, 0) } }
+
     struct Built: CustomAnimation {
         let curve: Curve
         func animate<V: VectorArithmetic>(value: V, time: Double, context: inout AnimationContext<V>) -> V? {
             if let end = curve.logicalEnd, time >= end { context.isLogicallyComplete = true }
+            switch curve {
+            case .delay(let inner, let delay) where inner.repeats:
+                return time < delay ? .zero : Built(curve: inner).animate(value: value, time: time - delay, context: &context)
+            case .speed(let inner, let speed) where inner.repeats:
+                return Built(curve: inner).animate(value: value, time: time * speed, context: &context)
+            case .repeats(let round, let count, let reverses):
+                // A round begins when an app asks and the one before it is over, so rounds drift with the times that it asks for.
+                var rounds = context.state[Rounds.self]
+                var inside = AnimationContext<V>()
+                var part = Animation(round).base.animate(value: value, time: time - rounds.start, context: &inside)
+                if part == nil {
+                    rounds = (rounds.done + 1, time)
+                    context.state[Rounds.self] = rounds
+                    if let count, rounds.done >= max(1, count) { return nil }
+                    part = Animation(round).base.animate(value: value, time: 0, context: &inside)
+                }
+                return part.map { reverses && rounds.done % 2 == 1 ? value - $0 : $0 }
+            default: break
+            }
             return (time > 0 && time == curve.length ? 1 : curve.part(at: time)).map { value.scaled(by: $0) }
         }
     }
@@ -136,6 +157,15 @@ indirect enum Curve: Hashable, Sendable {
     case speed(Curve, Double)
     case repeats(Curve, Int?, Bool)
     case custom(AnyCustomAnimation)
+
+    /// Whether it repeats, perhaps with a delay or at another speed.
+    var repeats: Bool {
+        switch self {
+        case .delay(let curve, _), .speed(let curve, _): curve.repeats
+        case .repeats: true
+        default: false
+        }
+    }
 
     /// Nil once it is over.
     func part(at time: Double) -> Double? {

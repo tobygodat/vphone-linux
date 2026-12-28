@@ -84,6 +84,9 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
 | `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
 | `modalPresentationStyle`, `modalTransitionStyle`, `isModalInPresentation`, `popoverPresentationController` | A controller keeps them, but `present` stops the app with a message. |
+| `size(withAttributes:)`, `draw(at:withAttributes:)`, `boundingRect(with:)` on `String`, `NSString` and `NSAttributedString` | Fonts, colors, kerning, lines through or under the text, alignment and line spacing. The widths are those the host measures for its own texts. The drawing uses a font of the computer, stretched to that width. Other paragraph settings do nothing. |
+| `CAEmitterLayer`, `CAEmitterCell` | They keep what an app puts in, but no particles are shown. `import QuartzCore` gives the layers and `CACurrentMediaTime()`. |
+| `additionalSafeAreaInsets` | A controller keeps them, but they move nothing. |
 | `preferredStatusBarStyle`, `prefersStatusBarHidden` | An app can override them. The host draws no status bar. |
 | `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
@@ -106,7 +109,7 @@ Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an a
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
 
-`ImageRenderer` makes a picture of a SwiftUI view. It needs no `import UIKit`, and has `cgImage`, `uiImage`, `render`, `scale`, `proposedSize` and `isOpaque`. The picture holds the view's layout, which the host draws where the picture shows, so it looks like the same view on the screen. As with drawings, nothing can read its pixels. The view in it has state of its own, is always light, and none of its actions run. That it is light and runs no `onAppear` was not compared with a recording. The web engine can't draw these pictures yet.
+`ImageRenderer` makes a picture of a SwiftUI view. It needs no `import UIKit`, and has `cgImage`, `uiImage`, `render`, `scale`, `proposedSize` and `isOpaque`. The picture holds the view's layout, which the host draws where the picture shows, so it looks like the same view on the screen. As with drawings, nothing can read its pixels. The view in it has state of its own. It is light even in a dark app, unless it sets its own `colorScheme`. Its `onAppear` and `task` run once, after the action that made the picture. All this is as recorded on iOS, and so are most sizes. A color above a text is 37 points high here and 39 there. The web engine can't draw these pictures yet.
 
 There is no drawing of text into a picture, no `CGLayer`, no PDF and no pattern colors. The pixels are not compared with a recording from iOS.
 
