@@ -217,10 +217,21 @@ public struct SimultaneousGesture<First: Gesture, Second: Gesture>: Gesture {
             let one = first.recognize(play, start), two = second.recognize(play, start)
             typealias Moment = _Moments<Value>.Moment
             var value = Value()
-            var steps: [(time: Double, actions: [() -> Void], take: () -> Void)] = []
-            for moment in one.moments { steps.append((moment.time, moment.actions, { value.first = moment.value ?? value.first })) }
-            for moment in two.moments { steps.append((moment.time, moment.actions, { value.second = moment.value ?? value.second })) }
-            let sorted = steps.enumerated().sorted { a, b in (a.element.time, a.offset) < (b.element.time, b.offset) }.map(\.element)
+            var steps: [(time: Double, kind: MomentKind, actions: [() -> Void], take: () -> Void)] = []
+            var others = two.moments
+            for moment in one.moments {
+                // What both do at once is one moment, and the second one's own actions run first, as recorded in PinchTurns.
+                let twin = others.firstIndex { $0.time == moment.time && $0.kind == moment.kind }.map { others.remove(at: $0) }
+                steps.append((moment.time, moment.kind, (twin?.actions ?? []) + moment.actions, {
+                    value.first = moment.value ?? value.first
+                    value.second = twin?.value ?? value.second
+                }))
+            }
+            for moment in others { steps.append((moment.time, moment.kind, moment.actions, { value.second = moment.value ?? value.second })) }
+            func place(_ step: (offset: Int, element: (time: Double, kind: MomentKind, actions: [() -> Void], take: () -> Void))) -> (Double, Int, Int) {
+                (step.element.time, step.element.kind == .changed ? 0 : 1, step.offset)
+            }
+            let sorted = steps.enumerated().sorted { place($0) < place($1) }.map(\.element)
             let ends = [one.success, two.success].compactMap { $0 }
             let isCancelled = (one.success == nil || one.moments.last?.kind == .cancelled) && (two.success == nil || two.moments.last?.kind == .cancelled)
             var all = _Moments<Value>()
