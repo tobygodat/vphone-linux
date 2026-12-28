@@ -876,8 +876,12 @@ def film(data, *, phone=False, typefaces=None):
     """A movement for the live preview: the lines of its first picture, and for each later one the lines that differ."""
     changes = [Update(change, phone, (), typefaces) for change in data["changes"]]
     watched = prepare(changes)
-    shots, lines, tree, members = [], None, None, {}
+    shots, lines, tree, members, moves = [], None, None, {}, True
     for shot in data["shots"]:
+        if shot["now"] is None and not shot["updates"] and not moves:
+            shots.append({})
+            continue
+        moves = bool(shot["updates"])
         if shot["now"] is not None:
             members = {}
             tree = annotate(shot["now"], (), None, None, members)
