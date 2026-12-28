@@ -189,7 +189,9 @@ class PackageTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_gets_what_only_it_asks_for(self):
         """The app itself uses neither Combine nor SystemConfiguration."""
-        plan = self.package(**{"Sources/Words/Delegate.swift": """import Foundation
+        plan = self.package(**{"Sources/Words/Delegate.swift": """import Darwin.C
+import Foundation
+let half = cos(Float.pi / 3)
 final class URLSessionDelegate: NSObject {}
 extension URLSessionDelegate: Foundation.URLSessionDelegate {}
 """, "Sources/Words/Locks.swift": """#if canImport(Darwin)
