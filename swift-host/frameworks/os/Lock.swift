@@ -44,6 +44,3 @@ extension OSAllocatedUnfairLock where State == Void {
     public func withLockUnchecked<Result>(_ body: () throws -> Result) rethrows -> Result { try withLockUnchecked { _ in try body() } }
     public func withLock<Result: Sendable>(_ body: @Sendable () throws -> Result) rethrows -> Result { try withLockUnchecked { _ in try body() } }
 }
-
-/// The memory that iOS would still give an app: a fixed 1 GB.
-public func os_proc_available_memory() -> Int { 1 << 30 }

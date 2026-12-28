@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "swift-host"))
 
 import layout
-from render import leaves
+from render import leaves, render
 
 
 class Pickers(unittest.TestCase):
@@ -126,7 +126,58 @@ class Pickers(unittest.TestCase):
                     _, trees = self.exercise(text, steps)
                     open_tree = json.dumps(trees[1] if closed else trees[0])
                     self.assertEqual("moon" in open_tree, style != "segmented")
-                    if closed: self.assertNotIn("moon", json.dumps(trees[2]))
+                    if closed: self.assertIn("moon", json.dumps(trees[2]))
+
+    def test_options_can_be_images_and_stacks(self):
+        """Names, places and choices are those of LabelPicks."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                @State private var theme = 1
+                var body: some View {
+                    if page == 0 {
+                        VStack(spacing: 24) {
+                            Picker(selection: $theme) { labels } label: { Label("Theme", systemImage: "paintpalette") }.pickerStyle(.menu)
+                            Picker("Rows", selection: $theme) { rows }.pickerStyle(.menu)
+                            Picker("Images", selection: $theme) { images }.pickerStyle(.menu)
+                            Picker("Row segments", selection: $theme) { rows }.pickerStyle(.segmented)
+                            Button("Next") { page = 1 }
+                        }
+                    } else if page == 2 {
+                        Picker("Wheel", selection: $theme) { rows }.pickerStyle(.wheel)
+                    } else {
+                        Form {
+                            Picker("Rows", selection: $theme) { rows }
+                            Picker("Images", selection: $theme) { images }
+                            Picker("Inline rows", selection: $theme) { rows }.pickerStyle(.inline)
+                            Button("Turn") { page = 2 }
+                        }
+                    }
+                }
+                @ViewBuilder private var labels: some View {
+                    Label("Sunny", systemImage: "sun.max").tag(1)
+                    Label("Cloudy", systemImage: "cloud").tag(2)
+                }
+                @ViewBuilder private var rows: some View {
+                    HStack { Image(systemName: "sun.max"); Text("Bright") }.tag(1)
+                    HStack { Circle().fill(.red).frame(width: 12, height: 12); Text("Red dot") }.tag(2)
+                    VStack(alignment: .leading) { Text("Upper"); Text("Lower") }.tag(3)
+                }
+                @ViewBuilder private var images: some View { Image(systemName: "sun.max").tag(1); Image(systemName: "cloud").tag(2) }
+            }
+        """, [["value", "sun.max", "selected"], ["tap", "Rows"], ["absent", "Lower"], ["tap", "Upper"], ["value", "Rows", "Upper"], ["value", "Upper", "selected"],
+              ["tap", "Lower"], ["tap", "Images"], ["tap", "cloud"], ["value", "Rows", "Red dot"], ["value", "Theme", "Cloudy"], ["tap", "Next"],
+              ["value", "Red dot", "selected"], ["tap", "Upper, Lower"], ["value", "Rows", "Upper"], ["tap", "Turn"], ["value", "Upper, Lower", "selected"], ["tap", "Bright"], ["value", "Bright", "selected"]])
+        first = self.places(trees[0])
+        for title, width in (("Theme", 115), ("Rows", 114), ("Images", 68)):
+            self.assertAlmostEqual(first[title][2], width, delta=1)
+            self.assertAlmostEqual(first[title][3], 34.33, delta=0.1)
+        for index, title in enumerate(("sun.max", "Bright", "Red dot", "Upper", "Lower")):
+            self.assertAlmostEqual(first[title][0], 80.4 * index, places=2)
+        form = self.places(trees[12])
+        self.assertEqual([round(form[title][3]) for title in ("Bright", "Red dot", "Upper, Lower")], [52, 52, 73])
+        for tree in trees.values():
+            self.named(tree)
 
 if __name__ == "__main__":
     unittest.main()

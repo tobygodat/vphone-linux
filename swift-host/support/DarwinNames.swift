@@ -38,11 +38,8 @@ public func clock_gettime_nsec_np(_ clock: clockid_t) -> UInt64 {
 
 // MARK: Memory and threads
 
-/// What the computer has left. An iPhone gives each app much less.
-public func os_proc_available_memory() -> Int {
-    let text = (try? String(contentsOfFile: "/proc/meminfo", encoding: .utf8)) ?? ""
-    return text.split(separator: "\n").first { $0.hasPrefix("MemAvailable:") }?.split(separator: " ").dropFirst().first.flatMap { Int($0) }.map { $0 * 1024 } ?? 0
-}
+/// The memory that iOS would still give an app: a fixed 1 GB.
+public func os_proc_available_memory() -> Int { 1 << 30 }
 
 public let TASK_VM_INFO: Int32 = 22
 public struct task_vm_info: Sendable {
