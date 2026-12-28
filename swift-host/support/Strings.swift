@@ -305,7 +305,7 @@ extension View {
     public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
         navigationBarTitle(key.text(), displayMode: displayMode)
     }
-    public func badge(_ key: LocalizedStringKey?) -> some View { badge(key.map { Text($0.text()) }) }
+    public func badge(_ key: LocalizedStringKey?) -> some View { badge(key.map { $0.text() }) }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
     public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
 }
