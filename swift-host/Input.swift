@@ -57,6 +57,7 @@ extension View {
 
     /// A long press would show the items, which checks can't do.
     public func contextMenu(@ViewBuilder menuItems: () -> Group) -> some View { self }
+    public func contextMenu(@ViewBuilder menuItems: () -> Group, @ViewBuilder preview: () -> Group) -> some View { self }
 }
 
 extension Node {
