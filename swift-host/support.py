@@ -297,6 +297,8 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+            if any((compiled / "bundle").glob("*.lproj")) and "VPhoneStrings" not in self.modules:
+                self.modules.append("VPhoneStrings")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
