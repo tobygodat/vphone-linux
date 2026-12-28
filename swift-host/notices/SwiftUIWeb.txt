@@ -12,6 +12,12 @@ Changed here:
 - NSAttributeDescription has its newer type names. Managed objects are not Sendable.
 - The changes that swift-host/web/patches.py makes to the same files are included.
 
+swift-host/frameworks/StoreKit is adapted from Sources/StoreKit of commit cf16e9001b56. It builds on this host's SwiftUI and UIKit.
+Offers, billing plans and the older products and payment queue are left out. Updates never end.
+
+swift-host/support/Measurements.swift and FileCoordination.swift are adapted from Packages/WebGraphics of commit cf16e9001b56.
+Attributed measurements are left out, and minutes are told apart from meters.
+
 swift-host/frameworks/CoreLocation and swift-host/frameworks/MapKit are adapted in part from Sources/CoreLocation and
 Sources/MapKit of the same commit.
 
