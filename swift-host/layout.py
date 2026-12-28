@@ -175,7 +175,7 @@ class Picture(View):
 class Pair(View):
     """The symbol and title of a `Label` in a button."""
 
-    text = True
+    ends = TEXT, TEXT
 
     def __init__(self, label, node, env):
         super().__init__()

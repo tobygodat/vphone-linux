@@ -239,7 +239,8 @@ class SwiftLayout(unittest.TestCase):
             self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
 
     def test_default_gaps_follow_the_edges_of_views(self):
-        """The gaps below a text, above a text, below a box and above a box, from the case EdgeSpacing on an iPhone 17 Pro with iOS 27.2."""
+        """The gaps below a text, above a text, below a box and above a box, from the case EdgeSpacing on an iPhone 17 Pro with iOS 27.2.
+        A button with a symbol and a title has those of a label in SymbolStacks."""
         box = "Rectangle().frame(width: 30, height: 30)"
         cases = (
             ('Text("Word").padding()', 10.66, 6.43, 8, 8),
@@ -255,6 +256,7 @@ class SwiftLayout(unittest.TestCase):
             ('Text("Word").frame(height: 40)', 10.66, 6.43, 8, 8),
             ('Text("Word").frame(width: 80)', 2, 2, 6.43, 10.66),
             ('Button("Word") {}.buttonStyle(.bordered)', 10.66, 6.43, 8, 8),
+            ('Button("Word", systemImage: "star") {}', 2, 2, 6.43, 10.66),
             ('VStack { Text("Word"); Spacer(minLength: 0) }', 2, 0, 6.43, 0),
         )
         stacks = [f'VStack {{ Text("Word"); {view}; Text("Word"); }}\nVStack {{ {box}; {view}; {box} }}'.replace("BOX", box) for view, *_ in cases]
