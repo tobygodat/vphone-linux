@@ -591,8 +591,9 @@ public struct TextField: View, Primitive {
 public struct VStack: View, Primitive {
     public let body: Group
     public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
+        let gap = spacing.map { Double($0) }
         body = content().map {
-            [Node(kind: "column", children: $0, gap: Double(spacing ?? 8), alignment: alignment, isSpaced: spacing != nil)]
+            [Node(kind: "column", children: $0, gap: gap ?? 8, alignment: alignment, isSpaced: gap != nil)]
         }
     }
 }
@@ -600,8 +601,9 @@ public struct VStack: View, Primitive {
 public struct HStack: View, Primitive {
     public let body: Group
     public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
+        let gap = spacing.map { Double($0) }
         body = content().map {
-            [Node(kind: "row", children: $0, gap: Double(spacing ?? 8), rowAlignment: alignment, isSpaced: spacing != nil,
+            [Node(kind: "row", children: $0, gap: gap ?? 8, rowAlignment: alignment, isSpaced: gap != nil,
                   ordered: alignment != .center)]
         }
     }

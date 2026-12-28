@@ -192,7 +192,10 @@ extension View {
     }
     public func presentationBackground(_ color: Color) -> some View { sheetOption { $0.background = $0.background ?? color } }
     public func presentationBackground(_ material: Material) -> some View { presentationBackground(material.color) }
-    public func presentationCornerRadius(_ radius: CGFloat?) -> some View { sheetOption { $0.cornerRadius = $0.cornerRadius ?? radius.map { Double($0) } } }
+    public func presentationCornerRadius(_ radius: CGFloat?) -> some View {
+        let radius = radius.map { Double($0) }
+        return sheetOption { $0.cornerRadius = $0.cornerRadius ?? radius }
+    }
     public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
         sheetOption { $0.staysOpen = $0.staysOpen || isDisabled }
     }
