@@ -48,6 +48,12 @@ class Rows(View):
             self.sides, self.spots = margins, {}
             self.before, self.after = (own if given is None else given for given, own in zip(self.given, margins))
 
+    def sit(self, x, width, draw):
+        """The cards stay 16 points off the edges of the screen, and 8 off those of the list."""
+        if draw.phone and self.style.margin:
+            left = x - draw.shift[0]
+            self.beside([max(NEAR, self.style.margin - max(0, room)) for room in (left, draw.width - left - width)])
+
     def row(self, item):
         node, depth = item
         traits = node.get("row", {})
@@ -169,10 +175,7 @@ class Rows(View):
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
-        if draw.phone and self.style.margin:
-            # The cards stay 16 points off the edges of the screen, and 8 off those of the list.
-            left = x - draw.shift[0]
-            self.beside([max(NEAR, self.style.margin - max(0, room)) for room in (left, draw.width - left - box.w)])
+        self.sit(x, box.w, draw)
         if not self.node.get("bare"):
             color = draw.shade("#f2f2f7" if self.style.cards else "#ffffff")
             draw.rect(box, color)
