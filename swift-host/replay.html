@@ -149,7 +149,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
 <script id="report" type="application/json">REPORT_JSON</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {cases, images, runs, failed, phone, selection, assets, font} = JSON.parse($("#report").textContent);
+const {cases, images, runs, failed, phone, selection, assets, font, serif} = JSON.parse($("#report").textContent);
 $("#report").remove();
 const run = $("#run");
 const list = $("ol");
@@ -222,8 +222,10 @@ function showScreen(before) {
     svg = btoa(atob(svg).replace(/(href=|url\()"\.\.\/assets\/([0-9a-f]{24}\.\w+)"/g, (tag, start, name) => `${start}"${assets[name] ?? ""}"`));
   }
   if (font) {
-    const face = `@font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,${font})}`;
-    svg = btoa(atob(svg).replace(">", `><style>${face}</style>`));
+    const drawing = atob(svg);
+    const face = (family, weights, data) => `@font-face{font-family:${family};font-weight:${weights};src:url(data:font/woff2;base64,${data})}`;
+    const faces = face("Inter", "100 900", font) + (serif && drawing.includes("'Source Serif 4'") ? face("'Source Serif 4'", "200 900", serif) : "");
+    svg = btoa(drawing.replace(">", `><style>${faces}</style>`));
   }
   image.src = `data:image/svg+xml;base64,${svg}`;
 }

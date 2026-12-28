@@ -431,6 +431,11 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
+| `import Accelerate` | vDSP, vForce, and the BLAS and LAPACK calls that Swift packages make, with real results. No eigenvalues, vImage, BNNS or sparse matrices. |
+| `import Vision` | Requests run and find nothing: no text, rectangles, faces or barcodes. |
+| `import VisionKit` | No camera scans. `isSupported` is `false`, and a document camera names itself and has a Cancel button. |
+| `import QuickLook` | `QLPreviewController` and `quickLookPreview` name the file and don't open it. Done closes them. |
+| `import ActivityKit` | Live Activities start, update and end, and `["did", "activity", "start OrderAttributes"]` finds one. Nothing is shown and no push token comes. No alerts for updates. |
 | `import BackgroundTasks`, `backgroundTask` | Requests are taken and can be listed. No task starts, because the app is always in front. |
 | `import EventKit`, `EventKitUI` | Events, reminders, alarms and repeat rules as values. Access is always refused, so nothing is found and saving fails. The event editor is a placeholder with Cancel. |
 | `import Photos` | Access is always refused, so saving fails with `PHPhotosError.accessUserDenied` and the block of `performChanges` never runs. Albums and photos can't be fetched. |
@@ -632,7 +637,7 @@ This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, li
 
 Plain numeric literals use English separators by default. They don't need ICU. Set the view's locale to use other grouping and decimal separators.
 
-Use `specifier:` for a fixed number of places or `format:` for a price or percentage. For example, `Text("\(price, specifier: "%.2f")")` shows "1,234.50" for 1234.5. With `.environment(\.locale, Locale(identifier: "de_DE"))`, the same view shows "1.234,50", and `Text(price, format: .currency(code: "EUR"))` shows "1.234,50 €". Changing the view's locale does not change `Locale.current` or a `String` the app has already made.
+Use `specifier:` for a fixed number of places, `format:` for a price or percentage, or `formatter:` for a `Formatter` of your own. For example, `Text("\(price, specifier: "%.2f")")` shows "1,234.50" for 1234.5. With `.environment(\.locale, Locale(identifier: "de_DE"))`, the same view shows "1.234,50", and `Text(price, format: .currency(code: "EUR"))` shows "1.234,50 €". Changing the view's locale does not change `Locale.current` or a `String` the app has already made.
 
 ### Scrolling and appearing
 
@@ -982,6 +987,7 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMe
 - There are no audio units: no `AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ` or `AVAudioSourceNode`.
 - **Speech recognition is refused.** `SFSpeechRecognizer` answers `denied`, isn't available, and its tasks fail. There is no `SpeechAnalyzer` or `SpeechTranscriber`.
 - **There is no camera.** `AVCaptureDevice` refuses permission and has no device. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
+- `AVMutableComposition` adds up the lengths of the films put into it. It has no tracks.
 - There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
@@ -1022,7 +1028,7 @@ Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other a
 
 - **No file browser opens.** `fileImporter`, `fileExporter` and `fileMover` close at once, as if the person had tapped Cancel.
 - **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
-- Units, quantities, samples and workouts work as values. Predicates take everything. There are no workout sessions, live builders, characteristics or clinical records.
+- Units, quantities, samples and workouts work as values. Predicates take everything. An `HKWorkoutBuilder` takes a workout's times, but its samples and the workout itself are refused. There are no workout sessions, live builders, characteristics or clinical records.
 
 ### Bluetooth, nearby devices and mail
 

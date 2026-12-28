@@ -60,6 +60,7 @@ struct Root: View {
         Text("sealed " + sealed)
         Text("signed " + signed)
         Text(verbatim: "group \\(group), time \\(CFAbsoluteTimeGetCurrent() > 0)")
+        Text(verbatim: "mac \\(ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp)")
         Text(ListFormatter.localizedString(byJoining: ["a", "b", "c"]))
         Text(icon)
         Button("Icon") { UIApplication.shared.setAlternateIconName("Dark") { icon = $0 == nil ? "changed" : "kept" } }
@@ -71,7 +72,7 @@ struct Root: View {
 class Choice(unittest.TestCase):
     def test_only_apps_that_name_them_get_them(self):
         for line, module in (("import CryptoKit", "CryptoKit"), ("// CryptoKit", None), ("CFAbsoluteTimeGetCurrent()", "VPhoneNames"),
-                             ("ListFormatter()", "VPhoneNames"), ('store.value(forKey: "a")', "VPhoneNames"),
+                             ("ListFormatter()", "VPhoneNames"), ("info.isiOSAppOnMac", "VPhoneNames"), ('store.value(forKey: "a")', "VPhoneNames"),
                              ("store.setValue(1, forKey: key)", "VPhoneNames"), ("var info = mach_task_basic_info()", "VPhoneNames"), ("picker.value(for: key)", None), ("let list = 1", None)):
             self.assertEqual([name for name in needed(line) if name in ("CryptoKit", "VPhoneNames")], [module] if module else [], line)
 
@@ -83,7 +84,7 @@ class Apps(unittest.TestCase):
         steps = [["expect", text] for text in (
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "900150983cd24fb0d6963f7d28e17f72",
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "sealed true true true", "signed true false true false",
-            "group true, time true", "memory true", "a, b, and c")]
+            "group true, time true", "memory true", "a, b, and c", "mac false")]
         steps += [["tap", "Icon"], ["eventually", "kept", "5000"]]
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)

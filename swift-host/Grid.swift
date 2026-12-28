@@ -161,7 +161,7 @@ private final class GridBox: Sized {
         let room = width.map { max(0, $0 - Double(count - 1) * across) }
         let single = (0..<count).map { column in cells.filter { $0.at == column && $0.cell.span == 1 && !$0.cell.isUnsized.across }.map(\.cell.view) }
         var columns = share(room, count) { column, width in single[column].map { $0.size(width, nil).width }.max() ?? 0 }
-        for (cell, at) in cells.filter({ $0.cell.span > 1 && !$0.cell.isUnsized.across }).sorted(by: { $0.cell.span < $1.cell.span }) {
+        for (cell, at) in cells where cell.span > 1 && !cell.isUnsized.across {
             let own = at..<at + cell.span, have = columns[own].reduce(0, +), inner = Double(cell.span - 1) * across
             let more = cell.view.size(room.map { $0 - columns.reduce(0, +) + have + inner }, nil).width - have - inner
             if more > 0 { for column in own { columns[column] += more / Double(cell.span) } }
@@ -178,7 +178,7 @@ private final class GridBox: Sized {
         let alignment = row.alignment ?? alignment.vertical
         guard alignment == .firstTextBaseline || alignment == .lastTextBaseline else { return nil }
         let last = alignment == .lastTextBaseline
-        return (last, placed(row).map { base(of: $0.cell, wide($0.cell, $0.at, columns), height, last) }.max() ?? 0)
+        return (last, placed(row).filter { !$0.cell.isUnsized.down }.map { base(of: $0.cell, wide($0.cell, $0.at, columns), height, last) }.max() ?? 0)
     }
     private func base(of cell: Cell, _ width: Double, _ height: Double?, _ last: Bool) -> Double {
         cell.view.baseline(width, height, last: last) ?? cell.view.size(width, height).height
@@ -213,7 +213,7 @@ private final class GridBox: Sized {
                 let across = cell.anchor?[0] ?? cell.column ?? (row.isWide ? alignment.part.0 : places[at])
                 let down = cell.anchor?[1] ?? Alignment(horizontal: .center, vertical: row.alignment ?? alignment.vertical).part.1
                 let left = x + plan.columns[..<at].reduce(0, +) + Double(at) * self.across + (wide - own.width) * across
-                let lift = cell.anchor == nil ? base.map { $0.top - self.base(of: cell, wide, high, $0.last) } : nil
+                let lift = cell.anchor == nil && !cell.isUnsized.down ? base.map { $0.top - self.base(of: cell, wide, high, $0.last) } : nil
                 cell.view.put(left, top + (lift ?? (high - own.height) * down), wide, high, in: scene)
             }
             top += high + (index < gaps.count ? gaps[index] : 0)
