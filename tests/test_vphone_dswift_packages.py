@@ -241,7 +241,7 @@ func isOnline() -> Bool {
     let callback: SCNetworkReachabilityCallBack = { _, _, info in _ = info }
     guard SCNetworkReachabilitySetCallback(target, callback, &context) else { return false }
     var flags = SCNetworkReachabilityFlags()
-    return SCNetworkReachabilityGetFlags(target, &flags) && flags.contains(.reachable) && !flags.contains(.isWWAN)
+    return SCNetworkReachabilityGetFlags(target, &flags) && flags.contains(.reachable) && !flags.contains(.isWWAN) && !flags.contains(.connectionAutomatic)
 }
 public func word(_ n: Int) -> String {
     let counter = Counter()
