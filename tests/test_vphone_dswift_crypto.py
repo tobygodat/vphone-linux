@@ -154,7 +154,7 @@ class CommonCryptoTests(unittest.TestCase):
             Path(tmp, "App.swift").write_text(COMMON)
             Path(tmp, "checks.json").write_text(json.dumps({"common": [["expect", text] for text in (
                 "hash 5cac4f980fedc3d3", "mac 58029de7d71dde00", "derived 2a0cdfd11a722f33", "sealed 1fb8647e665751bc",
-                "opened The quick brown fox", "small -4301", "stream 1a167edb4597a2b3")]}))
+                "opened The quick brown fox", "small -4,301", "stream 1a167edb4597a2b3")]}))
             result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Common", "--checks", "checks.json", "--json", "--output", "out"],
                                     cwd=tmp, capture_output=True, text=True, check=False)
             self.assertTrue(json.loads(result.stdout)["ok"], result.stdout + result.stderr[-2000:])
