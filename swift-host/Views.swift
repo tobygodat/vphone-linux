@@ -711,7 +711,6 @@ private extension ViewTree {
                 return []
             }
             guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty && items.isEmpty { return nodes }
                 return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
             }
             inherited = displayMode(of: nodes) ?? inherited
