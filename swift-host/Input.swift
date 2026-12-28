@@ -20,10 +20,12 @@ public struct TextInputAutocapitalization: Sendable {
     public static var characters: Self { Self(type: .allCharacters) }
 }
 
-public struct ScrollDismissesKeyboardMode: Sendable {
+public struct ScrollDismissesKeyboardMode: Equatable, Sendable {
+    var way = KeyboardLeave.never
+    /// As recorded in KeyboardScrolls, it keeps the keyboard.
     public static var automatic: Self { Self() }
-    public static var immediately: Self { Self() }
-    public static var interactively: Self { Self() }
+    public static var immediately: Self { Self(way: .immediately) }
+    public static var interactively: Self { Self(way: .interactively) }
     public static var never: Self { Self() }
 }
 
@@ -44,8 +46,16 @@ extension View {
     public func textInputAutocapitalization(_ mode: TextInputAutocapitalization?) -> some View {
         modify { if let mode { $0.autocapitalization = mode.type } }
     }
-    public func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View { self }
-    public func textSelection(_ selectability: some TextSelectability) -> some View { self }
+    /// Only builds where a finger can scroll read it.
+    public func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View {
+        group.environment { $0[.dismissesKeyboard, default: .automatic] = mode }
+    }
+    /// Text that can be selected takes a long press for itself, as recorded in TextSelects. The innermost modifier counts.
+    public func textSelection<Selectability: TextSelectability>(_ selectability: Selectability) -> some View {
+        modify {
+            $0.steps.append(.place(SelectMark(Selectability.allowsSelection)))
+        }
+    }
 
     /// Counts as the whole frame, whatever the shape. Only a `touch` beside the texts of a view needs it.
     public func contentShape(_ shape: some Shape, eoFill: Bool = false) -> some View { modify { $0.steps.append(.place(SolidMark())) } }

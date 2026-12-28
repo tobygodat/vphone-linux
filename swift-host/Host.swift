@@ -162,42 +162,51 @@ extension Node {
             ?? (turnPage != nil && leaves().contains { $0.shows(text) } ? turnPage : nil)
     }
 
-    func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
-        if isHidden || isRedacted == true { return [] }
+    func leaves(disabled: Bool = false, tap: (() -> Void)? = nil) -> [Node] {
+        var found: [Node] = []
+        gather(into: &found, disabled: disabled, tap: tap)
+        return found
+    }
+
+    /// Adds the leaves to those found so far. A list of its own for each stack would copy every leaf once per stack around it.
+    private func gather(into found: inout [Node], disabled parent: Bool, tap outer: (() -> Void)?) {
+        if isHidden || isRedacted == true { return }
         let disabled = parent || self.disabled == true
         let tap = isControl ? nil : self.tap ?? outer
         // What was added after the tap gesture is not part of it.
         let count = self.tap == nil ? steps.count : labelSteps ?? steps.count
-        var behind: [Node] = [], front: [Node] = []
-        func inside(_ nodes: [Node], after index: Int, tap: (() -> Void)?) -> [Node] {
-            let leaves = nodes.flatMap { $0.leaves(disabled: disabled, tap: tap) }
+        func add(_ nodes: [Node], after index: Int, tap: (() -> Void)?) {
+            let start = found.count
+            for node in nodes { node.gather(into: &found, disabled: disabled, tap: tap) }
             let marks = steps[index...].filter(\.isPlace)
-            if marks.isEmpty { return leaves }
-            return leaves.map { leaf in
-                var leaf = leaf
-                leaf.steps += marks
-                return leaf
-            }
+            if !marks.isEmpty { for leaf in start..<found.count { found[leaf].steps += marks } }
         }
         if ordered {
             for (i, step) in steps.enumerated().reversed() {
-                if case .behind(let nodes, _) = step { behind += inside(nodes, after: i, tap: i < count ? tap : outer) }
-            }
-            for (i, step) in steps.enumerated() {
-                if case .front(let nodes, _) = step { front += inside(nodes, after: i, tap: i < count ? tap : outer) }
+                if case .behind(let nodes, _) = step { add(nodes, after: i, tap: i < count ? tap : outer) }
             }
         }
         if let children {
-            var leaves = inside(children, after: 0, tap: tap)
+            let start = found.count
+            add(children, after: 0, tap: tap)
             // The badge of a row such as a `Label` is the value of its text.
-            if let badge, let text = leaves.firstIndex(where: { !$0.isSymbol }), leaves[text].badge == nil { leaves[text].badge = badge }
-            return behind + leaves + front
+            if let badge, let text = found[start...].firstIndex(where: { !$0.isSymbol }), found[text].badge == nil { found[text].badge = badge }
+        } else {
+            var leaf = self
+            leaf.disabled = disabled
+            if !isControl { leaf.tap = tap }
+            found.append(leaf)
+            if let content, text.contains(where: { $0.key == "holdsOthers" }) {
+                let start = found.count
+                add(content, after: 0, tap: nil)
+                found.replaceSubrange(start..., with: found[start...].filter { $0.isControl || $0.tap != nil })
+            }
         }
-        var leaf = self
-        leaf.disabled = disabled
-        if !isControl { leaf.tap = tap }
-        if let content, text.contains(where: { $0.key == "holdsOthers" }) { front = inside(content, after: 0, tap: nil).filter { $0.isControl || $0.tap != nil } + front }
-        return behind + [leaf] + front
+        if ordered {
+            for (i, step) in steps.enumerated() {
+                if case .front(let nodes, _) = step { add(nodes, after: i, tap: i < count ? tap : outer) }
+            }
+        }
     }
 }
 
@@ -503,7 +512,7 @@ extension Node {
                 }
                 let control = matches[place - 1]
                 if op == "value" {
-                    let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
+                    let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab || control.isSelected ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break

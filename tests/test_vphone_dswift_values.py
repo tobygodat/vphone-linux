@@ -181,6 +181,57 @@ struct Root: View {
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
         self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
 
+    def test_an_equatable_view_keeps_its_first_value_until_another_one_differs(self):
+        self.exercise("""
+struct Card: View, Equatable {
+    let number: Int
+    let extra: String
+    var action: () -> Void = {}
+    @State private var taps = 0
+    nonisolated static func == (a: Card, b: Card) -> Bool { a.number == b.number }
+    var body: some View {
+        Text("\\(extra) \\(number), taps \\(taps)")
+        Button("Tap \\(extra)") { taps += 1; action() }
+    }
+}
+struct Root: View {
+    @State private var count = 0
+    @State private var told = "nothing"
+    var body: some View {
+        VStack {
+            Text("count \\(count) \\(told)")
+            Card(number: count / 2, extra: "kept \\(count)", action: { [count] in told = "from \\(count)" }).equatable()
+            Card(number: count / 2, extra: "also \\(count)").equatable()
+            Button("Add") { count += 1 }
+        }
+    }
+}
+""", [["expect", "kept 0 0, taps 0"], ["tap", "Tap kept 0"], ["expect", "kept 0 0, taps 1"], ["expect", "also 0 0, taps 0"],
+      ["tap", "Add"], ["expect", "count 1 from 0"], ["expect", "kept 0 0, taps 1"], ["expect", "also 0 0, taps 0"],
+      ["tap", "Tap kept 0"], ["expect", "count 1 from 0"], ["tap", "Add"], ["expect", "kept 2 1, taps 2"], ["expect", "also 2 1, taps 0"],
+      ["tap", "Tap kept 2"], ["expect", "count 2 from 2"]])
+
+    def test_a_field_tells_where_its_insertion_point_is(self):
+        self.exercise("""
+struct Root: View {
+    @State private var text = "a [who] b"
+    @State private var selection: TextSelection?
+    @Namespace private var space
+    private var chosen: String {
+        guard case .selection(let range)? = selection?.indices else { return "none" }
+        return selection!.isInsertion ? "at \\(text.distance(from: text.startIndex, to: range.lowerBound))" : String(text[range])
+    }
+    var body: some View {
+        VStack {
+            TextField("Task", text: $text, selection: $selection, axis: .vertical)
+            Text("chosen \\(chosen)")
+            NavigationStack { Text("Zoomed").matchedTransitionSource(id: 1, in: space).navigationTransition(.zoom(sourceID: 1, in: space)) }
+            Button("Select") { selection = TextSelection(range: text.firstIndex(of: "[")!..<text.firstIndex(of: "b")!) }
+        }
+    }
+}
+""", [["expect", "chosen none"], ["tap", "Select"], ["expect", "chosen [who] "], ["enter", "Task", "Hello"], ["expect", "chosen at 5"]])
+
     def test_names_that_apps_set_or_only_mention(self):
         trees = self.exercise("""
 struct Reader: View {
@@ -209,7 +260,8 @@ struct Root: View {
 """, [["expect", "leading true false"], ["expect", "center false true"], ["tap", "go"], ["expect", "gone"]])
         text = json.dumps(trees)
         self.assertIn("#7676801f", text)
-        self.assertIn('"shadow"', text)
+        # The fill is the foreground's, as in Apple's recording LevelPixels.
+        self.assertIn('{"kind": "level", "level": 1, "shadow": ["red", 4.0, 0.0, 2.0]}', text)
 
     def test_only_apps_that_may_ask_icu_link_it(self):
         root = 'struct Root: View {{ @State private var done = false; var body: some View {{ {}; Button("Go") {{ Task {{ done = true }} }}; Text(done ? "Done" : "Idle") }} }}'

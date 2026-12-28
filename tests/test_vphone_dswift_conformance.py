@@ -12,10 +12,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "swift-host/conformance/run"
 runner = runpy.run_path(str(RUN))
+CHROMIUM = shutil.which("chromium")
 try:
     reference, offline = runner["fetch"](), None
 except ValueError as error:
@@ -50,19 +52,36 @@ def recording(*steps, printed=()):
         {"step": i, "printed": list(printed) if i == 0 else [], "nodes": nodes} for i, nodes in enumerate(steps)]}
 
 
+class Download(unittest.TestCase):
+    def test_a_run_that_fetched_the_recordings_first_is_no_failure(self):
+        with tempfile.TemporaryDirectory() as cache:
+            target = Path(cache).resolve() / "vphone-conformance" / runner["COMMIT"]
+
+            def git(folder, command, *_):
+                if command == "checkout":
+                    for copy in (folder, target):
+                        copy.mkdir(exist_ok=True)
+                        (copy / "recording.json").touch()
+                return runner["COMMIT"] if command == "rev-parse" else ""
+
+            with patch.dict(os.environ, XDG_CACHE_HOME=cache), patch.dict(runner["fetch"].__globals__, git=git):
+                self.assertEqual(runner["fetch"](), target)
+            self.assertEqual(os.listdir(target.parent), [target.name])
+
+
 @unittest.skipIf(offline, f"needs the pinned recordings: {offline}")
 class Verdicts(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
-        self.compare, _ = runner["modules"](reference)
+        self.compare, self.record = runner["modules"](reference)
 
     def judge(self, apple, *screens, printed="", status="ok", error=None, **trace):
         frames = [{"step": i, "tree": tree} for i, tree in enumerate(screens)]
         (self.work / "trace.json").write_text(json.dumps({"completed": len(screens) - 1, "frames": frames, **trace}))
         (self.work / "printed.txt").write_text(printed)
-        return runner["judge"]({"status": status, "error": error, "seconds": 1}, self.work, apple, self.compare)
+        return runner["judge"]({"status": status, "error": error, "seconds": 1}, self.work, apple, self.compare, self.record)
 
     def test_first_difference_of_screens_and_printed_lines(self):
         apple = recording([node("text", "1")], [node("text", "2")], printed=["body"])
@@ -81,7 +100,7 @@ class Verdicts(unittest.TestCase):
         result = self.judge(apple, same, completed=0, failure="no control")
         self.assertEqual((result["status"], result["difference"]["part"]), ("differs", "stopped"))
         (self.work / "trace.json").unlink()
-        result = runner["judge"]({"status": "ok", "seconds": 1}, self.work, apple, self.compare)
+        result = runner["judge"]({"status": "ok", "seconds": 1}, self.work, apple, self.compare, self.record)
         self.assertEqual(result["status"], "crashed")
 
     def test_agreement_on_a_few_labels_is_not_a_match(self):
@@ -151,6 +170,33 @@ class Verdicts(unittest.TestCase):
         self.assertFalse(lost(full, result))
         self.assertFalse(lost(result, full))
         self.assertTrue(lost(result, differs))
+
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_colors_are_read_where_the_recorder_read_them(self):
+        """On a white screen, a point beside the text is white and the text itself black."""
+        def look(point, letters, *screens):
+            apple = recording(*[[node("text", "a", (196, 431, 10, 20))]] * 3)
+            apple["steps"][1].update(command=["color", "a", "-100 40"], color=point)
+            apple["steps"][2].update(command=["ink", "a"], color=letters)
+            return self.judge(apple, *(screens or ([leaf("text", "a")],)), completed=2)
+        self.assertEqual(look("#fffaf8", "#0c0c0c")["status"], "match")
+        result = look("#fff0ff", "#ff0000")
+        self.assertEqual((result["status"], result["wrong colors"]), ("differs", 2))
+        self.assertEqual(result["difference"], {"text": "step 1 ['color', 'a', '-100 40']: Linux #ffffff, Apple #fff0ff", "step": 1,
+                                                "part": "color", "ours": "#ffffff", "apple": "#fff0ff"})
+        many = recording(*[[node("text", "a", (196, 431, 10, 20))]] * 31)
+        for step in many["steps"][1:]:
+            step.update(command=["ink", "a"], color="#000000")
+        self.assertEqual(self.judge(many, [leaf("text", "a")], completed=30)["status"], "match")
+        box = {"kind": "fill", "foreground": "#ff0000", "label": "a", "steps": [["frame", 40, 40, ["center", "center"]]]}
+        apple = recording(*[[node("element", "a", (181, 431, 40, 40))]] * 5)
+        points = (("0 20", "#ff8080"), ("0 20", "#8080ff"), ("0 15", "#ff8080"), ("0 25", "#ff8080"))
+        for step, (at, color) in zip(apple["steps"][1:], points):
+            step.update(command=["color", "a", at], color=color)
+        result = self.judge(apple, [{"kind": "column", "ordered": True, "gap": 0, "children": [box]}], completed=4)
+        self.assertEqual((result["wrong colors"], result["difference"]["step"]), (3, 2), "only an edge mixes its two colors")
+        early = look("#fff0ff", "#000000", [leaf("text", "b")])
+        self.assertEqual((early["difference"]["part"], early["also"]), ("screen", []))
 
     def test_missing_names_come_from_the_compiler(self):
         errors = ("a.swift:3:4: error: type 'Color' has no member 'gray'\na.swift:5:1: error: cannot find type 'Wide' in scope\n"

@@ -4,7 +4,7 @@ import Foundation
 // Linux has no Core Foundation types in Swift. These make `query as CFDictionary` and `kSecClass as String` mean the same.
 public typealias CFString = String
 public typealias CFData = Data
-public typealias CFDictionary = [String: Any]
+public typealias CFDictionary = [AnyHashable: Any]
 public typealias CFTypeRef = AnyObject
 public typealias OSStatus = Int32
 public let kCFBooleanTrue: Bool! = true
@@ -140,20 +140,24 @@ private func note(_ text: String) {
     if Thread.isMainThread { MainActor.assumeIsolated(say) } else { Task { @MainActor in say() } }
 }
 
-@discardableResult public func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    let (status, item) = Keychain.shared.add(attributes)
+private func attributes(_ dictionary: CFDictionary) -> [String: Any] {
+    dictionary.reduce(into: [:]) { if let key = $1.key as? String { $0[key] = $1.value } }
+}
+
+@discardableResult public func SecItemAdd(_ new: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+    let (status, item) = Keychain.shared.add(attributes(new))
     if status == errSecSuccess { result?.pointee = item }
     return status
 }
 @discardableResult public func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    let (status, item) = Keychain.shared.find(query)
+    let (status, item) = Keychain.shared.find(attributes(query))
     result?.pointee = item
     return status
 }
 @discardableResult public func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-    Keychain.shared.update(query, attributesToUpdate)
+    Keychain.shared.update(attributes(query), attributes(attributesToUpdate))
 }
-@discardableResult public func SecItemDelete(_ query: CFDictionary) -> OSStatus { Keychain.shared.delete(query) }
+@discardableResult public func SecItemDelete(_ query: CFDictionary) -> OSStatus { Keychain.shared.delete(attributes(query)) }
 
 public func SecCopyErrorMessageString(_ status: OSStatus, _ reserved: UnsafeMutableRawPointer?) -> CFString? {
     switch status {

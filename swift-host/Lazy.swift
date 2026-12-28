@@ -146,32 +146,62 @@ final class LazyBox: Sized {
         var views: [(view: Sized, start: Double, width: Double?, alignment: Double)] = []
     }
 
+    /// A view, or rows that are not built. Those that hold one cell each and are out of view are placed together.
+    private enum Part {
+        case view(Node, Sized)
+        case skipped(Rows, outer: Cell?, isPlain: Bool)
+    }
+    /// One cell. Most of those of a long grid are not built, so this holds nothing that has to be counted.
+    private struct Item {
+        let part: Int
+        /// Which row it is, or -1 for a view.
+        var offset = -1
+        var isWide = false
+        /// What a skipped row takes up, and what it shows to the views before and after it.
+        var length = 0.0
+        var edges: (EdgeKind?, EdgeKind?)
+    }
+
     private let node: Node, note: LazyNote, isRow: Bool
-    /// `length` and `edges` are what a skipped row takes up, and what it shows to the views before and after it.
-    private typealias Item = (content: Spot.Content, view: Sized?, isWide: Bool, length: Double, edges: (EdgeKind?, EdgeKind?), outer: Cell?)
-    private let items: [Item]
+    private let parts: [Part], items: [Item]
     private var known: [Double?: (lines: [Line], length: Double, width: Double)] = [:]
 
     init(_ node: Node, _ note: LazyNote, _ face: Typeface, in measurer: Measurer) {
         (self.node, self.note, isRow) = (node, note, node.kind == "row")
-        var items: [Item] = []
-        func skip(_ id: AnyHashable, _ rows: Rows, in outer: Cell?) {
-            let extent = rows.extent(of: id), length = rows.length(of: id)
-            let cells = note.tracks == nil || extent?.cells.isEmpty != false ? [length] : extent!.cells
-            items += cells.map { (.skipped(rows, id), nil, false, $0, (extent?.first, extent?.last), outer) }
+        var (parts, items): ([Part], [Item]) = ([], [])
+        func skip(_ run: SkipNote, of rows: Rows, in outer: Cell?) {
+            var isPlain = outer == nil
+            for offset in run.ids.indices {
+                let extent = rows.extent(at: offset)
+                var item = Item(part: parts.count, offset: offset, length: rows.length(at: offset), edges: (extent?.first, extent?.last))
+                if note.tracks != nil, let cells = extent?.cells, !cells.isEmpty {
+                    if cells.count > 1 { isPlain = false }
+                    for cell in cells {
+                        item.length = cell
+                        items.append(item)
+                    }
+                } else { items.append(item) }
+            }
+            parts.append(.skipped(rows, outer: outer, isPlain: isPlain))
         }
         func add(_ nodes: [Node], isSection: Bool) {
             for child in nodes {
                 if child.isSection { add(child.children ?? [], isSection: true) }
-                else if let run = child.list as? SkipNote, let rows = run.rows { for id in run.ids { skip(id, rows, in: child.cell) } }
+                else if let run = child.list as? SkipNote, let rows = run.rows { skip(run, of: rows, in: child.cell) }
                 else {
                     let view = measurer.view(child, face, isRow: node.kind == "row")
-                    items.append((.node(child), view, isSection && child.rowTraits?.part != nil, 0, (view.ends.0, view.ends.1), nil))
+                    items.append(Item(part: parts.count, isWide: isSection && child.rowTraits?.part != nil, edges: (view.ends.0, view.ends.1)))
+                    parts.append(.view(child, view))
                 }
             }
         }
         add(node.children ?? [], isSection: false)
-        self.items = items
+        (self.parts, self.items) = (parts, items)
+    }
+
+    private func view(_ item: Item) -> Sized? {
+        // Taking the part of each skipped cell apart would cost more than everything else.
+        if item.offset < 0, case .view(_, let view) = parts[item.part] { view } else { nil }
     }
 
     private func size(_ view: Sized, _ along: Double?, _ across: Double?) -> (along: Double, across: Double) {
@@ -192,9 +222,9 @@ final class LazyBox: Sized {
                 }
                 for (item, track) in zip(items[line.spots], tracks.tracks) {
                     let part = track.alignment.map { isRow ? $0.part.1 : $0.part.0 } ?? aside
-                    if let view = item.view { line.views.append((view, track.start, track.width, part)) }
+                    if let view = view(item) { line.views.append((view, track.start, track.width, part)) }
                 }
-            } else if let view = items[index].view { line.views = [(view, 0, room, aside)] }
+            } else if let view = view(items[index]) { line.views = [(view, 0, room, aside)] }
             let first = items[index]
             if index > 0 {
                 at += note.tracks != nil || node.isSpaced ? node.gap ?? 8
@@ -230,26 +260,19 @@ final class LazyBox: Sized {
         let (lines, _, wide) = layout(room)
         let (clip, start, more) = (scene.clip, isRow ? x : y, isRow ? scene.length.width : scene.length.height)
         let from = (isRow ? clip.x : clip.y) - start
-        let spots = lines.flatMap { line in
-            var views = line.views[...]
-            return items[line.spots].map { item in
-                // By itself, because the rest of its line can be as long as other rows are expected to be.
-                let own = item.view.flatMap { _ in views.popFirst() }.map { size($0.view, nil, $0.width).along } ?? item.length
-                return Spot(content: item.content, start: line.start, end: line.start + line.length, own: note.tracks == nil ? nil : own,
-                            edges: (item.edges.0 ?? .box, item.edges.1 ?? .box), outer: item.outer)
-            }
-        }
-        let holding = Holding(key: ObjectIdentifier(note.key), spots: spots, start: from - more, end: from + (isRow ? clip.width : clip.height) + more,
+        let first = from - more, end = from + (isRow ? clip.width : clip.height) + more
+        let holding = Holding(key: ObjectIdentifier(note.key), spots: spots(lines, in: (first, end), isExact: scene.tells), start: first, end: end,
                               scroll: scene.scrolls.last { $0.isPlacing && $0.isVertical != isRow }, top: from, isList: false)
         scene.holdings.append(holding)
         let shift = note.tracks == nil ? 0 : ((isRow ? own.height : own.width) - wide) * aside
-        for line in lines where !line.spots.isEmpty {
-            for index in line.spots {
-                guard let id = scene.sought, scene.target == nil, spots[index].has(id), let scroll = scene.seeker else { continue }
+        if let id = scene.sought, scene.target == nil, let scroll = scene.seeker {
+            for line in lines where scene.target == nil {
+                guard let item = items[line.spots].first(where: { has(id, $0) }) else { continue }
                 let box = isRow ? Box(x: x + line.start, y: y, width: line.length, height: own.height) : Box(x: x, y: y + line.start, width: own.width, height: line.length)
-                scene.target = (scroll, box, items[index].view != nil)
+                scene.target = (scroll, box, view(item) != nil)
             }
-            guard holding.shows(spots[line.spots.lowerBound]) else { continue }
+        }
+        for line in lines where !line.views.isEmpty && Holding.shows(line.start, line.start + line.length, in: (first, end)) {
             for (view, track, width, part) in line.views {
                 let size = size(view, nil, width)
                 let isWide = note.tracks != nil && line.spots.count == 1 && items[line.spots.lowerBound].isWide
@@ -258,5 +281,53 @@ final class LazyBox: Sized {
                 if isRow { view.put(x + line.start, y + across, nil, width, in: scene) } else { view.put(x + across, y + line.start, width, nil, in: scene) }
             }
         }
+    }
+
+    private func has(_ id: AnyHashable, _ item: Item) -> Bool {
+        switch parts[item.part] {
+        case .view(let node, _): node.cell.has(id)
+        case .skipped(let rows, _, _): rows.ids[item.offset] == id
+        }
+    }
+
+    /// The cells with their places. Skipped ones out of view that follow each other are one spot, unless each has to be exact.
+    private func spots(_ lines: [Line], in window: (start: Double, end: Double), isExact: Bool) -> [Spot] {
+        var spots: [Spot] = []
+        let starts = lines.flatMap { line in repeatElement(line.start, count: line.spots.count) }
+        var open: (rows: Rows, items: Range<Int>, end: Double)?
+        func close() {
+            guard let run = open else { return }
+            let first = items[run.items.lowerBound], last = items[run.items.upperBound - 1]
+            spots.append(Spot(content: .run(RowRun(run.rows, first.offset..<last.offset + 1, starts: starts[run.items])), start: starts[run.items.lowerBound],
+                              end: run.end, edges: (first.edges.0 ?? .box, last.edges.1 ?? .box)))
+            open = nil
+        }
+        for line in lines {
+            var views = line.views[...]
+            let lineEnd = line.start + line.length, isShown = Holding.shows(line.start, lineEnd, in: window)
+            for index in line.spots {
+                let item = items[index], edges = (item.edges.0 ?? .box, item.edges.1 ?? .box)
+                switch parts[item.part] {
+                case .view(let node, _):
+                    close()
+                    // By itself, because the rest of its line can be as long as other rows are expected to be.
+                    let own = note.tracks == nil ? nil : views.popFirst().map { size($0.view, nil, $0.width).along }
+                    spots.append(Spot(content: .node(node), start: line.start, end: lineEnd, own: own, edges: edges))
+                case .skipped(let rows, _, isPlain: true) where !isShown && !isExact:
+                    if let run = open, run.rows === rows, items[run.items.upperBound - 1].part == item.part {
+                        open = (rows, run.items.lowerBound..<index + 1, lineEnd)
+                    } else {
+                        close()
+                        open = (rows, index..<index + 1, lineEnd)
+                    }
+                case .skipped(let rows, let outer, _):
+                    close()
+                    spots.append(Spot(content: .skipped(rows, item.offset), start: line.start, end: lineEnd,
+                                      own: note.tracks == nil ? nil : item.length, edges: edges, outer: outer))
+                }
+            }
+        }
+        close()
+        return spots
     }
 }
