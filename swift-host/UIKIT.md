@@ -2,7 +2,7 @@
 
 Many SwiftUI apps use a few pieces of UIKit: a system color, a picture from bytes, the screen size, the pasteboard, a haptic. `import UIKit` works on the default host for these. As on Apple, `import SwiftUI` alone is enough too, and UIKit brings Foundation and `CGColor` with it.
 
-**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no Core Graphics drawing and no gesture recognizers, so code that uses them does not compile here.
+**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no `draw(_:)` of your own and no gesture recognizers, so code that uses them does not compile here.
 
 Apps that name none of this are built and linked as before. Other apps link only the files of the module that they use.
 
@@ -65,7 +65,9 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | --- | --- |
 | `UIColor` | System and fixed colors with a light and a dark value, all initializers for numbers, `UIColor { traits in }`, `UIColor(named:)`, `resolvedColor(with:)`, `getRed`, `getHue`, `getWhite`, `cgColor`, `#colorLiteral`, and conversions from and to `Color`. They follow [dark mode](README.md#dark-mode). |
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
-| `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
+| `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `cgImage`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
+| `UIBezierPath`, `CGPath` | Lines, curves, arcs, rounded corners and `contains`. `Path(path.cgPath)` works in a shape. |
+| `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext` | [Drawings](#draw-a-picture) that views can show. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |
 | `UIDevice.current` | An iPhone with iOS 27.2. The battery is unknown. So is the orientation, until the app calls `beginGeneratingDeviceOrientationNotifications()`, which makes it portrait. `identifierForVendor` is the same in every run. |
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
@@ -75,6 +77,19 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIEdgeInsets`, `UITraitCollection` | Values only. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
+
+## Draw a picture
+
+`UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions` and `CGContext` keep what an app draws as an SVG picture. `Image(uiImage:)` and other drawings can show it. Paths, colors, line styles, clipping, masks, gradients, shadows, pictures, layers and blend modes work, including `sourceIn` for a tint. The screen's scale is 3.
+
+**There are no pixels.** The command says so under `Not real:` when an app needs them:
+
+- `pngData()` and `jpegData()` give the bytes of the SVG. `UIImage(data:)` reads them again, but no other program sees a PNG or JPEG in them.
+- `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
+- `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
+- A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
+
+There is no drawing of text into a picture, no `CGLayer`, no PDF and no pattern colors. The pixels are not compared with a recording from iOS.
 
 ## Start from an app delegate
 
@@ -108,6 +123,6 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.
 - `UIImage(data:)` for GIF, WebP, HEIC, BMP or TIFF stops the app.
 - In a SwiftUI app without a delegate, the host never posts notifications such as `UIApplication.didBecomeActiveNotification`.
-- There is no `cgImage` and nothing that draws into a picture, such as `UIGraphicsImageRenderer`. That code does not compile.
+- A picture that the app draws [has no pixels](#draw-a-picture).
 
 The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v`, `python3 tests/test_vphone_dswift_uikit_views.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.
