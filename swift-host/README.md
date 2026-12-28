@@ -407,6 +407,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
+| [`import SwiftData`](#swiftdata) | `@Model`, `@Query`, `#Predicate`, relationships, unique values and model actors, on the Core Data above. No migrations, history, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | [`import Charts`](#charts) | Bars, lines, areas, points, rules, rectangles and pies with axes, legends, annotations and selection. No 3D, scrolling or function plots. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
@@ -509,10 +510,6 @@ Canvas { context, size in
 `Canvas` fills and strokes paths and draws texts, images and `symbols`, with transforms, opacity, blend modes, clips, layers, blurs and shadows. As on Apple, it does not cut off what is drawn outside it, its gradients mix colors by RGB values, and checks can't find the texts in it. Texts in a canvas and conic gradients were not compared with Apple.
 
 Closures of shapes and canvases can run more often than on Apple when the view around them changes, which only shows if they print or count.
-
-### Mesh gradients
-
-`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
 
 ### Mesh gradients
 
@@ -897,6 +894,23 @@ These differ from iOS:
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
 
+### SwiftData
+
+An app that imports `SwiftData` gets models, containers, contexts, `@Query` and `@ModelActor` on top of [Core Data](#core-data). Other apps don't compile, load or link any of it. Try it with the [Greenhouse example](examples/Greenhouse.swift):
+
+```sh
+./vphone swift swift-host/examples/Greenhouse.swift --checks swift-host/examples/greenhouse.json
+```
+
+- **The first build of such an app also compiles a compiler plugin** for `@Model`, in about a second. Later builds reuse it.
+- Relationships with their delete rules and inverses, `@Attribute(.unique)`, `#Unique`, `rollback` and `#Predicate` follow a [recording of Apple's SwiftData](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/SwiftDataModels.main.json). `@Query` shows the same results as [on iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/SwiftDataQuery.main.json), but iOS runs a view's `body` twice after a save and we run it once.
+- **Stores last as long as the process**, as with Core Data, so each scenario starts with an empty one. Several configurations share the first one's store.
+- **A fetch reads every object of its type**, then filters and sorts in Swift. With 10,000 objects, one fetch took about 0.07 s on a busy desktop.
+- **The main context saves by itself** 15 seconds after a change, unless `autosaveEnabled` is off. iOS does it between 10 and 20 seconds after one. In a check, only [`eventually`](#check-your-own-code) lets that time pass, and the scenario then needs a longer `--timeout`.
+- A `let` property of a model is kept like a `var`, as on iOS. Xcode refuses it in Swift 6 mode.
+
+Migration plans and `cloudKitDatabase` compile, but there is never an old store to migrate, and nothing goes to iCloud. `@Query` changes its results at once, without its animation. Setting an `undoManager` stops the app with a message. History (`fetchHistory`) doesn't compile.
+
 ### Locations and maps
 
 An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their values and stand-ins for the rest. Other apps don't compile or link any of it. A check that reaches a stand-in prints a `Not real:` line that says what the app got.
@@ -979,6 +993,23 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 - **No App Store sheet opens.** `manageSubscriptionsSheet`, `offerCodeRedemption` and `refundRequestSheet` close at once. `SKStoreReviewController` shows nothing either: check it with `["did", "review", "request"]`.
 - `SKCloudServiceController` answers as if the person refused access to Apple Music.
 - Without the older `SKProduct`, `SKPaymentQueue` and receipts.
+
+### Widgets
+
+An app that imports `WidgetKit` can ask for its widgets to be reloaded. Other apps don't compile or link it. The home screen has no widgets, so nothing happens and a check prints a `Not real:` line. `["did", "widgets", "all"]` checks a call to `reloadAllTimelines()`, and `["did", "widgets", "steps"]` one to `reloadTimelines(ofKind: "steps")`. There are no timelines, widget families or Live Activities, so a widget's own code doesn't compile here.
+
+### Link previews
+
+An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile or link it. `LPMetadataProvider` always fails with `metadataFetchFailed`, as on an iPhone without a network. `LPLinkView` shows a card with the title and site that the app gave it, without a picture. The card's look is a guess. A check that reaches either prints a `Not real:` line.
+
+### MediaPlayer and Compression
+
+- **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
+- **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
+
+### CryptoKit
+
+An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
 
 ### Sheets, alerts and dialogs
 

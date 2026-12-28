@@ -1,0 +1,80 @@
+// SwiftDataModels from tobygodat/swiftui-reference, in a view.
+import SwiftUI
+import Foundation
+import SwiftData
+
+@Model final class Shelf {
+    @Attribute(.unique) var name: String
+    @Relationship(deleteRule: .cascade, inverse: \Book.shelf) var books: [Book] = []
+    init(_ name: String) { self.name = name }
+}
+
+@Model final class Book {
+    var title: String
+    var pages: Int
+    var shelf: Shelf?
+    init(_ title: String, pages: Int, shelf: Shelf? = nil) {
+        self.title = title
+        self.pages = pages
+        self.shelf = shelf
+    }
+}
+
+@MainActor func play() throws {
+let container = try ModelContainer(for: Shelf.self, Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+let context = ModelContext(container)
+
+func titles(_ context: ModelContext, _ predicate: Predicate<Book>? = nil) throws -> [String] {
+    try context.fetch(FetchDescriptor(predicate: predicate, sortBy: [SortDescriptor(\Book.pages)])).map(\.title)
+}
+func count<T: PersistentModel>(_ type: T.Type, _ context: ModelContext) throws -> Int {
+    try context.fetchCount(FetchDescriptor<T>())
+}
+
+print("# insert")
+print("autosave \(context.autosaveEnabled), main context autosave \(container.mainContext.autosaveEnabled)")
+let shelf = Shelf("top")
+context.insert(shelf)
+print("changes \(context.hasChanges), inserted \(context.insertedModelsArray.count)")
+let long = Book("long", pages: 300, shelf: shelf), brief = Book("brief", pages: 20)
+print("books through the inverse \(shelf.books.map(\.title))")
+shelf.books.append(brief)
+print("shelf of brief \(brief.shelf?.name ?? "nil")")
+print("fetched before saving \(try titles(context))")
+print("another context before saving \(try titles(ModelContext(container)))")
+try context.save()
+print("changes \(context.hasChanges), another context \(try titles(ModelContext(container)))")
+
+print("# fetch")
+print("over 100 pages \(try titles(context, #Predicate { $0.pages > 100 }))")
+print("on top \(try titles(context, #Predicate { $0.shelf?.name == "top" }))")
+var limited = FetchDescriptor<Book>(sortBy: [SortDescriptor(\.title, order: .reverse)])
+limited.fetchLimit = 1
+print("limit 1 \(try context.fetch(limited).map(\.title))")
+
+print("# change and roll back")
+brief.pages = 500
+print("changes \(context.hasChanges), changed \(context.changedModelsArray.count), order \(try titles(context))")
+context.rollback()
+print("pages \(brief.pages), changes \(context.hasChanges)")
+
+print("# unique")
+let twin = Shelf("top")
+context.insert(twin)
+print("shelves before saving \(try count(Shelf.self, context))")
+try context.save()
+print("shelves after saving \(try count(Shelf.self, context)), books \(try count(Book.self, context))")
+for shelf in try context.fetch(FetchDescriptor<Shelf>()) { print("\(shelf.name) has \(shelf.books.map(\.title).sorted())") }
+
+print("# delete")
+let kept = Shelf("kept")
+context.insert(kept)
+kept.books = [Book("child 1", pages: 1), Book("child 2", pages: 2)]
+try context.save()
+print("books \(try count(Book.self, context))")
+context.delete(kept)
+print("deleted \(kept.isDeleted), waiting \(context.deletedModelsArray.count), books \(try count(Book.self, context))")
+try context.save()
+print("books after saving \(try count(Book.self, context))")
+}
+struct Models: View { var body: some View { Text("ran").onAppear { try! play() } } }
