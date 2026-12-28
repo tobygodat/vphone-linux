@@ -389,6 +389,8 @@ class SwiftResources(Case):
         summary = self.swift(source, cwd=self.work, checks="steps.json")
         self.assertNotIn("resources", summary)
         self.assertFalse((Path(summary["output"]) / "assets").exists())
+        self.assertEqual(support.Support([Path(source)]).modules, ["VPhoneNumbers"])  # Market has numbers in its texts.
+        Path(source).write_text(re.sub(r"\\\([^()\n]*\)", "", Path(source).read_text()))
         needs = support.Support([Path(source)])
         self.assertFalse(needs)
         self.assertEqual((needs.flags, needs.identity(), needs.inputs()), ([], [], []))
