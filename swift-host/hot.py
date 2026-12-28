@@ -14,6 +14,7 @@ import time
 from contextlib import ExitStack, suppress
 from pathlib import Path
 
+from one_library import Unavailable, Unlinked
 from support import needed
 
 HERE = Path(__file__).resolve().parent / "hot"
@@ -40,6 +41,7 @@ class Hot:
         self.stack = ExitStack()
         self.compiler = self.settings = self.running = self.app = None
         self.problem = ""
+        self.shared = True
         self.patchable = False
         self.patched = False
         self.generation = 0
@@ -79,7 +81,8 @@ class Hot:
                         raise
         self.tools = tools
         # Unoptimized code builds twice as fast here, and every build of a patchable app compiles all its files.
-        self.flags = [*DYNAMIC, "-Onone", "-Xlinker", "--export-dynamic", "-Xlinker", "--wrap=getline", str(tools / "Reload.o")]
+        self.app_flags = [*DYNAMIC, "-Onone"]
+        self.flags = [*self.app_flags, "-Xlinker", "--export-dynamic", "-Xlinker", "--wrap=getline", str(tools / "Reload.o")]
         with self.stack:
             self.work = Path(self.stack.enter_context(tempfile.TemporaryDirectory(prefix="swift-hot-")))
             for slot in itertools.count():
@@ -126,7 +129,7 @@ class Hot:
         """Called by the build: keep what a patch needs to import this app. Returns more compiler arguments."""
         imports = [name for name in modules if name and name != "VPhoneResponses"]
         (folder / "hot.json").write_text(json.dumps({"include": list(map(str, includes)), "imports": imports}))
-        return ["-emit-executable", "-emit-module", "-emit-module-path", folder / "app.swiftmodule"]
+        return ["-emit-module", "-emit-module-path", folder / "app.swiftmodule"]
 
     def read(self, args):
         """The saved sources, and everything else that a patch cannot change."""
@@ -142,6 +145,18 @@ class Hot:
     def changed(self, args):
         return (self.running, self.settings) != self.read(args)
 
+    def make(self, options, **changes):
+        """Build with Swift and the host in a library that later builds need not link again."""
+        args = argparse.Namespace(**dict(options, **changes))
+        if self.shared:
+            try:
+                return self.build(args, self.runner, pooled=True)
+            except (Unavailable, Unlinked) as error:
+                self.shared = False
+                reason = str(error).strip().split("\n")[-1]
+                print(f"This app can't use the shared library, so each rebuild links Swift again: {reason}", file=sys.stderr)
+        return self.build(args, self.runner)
+
     def rebuild(self, args):
         """Build the saved sources as a new app. The old app stays usable if this fails."""
         files, settings = self.read(args)
@@ -152,14 +167,14 @@ class Hot:
             copy.write_text(marked[path])
             os.utime(copy, (1, 1))
             copies.append(copy)
-        options = dict(vars(args), sources=copies, hot_build=self, hot_host=True)
+        options = dict(vars(args), sources=copies, hot_build=self, hot_host=self.tools / "Reload.o")
         try:
-            app = self.build(argparse.Namespace(**options), self.runner)
+            app = self.make(options)
             patchable = True
         except (ValueError, subprocess.SubprocessError) as error:
             self.problem = next((line.split(": error: ")[1] for line in str(error).splitlines() if ": error: " in line), "")
             # Report errors in the user's own files. An app that only fails with --hot still runs, unpatched.
-            app = self.build(argparse.Namespace(**dict(options, sources=args.sources, hot_build=None)), self.runner)
+            app = self.make(options, sources=args.sources, hot_build=None)
             patchable = False
         if (files, settings) != self.read(args):
             raise ValueError("Source changed during compilation; rerun")
