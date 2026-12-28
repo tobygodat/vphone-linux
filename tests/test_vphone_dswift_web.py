@@ -486,6 +486,31 @@ class RealEngine(WebEngine):
                 tree = json.loads(Path(orders["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
                 self.assertEqual(next(item["rect"] for item in tree if item["title"] == "Orders, About"), rect)
 
+    def test_search_bars_and_message_fields_keep_their_size(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "FieldSizes.swift", "--checks", FIXTURE / "field-sizes.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            folder = Path(report["output"], result["directory"])
+            for frame in json.loads((folder / "trace.json").read_text())["frames"]:
+                rects = {item["title"]: item["rect"] for item in frame["tree"]}
+                with self.subTest(name=result["name"], step=frame["step"]):
+                    _, y, _, height = rects["Folders"]
+                    self.assertAlmostEqual(rects["Messages"][1] - (y + height), 10, delta=1)
+                with self.subTest(name=result["name"], step=frame["step"], field="message"):
+                    self.assertAlmostEqual(rects[""][0], 18, delta=1)
+                    self.assertGreater(rects[""][2], 300)
+                    self.assertLess(rects[""][0] + rects[""][2], rects["Send"][0])
+                with self.subTest(name=result["name"], step=frame["step"], field="search"):
+                    prompts = [title for title in rects if title.startswith("Search messages")]
+                    self.assertEqual(prompts, ["Search messages, senders, dates and attachments"])
+                    x, y, width, height = rects[prompts[0]]
+                    svg = (folder / "{:03}.svg".format(frame["step"])).read_text()
+                    points = re.findall(r'<use [^>]* x="([\d.]+)" y="([\d.]+)"', svg)
+                    origins = [float(px) for px, py in points if y < float(py) < y + height]
+                    self.assertTrue(origins)
+                    self.assertLess(max(origins), x + width)
+
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
         checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))

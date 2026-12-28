@@ -587,6 +587,20 @@ options: Any?) -> CGColor? {
                 let followedByHeader""", """\
                 let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
                 let followedByHeader"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", "let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal",
+     "let width = proposal.width ?? ideal"),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
+            if !view.placeholder.isEmpty {
+                list.append(.drawText(view.placeholder, DisplayFont(font)""",
+     """\
+            if !view.placeholder.isEmpty, rect.width > 0 {
+                let layout = runtime.layoutText([StyledRun(view.placeholder, font: font)], options: TextLayoutOptions(lineLimit: 1), width: rect.width)
+                let prompt = layout.lines.first?.fragments.map(\\.text).joined() ?? ""
+                list.withSavedState { list in
+                    list.append(.clipRect(rect))
+                    list.append(.drawText(prompt, DisplayFont(font)"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", "            }\n        } else if view.isSecure {",
+     "                }\n            }\n        } else if view.isSecure {"),
     ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
         return CGRect(x: insets.leading + shift, y: textTop(height: frame.height, lines: lines), width: width, height: height)
 """, """\
@@ -836,6 +850,8 @@ open class UIResponderBase {
     open var cancelsTouchesInView = true
     open var requiresExclusiveTouchType = true
 """),
+    ("@/UIKitWebCore/Controls/UISearchBar.swift", "        searchTextField.searchBar = self\n",
+     "        setContentHuggingPriority(.defaultHigh, for: .vertical)\n        searchTextField.searchBar = self\n"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "        if searchBarStyle != .minimal {\n            let band",
      "        if searchBarStyle != .minimal, backgroundImage == nil {\n            let band"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
