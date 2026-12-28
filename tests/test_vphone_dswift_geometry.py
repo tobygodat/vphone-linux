@@ -67,50 +67,6 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
-    def test_anchors_give_a_views_place_in_another_reader(self):
-        log, _ = self.play("""
-            struct Bounds: PreferenceKey {
-                static let defaultValue: Anchor<CGRect>? = nil
-                static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-            }
-            struct Points: PreferenceKey {
-                static let defaultValue: [Anchor<CGPoint>] = []
-                static func reduce(value: inout [Anchor<CGPoint>], nextValue: () -> [Anchor<CGPoint>]) { value += nextValue() }
-            }
-            struct Root: View {
-                @State private var isWide = false
-                var body: some View {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Button("Widen") { isWide.toggle() }.frame(height: 30)
-                        Color.blue.frame(width: isWide ? 90 : 60, height: 20)
-                            .anchorPreference(key: Bounds.self, value: .bounds) { $0 }
-                            .anchorPreference(key: Points.self, value: .bottomTrailing) { [$0] }
-                            .transformAnchorPreference(key: Points.self, value: .point(CGPoint(x: 3, y: 4))) { $0.append($1) }
-                            .padding(.leading, 25)
-                        Color.red.frame(width: 10, height: 10).anchorPreference(key: Points.self, value: .unitPoint(.center)) { [$0] }
-                    }
-                    .frame(width: 200, height: 100, alignment: .topLeading)
-                    .overlayPreferenceValue(Points.self) { points in
-                        GeometryReader { proxy in
-                            let _ = print("points", points.map { proxy[$0] }.map { "\\(Int($0.x)),\\(Int($0.y))" }.joined(separator: " "))
-                        }
-                    }
-                    .backgroundPreferenceValue(Bounds.self) { anchor in
-                        GeometryReader { proxy in
-                            if let anchor {
-                                let box = proxy[anchor]
-                                let _ = print("bounds", Int(box.minX), Int(box.minY), Int(box.width), Int(box.height))
-                            }
-                        }
-                    }
-                }
-            }
-        """, [["tap", "Widen"], ["expect", "Widen"]])
-        for name, before, after in (("bounds", "25 30 60 20", "25 30 90 20"), ("points", "85,50 28,34 5,55", "115,50 28,34 5,55")):
-            told = [line.split(" ", 1)[1] for line in log if line.startswith(name)]
-            self.assertIn(before, told)
-            self.assertEqual(told[-1], after)
-
     def test_a_geometry_effect_moves_its_view_and_what_reads_its_place(self):
         log, trees = self.play("""
             struct Shake: GeometryEffect {

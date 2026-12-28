@@ -51,19 +51,6 @@ private struct ReaderContent: View {
 public struct GeometryProxy: Sendable {
     let spot: Located
 
-    public subscript<Value>(anchor: Anchor<Value>) -> Value {
-        MainThread.require(for: "Geometry was read")
-        let box = MainActor.assumeIsolated {
-            for spot in [spot, anchor.spot] {
-                spot.read()
-                spot.moves.read()
-            }
-            let (own, other) = (spot.box, anchor.spot.box)
-            return Box(x: other.x - own.x, y: other.y - own.y, width: other.width, height: other.height)
-        }
-        return anchor.source.find(box)
-    }
-
     public var size: CGSize { frame(.local).size }
     public var safeAreaInsets: EdgeInsets {
         MainThread.require(for: "Geometry was read")
@@ -125,7 +112,7 @@ final class Located: Placing {
     fileprivate(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     fileprivate var spaces: [(name: AnyHashable, box: Box)] = []
     fileprivate var insets = (top: 0.0, bottom: 0.0)
-    let moves = Source()
+    fileprivate let moves = Source()
     fileprivate(set) var isPlaced = false
     /// Whether the last look at the screen came across it.
     fileprivate var isFound = false

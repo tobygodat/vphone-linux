@@ -5,7 +5,7 @@ private struct PreferenceReader<Value>: View {
     var body: Group { content(value) }
 }
 
-extension ViewTree {
+private extension ViewTree {
     /// Renders the content, takes the value it wrote for the key and writes what `change` makes of it instead.
     func collect<Key: PreferenceKey>(_ key: Key.Type, from group: Group, _ change: (Key.Value?) -> Key.Value?) -> [Node] {
         let outer = reports.preferences[key]
