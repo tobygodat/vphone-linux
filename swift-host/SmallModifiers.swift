@@ -41,9 +41,6 @@ extension View {
     /// An iPhone shows every style as a stack.
     public func navigationViewStyle(_ style: some NavigationViewStyle) -> some View { self }
 
-    /// Never runs: a check can't pull a list down.
-    public func refreshable(action: @escaping @Sendable () async -> Void) -> some View { self }
-
     /// Never runs: a check can't open a URL in the app.
     public func onOpenURL(perform action: @escaping (URL) -> Void) -> some View { self }
 

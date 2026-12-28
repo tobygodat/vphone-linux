@@ -116,6 +116,7 @@ extension View {
             }
             $0.frameWidth = width ?? $0.frameWidth
             $0.frameHeight = height ?? $0.frameHeight
+            $0.sizePicture(width, height)
         }
     }
 
@@ -168,8 +169,10 @@ extension View {
                 return
             }
             $0.steps.append(.aspect(aspectRatio.map { Double($0) }, contentMode))
-            if aspectRatio == nil, $0.symbol?.file != nil { $0.symbol?.fit = contentMode == .fill ? .fill : nil }
-            else { $0.ordered = true }
+            if aspectRatio == nil, $0.symbol?.file != nil {
+                $0.symbol?.fit = contentMode == .fill ? .fill : nil
+                $0.sizePicture(nil, nil)
+            } else { $0.ordered = true }
         }
     }
     /// Compiled into the app, so that only apps with a CGSize load full Foundation.
