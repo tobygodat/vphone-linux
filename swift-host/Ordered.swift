@@ -50,7 +50,9 @@ extension String {
                 ("list", node.isList), ("section", node.isSection),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
                 ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent), ("gesture", node.isGesture),
+                ("link", node.isLink), ("submenu", node.opensMenu),
             ] where flag { self += ",\"\(key)\":true" }
+            if let form = node.fieldForm { self += ",\"fieldForm\":\"\(form.rawValue)\"" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
@@ -61,6 +63,8 @@ extension String {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
             if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
+            if let picker = node.picker { self += ",\"picker\":\"\(picker)\"" }
+            if node.turnPage != nil { self += ",\"pages\":true" }
             if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {

@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import marshal
 import os
 import re
 import shutil
@@ -16,7 +17,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from html import unescape
 from pathlib import Path
 
-from render import leaves, render
+from render import app_fonts, leaves, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
@@ -179,6 +180,26 @@ def toolchain(compiler, clang):
     return identity
 
 
+def make_once(target, make):
+    """Only the test runner shares immutable modules across otherwise independent caches."""
+    store = os.getenv("VPHONE_HOST_STORE")
+    if not store:
+        if not target.exists():
+            make().rename(target)
+        return target
+    store = Path(store).resolve()
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    made = store / target.name
+    with made.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not made.exists():
+            with tempfile.TemporaryDirectory(dir=store) as temp:
+                part = Path(temp) / "module"
+                shutil.move(make(), part)
+                part.rename(made)
+    return made
+
+
 def build(args, *, eventual=False, portable=False, flow=False):
     import hashlib
 
@@ -261,6 +282,37 @@ def build(args, *, eventual=False, portable=False, flow=False):
         config = [host, args.view, app_flags, *support.identity()]
         return cache / host, cache / key(files, config, version), files, stamps
 
+    def compile_host(staging):
+        interface = staging / "include" / "SwiftUI.swiftmodule"
+        interface.parent.mkdir(parents=True)
+        for source in native:
+            compile_source([clang, "-O2", "-c", source, "-o", staging / source.with_suffix(".o").name])
+        compile_source(flags + host_flags + [
+            "-wmo", "-module-name", "Combine", "-emit-object", "-o", staging / "Combine.o",
+            "-emit-module", "-emit-module-path", interface.with_name("Combine.swiftmodule"), *combine,
+        ])
+        if names:
+            source = staging / f"{names}.swift"
+            source.write_text("".join(f"@_exported import {name}\n" for name in MODEL_NAMES))
+            compile_source(flags + [
+                "-I", interface.parent, "-module-name", names,
+                "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
+            ])
+        emit = [
+            "-I", interface.parent, "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
+            "-working-directory", staging, *module,
+        ]
+        compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
+        if not interface.is_file():
+            compile_source(flags + host_flags + ["-wmo"] + emit)
+        if not interface.is_file():
+            raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
+        if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
+            compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
+        if initial != entries():
+            raise ValueError("Host changed during compilation; rerun")
+        return staging
+
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         initial = entries()
@@ -271,37 +323,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
-            if not library.exists():
-                staging = tmp / "module"
-                interface = staging / "include" / "SwiftUI.swiftmodule"
-                interface.parent.mkdir(parents=True)
-                for source in native:
-                    compile_source([clang, "-O2", "-c", source, "-o", staging / source.with_suffix(".o").name])
-                compile_source(flags + host_flags + [
-                    "-wmo", "-module-name", "Combine", "-emit-object", "-o", staging / "Combine.o",
-                    "-emit-module", "-emit-module-path", interface.with_name("Combine.swiftmodule"), *combine,
-                ])
-                if names:
-                    source = staging / f"{names}.swift"
-                    source.write_text("".join(f"@_exported import {name}\n" for name in MODEL_NAMES))
-                    compile_source(flags + [
-                        "-I", interface.parent, "-module-name", names,
-                        "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
-                    ])
-                emit = [
-                    "-I", interface.parent, "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
-                    "-working-directory", staging, *module,
-                ]
-                compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
-                if not interface.is_file():
-                    compile_source(flags + host_flags + ["-wmo"] + emit)
-                if not interface.is_file():
-                    raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
-                if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
-                    compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
-                if initial != entries():
-                    raise ValueError("Host changed during compilation; rerun")
-                staging.rename(library)
+            library = make_once(library, lambda: compile_host(tmp / "module"))
             inputs = sources.copy()
             generated = []
             if args.view:
@@ -323,13 +345,15 @@ def build(args, *, eventual=False, portable=False, flow=False):
             archive = library / "SwiftUI.a"
             host = [archive] if archive.exists() and not hot else [library / name for name in host_objects]
             objects = [library / source.with_suffix(".o").name for source in native]
+            if incremental and library.parent != cache:
+                objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             shared, modules = [], []
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                support.build(compile_source, flags, clang, library, cache / shared[0], tmp / "support")
-                modules = support.link(cache / shared[0], whole=bool(hot))
+                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
+                modules = support.link(built, whole=bool(hot))
             if hot:
-                includes = [library / "include", *(cache / name for name in shared)]
+                includes = [library / "include", *([built] if shared else [])]
                 objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
@@ -553,7 +577,31 @@ def exploration(app, timeout, live):
             signal.alarm(0)
 
 
-def capture(app, directory, result):
+class Drawings:
+    """Reuse identical screens within a batch, keeping at most 2 MiB of trees and SVGs."""
+
+    limit = 2 * 1024 * 1024
+
+    def __init__(self):
+        self.saved = {}
+        self.size = 0
+
+    def draw(self, tree, typefaces=None):
+        key = marshal.dumps(tree, 2)
+        if key in self.saved:
+            return self.saved[key]
+        svg = render(tree, typefaces=typefaces).encode()
+        size = len(key) + len(svg)
+        if size <= self.limit:
+            if self.size + size > self.limit:
+                self.saved.clear()
+                self.size = 0
+            self.saved[key] = svg
+            self.size += size
+        return svg
+
+
+def capture(app, directory, result, drawings=None):
     path = directory / "trace.json"
     if not path.is_file():
         return dict(result, error="App did not run the Swift host; check @main or use --view")
@@ -562,6 +610,7 @@ def capture(app, directory, result):
         from support import copy_images
 
         copy_images(app, data, directory)
+    typefaces = app_fonts(Path(app).resolve().parent / "vphone-assets") if b'"fontName":"' in data else None
     trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []
@@ -569,7 +618,8 @@ def capture(app, directory, result):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            data = render(frame["tree"]).encode()
+            tree = frame["tree"]
+            data = drawings.draw(tree, typefaces) if drawings else render(tree, typefaces=typefaces).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):
@@ -578,9 +628,15 @@ def capture(app, directory, result):
         elif not (directory / svg).is_file():
             return dict(result, error=f"The engine did not draw {svg}")
         result["frames"].append(svg)
+    if typefaces and typefaces.used:
+        from support import copy_fonts
+
+        copy_fonts(typefaces, directory)
     for key, names in symbols.items():
+        if trace.get("drawn"):
+            names.update(trace.get("symbols", {}).get(key, ()))
         if names:
-            result[f"symbols_{key}"] = sorted(map(unescape, names))
+            result[f"symbols_{key}"] = sorted(names if trace.get("drawn") else map(unescape, names))
     if "unanswered" in trace:
         result["unanswered"] = trace["unanswered"].splitlines()
     if "effects" in trace:
@@ -602,6 +658,7 @@ def capture(app, directory, result):
 
 def batch(app, output, cases, jobs, timeout):
     results = [None] * len(cases)
+    drawings = Drawings()
     with tempfile.TemporaryFile() as inputs:
         inputs.writelines(steps.data + b"\n" for _, steps in cases)
         inputs.seek(0)
@@ -620,7 +677,7 @@ def batch(app, output, cases, jobs, timeout):
                 elif status:
                     result["error"] = f"App exited {status}; see app.log"
                 else:
-                    result = capture(app, directory, result)
+                    result = capture(app, directory, result, drawings)
                 results[index - 1] = result
         if parent.returncode == 75 and not any(results):
             return None
