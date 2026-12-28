@@ -57,7 +57,7 @@ struct Root: View {
     } }
 }
 """
-        steps = [["expect", "true false public.jpeg application/pdf"], ["expect", "com.example.donut true epub image/png"], ["expect", "5.0 2.0"],
+        steps = [["expect", "true false public.jpeg application/pdf"], ["expect", "com.example.donut true epub image/png"], ["expect", "5.000000 2.000000"],
                  ["tap", "Import"], ["eventually", "closed", "5000"], ["expect", "ready"], ["tap", "Several"], ["eventually", "cancelled", "5000"], ["expect", "closed"]]
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
