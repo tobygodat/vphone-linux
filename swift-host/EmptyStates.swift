@@ -1,4 +1,4 @@
-/// A picture, a title, a description and buttons in the middle of the space it gets. Its sizes and spacing are an estimate.
+/// A picture, a title, a description and buttons in the middle of the space it gets. Sizes and spacing as recorded on iOS 27.2 in EmptyStates.
 public struct ContentUnavailableView: View, Primitive {
     public let body: Group
 
@@ -6,13 +6,15 @@ public struct ContentUnavailableView: View, Primitive {
         @ViewBuilder label: () -> Group, @ViewBuilder description: () -> Group = { Group {} }, @ViewBuilder actions: () -> Group = { Group {} }
     ) {
         let (label, description, actions) = (label(), description(), actions())
-        body = VStack(spacing: 16) {
-            VStack(spacing: 6) {
-                label.labelStyle(EmptyStateLabelStyle()).font(.title2.bold())
-                description.font(.subheadline).foregroundStyle(.secondary)
-            }
-            actions
-        }.multilineTextAlignment(.center).padding().frame(maxWidth: .infinity, maxHeight: .infinity).group
+        // Apple keeps 32 at the sides. Half a point less, because type runs 0.4% wider here and the text of a search just fits.
+        body = VStack(spacing: 30) {
+            VStack(spacing: 3) {
+                label.labelStyle(EmptyStateLabelStyle()).font(.title3.bold())
+                description.font(.title3).foregroundStyle(.secondary)
+            }.padding(.top, 10.0 / 3)
+            // Without buttons, the room above them stays.
+            VStack(spacing: 15) { actions }.font(.subheadline)
+        }.multilineTextAlignment(.center).padding(.horizontal, 31.5).frame(maxWidth: .infinity, maxHeight: .infinity).group
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String, description: Text? = nil) {
         self.init { Label(String(title), systemImage: systemImage) } description: { if let description { description } }
@@ -29,8 +31,8 @@ public struct ContentUnavailableView: View, Primitive {
 
 private struct EmptyStateLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 14) {
-            configuration.icon.font(.system(size: 48)).foregroundStyle(.secondary)
+        VStack(spacing: 50.0 / 3) {
+            configuration.icon.font(.system(size: 40)).foregroundStyle(.secondary)
             configuration.title
         }
     }
