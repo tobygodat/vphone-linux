@@ -149,6 +149,51 @@ class SwiftMarkdown(unittest.TestCase):
         self.assertEqual([node["title"] for node, _ in leaves(tree) if not node.get("isSymbol")],
                          ["Garder", "Uni", "Salut a*b* &deg; & co", "**Garder**", "a*b* &deg;"])
 
+    def test_attributed_strings(self):
+        source = r"""
+import SwiftUI
+struct Root: View {
+    private var styled: AttributedString {
+        var text = AttributedString("Call 555 now")
+        text.font = .title3
+        if let range = text.range(of: "555") {
+            text[range].foregroundColor = .red
+            text[range].font = .system(size: 30).bold()
+            text[range].underlineStyle = .single
+            text[range].kern = 2
+        }
+        var end = AttributedString(" or not")
+        end.strikethroughStyle = Text.LineStyle(pattern: .dash, color: .blue)
+        text += end
+        return text
+    }
+    private func read(_ source: String, _ syntax: AttributedString.MarkdownParsingOptions.InterpretedSyntax) -> AttributedString {
+        (try? AttributedString(markdown: source, options: .init(interpretedSyntax: syntax))) ?? AttributedString(source)
+    }
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(styled)
+            Text(try! AttributedString(markdown: "Earn **\("5%")** or _less_, `code`, ~~gone~~, [site](https://example.com \"T\")")).font(.callout)
+            Text(read("# Head\nOne\ntwo\n\n- item\n- next", .full))
+            Text(read("One\n  *two*", .inlineOnly))
+            Text(read("One\n  *two*", .inlineOnlyPreservingWhitespace))
+            Text(AttributedString())
+            Text(read("[a](https://example.com/x)", .full).runs.first?.link?.absoluteString ?? "none")
+        }
+    }
+}
+"""
+        tree = self.frames(source, "Root", [
+            ["expect", "Call 555 now or not"], ["expect", "Earn 5% or less, code, gone, site"], ["expect", "HeadOne twoitemnext"],
+            ["expect", "One two"], ["expect", "One\n  two"], ["expect", "https://example.com/x"]])[0]
+        first, second = [node["parts"][0] for node, _ in leaves(tree)[:2]]
+        self.assertEqual(first[0], {"kind": "text", "title": "Call ", "font": "title3"})
+        self.assertEqual({key: first[1].get(key) for key in ("title", "fontSize", "fontWeight", "foreground", "underline", "kerning")},
+                         {"title": "555", "fontSize": 30, "fontWeight": 700, "foreground": "red", "underline": ["solid", None], "kerning": 2.0})
+        self.assertEqual(first[3], {"kind": "text", "title": " or not", "strikethrough": ["dash", "blue"]})
+        self.assertEqual([(run["title"], look(run)) for run in second if look(run)],
+                         [("5%", "bold"), ("less", "slanted"), ("code", "code"), ("gone", "gone"), ("site", "link")])
+
     def test_only_literals_with_markdown_need_the_module(self):
         for text in ('Text("2 * 3 * 4")', 'Text("snake_case_name")', "// **x**", 'let a = b * c * d', 'Text("R & D; more")', '"https://a.b/c_d_e"'):
             with self.subTest(text):
@@ -156,6 +201,8 @@ class SwiftMarkdown(unittest.TestCase):
         for text in WRITTEN[:6]:
             with self.subTest(text):
                 self.assertEqual(needed(f"Text({literal(text)})"), ["VPhoneStrings"])
+        self.assertEqual(needed("let a: AttributedString"), ["VPhoneStrings"])
+        self.assertEqual(needed("let a: NSAttributedString"), [])
         self.assertEqual(needed('Text("""\n    **x**\n    """)'), ["VPhoneStrings"])
 
 
