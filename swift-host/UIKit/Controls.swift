@@ -27,6 +27,7 @@ open class UILabel: UIView {
     open var preferredMaxLayoutWidth: CGFloat = 0
     open var isEnabled = true { didSet { changed() } }
 
+    override var isElement: Bool { true }
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (true, true) }
     @_spi(Resources) open override var content: Group? {
         guard let text, !text.isEmpty else { return Group(any: Color.clear.frame(width: 0, height: 0)) }
@@ -189,6 +190,7 @@ open class UIButton: UIControl {
     public var currentImage: UIImage? { image(for: state) }
     private var state: State { !isEnabled ? .disabled : isSelected ? .selected : .normal }
 
+    override var isElement: Bool { true }
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (true, true) }
     @_spi(Resources) open override var content: Group? {
         let color: UIColor = colors[state] ?? colors[.normal] ?? (buttonType == .system ? tintColor : .white)

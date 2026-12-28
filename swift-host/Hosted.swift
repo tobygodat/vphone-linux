@@ -52,8 +52,11 @@
 
 extension View {
     /// Keeps the view at its own size along an axis, unless it may grow or shrink there to what it is offered.
-    @_spi(Resources) public func ownSize(grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool)) -> Group {
-        let step = LayoutStep.effect("[\"own\",\(grows.width),\(grows.height),\(shrinks.width),\(shrinks.height)]")
+    /// Checks find its text or control in the whole view if `isElement`.
+    @_spi(Resources) public func ownSize(
+        grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool), isElement: Bool
+    ) -> Group {
+        let step = LayoutStep.effect("[\"own\",\(grows.width),\(grows.height),\(shrinks.width),\(shrinks.height),\(isElement)]")
         return modify { $0.order(step) }
     }
 

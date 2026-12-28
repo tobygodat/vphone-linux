@@ -426,6 +426,7 @@ class Own(Wrapper):
     def __init__(self, child, *flags):
         super().__init__(child)
         self.grows, self.shrinks = flags[:2], flags[2:]
+        self.ends = BOX, BOX
 
     def fit(self, axis, proposed, own):
         if proposed is None or not (self.grows if proposed > own else self.shrinks)[axis]:
@@ -433,8 +434,9 @@ class Own(Wrapper):
         return proposed
 
     def inner(self, width, height):
-        width = self.fit(0, width, self.child.size(None, None)[0])
-        return width, self.fit(1, height, self.child.size(width, None)[1])
+        own = self.child.size(None, None)
+        width = self.fit(0, width, own[0])
+        return width, self.fit(1, height, self.child.size(width, None)[1] if width < own[0] else own[1])
 
     def measure(self, width, height):
         return self.inner(width, height)
@@ -1340,7 +1342,13 @@ class Builder:
             elif kind == "fixed":
                 view = Fixed(view, *values)
             elif kind == "own":
-                view = Own(view, *values)
+                inside = view
+                while isinstance(inside, Wrapper) and not hasattr(inside, "node"):
+                    inside = inside.child
+                *flags, is_element = values
+                view = Own(view, *flags)
+                if is_element and hasattr(inside, "node"):
+                    view = Mark(view, inside.node)
             elif kind == "behind":
                 view = Behind(view, Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0]), values[0])
             elif kind in ("front", "mask"):
@@ -2051,7 +2059,7 @@ def valid_step(step):
     if kind == "fixed":
         return len(values) == 2 and all(type(v) is bool for v in values)
     if kind == "own":
-        return len(values) == 4 and all(type(v) is bool for v in values)
+        return len(values) == 5 and all(type(v) is bool for v in values)
     if kind == "clip":
         return len(values) == 1 and paint.valid_shape(values[0])
     if kind in EFFECTS:

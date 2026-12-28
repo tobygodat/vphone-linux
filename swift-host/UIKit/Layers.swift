@@ -86,20 +86,24 @@ open class CALayer: NSObject, @unchecked Sendable {
         let color = fill ?? backgroundColor.map { Color(cgColor: $0) }
         for layer in (sublayers ?? []).reversed() where !layer.isHidden { shown = Group(any: shown.background { layer.placed(in: self) }) }
         if let content { shown = Group(any: shown.background { content }) }
+        let hasShadow = shadowOpacity > 0 && !masksToBounds
         if let color, color != .clear {
-            shown = cornerRadius > 0 ? Group(any: shown.background { outline.fill(color) }) : Group(any: shown.background { color })
-        }
+            let back = cornerRadius > 0 ? Group(any: outline.fill(color)) : Group(any: color)
+            shown = Group(any: shown.background { hasShadow ? shadowed(back) : back })
+        } else if hasShadow { shown = shadowed(shown) }
         if masksToBounds { shown = cornerRadius > 0 ? Group(any: shown.clipShape(outline)) : Group(any: shown.clipped()) }
         if borderWidth > 0, let borderColor {
             shown = Group(any: shown.overlay { outline.strokeBorder(Color(cgColor: borderColor), lineWidth: Double(borderWidth)) })
         }
-        if shadowOpacity > 0, !masksToBounds, let shadowColor {
-            // Core Animation's radius is the blur's deviation, and SwiftUI's is twice that.
-            shown = Group(any: shown.shadow(color: Color(cgColor: shadowColor).opacity(Double(shadowOpacity)), radius: Double(shadowRadius) * 2,
-                                            x: Double(shadowOffset.width), y: Double(shadowOffset.height)))
-        }
         if opacity < 1 { shown = Group(any: shown.opacity(Double(opacity))) }
         return shown
+    }
+
+    /// Core Animation's radius is the blur's deviation, and SwiftUI's is twice that.
+    @MainActor private func shadowed(_ shown: Group) -> Group {
+        guard let shadowColor else { return shown }
+        return Group(any: shown.shadow(color: Color(cgColor: shadowColor).opacity(Double(shadowOpacity)), radius: Double(shadowRadius) * 2,
+                                       x: Double(shadowOffset.width), y: Double(shadowOffset.height)))
     }
 
     @MainActor private func placed(in parent: CALayer) -> Group {

@@ -159,6 +159,9 @@
     /// The subviews that their frames or constraints place. A stack view arranges its own.
     var placedSubviews: [UIView] { subviews }
 
+    /// Whether VoiceOver reads the whole view as one text or control.
+    var isElement: Bool { false }
+
     /// The view as SwiftUI shows it. SwiftUI decides the size, so the view hears of the screen's size until then.
     final var hosted: Group {
         if frame.size == .zero {
@@ -189,7 +192,7 @@
         for view in placedSubviews { shown = Group(any: shown.overlay(alignment: .topLeading) { view.placed(in: self) }) }
         func may(_ fill: Bool?, _ owns: Bool, _ priority: UILayoutPriority) -> Bool { !owns || fill ?? (priority <= .defaultLow) }
         shown = shown.ownSize(grows: (may(fills?.width, owns.width, hugging.width), may(fills?.height, owns.height, hugging.height)),
-                              shrinks: (may(fills?.width, owns.width, resistance.width), may(fills?.height, owns.height, resistance.height)))
+                              shrinks: (may(fills?.width, owns.width, resistance.width), may(fills?.height, owns.height, resistance.height)), isElement: isElement)
         shown = layer.dress(shown, fill: backgroundColor.map { Color($0) })
         if let accessibilityLabel { shown = Group(any: shown.accessibilityLabel(accessibilityLabel)) }
         if let accessibilityIdentifier { shown = Group(any: shown.accessibilityIdentifier(accessibilityIdentifier)) }
@@ -319,8 +322,10 @@ final class HostingView: UIView {
     init(_ shown: @escaping () -> Group) {
         self.shown = shown
         super.init(frame: .zero)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     }
     required init?(coder: NSCoder) { nil }
-    override var content: Group? { shown() }
+    override var content: Group? { Group(any: shown().frame(maxWidth: .infinity, maxHeight: .infinity)) }
     override var hasOwnSize: (width: Bool, height: Bool) { (true, true) }
 }

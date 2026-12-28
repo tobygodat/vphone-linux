@@ -72,6 +72,7 @@ open class UITextField: UIControl {
         delegate?.textFieldDidChangeSelection(self)
     }
 
+    override var isElement: Bool { true }
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (true, true) }
     @_spi(Resources) open override var content: Group? {
         let shown = isSecureTextEntry ? String(repeating: "•", count: text?.count ?? 0) : text ?? ""
@@ -148,6 +149,7 @@ open class UITextView: UIView {
         delegate?.textViewDidChangeSelection(self)
     }
 
+    override var isElement: Bool { true }
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (!isScrollEnabled, !isScrollEnabled) }
     @_spi(Resources) open override var content: Group? {
         let shown = Text(verbatim: text).font(Font(font ?? .systemFont(ofSize: 12))).foregroundColor(Color(textColor ?? .label))
