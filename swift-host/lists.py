@@ -111,12 +111,12 @@ class Rows(View):
 
         gap, footed = 0, False
         for number, section in enumerate(self.sections):
-            if number == 0:
-                y += 0 if section.header else self.top
-            elif style.cards:
-                y += gap * (2 - bool(section.header) - footed) / 2
-            else:
+            if not style.cards:
                 y += gap + 22 * bool(section.header)
+            elif number == 0:
+                y += 0 if section.header else self.top
+            else:
+                y += gap * (2 - bool(section.header) - footed) / 2
             for row in map(self.title, section.header):
                 high = tall(row)
                 yield Spot(row, y, high, None)
@@ -126,7 +126,8 @@ class Rows(View):
                     break
                 high = tall(row, ROW)
                 yield Spot(row, y, high, (index == 0, index == len(section.rows) - 1))
-                y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1)
+                # A footer that looks like a row keeps its distance like one.
+                y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1 or bool(section.footer) and not style.notes)
             for row in [self.title(node, False) for node in section.footer]:
                 high = tall(row, 0 if style.notes else ROW)
                 yield Spot(row, y, high, None)
