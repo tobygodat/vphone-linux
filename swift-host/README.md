@@ -636,7 +636,9 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `.dynamicTypeSize` takes a size or a range, and `.environment(\.dynamicTypeSize, ...)` sets one too. The size starts as `.large`. Text styles, `Font.custom` with `size:`, `@ScaledMetric`, and list rows and text fields follow it, with the sizes of [Apple's recording](conformance/README.md). `.system(size:)` and `fixedSize:` keep their size. Sheets take the size of the view that opens them, which is not recorded yet. Alerts, dialogs, menus and controls with a fixed height don't grow.
 
-`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
+`scenePhase` is `.inactive` until the first screen is there, then `.active`, as on an iPhone. It doesn't change after that.
+
+`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`.
 
 `.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
 
@@ -815,7 +817,7 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 
 Places follow recordings of Apple's simulator. Text sizes, the width of a segmented picker that may choose its own, and wheel rows more than one away from the middle are estimates.
 
-`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
+`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Zero units, padding, signs and rounding follow Apple's recording DurationTexts. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 

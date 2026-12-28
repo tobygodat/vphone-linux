@@ -380,6 +380,9 @@ struct Demo: View {
         self.assertEqual(re.findall("mix-blend-mode:([a-z-]+)", svg), ["screen", "color-dodge", "color-dodge"])
         # The two texts blend inside of one faded picture.
         self.assertRegex(svg, r'(?s)<g opacity="0.5">\s*<g style="isolation:isolate">(\s*<g style="mix-blend-mode:color-dodge">.*?</g>){2}\s*</g>')
+        # Fading, clipping and shadows outside apply first, and the result blends, as recorded in BlendPixels.
+        steps = [["blend", "multiply"], ["opacity", 0.5], ["shadow", 0, 5, 5, "blue"], ["group"], ["opacity", 0.2]]
+        self.assertEqual(layout.blended(steps), [steps[1], steps[2], steps[0], *steps[3:]])
         self.assertFalse(layout.valid_step(["blend", "none"]))
         self.assertFalse(layout.valid_step(["blend"]))
 

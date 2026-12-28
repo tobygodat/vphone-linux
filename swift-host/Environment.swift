@@ -40,7 +40,16 @@ extension EnvironmentValues {
         get { self[.verticalSizeClass, default: .regular] }
         set { self[.verticalSizeClass, default: .regular] = newValue }
     }
-    public var scenePhase: ScenePhase { get { self[.scenePhase, default: .active] } set { self[.scenePhase, default: .active] = newValue } }
+    /// Inactive until the first screen is there, as recorded in LaunchPhase. Apps that never read it don't build that screen twice.
+    public var scenePhase: ScenePhase {
+        get { self[.scenePhase, default: Self.firstPhase()] }
+        set { self[.scenePhase, default: .active] = newValue }
+    }
+    private static func firstPhase() -> ScenePhase {
+        guard !ViewTree.isAwake else { return .active }
+        MainActor.assumeIsolated { ViewTree.wake = { tree in tree.changeEnvironment { $0.scenePhase = .active } } }
+        return .inactive
+    }
     public var dynamicTypeSize: DynamicTypeSize {
         get { self[.dynamicTypeSize, default: .large] }
         set { self[.dynamicTypeSize, default: .large] = newValue }
