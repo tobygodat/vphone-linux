@@ -140,6 +140,7 @@ struct Reports {
         bars.replaceSubrange(start.bars..., with: items.filter(\.isLost))
         return items.filter { !$0.isLost }
     }
+    mutating func setInnerBars(since start: Mark) { for index in start.bars..<bars.count { bars[index].isInner = true } }
     mutating func removePresented(since start: Mark) -> [Node] {
         defer { presented.removeSubrange(start.presented...) }
         return Array(presented[start.presented...])

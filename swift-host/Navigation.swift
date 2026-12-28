@@ -260,7 +260,7 @@ private extension ViewTree {
         defer { if !hasBar, let refuse = screen!.refuse, hasOwnPath || screen!.isOfValue { _ = render(Group([]), onAppear: refuse) } }
         var nodes = innerScreen(root, 0, [], path, memory)
         guard hasBar || isInTab else {
-            for index in reports.bars.indices where index >= start.bars { reports.bars[index].isInner = true }
+            reports.setInnerBars(since: start)
             return nodes
         }
         let items = reports.removeBars(since: start)
