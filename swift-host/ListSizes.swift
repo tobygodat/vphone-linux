@@ -120,12 +120,12 @@ final class ListBox: ScrollBox {
 
         var (gap, isFooted) = (0.0, false)
         for (index, part) in parts.enumerated() {
-            if index == 0 {
-                y += part.header.isEmpty && !isBelowTitle ? style.top : 0
-            } else if style.hasCards {
-                y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
-            } else {
+            if !style.hasCards {
                 y += gap + (part.header.isEmpty ? 0 : 22)
+            } else if index == 0 {
+                y += part.header.isEmpty && !isBelowTitle ? style.top : 0
+            } else {
+                y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
             }
             for node in part.header {
                 var face = face
@@ -136,7 +136,8 @@ final class ListBox: ScrollBox {
             inner.isInRow = true
             for (offset, node) in part.rows.enumerated() {
                 add(node, inner, [15, style.inset, 15, style.inset], least: Self.row)
-                if offset < part.rows.count - 1 { y += traits.rowSpacing ?? 0 }
+                // A footer that looks like a row keeps its distance like one.
+                if offset < part.rows.count - 1 || !style.hasNotes && !part.footer.isEmpty { y += traits.rowSpacing ?? 0 }
             }
             for node in part.footer {
                 var face = face
