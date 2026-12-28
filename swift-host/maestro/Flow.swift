@@ -127,6 +127,15 @@ private struct Pattern {
         case "tap": return tap(try selector(request), timeout, times: request.count ?? 1)
         case "type": return edit { $0 + (request.text ?? "") }
         case "erase": return edit { String($0.dropLast(request.count ?? 50)) }
+        case "submit":
+            if case .field(let place) = focusedField(tree), elements(tree)[place].node.disabled != true {
+                let field = elements(tree)[place].node
+                if !field.submits { return edit { $0 + "\n" } }
+                field.pressReturn(in: root)
+            }
+            focus = nil
+            tree = Host.settled(root)
+            return .done()
         case "hide":
             if case .field(let place) = focusedField(tree) { elements(tree)[place].node.focus?.active = false }
             focus = nil
