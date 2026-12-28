@@ -280,6 +280,14 @@ extension TextField {
     public init(_ key: LocalizedStringKey, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         self.init(key.text().plain, value: value, format: format)
     }
+    public init<Format: ParseableFormatStyle>(_ key: LocalizedStringKey, value: Binding<Format.FormatInput>, format: Format, prompt: Text? = nil)
+    where Format.FormatOutput == String {
+        self.init(key.text().plain, value: value, format: format, prompt: prompt)
+    }
+    public init<Format: ParseableFormatStyle>(_ key: LocalizedStringKey, value: Binding<Format.FormatInput?>, format: Format, prompt: Text? = nil)
+    where Format.FormatOutput == String {
+        self.init(key.text().plain, value: value, format: format, prompt: prompt)
+    }
     public init(
         _ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
     ) {
