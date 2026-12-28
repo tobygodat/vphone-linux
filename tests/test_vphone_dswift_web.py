@@ -21,6 +21,7 @@ import patches  # noqa: E402
 import project  # noqa: E402
 import reports  # noqa: E402
 import source  # noqa: E402
+import symbols  # noqa: E402
 import text  # noqa: E402
 
 
@@ -46,6 +47,16 @@ class WebEngine(unittest.TestCase):
         failure, output = self.swift("--demo", status=2, env=dict(os.environ, PATH=str(self.work)))
         self.assertIn("Docker", json.loads(failure.stdout)["error"])
         self.assertFalse(output.exists())
+
+    def test_open_icons_supplement_the_engines_own_table(self):
+        names = symbols.names("star|star|0\nstar.fill|star|1\n")
+        self.assertNotIn("star", names)
+        self.assertNotIn("star.fill", names)
+        self.assertIn("cloud.sun.fill", names)
+        self.assertIn("applelogo", names)
+        self.assertEqual(symbols.drawing("sparkles.slash", None), "")
+        part = symbols.icons.Part([], [], scale=0.5, x=10, y=-5)
+        self.assertEqual(symbols.placed(part, [("M", 0, 8), ("L", 256, 10), ("Z",)], "x"), "138 -1 m 10 0 l h")
 
     def test_rejects_an_engine_the_edits_do_not_fit(self):
         for name, old, _ in patches.EDITS:
@@ -309,6 +320,24 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Controls.swift", "--checks", FIXTURE / "controls.json")
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
+
+    def test_symbols_use_open_icons_and_report_missing_names(self):
+        report = self.report(FIXTURE / "Symbols.swift", "--checks", FIXTURE / "symbols.json")
+        self.assertEqual(report["symbols_without_icon"], ["applelogo"])
+        self.assertEqual(report["symbols_missing_on_ios"], ["no.such.symbol"])
+        folder = Path(report["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        sizes = [(item["title"], item["rect"][2:]) for item in tree if item.get("role") == "image"]
+        self.assertIn(("cloud.sun.fill", [49.33, 41.33]), sizes)
+        self.assertIn(("car.2.fill", [30.67, 20.33]), sizes)
+        self.assertIn(("no.such.symbol", [0, 0]), sizes)
+        moons = [width for name, (width, _) in sizes if name == "cloud.moon.fill"]
+        self.assertEqual(moons, [51.67, 53.33, 57])
+        svg = (folder / "000.svg").read_text()
+        self.assertIn('rgb(100%, 80%, 0%)', svg)
+        self.assertIn('rgb(20.392157%, 78.039216%, 34.901961%)', svg)
+        self.assertIn("<linearGradient", svg)
+        self.assertEqual(svg.count('fill="rgb(92.941176%, 94.509804%, 93.72549%)"'), 2)
 
     def test_screens_of_several_views_and_tasks(self):
         report = self.report(FIXTURE / "Screens.swift", "--checks", FIXTURE / "screens.json")
