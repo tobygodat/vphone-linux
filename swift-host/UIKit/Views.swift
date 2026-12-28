@@ -24,7 +24,19 @@
         set { frame.origin = CGPoint(x: newValue.x - frame.width / 2, y: newValue.y - frame.height / 2) }
     }
     open var isHidden = false { didSet { changed() } }
-    open var alpha: CGFloat = 1 { didSet { changed() } }
+    open var alpha: CGFloat = 1 {
+        willSet { if Self.isAnimating, !fades { keepOpacity() } }
+        didSet { changed() }
+    }
+    static var isAnimating = false
+    /// Whether the view shows its opacity even when it is 1.
+    private var fades = false
+    /// An animation needs an opacity to start from, so the screen is built once more with it before the change.
+    private func keepOpacity() {
+        fades = true
+        withTransaction(Transaction(animation: nil)) { changed() }
+        Hosted.willChange()
+    }
     open var isOpaque = true
     public var tag = 0
     /// Apple's distances from the screen's edges on this iPhone.
@@ -194,7 +206,7 @@
         shown = layer.dress(shown, fill: backgroundColor.map { Color($0) })
         if let accessibilityLabel { shown = Group(any: shown.accessibilityLabel(accessibilityLabel)) }
         if let accessibilityIdentifier { shown = Group(any: shown.accessibilityIdentifier(accessibilityIdentifier)) }
-        if isHidden || layer.isHidden { shown = Group(any: shown.hidden()) } else if alpha < 1 { shown = Group(any: shown.opacity(Double(alpha))) }
+        if isHidden || layer.isHidden { shown = Group(any: shown.hidden()) } else if alpha < 1 || fades { shown = Group(any: shown.opacity(Double(alpha))) }
         return isUserInteractionEnabled ? shown : Group(any: shown.disabled(true))
     }
 
