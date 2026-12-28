@@ -377,10 +377,12 @@ private final class ViewRecord<V: View>: Record {
 
     func report(link destination: @escaping () -> Group) { reports.links.append((path, destination)) }
 
-    /// Marks the views whose reads are out of date.
-    private func mark() {
+    /// Marks the views whose reads are out of date. Returns whether the app's main thread changed anything.
+    @discardableResult private func mark() -> Bool {
         Outside.lookAll()
-        for reader in Changes.shared.take() { reader.record?.mark(reader.part) }
+        let changes = Changes.shared.take()
+        for reader in changes.readers { reader.record?.mark(reader.part) }
+        return changes.isOwn
     }
 
     var nodes: [Node] {
@@ -397,7 +399,8 @@ private final class ViewRecord<V: View>: Record {
         #if VPHONE_HOT
         var turn = -1
         #endif
-        for _ in 0..<100 {
+        var (own, others) = (0, 0)
+        while own < 100 {
             #if VPHONE_HOT
             turn += 1
             #endif
@@ -424,8 +427,11 @@ private final class ViewRecord<V: View>: Record {
                 again = true
                 cause = "A task changes the views each time they are built"
             }
-            mark()
+            let isOwn = mark()
             guard root.isMarked || rebuildsAll && again else { return root.nodes }
+            // Another thread may go on for as long as it likes. The next build shows what it does after this one.
+            if again || isOwn { own += 1 } else { others += 1 }
+            if others == 100 { return root.nodes }
         }
         Host.unsupported = cause + ", so the view never settles."
         return root.nodes
