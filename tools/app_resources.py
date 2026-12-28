@@ -199,9 +199,10 @@ class Selection:
             return
         with tempfile.TemporaryDirectory(prefix="swift-resources-") as temp:
             out = Path(temp) / "resources"
+            web = getattr(self.args, "engine", "host") == "web"
             report = compile_resources(
                 self.entries, out, language=self.args.language or self.source, source=self.source,
-                dark=self.args.dark if getattr(self.args, "engine", "host") == "web" else None, info=self.info, fonts=self.fonts, sources=sources,
+                dark=self.args.dark if web else None, info=self.info, fonts=self.fonts, sources=sources, pdf=web,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:

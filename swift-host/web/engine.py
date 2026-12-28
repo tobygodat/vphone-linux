@@ -42,6 +42,8 @@ def container(*mounts, network=False):
 
 def step(name, command):
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    if name == "Engine build" and result.returncode == 137:
+        raise ValueError("Engine build killed (exit 137). Check Docker’s memory limit; allow at least 4 GiB for the first build.")
     if result.returncode:
         raise ValueError(f"{name} exited {result.returncode}\n" + "\n".join(result.stdout.splitlines()[-40:]))
 
