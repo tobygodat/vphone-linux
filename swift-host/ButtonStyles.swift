@@ -1,24 +1,11 @@
-/// The parts of a button that a style arranges.
-public struct ButtonStyleConfiguration {
-    public struct Label: View, Primitive { public let body: Group }
-    public let role: ButtonRole?
-    public let label: Label
-    /// Always false. A check taps at once, so no screen shows a button held down.
-    public let isPressed: Bool
-}
-
 public struct PrimitiveButtonStyleConfiguration {
     public struct Label: View, Primitive { public let body: Group }
     public let role: ButtonRole?
     public let label: Label
     let action: () -> Void
+    /// The button without the style. A built-in style asks for it only when another style calls it.
+    let button: @MainActor () -> Group
     @preconcurrency @MainActor public func trigger() { action() }
-}
-
-@preconcurrency @MainActor public protocol ButtonStyle {
-    associatedtype Body: View
-    typealias Configuration = ButtonStyleConfiguration
-    @ViewBuilder func makeBody(configuration: Configuration) -> Body
 }
 
 @preconcurrency @MainActor public protocol PrimitiveButtonStyle {
@@ -33,27 +20,27 @@ protocol BuiltInButtonStyle { var look: ButtonLook? { get } }
 public struct DefaultButtonStyle: PrimitiveButtonStyle, BuiltInButtonStyle {
     public nonisolated init() {}
     nonisolated var look: ButtonLook? { nil }
-    public func makeBody(configuration: Configuration) -> some View { Button(configuration) }
+    public func makeBody(configuration: Configuration) -> some View { configuration.button() }
 }
 public struct BorderedButtonStyle: PrimitiveButtonStyle, BuiltInButtonStyle {
     public nonisolated init() {}
     nonisolated var look: ButtonLook? { .bordered }
-    public func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(self) }
+    public func makeBody(configuration: Configuration) -> some View { configuration.button().buttonStyle(self) }
 }
 public struct BorderedProminentButtonStyle: PrimitiveButtonStyle, BuiltInButtonStyle {
     public nonisolated init() {}
     nonisolated var look: ButtonLook? { .borderedProminent }
-    public func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(self) }
+    public func makeBody(configuration: Configuration) -> some View { configuration.button().buttonStyle(self) }
 }
 public struct PlainButtonStyle: PrimitiveButtonStyle, BuiltInButtonStyle {
     public nonisolated init() {}
     nonisolated var look: ButtonLook? { .plain }
-    public func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(self) }
+    public func makeBody(configuration: Configuration) -> some View { configuration.button().buttonStyle(self) }
 }
 public struct BorderlessButtonStyle: PrimitiveButtonStyle, BuiltInButtonStyle {
     public nonisolated init() {}
     nonisolated var look: ButtonLook? { .borderless }
-    public func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(self) }
+    public func makeBody(configuration: Configuration) -> some View { configuration.button().buttonStyle(self) }
 }
 
 extension PrimitiveButtonStyle where Self == DefaultButtonStyle { public static var automatic: Self { Self() } }
@@ -62,56 +49,21 @@ extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle { publ
 extension PrimitiveButtonStyle where Self == PlainButtonStyle { public static var plain: Self { Self() } }
 extension PrimitiveButtonStyle where Self == BorderlessButtonStyle { public static var borderless: Self { Self() } }
 
-/// A style is a view of its own, so its @State and @Environment belong to each button.
-private struct Styled<Style: ButtonStyle>: View {
-    let style: Style
-    let configuration: ButtonStyleConfiguration
-    var body: Group { style.makeBody(configuration: configuration).group }
-}
-private struct PrimitiveStyled<Style: PrimitiveButtonStyle>: View {
-    let style: Style
-    let configuration: PrimitiveButtonStyleConfiguration
-    var body: Group { style.makeBody(configuration: configuration).group }
-}
-
-extension Button {
-    public init(_ configuration: PrimitiveButtonStyleConfiguration) {
-        self.init(body: Self.styled(role: configuration.role, label: configuration.label.body, action: configuration.action))
-    }
-}
-
+// One for each style, so that apps with only these don't link CustomButtonStyles.swift.
 extension View {
-    public func buttonStyle<Style: ButtonStyle>(_ style: Style) -> some View {
-        let maker = ButtonMaker { role, label, isLink, action in
-            let configuration = ButtonStyleConfiguration(role: role, label: .init(body: label), isPressed: false)
-            let content = Styled(style: Inputs.fresh(style), configuration: configuration).group.environment { $0.buttonMaker = nil }
-            return content.control("button", navigationLink: isLink, tap: action).modify {
-                $0.role = role
-                $0.style = .plain
-                $0.ordered = true
-            }
-        }
-        return group.environment { $0.buttonMaker = maker }
-    }
+    public func buttonStyle(_ style: DefaultButtonStyle) -> some View { group.styled(style.look) }
+    public func buttonStyle(_ style: BorderedButtonStyle) -> some View { group.styled(style.look) }
+    public func buttonStyle(_ style: BorderedProminentButtonStyle) -> some View { group.styled(style.look) }
+    public func buttonStyle(_ style: PlainButtonStyle) -> some View { group.styled(style.look) }
+    public func buttonStyle(_ style: BorderlessButtonStyle) -> some View { group.styled(style.look) }
+}
 
-    public func buttonStyle<Style: PrimitiveButtonStyle>(_ style: Style) -> some View {
-        if let look = (style as? BuiltInButtonStyle)?.look {
-            return group.withoutButtonMaker.modify {
-                $0.style = $0.style ?? look
-                if look == .plain || look == .borderless { $0.ordered = true }
-            }
-        }
-        if style is BuiltInButtonStyle { return group.withoutButtonMaker }
-        let maker = ButtonMaker { role, label, _, action in
-            PrimitiveStyled(style: Inputs.fresh(style), configuration: .init(role: role, label: .init(body: label), action: action)).group
-                .environment { $0.buttonMaker = nil }.map { nodes in
-                    // Accessibility sees one button, whatever else the style puts next to it.
-                    let taps = nodes.flatMap { $0.taps }
-                    guard taps.count == 1, var button = Node.control("button", holding: nodes, isWhole: true) else { return nodes }
-                    (button.tap, button.role, button.style, button.labelSteps) = (taps[0], role, .plain, 0)
-                    return [button]
-                }
-        }
-        return group.environment { $0.buttonMaker = maker }
+extension Group {
+    func styled(_ look: ButtonLook?) -> Group {
+        guard let look else { return withoutButtonMaker }
+        return withoutButtonMaker.modify {
+            $0.style = $0.style ?? look
+            if look == .plain || look == .borderless { $0.ordered = true }
+        }.group
     }
 }

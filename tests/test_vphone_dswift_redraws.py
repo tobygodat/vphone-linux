@@ -208,17 +208,22 @@ class Redraws(unittest.TestCase):
 
     def test_apps_link_only_the_state_files_they_use(self):
         """A type that shared host code names belongs in Shared.swift. Otherwise every app links all of the file it is in."""
-        names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored", b"PageTabViewStyle": "Pages", b"WheelPickerStyle": "Pickers"}
+        names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored",
+                 b"PageTabViewStyle": "Pages", b"WheelPickerStyle": "Pickers",
+                 b"PrimitiveStyled": "CustomButtonStyles", b"label can't hold another control": "RichLabels"}
         with tempfile.TemporaryDirectory() as temp:
             uses = Path(temp) / "Uses.swift"
             uses.write_text("""import SwiftUI
                 struct Sum: PreferenceKey { static let defaultValue = 0; static func reduce(value: inout Int, nextValue: () -> Int) {} }
+                struct Wide: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.padding(8) } }
                 struct Root: View {
                     @Environment(\\.openURL) private var open
                     @AppStorage("n") private var n = 0
                     var body: some View {
-                        TabView { Picker("p", selection: $n) { Text("b").tag(0) }.pickerStyle(.wheel) }.tabViewStyle(.page)
-                            .task {}.onPreferenceChange(Sum.self) { _ in }
+                        TabView {
+                            Picker("p", selection: $n) { Text("b").tag(0) }.pickerStyle(.wheel)
+                            Button { n += 1 } label: { VStack { Text("a") } }.buttonStyle(Wide())
+                        }.tabViewStyle(.page).task {}.onPreferenceChange(Sum.self) { _ in }
                     }
                 }
                 @main struct Uses: App { var body: some Scene { WindowGroup { Root() } } }
@@ -244,6 +249,43 @@ class Redraws(unittest.TestCase):
         logs = self.run_app(BODIES, "Bodies", {name: check for name, (check, _) in steps.items()})
         for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
             self.assertEqual(log, first + bodies, name)
+
+    def test_views_that_store_protocol_values_draw_and_update(self):
+        source = """import SwiftUI
+            protocol Service { var name: String { get } }
+            protocol Store: AnyObject { var name: String { get } }
+            protocol Source<Item> { associatedtype Item; var name: String { get } }
+            struct Real: Service, Source { typealias Item = Int; let name: String; var padding = (0, 0, 0, 0) }
+            final class Kept: Store { let name = "kept" }
+            struct Holder { let service: any Service }
+            struct Leaf: View {
+                let service: any Service
+                let held: Holder
+                let store: any Store
+                let source: any Source<Int>
+                let value: Any
+                let places = (Locale(identifier: "en_US"), Calendar(identifier: .gregorian), TimeZone(identifier: "UTC"))
+                @State private var taps = 0
+                var body: some View {
+                    Text("\\(service.name) \\(held.service.name) \\(store.name) \\(source.name) \\(value) \\(places.0.identifier)")
+                    Button("Tap \\(taps)") { taps += 1 }
+                }
+            }
+            struct Root: View {
+                @State private var turn = 1
+                private let store = Kept()
+                var body: some View {
+                    VStack {
+                        Leaf(service: Real(name: "a\\(turn)"), held: Holder(service: Real(name: "b\\(turn)")), store: store,
+                             source: Real(name: "c\\(turn)"), value: turn)
+                        Button("Next") { turn += 1 }
+                    }
+                }
+            }
+        """
+        self.run_app(source, "Root", {"check": [
+            ["expect", "a1 b1 kept c1 1 en_US"], ["tap", "Tap 0"], ["expect", "Tap 1"],
+            ["tap", "Next"], ["expect", "a2 b2 kept c2 2 en_US"], ["tap", "Next"], ["expect", "a3 b3 kept c3 3 en_US"], ["expect", "Tap 1"]]})
 
     def test_state_runs_the_view_that_declares_it_as_apple_recorded(self):
         first = ["Owner", "Custom", "Once"]

@@ -29,7 +29,7 @@
             nodes = [Node(kind: "spacer")]
         } else {
             if nodes.count > 1 { nodes = [Node(kind: "row", children: nodes)] }
-            nodes = tree.render(Group(nodes).control("button") { select(index, tag) })
+            nodes = tree.render(Group(nodes).control("button", .anyViews) { select(index, tag) })
         }
         let isSelected = !found && isShown(index, tag)
         if isSelected {
