@@ -1266,20 +1266,21 @@ class Dock(View):
                 bw = self.over.size(w - 32, None)[0]
                 self.over.place(x + (w - bw) / 2, y + h - 32, w - 32, None, draw)
             return
-        close = self.free or not self.tabs and draw.bottom > 34
         above = getattr(self.bar, "above", None)
-        room = 48 if close else (49 if self.tabs else 52) if draw.bottom else 66
+        # As recorded in ToolbarPlaces, a bar stands level with the tabs, over them, and takes 3 points more than they do.
+        room = 48 if self.free else 49 if self.tabs else 3 if draw.bottom > 34 else 52 if draw.bottom else 66
         over = 56 if above else 0
         draw.bottom += room + over
         cw, ch = self.content.size(w, h - room - over)
         self.content.place(x + (w - cw) / 2, y + (h - room - over - ch) / 2, w, h - room - over, draw)
         draw.bottom -= room + over
-        bw, bh = self.bar.size(w - 32, None)
-        top = y + h - room + (0 if self.tabs else 2 if close else 12)
+        side = 32 if self.tabs else 56
+        bw, bh = self.bar.size(w - side, None)
+        top = y + h - room + (0 if self.tabs or self.free else 10)
         if self.tabs and self.bar.paint:
             strip = Rect(x, top, w, draw.height - top)
             draw.rect(strip, draw.ink({"paint": self.bar.paint}, strip))
-        self.bar.place(x + (w - bw) / 2, top, w - 32, None, draw)
+        self.bar.place(x + (w - bw) / 2, top, w - side, None, draw)
         if above:
             box = Rect(x + 21, top - 56, w - 42, 48)
             draw.glass(box, 24, 8)
@@ -1447,25 +1448,25 @@ class PageView(View):
 
 
 class Glass(View):
-    """The shared background of neighboring bar items, recorded for titles, and for a title or symbol beside the "More" menu."""
+    """The shared background of neighboring bar items, as recorded for titles and symbols. In the bottom bar it is 48 high."""
 
-    def __init__(self, items, is_bare=False):
+    def __init__(self, items, is_bare=False, is_low=False):
         super().__init__()
         # Without glass, as recorded in ToolbarGroups, an item reaches the margin.
-        self.items, self.is_bare, self.edge = items, is_bare, 0 if is_bare else 4
-        self.gaps = [16] * (len(items) - 1)
+        self.items, self.is_bare, self.edge, self.high = items, is_bare, 0 if is_bare else 5 if is_low else 4, 48 if is_low else 44
+        self.gaps = [14 if is_low else 16] * (len(items) - 1)
 
     def measure(self, width, height):
-        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 2 * self.edge, 44
+        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 2 * self.edge, self.high
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         if not self.is_bare:
-            draw.glass(box, 22, 6)
+            draw.glass(box, self.high / 2, 6)
         at = x + self.edge
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
-            item.place(at, y + (44 - h) / 2, None, None, draw)
+            item.place(at, y + (self.high - h) / 2, None, None, draw)
             at += w + gap
 
 
@@ -2066,9 +2067,13 @@ class Builder:
         return [Padding(glass, 0, 4, 0, 0) if apart else glass for apart, glass in glasses]
 
     def glass(self, node, env):
-        """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item. Symbols are large ones."""
+        """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item. Symbols are large ones.
+
+        A symbol alone in its glass is 36 wide, and one beside others has 7 points of room. In the bottom bar it is 38, and has 8.
+        """
+        is_low = node.get("slot") == "bottom"
         env = {"symbolScale": "large", **{key: value for key, value in env.items() if key not in ("style", "row")}}
-        env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
+        env["fontWeight"] = 600 if node.get("prominent") else 400 if is_low else 500
         shown = [item for item in node["children"] if item["kind"] != "spacer"]
         items = []
         for index, item in enumerate(shown):
@@ -2085,21 +2090,22 @@ class Builder:
             # As recorded in BarLabels, only a button in a bar's own style gets room beside its label, and no label makes the bar higher.
             is_plain = item.get("style") == "plain" if is_button else item["kind"] not in ("toggle", "field")
             if is_symbol:
-                room = 2 if steps[:count] else 7
+                room = 2 if steps[:count] else 0 if len(shown) == 1 else 8 if is_low else 7
                 view = Padding(view, 0, room, 0, room)
             elif not is_plain:
                 end = 16 if "isBare" in item else 12
                 view = Padding(view, 0, end if index == 0 else 2.25, 0, end if index == len(shown) - 1 else 2.25)
-            view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
+            side = 38 if is_low and is_symbol else 36
+            view = Limits(view, [side if is_symbol else None, None, None, side, None, None], ("center", "center"))
             if not is_plain:
-                view = Frame(view, None, 36, ("center", "center"))
+                view = Frame(view, None, side, ("center", "center"))
             if is_button:
                 view = self.steps(Control(view, item, {}), steps[count:], own)
             if item.get("anchor"):
                 view = Anchor(view)
             view.titled = not is_symbol
             items.append(view)
-        return Glass(items, any("isBare" in item for item in shown))
+        return Glass(items, any("isBare" in item for item in shown), is_low)
 
     def bottom_bar(self, bar, env):
         """Spacers part the groups. Without one, everything is in the middle."""

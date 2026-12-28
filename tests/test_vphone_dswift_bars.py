@@ -221,7 +221,40 @@ class Bars(unittest.TestCase):
         self.assertAlmostEqual(gap(first, "G2", "G3"), 20, delta=0.7)
         self.assertAlmostEqual(gap(second, "G2", "G3"), 16, delta=0.7)
         self.assertGreater(gap(first, "B1", "B2"), 200)
-        self.assertAlmostEqual(gap(second, "B1", "B2"), 20, delta=0.7)
+        self.assertAlmostEqual(gap(second, "B1", "B2"), 22, delta=0.7)
+
+    def test_symbols_in_bars_stand_where_they_were_recorded(self):
+        """The places are those of ToolbarSpaces and ToolbarPlaces."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var star: some View { Button("Star", systemImage: "star") { page += 1 } }
+                var heart: some View { Button("Heart", systemImage: "heart") {} }
+                var body: some View {
+                    TabView {
+                        NavigationStack {
+                            Text("Page \\(page)").toolbar {
+                                ToolbarItem(placement: .topBarTrailing) { star }
+                                if page > 0 { ToolbarSpacer(page == 1 ? .fixed : .flexible, placement: .topBarTrailing) }
+                                ToolbarItem(placement: .topBarTrailing) { heart }
+                                ToolbarItem(placement: .bottomBar) { Button("Low", systemImage: "star") {} }
+                                if page > 0 { ToolbarSpacer(page == 1 ? .fixed : .flexible, placement: .bottomBar) }
+                                ToolbarItem(placement: .bottomBar) { Button("Lower", systemImage: "heart") {} }
+                            }
+                        }.tabItem { Text("One") }
+                    }
+                }
+            }
+        """, [["expect", "Page 0"], ["tap", "Star"], ["tap", "Star"], ["expect", "Page 2"]])
+        for tree, expected in zip((trees[0], trees[2], trees[3]), (
+            {"Star": (282.67, 66, 42.33, 36), "Heart": (341, 66, 41, 36), "Low": (150.33, 803, 44.33, 38), "Lower": (208.67, 803, 43, 38)},
+            {"Star": (290, 66, 36, 36), "Heart": (346, 66, 36, 36), "Low": (152, 803, 38, 38), "Lower": (212, 803, 38, 38)},
+            {"Star": (290, 66, 36, 36), "Heart": (346, 66, 36, 36), "Low": (33, 803, 38, 38), "Lower": (331, 803, 38, 38)},
+        )):
+            places = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
+            for name, place in expected.items():
+                for ours, apples in zip(places[name], place):
+                    self.assertAlmostEqual(ours, apples, delta=1, msg=f"{name} {places[name]} {place}")
 
     def test_a_subtitle_stands_under_the_title(self):
         """The places are those of Subtitles."""
@@ -465,7 +498,7 @@ class Bars(unittest.TestCase):
                 }
             }
         """, [["expect", "Below plain"], ["tap", "Next"], ["absent", "Below other"], ["tap", "Two"], ["absent", "Below tab"]])
-        for step, name, y in ((0, "plain", 798), (2, "tab", 749), (4, "other", 749)):
+        for step, name, y in ((0, "plain", 798), (2, "tab", 749), (4, "other", 804)):
             x, top, width, height = self.places(trees[step])[f"Below {name}"]
             self.assertAlmostEqual(top, y, delta=0.1)
             self.assertAlmostEqual(x + width / 2, 201, delta=0.1)

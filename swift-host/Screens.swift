@@ -153,18 +153,14 @@ extension Node {
             let all = items.filter { $0.placement.slot == slot }
             let here = all.filter { !$0.isInner } + all.filter(\.isInner)
             // As recorded in OverflowMenus and ToolbarPlaces, the "More" menu is the last of these and stands left of a pinned item.
-            let pinned = here.filter { $0.placement == .topBarPinnedTrailing }
             let shared = here.filter { $0.placement == .automatic }
                 + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction && !$0.placement.isSecondary && $0.placement != .topBarPinnedTrailing }
-                + here.filter(\.placement.isSecondary)
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true), (pinned, false)] where group.contains(where: { !$0.nodes.isEmpty }) {
+                + here.filter(\.placement.isSecondary) + here.filter { $0.placement == .topBarPinnedTrailing }
+            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where group.contains(where: { !$0.nodes.isEmpty }) {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
                     guard item.isDone else { return item }
                     var item = item
                     (item.title, item.label, item.isSymbol) = ("checkmark", "Done", true)
-                    // As recorded in EditInks, it has none of the room beside the symbols of other buttons. A label with steps of its own gets none.
-                    item.steps.insert(.padding([0, 0, 0, 0]), at: 0)
-                    item.labelSteps = (item.labelSteps ?? 0) + 1
                     return item
                 })
                 node.slot = slot.rawValue

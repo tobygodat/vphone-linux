@@ -1132,7 +1132,7 @@ private final class DockBox: Sized {
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
-        let room = scene.keyboard != nil && !isSearch ? 0 : !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? hasAccessory ? 105 : 49 : 52
+        let room = scene.keyboard != nil && !isSearch ? 0 : !isSearch && isFree ? 48.0 : isTabs ? hasAccessory ? 105 : 49 : !isSearch && isAboveAnother ? 3 : 52
         scene.safe.height -= room
         center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, .center, scene)
         scene.safe.height += room

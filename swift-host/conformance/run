@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 HOST = HERE.parent
 ROOT = HOST.parent
 URL = "https://github.com/tobygodat/swiftui-reference.git"
-COMMIT = "c98b824158465d891eee14cf38c256b0145f4ac4"
+COMMIT = "5da29a30e5981e709857c27a2351ddee048de544"
 # These cases stop an animation part of the way with an animation of their own, which the recorder then waited for.
 HELD = re.compile(r": CustomAnimation\b")
 PUMP = 700
