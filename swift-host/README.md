@@ -997,7 +997,7 @@ After that, a changed app of a few files takes about two seconds. You get the sa
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
-For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. An unknown name or a missing character falls back to the system font.
+For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. It reports missing named fonts under `reached`. When the app doesn't supply Futura or Futura-CondensedExtraBold, it measures and draws with the open fonts Jost or Barlow Condensed ExtraBold respectively. Other unknown names and missing characters fall back to the system font.
 
 ### Xcode projects
 

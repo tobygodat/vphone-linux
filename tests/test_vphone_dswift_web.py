@@ -886,6 +886,29 @@ struct Entities: View {
             "55&deg; °", "a*b* °",
         ])
 
+    def test_missing_named_fonts_report_the_face_measured_and_drawn(self):
+        app = FIXTURE / "FontChoices.swift"
+        checks = self.work / "faces.json"
+        checks.write_text(json.dumps({"faces": [["expect", "Mountain 23"]]}))
+        args = ("--view", "FontChoices", "--checks", checks)
+        fallback = self.report(app, *args)
+        self.assertCountEqual(fallback.get("reached", []), [
+            "Font.custom: Jost in place of Futura",
+            "Font.custom: Barlow Condensed ExtraBold in place of Futura-CondensedExtraBold",
+            "Font.custom: Inter in place of UnavailableSans",
+        ])
+        direct = self.work / "Bundled.swift"
+        direct.write_text(app.read_text().replace("Futura-CondensedExtraBold", "BarlowCondensed-ExtraBold")
+                          .replace("Futura", "Jost-Regular"))
+        faces = ROOT / "swift-host/web/fonts"
+        bundled = self.report(direct, *args, "--resources", faces / "Jost.ttf", "--resources", faces / "BarlowCondensed-ExtraBold.ttf")
+        self.assertEqual(bundled["reached"], ["Font.custom: Inter in place of UnavailableSans"])
+        first, second = (Path(report["output"], "0001") for report in (fallback, bundled))
+        tree = json.loads((first / "trace.json").read_text())["frames"][0]["tree"]
+        self.assertEqual(tree, json.loads((second / "trace.json").read_text())["frames"][0]["tree"])
+        self.assertEqual(len({item["rect"][2] for item in tree}), 3)
+        self.assertEqual((first / "000.svg").read_text(), (second / "000.svg").read_text())
+
     def test_app_fonts_choose_a_file_for_both_measurement_and_drawing(self):
         app = self.work / "Fonts.swift"
         app.write_text("""
