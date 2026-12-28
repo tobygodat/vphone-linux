@@ -9,13 +9,13 @@ from reports import MODULES as REPORTS
 from reports import insert
 
 HERE = Path(__file__).resolve().parent
-MODULES = """VphoneFoundation Combine CoreData CoreGraphics CoreImage ImageIO MobileCoreServices CoreServices
+MODULES = """VphoneFoundation Combine CoreBluetooth CoreData CoreGraphics CoreImage ImageIO MobileCoreServices CoreServices
 UniformTypeIdentifiers os OSLog Security Network SystemConfiguration LocalAuthentication SafariServices QuartzCore CoreText
-Vision Symbols Compression Accelerate CommonCrypto simd Metal MetalKit MessageUI CoreLocationUI CoreMedia CoreVideo""".split()
+Vision Symbols Compression Accelerate CommonCrypto simd Metal MetalKit MessageUI MultipeerConnectivity CoreLocationUI CoreMedia CoreVideo""".split()
 # Modules with the declarations an app needs to compile and start, but no device, account or service behind them.
-STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit Contacts CoreHaptics CoreLocation CoreMotion
+STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit Contacts CoreBluetooth CoreHaptics CoreLocation CoreMotion
 CoreTelephony EventKit FoundationModels GameKit HealthKit LocalAuthentication MediaPlayer MessageUI Metal MetalKit Network Photos Security
-Speech StoreKit SystemConfiguration Translation UserNotifications Vision WatchConnectivity WeatherKit""".split()
+MultipeerConnectivity Speech StoreKit SystemConfiguration Translation UserNotifications Vision WatchConnectivity WeatherKit""".split()
 HEICS = """import VphoneFoundation
 public let kCGImagePropertyHEICSDictionary: CFString = "{HEICS}"
 public let kCGImagePropertyHEICSDelayTime: CFString = "DelayTime"
@@ -59,7 +59,11 @@ EDITS = {
     "ImageIO": [("ImageSource.swift", r"public enum CGImagePropertyOrientation[^}]*\}",
                  "public typealias CGImagePropertyOrientation = WebCoreImage.CGImagePropertyOrientation"),
                 ("ImageSource.swift", r"(?m)^import WebGraphics$", "import WebGraphics\nimport WebCoreImage")],
-    "os": [("os.swift", r"(?ms)^public struct OSAllocatedUnfairLock.*?(?=^// MARK: Signposts)", "")],
+    "os": [
+        ("os.swift", r"(?ms)^public struct OSAllocatedUnfairLock.*?(?=^// MARK: Signposts)", ""),
+        ("os.swift", r"(?m)^(public func os_log\(.*_ args: )CVarArg\.\.\.", r"\1Any..."),
+        ("os.swift", r"(?m)^(func _osLog\(.*_ args: )\[CVarArg\]", r"\1[Any]"),
+    ],
     "OSLog": [("OSLog.swift", r"(?m)^@_exported import os$", "@_exported import os\nimport VphoneFoundation")],
     "Vision": [
         ("Vision.swift", r"(?m)^#if !canImport\(ObjectiveC\)", "#if false"),
