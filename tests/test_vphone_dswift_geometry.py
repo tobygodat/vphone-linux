@@ -158,6 +158,37 @@ class Geometry(unittest.TestCase):
             for mine, python in zip(map(float, frame.split(",")), drawn[name], strict=True):
                 self.assertAlmostEqual(mine, python, delta=1.01, msg=name)
 
+    def test_readers_share_the_space_with_pickers_and_page_dots(self):
+        log, trees = self.play("""
+            struct Root: View {
+                @State private var selection = 0
+                var choice: some View {
+                    Picker("Choice", selection: $selection) {
+                        Text("One").tag(0)
+                        Text("Two").tag(1)
+                    }
+                }
+                var body: some View {
+                    VStack {
+                        choice.pickerStyle(.menu).background(Sizes("menu"))
+                        choice.pickerStyle(.segmented).background(Sizes("segments"))
+                        choice.pickerStyle(.wheel).background(Sizes("wheel"))
+                        TabView {
+                            Sizes("first")
+                            Sizes("second")
+                        }.tabViewStyle(.page)
+                    }
+                }
+            }
+        """, [["expect", "first"], ["swipe", "first", "left"], ["expect", "second"]])
+        found = self.frames(log)
+        self.assertEqual(set(found), {"menu", "segments", "wheel", "first", "second"})
+        for step, page in ((0, "first"), (2, "second")):
+            drawn = {item["label"]: item["rect"] for item in layout.positions(trees[step]) if "label" in item}
+            for name in ("menu", "segments", "wheel", page):
+                for mine, python in zip(found[name][:4], drawn[name], strict=True):
+                    self.assertAlmostEqual(mine, python, delta=1.01, msg=name)
+
     def test_the_closure_runs_once_with_the_right_size_and_keeps_state(self):
         log, _ = self.play("""
             struct Width: PreferenceKey {
