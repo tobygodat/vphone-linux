@@ -915,7 +915,11 @@ open class NSSortDescriptor: CustomStringConvertible, Hashable, @unchecked Senda
 
     /// How the two objects order under this descriptor.
     open func compare(_ object1: Any, to object2: Any) -> ComparisonResult {
-        let a = value(of: object1), b = value(of: object2)
+        _order(value(of: object1), value(of: object2))
+    }
+
+    /// How two values of the key order.
+    private func _order(_ a: Any?, _ b: Any?) -> ComparisonResult {
         let result: ComparisonResult
         if let comparator, let x = _cdUnwrap(a), let y = _cdUnwrap(b) {
             result = comparator(x, y)
@@ -927,12 +931,34 @@ open class NSSortDescriptor: CustomStringConvertible, Hashable, @unchecked Senda
             default: result = _cdCompare(a, b) ?? .orderedSame
             }
         }
-        guard !ascending else { return result }
-        switch result {
-        case .orderedAscending: return .orderedDescending
-        case .orderedDescending: return .orderedAscending
-        case .orderedSame: return .orderedSame
+        return ascending ? result : ComparisonResult(rawValue: -result.rawValue)!
+    }
+
+    /// How the objects at two places order. This reads the key of each object once, and compares what is usual, whole numbers,
+    /// texts and dates, without asking again in every comparison what the values are.
+    private func _order(of objects: [Any]) -> (Int, Int) -> ComparisonResult {
+        // A subclass may compare objects its own way.
+        guard type(of: self) == NSSortDescriptor.self else { return { self.compare(objects[$0], to: objects[$1]) } }
+        let values = objects.map { _cdUnwrap(value(of: $0)) }
+        func sorted<Value: Comparable>(_ read: (Any) -> Value?) -> ((Int, Int) -> ComparisonResult)? {
+            var known: [Value?] = []
+            for value in values {
+                guard let value else { known.append(nil); continue }
+                guard let value = read(value) else { return nil }
+                known.append(value)
+            }
+            let up: ComparisonResult = ascending ? .orderedAscending : .orderedDescending, down: ComparisonResult = ascending ? .orderedDescending : .orderedAscending
+            return { [known] in
+                switch (known[$0], known[$1]) {
+                case (nil, nil): .orderedSame
+                case (nil, _): up
+                case (_, nil): down
+                case (let a?, let b?): a < b ? up : a == b ? .orderedSame : down
+                }
+            }
         }
+        if comparator == nil, let order = sorted({ $0 is Double || $0 is Float ? nil : _cdInt64($0) }) ?? sorted(_cdString) ?? sorted(_cdDate) { return order }
+        return { self._order(values[$0], values[$1]) }
     }
 
     private func value(of object: Any) -> Any? {
@@ -945,16 +971,17 @@ open class NSSortDescriptor: CustomStringConvertible, Hashable, @unchecked Senda
     static func _sort(_ objects: [Any], by descriptors: [NSSortDescriptor]) -> [Any] {
         guard !descriptors.isEmpty else { return objects }
         // A stable sort: equal objects keep their order.
-        return objects.enumerated().sorted { lhs, rhs in
-            for descriptor in descriptors {
-                switch descriptor.compare(lhs.element, to: rhs.element) {
+        let orders = descriptors.map { $0._order(of: objects) }
+        return objects.indices.sorted { lhs, rhs in
+            for order in orders {
+                switch order(lhs, rhs) {
                 case .orderedAscending: return true
                 case .orderedDescending: return false
                 case .orderedSame: continue
                 }
             }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
+            return lhs < rhs
+        }.map { objects[$0] }
     }
 
     public static func == (lhs: NSSortDescriptor, rhs: NSSortDescriptor) -> Bool {

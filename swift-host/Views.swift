@@ -291,8 +291,8 @@ final class ScrollSpot {
 
 /// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
 @MainActor protocol RowShowing: AnyObject {
-    /// Takes the IDs of all rows and says which to build, or nil for all of them.
-    func shown(of ids: [AnyHashable]) -> Set<AnyHashable>?
+    /// Takes the IDs of all rows and gives the offsets of those to build, or nil for all of them.
+    func shown(of ids: [AnyHashable]) -> [Int]?
     #if VPHONE_HOT
     /// New code has to reach rows out of view too, and be refused if it would lose their state.
     func wantKnown()
