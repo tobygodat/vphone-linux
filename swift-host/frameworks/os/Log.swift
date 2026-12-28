@@ -100,7 +100,8 @@ private func filled(_ format: String, _ args: [Any]) -> String {
 }
 
 func printed(_ format: String, _ value: any CVarArg) -> String {
-    var text = [CChar](repeating: 0, count: 400)
-    _ = withVaList([value]) { vsnprintf(&text, text.count, format, $0) }
-    return String(cString: text)
+    withUnsafeTemporaryAllocation(of: CChar.self, capacity: 400) { text in
+        _ = withVaList([value]) { vsnprintf(text.baseAddress!, text.count, format, $0) }
+        return String(cString: text.baseAddress!)
+    }
 }
