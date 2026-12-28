@@ -76,6 +76,7 @@ def adapter():
     with tempfile.TemporaryDirectory() as temp:
         options = ["-I", str(PRODUCTS), "-I", "/usr/include/cairo", *maps()]
         objects = shims.build(SOURCE, options, LIBRARY, Path(temp))
+        options += ["-D", "VPHONE_WEB", "/Responses.swift"]
         execute(["swiftc", "-emit-library", *objects, *link("VphoneFrameworks"), "-o", str(LIBRARY / "libVphoneShims.so")], "Module link")
         start = f"{temp}/Start.o"
         execute(["clang", "-O2", "-fPIC", "-I/usr/include/cairo", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz",
