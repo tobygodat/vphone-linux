@@ -549,7 +549,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
 
-The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+The host matches children by view type, builder position and conditional branch. An `AnyView` counts as the view inside it: one that holds another type starts with new state. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
 `@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does.
 
@@ -725,7 +725,7 @@ When two `.font` or `.foregroundColor` calls apply to the same view, the inner o
 
 ### Preview declarations
 
-Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, or implement preview traits.
+Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 
