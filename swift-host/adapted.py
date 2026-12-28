@@ -95,6 +95,12 @@ ADAPTED = {
             ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
         ],
         {"Hash.swift": "sha256Text(", "Drawing.swift": "struct KingfisherWrapper"}),
+    # The host has no Core Image. Linux tells nobody that memory is short, so the cache keeps to its own limits.
+    "Nuke": Adaptation(r"\+CoreImage\.swift$", [
+        ("Cache.swift", r"^    private let memoryPressure: [^\n]*\n", ""),
+        ("Cache.swift", r"^        self\.memoryPressure = .*?self\.memoryPressure\.resume\(\)\n", ""),
+        ("Cache.swift", r"^        memoryPressure\.cancel\(\)\n", ""),
+    ], {}),
     # Its view takes a TupleView of its content and its placeholder.
     "Request": Adaptation(
         r"(?!)",
