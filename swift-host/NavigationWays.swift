@@ -24,4 +24,18 @@ struct NavigationScreen {
     /// Goes back from the screen that a link pushed last.
     let pop: () -> Void
     let append: (AnyHashable) -> Void
+    /// Set in a column of a split view.
+    var column: SplitColumn?
+}
+
+/// What a column of a split view learns from the views in it.
+struct SplitColumn {
+    /// Goes back to the column below.
+    var back: (() -> Void)?
+    /// Whether a `NavigationStack` fills the column, and has the bars.
+    var holdsStack = false
+    /// Selects a value in the list around a link. Returns false if the list has values of another type.
+    var select: ((AnyHashable) -> Bool)?
+    /// Empties the selection of its list. Not set while nothing is selected.
+    var deselect: (() -> Void)?
 }

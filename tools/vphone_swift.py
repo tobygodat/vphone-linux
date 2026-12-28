@@ -221,15 +221,20 @@ def explore_options(worker):
     return parser.parse_args(sys.argv[2:])
 
 
-def explore(worker):
+def load_runner(host):
     import runpy
+
+    sys.path.insert(0, str(host))
+    return runpy.run_path(str(host / "run"))
+
+
+def explore(worker):
     import tempfile
 
     args = explore_options(worker)
     choose_scheme(args)
     host = worker / "swift-host" if worker else HOST
-    sys.path.insert(0, str(host))
-    runner = runpy.run_path(str(host / "run"))
+    runner = load_runner(host)
     max_bytes = 32 * 1024
 
     def revision():
@@ -483,17 +488,24 @@ def host_command(args, output, resources, project=None):
 
 
 def invoke(command, project, resources=None):
-    if IMAGE in command:
-        print("Docker: pinned Swift 6.4.4 (1.35 GB download if missing)", file=sys.stderr)
-    process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
-    if not process.stdout or process.returncode not in (0, 1, 2):
-        raise ValueError(f"{command[0]} exited {process.returncode} without a Swift host result")
-    summary = json.loads(process.stdout)
+    if command[0] == HOST / "run" and "--portable" not in command:
+        try:
+            status, result = load_runner(HOST)["result"]([str(arg) for arg in command[1:]])
+        except SystemExit as error:
+            status, result = error.code, None
+    else:
+        if IMAGE in command:
+            print("Docker: pinned Swift 6.4.4 (1.35 GB download if missing)", file=sys.stderr)
+        process = subprocess.run(command, stdout=subprocess.PIPE, check=False)
+        status, result = process.returncode, process.stdout
+    if not result or status not in (0, 1, 2):
+        raise ValueError(f"{command[0]} exited {status} without a Swift host result")
+    summary = json.loads(result)
     if project:
         summary["project"] = project
     if resources:
         summary["resources"] = resources
-    return process.returncode, summary
+    return status, summary
 
 
 def pack(args):
