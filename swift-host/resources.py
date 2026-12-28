@@ -535,6 +535,23 @@ def write_json(path, data):
     path.write_text(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def color_members(text):
+    """Static members of an app's Color or matching ShapeStyle extensions."""
+    text = re.sub(r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"', " ", text, flags=re.S)
+    extensions = r"\bextension\s+(?:SwiftUI\.)?(?:Color\b|ShapeStyle\s+where\s+Self\s*==\s*(?:SwiftUI\.)?Color\b)[^{]*\{"
+    depth = 0
+    for match in re.finditer(extensions + r"|[{}]|\bstatic\s+(?:let|var)\s+`?(\w+)", text):
+        if match[0].startswith("extension"):
+            depth = 1
+        elif depth:
+            if match[0] == "{":
+                depth += 1
+            elif match[0] == "}":
+                depth -= 1
+            elif depth == 1:
+                yield match[1]
+
+
 def swift_symbols(catalogs, declared):
     """Declare the names Xcode generates, such as Color(.brand) and Image(.logo)."""
     lines = []
@@ -667,8 +684,7 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
     if catalogs.colors or catalogs.images or problems:
         write_json(bundle / "vphone-assets.json",
                    {"colors": catalogs.colors, "images": catalogs.images, "problems": catalogs.problems})
-        text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sources)
-        declared = set(re.findall(r"\b(?:let|var)\s+`?(\w+)", text))
+        declared = {name for p in sources for name in color_members(p.read_text(encoding="utf-8", errors="replace"))}
         (out / "AssetSymbols.swift").write_text(swift_symbols(catalogs, declared), encoding="utf-8")
     skipped += [f"{kind} {name}: {why}" for kind, found in problems.items() for name, why in found.items()]
     return {
