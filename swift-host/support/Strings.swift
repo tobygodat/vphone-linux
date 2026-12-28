@@ -324,6 +324,8 @@ extension View {
     }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
     public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
+    public func accessibilityValue(_ key: LocalizedStringKey) -> some View { accessibilityValue(key.text()) }
+    public func accessibilityAction(named key: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { self }
     public func help(_ key: LocalizedStringKey) -> some View { self }
 }
 

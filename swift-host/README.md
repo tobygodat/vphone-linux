@@ -553,6 +553,8 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
 
+`.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
+
 `.textContentType`, `.help`, `.sensoryFeedback`, `.statusBarHidden`, `.persistentSystemOverlays` and `.drawingGroup` compile and change nothing that a check sees.
 
 `TextField(text: $name) { Text("Rider") }` uses the same string selector and binding as `TextField("Rider", text: $name)`. The label closure accepts one plain `Text`. A `Binding.constant` always reads back its original value, including after an edit.

@@ -176,6 +176,22 @@ struct Root: View {
               ["value", "Fourth", "on"], ["expect", "false false true"]])
         self.assertIn('"tint": "orange"', json.dumps(frames[0]["tree"]))
 
+    def test_accessibility_values(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var on = true
+    var body: some View {
+        Text("Rating").accessibilityValue("3 of 5").accessibilityAddTraits([.isHeader, .isButton]).accessibilityRemoveTraits(.isImage)
+        Circle().accessibilityLabel("Dot").accessibilityValue(Text(verbatim: "red")).accessibilityAction(named: "Paint") { on = false }
+        Button("Save") {}.accessibility(value: Text("later")).accessibility(identifier: "save").accessibilityAction { on = false }
+        Toggle("On", isOn: $on).accessibilityValue("maybe")
+        Text("Hidden").accessibilityHidden(true)
+        Text("Old").accessibility(hidden: true).accessibility(label: Text("Older"))
+    }
+}
+""", [["value", "Rating", "3 of 5"], ["value", "Dot", "red"], ["value", "save", "later"], ["value", "On", "on"], ["expect", "Hidden"],
+              ["expect", "Older"], ["tap", "Save"], ["value", "On", "on"]])
+
     def test_modifiers_without_effect_on_a_check(self):
         self.run_form(r"""
 struct Root: View {
