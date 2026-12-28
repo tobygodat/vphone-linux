@@ -58,6 +58,7 @@ public enum CFStringEncodings: Int, Sendable {
     case macJapanese = 1, macChineseTrad = 2, macKorean = 3
     case isoLatin2 = 0x202, isoLatinCyrillic = 0x205, isoLatinArabic = 0x206, isoLatinGreek = 0x207, isoLatinHebrew = 0x208, isoLatin5 = 0x209, isoLatin9 = 0x20f
     case windowsLatin2 = 0x501, windowsCyrillic = 0x502, windowsGreek = 0x503, windowsLatin5 = 0x504, windowsHebrew = 0x505, windowsArabic = 0x506
+    case dosLatinUS = 0x400, dosLatin1 = 0x410, dosGreek = 0x405, dosLatin2 = 0x412, dosCyrillic = 0x413, dosTurkish = 0x414, dosHebrew = 0x417, dosArabic = 0x419, dosRussian = 0x41b, dosThai = 0x41d
     case dosJapanese = 0x420, dosChineseSimplif = 0x421, dosKorean = 0x422, dosChineseTrad = 0x423
     case GB_2312_80 = 0x630, GBK_95 = 0x631, GB_18030_2000 = 0x632, ISO_2022_JP = 0x820, EUC_JP = 0x920, EUC_CN = 0x930, EUC_TW = 0x931, EUC_KR = 0x940
     case shiftJIS = 0xa01, KOI8_R = 0xa02, big5 = 0xa03, HZ_GB_2312 = 0xa05, big5_HKSCS_1999 = 0xa06

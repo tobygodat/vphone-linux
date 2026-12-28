@@ -17,6 +17,7 @@ SOURCE = r"""import SwiftUI
 import UIKit
 import Security
 import ImageIO
+import CoreFoundation
 
 func kind(_ value: Any?) -> String {
     guard let number = value as? NSNumber else { return "none" }
