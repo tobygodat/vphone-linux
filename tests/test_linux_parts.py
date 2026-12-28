@@ -32,6 +32,9 @@ class LinuxParts(unittest.TestCase):
             with self.subTest(pattern=pattern), self.assertRaises(SystemExit):
                 parts.plan(ROOT, "files", [pattern])
 
+    def test_docker_files_run_apart(self):
+        self.assertEqual([part["files"] for part in parts.plan(ROOT, "docker", [])], [[file] for file in parts.DOCKER])
+
     def count(self, *reports):
         with tempfile.TemporaryDirectory() as folder:
             for number, outcomes in enumerate(reports, 1):

@@ -2,7 +2,7 @@
 """Split a commit's own tests/run over several machines, and add up what every machine reports.
 
   parts.py plan REPO WHAT [PATTERN...]        print which files each machine runs
-  parts.py run REPO OUT WARM FILE...          run those files and write OUT/tests.log and OUT/outcomes.json
+  parts.py run REPO OUT WHAT FILE...          run those files and write OUT/tests.log and OUT/outcomes.json
   parts.py summary PLAN FOLDER                count every outcome; fails if a file or a test has none"""
 
 import contextlib
@@ -20,7 +20,7 @@ DOCKER = ("tests/test_vphone_dswift.py", "tests/test_vphone_dswift_declarations.
 MACHINES = 8
 SECONDS = 900  # recorded test time that is worth one machine
 UNKNOWN = 60  # for a file without a recorded time
-JOBS = 2  # GitHub's machines have four CPUs; with four classes at a time, tests ran past their own time limits
+JOBS = {"docker": 1}  # classes at a time, otherwise two: with more on GitHub's four CPUs, tests ran past their own time limits
 GOOD = ("ok", "skipped", "expected failure")
 
 
@@ -67,12 +67,12 @@ def plan(repo, what, patterns):
         if files - everything:
             raise SystemExit(f"Not in the full suite: {' '.join(sorted(files - everything))}")
     if what == "docker":
-        return [{"part": 1, "files": sorted(files), "seconds": 0}]
+        return [{"part": number, "files": [file], "seconds": 0} for number, file in enumerate(sorted(files), 1)]
     return split(files, json.loads((HERE / "seconds.json").read_text()))
 
 
-def run(repo, out, warm, files):
-    module, out = runner(repo), Path(out).resolve()
+def run(repo, out, what, files):
+    module, out, jobs = runner(repo), Path(out).resolve(), JOBS.get(what, 2)
     out.mkdir(parents=True, exist_ok=True)
     collected, count = {}, module.summary
 
@@ -82,8 +82,8 @@ def run(repo, out, warm, files):
         return count(results, seconds)
 
     module.summary = summary
-    options = ["--log", str(out / "tests.log"), "--jobs", str(JOBS)]
-    if warm == "yes":  # tests/run prepares the shared hosts only when no file is named
+    options = ["--log", str(out / "tests.log"), "--jobs", str(jobs)]
+    if what == "full":  # tests/run prepares the shared hosts only when no file is named
         module.FILES = tuple(files)
         prepare = module.warm
         module.warm = lambda env, jobs: prepare(env, 2 * jobs)  # it compiles half as many hosts at a time

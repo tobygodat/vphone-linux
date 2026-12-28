@@ -5,11 +5,10 @@ set -euo pipefail
 what=$1 repo=$2 out=$3 tools=$(cd "$(dirname "$0")" && pwd)
 work=${LINUX_TESTS_WORK:-/var/tmp/linux-tests}
 mkdir -p "$out" "$work/home" "$work/cache" "$work/tmp"
-settings=() warm=no command=()
+settings=() command=()
 case $what in
-full) warm=yes ;;
 docker) settings=(-e VPHONE_TEST_SWIFT_DOCKER=1) ;;
-files) ;;
+full | files) ;;
 arm-guest)
     # shellcheck disable=SC2016
     command=(sh -c 'cd experiments/arm-restore && ./run-swift ../../swift-host/examples/Market.swift --checks ../../swift-host/examples/market.json --jobs 2 --output "$0/arm-guest.json" > /dev/null' "$out") ;;
@@ -17,7 +16,7 @@ arm-guest)
 esac
 if [ "$what" != arm-guest ]; then
     mapfile -t files < <(python3 -c 'import json, os; print("\n".join(json.loads(os.environ["PART"])))')
-    command=(python3 "$tools/parts.py" run "$repo" "$out" "$warm" "${files[@]}")
+    command=(python3 "$tools/parts.py" run "$repo" "$out" "$what" "${files[@]}")
 fi
 status=0
 # shellcheck disable=SC2086
