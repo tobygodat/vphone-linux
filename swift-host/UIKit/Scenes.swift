@@ -54,10 +54,18 @@
 
 open class UIWindowScene: UIScene {
     static let main = UIWindowScene()
+    /// The window that SwiftUI makes in an app that starts through it.
+    static let hosted: UIWindow? = {
+        guard !Startup.throughUIKit else { return nil }
+        let others = main.all, window = UIWindow()
+        main.all = [window] + others
+        if !others.contains(where: \.isKeyWindow) { window.makeKey() }
+        return window
+    }()
     var all: [UIWindow] = []
 
-    public var windows: [UIWindow] { all }
-    public var keyWindow: UIWindow? { all.first { $0.isKeyWindow } }
+    public var windows: [UIWindow] { _ = Self.hosted; return all }
+    public var keyWindow: UIWindow? { windows.first { $0.isKeyWindow } }
     public let screen = UIScreen.main
     public let interfaceOrientation = UIInterfaceOrientation.portrait
     public var traitCollection: UITraitCollection { .current }
@@ -93,10 +101,6 @@ public enum UIInterfaceOrientation: Int, Sendable {
 public final class UIOpenURLContext: NSObject {
     public let url: URL
     private init(_ url: URL) { self.url = url }
-}
-public final class NSUserActivity: NSObject {
-    public let activityType: String
-    public init(activityType: String) { self.activityType = activityType }
 }
 
 // MARK: - Delegates
@@ -157,6 +161,7 @@ extension UIApplicationDelegate {
 
     /// Starts an app that has `@main` or `@UIApplicationMain` on its delegate.
     public static func main() throws {
+        Startup.throughUIKit = true
         try Launch.run {
             let delegate = Startup.makeDelegate(Self.self)
             Startup.delegate = delegate
@@ -192,6 +197,7 @@ extension UIApplication {
 
 @MainActor enum Startup {
     static var delegate: (any UIApplicationDelegate)?
+    static var throughUIKit = false
 
     /// What `UIApplication.shared.delegate` is in an app that starts through SwiftUI.
     final class SwiftUIDelegate: NSObject, UIApplicationDelegate {}
