@@ -18,6 +18,8 @@ public let kCGImageSourceCreateThumbnailFromImageAlways: CFString = "kCGImageSou
 public let kCGImageSourceCreateThumbnailFromImageIfAbsent: CFString = "kCGImageSourceCreateThumbnailFromImageIfAbsent"
 public let kCGImageSourceCreateThumbnailWithTransform: CFString = "kCGImageSourceCreateThumbnailWithTransform"
 public let kCGImageSourceThumbnailMaxPixelSize: CFString = "kCGImageSourceThumbnailMaxPixelSize"
+/// Every quality writes the same bytes.
+public let kCGImageDestinationLossyCompressionQuality: CFString = "kCGImageDestinationLossyCompressionQuality"
 public let kCGImagePropertyPixelWidth: CFString = "PixelWidth"
 public let kCGImagePropertyPixelHeight: CFString = "PixelHeight"
 public let kCGImageSourceSubsampleFactor: CFString = "kCGImageSourceSubsampleFactor"
@@ -127,24 +129,32 @@ private func type(of data: Data) -> CFString { data.first == 0x89 ? "public.png"
 
 /// Writes a picture's own bytes. The host cannot make a file of another kind, or one with several pictures.
 public final class CGImageDestination {
-    let data: NSMutableData, type: CFString
+    let type: CFString, write: (Data) -> Bool
     var images: [CGImage] = []
-    init(_ data: NSMutableData, _ type: CFString) { (self.data, self.type) = (data, type) }
+    init(_ type: CFString, write: @escaping (Data) -> Bool) { (self.type, self.write) = (type, write) }
 }
 
 public func CGImageDestinationCreateWithData(_ data: CFMutableData, _ type: CFString, _ count: Int, _ options: CFDictionary?) -> CGImageDestination? {
-    CGImageDestination(data, type)
+    CGImageDestination(type) { data.append($0); return true }
+}
+public func CGImageDestinationCreateWithURL(_ url: CFURL, _ type: CFString, _ count: Int, _ options: CFDictionary?) -> CGImageDestination? {
+    CGImageDestination(type) { (try? $0.write(to: url)) != nil }
 }
 public func CGImageDestinationAddImage(_ destination: CGImageDestination, _ image: CGImage, _ properties: CFDictionary?) {
     destination.images.append(image)
 }
 public func CGImageDestinationFinalize(_ destination: CGImageDestination) -> Bool {
-    guard destination.images.count == 1, let image = destination.images.first, type(of: image.data) == destination.type else {
+    guard destination.images.count == 1, let image = destination.images.first else {
+        reached("CGImageDestinationFinalize", "the host can only write a file with one picture")
+        return false
+    }
+    if image.data.first == UInt8(ascii: "<") {
+        reached("CGImageDestinationFinalize", "the bytes are a drawing that only this host can read, not a picture file")
+    } else if type(of: image.data) != destination.type {
         reached("CGImageDestinationFinalize", "the host can only write a picture as the PNG or JPEG file it came from")
         return false
     }
-    destination.data.append(image.data)
-    return true
+    return destination.write(image.data)
 }
 
 private func reached(_ call: String, _ note: String) {

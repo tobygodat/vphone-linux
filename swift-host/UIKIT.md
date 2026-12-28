@@ -44,7 +44,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | View | Here |
 | --- | --- |
 | `UIView` | Background, alpha, corners, border, shadow, clipping, `CAGradientLayer`, sublayers and subviews |
-| `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
+| `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. Of `animationImages`, only the first shows. |
 | `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
 | `UIButton`, `UIStackView` | Titles, images, `UIAction` and `addTarget`. |
 | `UISlider` | SwiftUI's slider |

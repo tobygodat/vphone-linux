@@ -41,9 +41,15 @@ open class UILabel: UIView {
 open class UIImageView: UIView {
     open var image: UIImage? { didSet { changed() } }
     open var highlightedImage: UIImage?
-    /// The host shows the first frame, so these only keep track.
-    public private(set) var isAnimating = false
-    open func startAnimating() { isAnimating = true }
+    /// The host shows the first of these while the view animates.
+    open var animationImages: [UIImage]? { didSet { changed() } }
+    open var animationDuration: TimeInterval = 0
+    open var animationRepeatCount = 0
+    public private(set) var isAnimating = false { didSet { changed() } }
+    open func startAnimating() {
+        if let animationImages, animationImages.count > 1 { SideEffects.reached("UIImageView.startAnimating", "the host shows the first picture only") }
+        isAnimating = true
+    }
     open func stopAnimating() { isAnimating = false }
     public init(image: UIImage?) {
         self.image = image
@@ -54,7 +60,7 @@ open class UIImageView: UIView {
 
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (image != nil, image != nil) }
     @_spi(Resources) open override var content: Group? {
-        guard let image else { return nil }
+        guard let image = (isAnimating ? animationImages?.first : nil) ?? image else { return nil }
         let picture = Image(uiImage: image)
         let shown: Group = switch contentMode {
         case .scaleToFill, .redraw: Group(any: picture.resizable())
