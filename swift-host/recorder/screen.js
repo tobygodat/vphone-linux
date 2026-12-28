@@ -86,5 +86,5 @@ function trackPointer(screen, ready, send) {
   });
   const cancel = () => sample("cancel");
   window.addEventListener("blur", cancel);
-  return cancel;
+  return {cancel, get active() { return !!active; }};
 }

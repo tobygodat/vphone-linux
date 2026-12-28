@@ -179,6 +179,29 @@ class PointerTests(unittest.TestCase):
     def test_preview(self):
         self.exercise("preview")
 
+    def test_undo_release_keeps_the_recording_in_sync_with_the_screen(self):
+        self.open_page("preview")
+        pad = self.picture.locator("text").filter(has_text="Distance").bounding_box()
+        self.mouse.move(pad["x"] + 8, pad["y"] + 8)
+        self.mouse.down()
+        self.mouse.move(pad["x"] + 40, pad["y"] + 8)
+        expect(self.picture).to_contain_text("Distance 32")
+        self.mouse.up()
+        expect(self.picture).to_contain_text("drops 1")
+        recording = self.page.locator("#json")
+        before, = json.loads(recording.text_content()).values()
+        self.assertTrue(before[-1][2].startswith("end "))
+        self.page.locator("#undo").click()
+        expect(self.picture).to_contain_text("Distance 32")
+        after, = json.loads(recording.text_content()).values()
+        self.assertEqual(after, before[:-1])
+        expect(self.page.locator("#phone")).to_be_enabled()
+        with self.page.expect_response("**/frame") as result:
+            self.page.locator("#replay").click()
+        self.assertTrue(result.value.ok)
+        expect(self.picture).to_contain_text("drops 0")
+        expect(self.page.locator("#count")).to_have_text(str(len(after)))
+
     def test_replay_uses_one_app_during_a_drag_then_starts_fresh(self):
         self.open_page("preview")
         self.page.locator("#screen").get_by_role("button", name="Add").click()

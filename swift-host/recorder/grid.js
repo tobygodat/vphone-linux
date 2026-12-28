@@ -10,7 +10,7 @@ let loading = false;
 let comparison;
 let listing = 0;
 let stopFilm = () => {};
-const cancelPointer = trackPointer($("#screen"), () => current?.state === "running" && !busy(), send);
+const pointer = trackPointer($("#screen"), () => current?.state === "running" && !busy(), send);
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -343,7 +343,7 @@ function showCurrent(picture, items, film, tracking) {
 function route() {
   const next = sessions.get(Number(location.hash.slice(1)));
   if (next === current) return;
-  cancelPointer();
+  pointer.cancel();
   current = next;
   controls.replaceChildren();
   stopFilm();

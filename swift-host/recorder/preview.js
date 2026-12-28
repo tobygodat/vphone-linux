@@ -19,7 +19,7 @@ let live;
 let changed = false;
 let playing;
 let sent = 0;
-const cancelPointer = trackPointer($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record);
+const pointer = trackPointer($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record);
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -264,12 +264,12 @@ function displaySteps({failed, waited} = {}) {
 }
 
 function disableTools() {
-  const busy = running || (watch && !revision);
+  const busy = running || pointer.active || (watch && !revision);
   phone.disabled = busy || !lastFrame?.phone || !lastFrame.svg;
   $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
-  $("#export").disabled = running || !checks();
+  $("#export").disabled = running || pointer.active || !checks();
   if (live) {
     $("#stop").disabled = !revision;
     $("#reset").disabled = running || !!revision;
@@ -418,7 +418,7 @@ async function advance() {
 }
 
 async function reload() {
-  cancelPointer();
+  pointer.cancel();
   changed = true;
   if (running || !revision) return;
   changed = false;
@@ -536,8 +536,9 @@ async function run(next, replay = false) {
     try {
       const start = performance.now();
       const headers = {"Content-Type": "application/json"};
+      const tracking = pointer.active && following(attempt.at(-1));
       if (watch) headers["X-Revision"] = revision;
-      if (!watch && following(attempt.at(-1))) headers["X-Layout"] = phone.checked ? "follow-phone" : "follow-plain";
+      if (!watch && tracking) headers["X-Layout"] = phone.checked ? "follow-phone" : "follow-plain";
       if (lastFrame?.contact) headers["X-Contact"] = lastFrame.contact;
       const response = await fetch("/frame", {
         method: "POST",
@@ -571,7 +572,7 @@ async function run(next, replay = false) {
       }
       lastFrame = frame;
       if (frame.failed) pending = steps;
-      if (!frame.failed && following(attempt.at(-1))) {
+      if (!frame.failed && tracking) {
         follow(frame);
         if (pending === attempt) break;
         continue;
