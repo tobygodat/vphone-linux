@@ -293,7 +293,12 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import Support
 
-    support = Support(sources, getattr(args, "resources", None))
+    packages = None
+    if plan := getattr(args, "packages", None):
+        from thirdparty import Packages
+
+        packages = Packages(plan)
+    support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
     if pooled:
         support.view_locale = True
     hot_host = getattr(args, "hot_host", False)
@@ -321,7 +326,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         icu_inputs = [path for name, files in support.built() if name != "VPhoneNumbers" for path in files]
         if len(combine) > 1:
             icu_inputs.extend(combine)
-        if any(map(needs_icu, texts)) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
+        if any(map(needs_icu, [*texts, *(packages.texts() if packages else [])])) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
             app_flags.extend(LINK_ICU)
         else:
             for name in ASKS_ICU:
@@ -364,7 +369,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        config = [host, args.view, app_flags, *support.identity()]
+        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
         return cache / host, cache / key(files, config, version), files, stamps
 
     def compile_host(staging):
@@ -450,21 +455,24 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             shared, modules = [], []
             if support.inputs():
-                shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
-                modules = support.link(built, whole=bool(hot))
+                name = "support-" + key(fingerprints(support.inputs()), [], library.name)
+                shared = [make_once(cache / name, lambda: support.build(compile_source, flags, clang, library, tmp / "support"))]
+                modules = support.link(shared[0], whole=bool(hot))
+            built = packages.build(compile_source, make_once, flags, library, shared, cache, tmp) if packages else []
+            if packages:
+                modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:
-                includes = [library / "include", *([built] if shared else [])]
+                includes = [library / "include", *shared, *built]
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
-                includes = ["-I", library / "include", *(["-I", built] if shared else [])]
+                includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
                 compile_source(flags + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif incremental:
-                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
+                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"], env=link_environment())
@@ -887,6 +895,7 @@ def run(argv):
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--web", metavar="ENGINE", help=argparse.SUPPRESS)
     parser.add_argument("--web-project", type=Path, help=argparse.SUPPRESS)
