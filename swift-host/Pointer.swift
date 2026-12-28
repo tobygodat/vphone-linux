@@ -117,7 +117,7 @@ extension Toucher {
                     let play = Play(touches: [.init(down: 0, up: .infinity)], origin: (mark, x, y))
                     start = Pointer(target: step[1], listeners: listeners(play, target, on: root), play: play)
                     #if VPHONE_EVENTUALLY
-                    start!.drags = target.marks.contains { $0.touches?.contains("drag") == true }
+                    start!.drags = target.node.marks.contains { $0.touches?.contains("drag") == true }
                     #endif
                 }
             }
