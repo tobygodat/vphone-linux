@@ -385,6 +385,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         }
         if let unanswered = answerNote(0) { trace["unanswered"] = unanswered }
         if !reports().isEmpty { trace["reached"] = reports() }
+        if _vphoneBackgroundState { trace["warnings"] = ["The app changed @State on a background thread"] }
         let symbols = ["without_icon": OpenSymbol.withoutIcon, "missing_on_ios": OpenSymbol.missingOnIOS].filter { !$0.value.isEmpty }
         if !symbols.isEmpty { trace["symbols"] = symbols }
         let data = try JSONSerialization.data(withJSONObject: trace, options: [.sortedKeys, .withoutEscapingSlashes])
