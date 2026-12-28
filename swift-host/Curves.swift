@@ -217,7 +217,7 @@ indirect enum Curve: Hashable, Sendable {
         }
     }
 
-    /// A spring that takes over the place and speed of one before it. Other animations, also `.interpolatingSpring`, start
+    /// A spring that takes over the place and speed of one before it, and stops any other animation where it is. Other animations, also `.interpolatingSpring`, start
     /// from where the one before is now, while that one goes on. From recordings on iOS 27.2.
     var merging: Spring? {
         if case .fluid(let spring) = self { spring } else { nil }
