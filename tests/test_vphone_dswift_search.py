@@ -168,8 +168,8 @@ class Search(unittest.TestCase):
                     }}
                 }}
             """, [["enter", "Find", "a"], ["tap", "Stores"], ["expect", "Scope Stores"], ["enter", "Find", ""], ["tap", close], ["expect", "Scope Stores"]])
-            for step in range(6):
-                self.named(trees[step])
+            for tree in trees.values():
+                self.named(tree)
             for step in (0, 5):
                 self.assertNotIn("Stores", self.places(trees[step]))
             for step in (1, 2, 4):
