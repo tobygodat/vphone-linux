@@ -124,7 +124,7 @@ class ParallelRun(unittest.TestCase):
                      "did not run: tests/test_bad.py test_bad.Stuck.test_hangs"):
             self.assertIn(line, log)
         self.assertIn("a wrong answer", log)
-        self.assertNotIn("Quits.test_1_passes \n", log)
+        self.assertNotIn("did not run: tests/test_bad.py test_bad.Quits.test_1_passes", log)
 
     def test_a_file_that_cannot_be_imported_fails(self):
         status, log = self.run_tests(good=SAMPLE, typo="import no_such_module")
@@ -164,8 +164,9 @@ def make():
     work.mkdir()
     (work / "host.o").write_text("host")
     return work
-run["make_once"](target, make)
-assert (target / "host.o").read_text() == "host"
+module = run["make_once"](target, make)
+assert (module / "host.o").read_text() == "host"
+print(module)
 '''
 
 
@@ -180,14 +181,16 @@ class SharedHosts(unittest.TestCase):
         env = {key: value for key, value in os.environ.items() if key != "VPHONE_HOST_STORE"}
         if store:
             env["VPHONE_HOST_STORE"] = str(store)
-        subprocess.run([sys.executable, "-c", MAKE, ROOT / "swift-host/run", self.root / cache / "key", self.log],
-                       cwd=ROOT / "swift-host", env=env, check=True)
+        path = subprocess.check_output([sys.executable, "-c", MAKE, ROOT / "swift-host/run", self.root / cache / "key", self.log],
+                                       cwd=ROOT / "swift-host", env=env, text=True)
+        return Path(path.strip())
 
     def test_caches_at_the_same_time_share_one(self):
         with ThreadPoolExecutor(4) as pool:
-            list(pool.map(lambda name: self.build(name, self.root / "store"), "abcd"))
+            modules = list(pool.map(lambda name: self.build(name, self.root / "store"), "abcd"))
         self.assertEqual(self.log.read_text(), "made\n")
-        self.assertEqual({(self.root / name / "key").resolve() for name in "abcd"}, {self.root / "store/key"})
+        self.assertEqual(set(modules), {self.root / "store/key"})
+        self.assertFalse(any((self.root / name / "key").is_symlink() for name in "abcd"))
 
     def test_without_a_store_each_cache_has_its_own(self):
         self.build("a", None)
@@ -217,8 +220,7 @@ class SharedHosts(unittest.TestCase):
             make_once(target, make)
             self.assertTrue((store / "key").is_dir())
             shutil.rmtree(store)
-            make_once(target, make)
-            self.assertTrue(target.is_dir())
+            self.assertTrue(make_once(target, make).is_dir())
 
 
 if __name__ == "__main__":

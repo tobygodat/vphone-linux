@@ -180,24 +180,23 @@ def toolchain(compiler, clang):
 
 
 def make_once(target, make):
-    """Put the folder that make() returns at target. With VPHONE_HOST_STORE, separate caches link to one copy of it."""
-    if target.exists():
-        return
-    store = Path(os.getenv("VPHONE_HOST_STORE") or target.parent).resolve()
+    """Only the test runner shares immutable modules across otherwise independent caches."""
+    store = os.getenv("VPHONE_HOST_STORE")
+    if not store:
+        if not target.exists():
+            make().rename(target)
+        return target
+    store = Path(store).resolve()
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
     made = store / target.name
-    with ExitStack() as stack:
-        if made != target:
-            lock = stack.enter_context(made.with_name(f"{made.name}.lock").open("a"))
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    with made.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         if not made.exists():
-            part = made.with_name(f"{made.name}.part")
-            shutil.rmtree(part, ignore_errors=True)
-            shutil.move(make(), part)
-            part.rename(made)
-    if made != target:
-        target.unlink(missing_ok=True)
-        target.symlink_to(made)
+            with tempfile.TemporaryDirectory(dir=store) as temp:
+                part = Path(temp) / "module"
+                shutil.move(make(), part)
+                part.rename(made)
+    return made
 
 
 def build(args, *, eventual=False, portable=False, flow=False):
@@ -323,7 +322,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
-            make_once(library, lambda: compile_host(tmp / "module"))
+            library = make_once(library, lambda: compile_host(tmp / "module"))
             inputs = sources.copy()
             generated = []
             if args.view:
@@ -348,10 +347,10 @@ def build(args, *, eventual=False, portable=False, flow=False):
             shared, modules = [], []
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
-                modules = support.link(cache / shared[0], whole=bool(hot))
+                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
+                modules = support.link(built, whole=bool(hot))
             if hot:
-                includes = [library / "include", *(cache / name for name in shared)]
+                includes = [library / "include", *([built] if shared else [])]
                 objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run every test in parallel and write one log.
+"""Run the headless test suite in parallel and write one log.
 
-Each test class runs in its own process. They share compiled SwiftUI hosts through VPHONE_HOST_STORE and nothing else.
+Each test class runs in its own process. Matching native builds share compiled modules through VPHONE_HOST_STORE.
 Tests in ALONE have limits that a busy machine misses, so they run one after another when everything else is done.
 The run fails if a test that Python's own discovery finds has no result."""
 
@@ -10,8 +10,6 @@ import fcntl
 import json
 import os
 import platform
-import queue
-import re
 import shutil
 import signal
 import subprocess
@@ -21,12 +19,12 @@ import threading
 import time
 import unittest
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ("tests/test_*.py", "swift-host/test_*.py", "experiments/arm-restore/test_swift.py")
-# Found by running all tests with time limits beside eight busy processes on two CPUs.
 ALONE = {
     "test_preview_hot.HotPreviewTests.test_edits_keep_state_and_recording_until_a_restart_is_needed",
     "test_vphone_dswift_pack.SwiftBundle.test_private_viewers",
@@ -67,7 +65,6 @@ class Result(unittest.TextTestResult):
     def startTest(self, test):
         super().startTest(test)
         self.started = time.monotonic()
-        self.ok = None
 
     def stopTest(self, test):
         self.note(test, "time", round(time.monotonic() - self.started, 3))
@@ -92,7 +89,7 @@ class Result(unittest.TextTestResult):
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
-        self.note(test, "skipped", reason)
+        self.note(getattr(test, "test_case", test), "skipped", reason)
 
     def addExpectedFailure(self, test, err):
         super().addExpectedFailure(test, err)
@@ -115,45 +112,57 @@ def python(*args):
     return [sys.executable, Path(__file__).resolve(), *args]
 
 
-def plan(patterns):
-    """Every class with its test names, asked from one process per file because folders reuse module names."""
-    files = sorted({str(p.relative_to(ROOT)) for pattern in patterns for p in ROOT.glob(pattern)})
-    if not files:
-        raise SystemExit(f"No test files match {' '.join(patterns)}")
-    found = [(file, subprocess.Popen(python("--list", file), cwd=ROOT, stdout=subprocess.PIPE, text=True)) for file in files]
+def plan(patterns, jobs):
+    """Ask each file in its own process because folders reuse module names."""
+    files = set()
+    for pattern in patterns:
+        matches = {str(p.relative_to(ROOT)) for p in ROOT.glob(pattern) if p.is_file()}
+        if not matches:
+            raise SystemExit(f"No test files match {pattern}")
+        files.update(matches)
+
+    def collect(file):
+        output = subprocess.check_output(python("--list", file), cwd=ROOT, text=True)
+        return json.loads(output.splitlines()[-1])
+
     units = []
-    for file, process in found:
-        output, _ = process.communicate()
-        if process.returncode:
-            raise SystemExit(f"Could not list the tests in {file}")
-        for name, tests in json.loads(output.splitlines()[-1]).items():
-            units.append({"file": file, "name": name, "tests": tests})
+    files = sorted(files)
+    with ThreadPoolExecutor(jobs) as pool:
+        for file, groups in zip(files, pool.map(collect, files)):
+            for name, tests in groups.items():
+                if len(set(tests)) != len(tests):
+                    raise SystemExit(f"Duplicate test identifiers in {file}: {name}")
+                units.append({"file": file, "name": name, "tests": tests})
+    if not units:
+        raise SystemExit("No tests discovered")
     return units
 
 
 def judge(unit, lines):
     """One outcome per expected test. The worst one counts, and a test without any did not run."""
     found, times, whole = {}, {}, None
-    expected = Counter(unit["tests"])
+    expected = set(unit["tests"])
     for name, outcome, reason in lines:
         if outcome == "time":
             times[name] = float(reason)
         elif name not in expected:
-            # setUpClass and the like, reported under their own name
-            whole = outcome, f"{name} {reason}".strip()
-            if outcome not in ("skipped",):
-                found[name] = whole
+            if outcome == "skipped" and name.startswith(("setUpClass (", "setUpModule (")):
+                whole = outcome, f"{name} {reason}".strip()
+            else:
+                found[name] = "error", f"unexpected result: {outcome} {reason}".strip()
         elif outcome in ("failed", "error") or name not in found:
             found[name] = outcome, reason
     for name in expected:
         if name not in found:
-            found[name] = whole if whole and whole[0] == "skipped" else ("did not run", "")
+            found[name] = whole or ("did not run", "")
     return found, times
 
 
 class Round:
-    def __init__(self, args, units):
-        self.args, self.units = args, units
+    def __init__(self, args, log, store):
+        self.args = args
+        self.log = log
+        self.env = dict(os.environ, VPHONE_HOST_STORE=str(store))
         self.lock = threading.Lock()
         self.running = set()
         self.results, self.times = {}, {}
@@ -164,6 +173,8 @@ class Round:
         self.log.flush()
 
     def run(self, unit):
+        if self.stopped:
+            return
         with tempfile.TemporaryDirectory(prefix="vphone-test-") as temp:
             outcomes, output = Path(temp, "outcomes"), Path(temp, "output")
             begin = time.monotonic()
@@ -200,23 +211,8 @@ class Round:
                 print(f"{done:4} {seconds:6.1f} s  {'FAILED' if bad else 'ok    '}  {unit['name']}", flush=True)
 
     def drain(self, units, jobs):
-        waiting = queue.SimpleQueue()
-        for unit in units:
-            waiting.put(unit)
-
-        def worker():
-            while not self.stopped:
-                try:
-                    unit = waiting.get_nowait()
-                except queue.Empty:
-                    return
-                self.run(unit)
-
-        threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(jobs, len(units)))]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
+        with ThreadPoolExecutor(jobs) as pool:
+            list(pool.map(self.run, units))
 
     def stop(self):
         self.stopped = True
@@ -284,11 +280,9 @@ def warm(env, jobs):
             result = subprocess.run([ROOT / "swift-host/run", work / "Warm.swift", "--checks", work / "checks.json", *flags, *output],
                                     env=dict(env, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, check=False)
             outcome = "ready" if result.returncode == 0 else f"exit {result.returncode}\n{result.stdout}{result.stderr}"
-            return f"host for {name}: {outcome} after {time.monotonic() - begin:.1f} s"
+            return result.returncode, f"host for {name}: {outcome} after {time.monotonic() - begin:.1f} s"
 
-    import concurrent.futures
-
-    with concurrent.futures.ThreadPoolExecutor(max(1, jobs // 2)) as pool:
+    with ThreadPoolExecutor(max(1, jobs // 2)) as pool:
         yield from pool.map(build, WARM)
 
 
@@ -316,7 +310,6 @@ def main():
     parser.add_argument("--worker", nargs=3, metavar=("FILE", "CLASS", "OUTCOMES"), help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.list or args.worker:
-        # As with python -m unittest: the repository root first, without this file's folder
         sys.path[0] = ""
     if args.worker:
         return work(*args.worker)
@@ -330,20 +323,18 @@ def main():
         parser.error("--jobs and --timeout must be positive")
 
     begin = time.monotonic()
-    units = plan(args.files)
+    units = plan(args.files, args.jobs)
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-tests"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     known = {}
     with suppress(OSError, ValueError):
         known = json.loads((cache / "seconds.json").read_text())
     units.sort(key=lambda unit: -known.get(unit["name"], 1e6 + len(unit["tests"])))
-    log = args.log or ROOT / "runs" / time.strftime("tests-%Y%m%d-%H%M%S.log")
+    log = args.log or ROOT / "runs" / f"tests-{time.time_ns()}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     store, using = keep_hosts(cache)
     with using, tempfile.TemporaryDirectory(prefix="hosts-", dir=cache) as temp, log.open("w") as file:
-        run = Round(args, units)
-        run.log = file
-        run.env = dict(os.environ, VPHONE_HOST_STORE=temp if args.fresh else str(store))
+        run = Round(args, file, temp if args.fresh else store)
         head = header(args, units)
         run.write(head)
         print(head, end="", flush=True)
@@ -354,10 +345,13 @@ def main():
 
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, interrupt)
+        prepared = True
         if shutil.which("swiftc") and args.files is FILES:
-            for line in warm(run.env, args.jobs):
+            for status, line in warm(run.env, args.jobs):
                 run.write(line + "\n")
                 print(line, flush=True)
+                if status:
+                    prepared = False
         run.drain([unit for unit in units if not unit["name"].endswith(" (alone)")], args.jobs)
         alone = [unit for unit in units if unit["name"].endswith(" (alone)")]
         if alone:
@@ -366,6 +360,9 @@ def main():
         slowest = sorted(((s, name) for _, times in run.times.values() for name, s in times.items()), reverse=True)[:20]
         run.write("\nSlowest tests\n" + "".join(f"{s:7.1f} s  {name}\n" for s, name in slowest) + "\n")
         text, good = summary(run.results, time.monotonic() - begin)
+        if not prepared:
+            text += "FAILED: could not prepare the shared host\n"
+            good = False
         run.write(text)
     print(text, end="")
     print("Log:", log)

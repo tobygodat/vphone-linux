@@ -781,7 +781,14 @@ App, package and engine code run without a network, as your user, on a read-only
 
 ## Verify the host
 
-Run `./tests/run` for every test in this repository. It runs one test class per CPU at a time and compiles each variant of the SwiftUI host once for all of them. The log in `runs/` starts with the commit, the tree and the toolchain, and ends with each skipped or failed test. The run fails if a test has no result. Pass files or patterns to run fewer tests, `--jobs N` to change how many classes run at once, and `--fresh` to compile the hosts again. Between runs they stay in `$XDG_CACHE_HOME/vphone-tests` (default `~/.cache/vphone-tests`). Set `VPHONE_TEST_SWIFT_DOCKER=1` or `VPHONE_TEST_WEB_ENGINE=1` to include the Docker and web engine tests, as with `python3 -m unittest`.
+Run `./tests/run` from the repository root for `tests/test_*.py`, `swift-host/test_*.py` and `experiments/arm-restore/test_swift.py`. The log in `runs/` starts with the commit and tree and ends with each skip or failure. A test without a result fails the run.
+
+```sh
+./tests/run --jobs 2 --log runs/suite.log
+./tests/run tests/test_vphone_dswift_frames.py 'swift-host/test_preview*.py'
+```
+
+By default, one class runs per CPU. Tests with tight time limits run alone at the end. Matching native builds share compiled host modules in `$XDG_CACHE_HOME/vphone-tests` (default `~/.cache/vphone-tests`). Use `--fresh` for an empty module store. The usual `unittest` switches apply: set `VPHONE_TEST_WEB_ENGINE=1` for the web engine or `VPHONE_TEST_SWIFT_DOCKER=1` for Docker builds. The real Arm guest run is separate.
 
 Run `./swift-host/conformance/run` to [compare the host with recordings of Apple's simulator](conformance/README.md).
 
