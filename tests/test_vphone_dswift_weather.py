@@ -57,8 +57,11 @@ class Choice(unittest.TestCase):
 @unittest.skipUnless(shutil.which("swiftc") and sys.platform == "linux", "Swift on Linux")
 class Apps(unittest.TestCase):
     def test_no_weather_comes(self):
-        steps = [["expect", "Partly Cloudy, Very High"], ["tap", "Now"], ["eventually", "all: true", "5000"],
-                 ["tap", "Hours"], ["eventually", "hours: true", "5000"]]
+        for button, answer in (("Now", "all: true"), ("Hours", "hours: true")):
+            with self.subTest(button):
+                self.ask([["expect", "Partly Cloudy, Very High"], ["tap", button], ["eventually", answer, "5000"]])
+
+    def ask(self, steps):
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
             (temp / "Root.swift").write_text(APP)
