@@ -104,6 +104,29 @@ static int renew(struct dl_phdr_info *library, size_t size, void *parent) {
    as the main queue's owner, and stops the app if the two differ. LivePool.c replaces this in packed apps. */
 __attribute__((weak)) void swift_host_forked(pid_t parent) { dl_iterate_phdr(renew, &parent); }
 
+/* Part of an app only if it uses Foundation's run loop, for example through a Timer. */
+extern __attribute__((weak)) int CFRunLoopRunInMode(const void *, double, unsigned char);
+extern __attribute__((weak)) const void *const kCFRunLoopDefaultMode;
+
+/* Runs one turn of the main loop, waiting up to `seconds` for something to do. */
+void swift_host_turn(double seconds) {
+    if (CFRunLoopRunInMode && &kCFRunLoopDefaultMode) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 1);
+        return;
+    }
+    if (seconds < 0) seconds = 0;
+    struct timespec wait = {(time_t)seconds, (long)((seconds - (time_t)seconds) * 1e9)};
+    if (!_dispatch_get_main_queue_handle_4CF || !_dispatch_main_queue_callback_4CF) {
+        nanosleep(&wait, NULL);
+        return;
+    }
+    struct pollfd queue = {_dispatch_get_main_queue_handle_4CF(), POLLIN, 0};
+    if (ppoll(&queue, 1, &wait, NULL) <= 0) return;
+    unsigned long long count;
+    if (read(queue.fd, &count, sizeof count) < 0) {}
+    _dispatch_main_queue_callback_4CF(NULL);
+}
+
 static void fail(const char *what) {
     perror(what);
     _exit(2);

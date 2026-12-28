@@ -176,6 +176,36 @@ struct Root: View {
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
         self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
 
+    def test_only_apps_that_may_ask_icu_link_it(self):
+        root = 'struct Root: View {{ @State private var done = false; var body: some View {{ {}; Button("Go") {{ Task {{ done = true }} }}; Text(done ? "Done" : "Idle") }} }}'
+        steps = [["tap", "Go"], ["eventually", "Done", "2000"]]
+        needs = []
+        for text, shown in (
+            ('Text("plain")', "plain"),
+            ('Text(1.5, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))', "$1.50"),
+            ('Text(Locale(identifier: "fr_FR").identifier)', "fr_FR"),
+            ('Text("\\(Calendar(identifier: .hebrew).identifier)")', "hebrew"),
+        ):
+            before = set(self.base.glob("cache/vphone-swift-host/*/app"))
+            self.exercise(root.format(text), [["expect", shown], *steps])
+            app, = set(self.base.glob("cache/vphone-swift-host/*/app")) - before
+            listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
+            needs.append(set(re.findall(r"\[(lib\w+)\.so", listing)))
+        self.assertTrue(needs[0].isdisjoint({"libFoundation", "libFoundationInternationalization"}), needs[0])
+        for names in needs[1:]:
+            self.assertIn("libFoundationInternationalization", names)
+
+    def test_apps_without_shapes_do_not_carry_them(self):
+        self.exercise("""
+struct Root: View {
+    @State private var name = "Ada"
+    var body: some View { TextField("a field and no shapes", text: $name) }
+}
+""", [["submit", "a field and no shapes"], ["value", "a field and no shapes", "Ada"]])
+        app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"a field and no shapes" in app.read_bytes())
+        for name in (b"RoundedRectangle", b"SubmitTriggers"):
+            self.assertNotIn(name, app.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()
