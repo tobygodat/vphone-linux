@@ -38,14 +38,17 @@ def identity():
     if not compiler or not clang:
         raise ValueError("put the Swift toolchain's swiftc and clang on PATH")
     driver = Path(compiler).resolve()
-    tools = [driver, driver.with_name("swift-frontend"), Path(clang).resolve()]
+    tools = []
+    for path in (driver, driver.with_name("swift-frontend"), Path(clang).resolve()):
+        stat = path.stat()
+        tools.append(tool_digest(path, stat.st_ino, stat.st_ctime_ns))
     info = json.loads(subprocess.check_output([compiler, "-print-target-info"]))
     inputs = [*HERE.glob("*.swift"), HERE / "Combine/Core.swift", HERE / "Batch.c", HERE / "preview_macro.py", HERE / "run"]
     return {
         "format": 1,
         "target": info["target"]["triple"],
         "compiler": info["compilerVersion"],
-        "tools": [tool_digest(p, stat.st_ino, stat.st_ctime_ns) for p in tools for stat in [p.stat()]],
+        "tools": tools,
         "parallel": len(os.sched_getaffinity(0)) > 1,
         "inputs": {str(path.relative_to(HERE)): digest(path) for path in inputs},
     }
