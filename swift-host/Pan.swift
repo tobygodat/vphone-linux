@@ -97,6 +97,37 @@ import Foundation
         return contact != nil && move(x, y, isTotal: true, on: root)
     }
 
+    func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String?? {
+        contact = nil
+        Self.look(tree) { spots, node in
+            guard contact == nil, !spots.isEmpty, node.children == nil, node.identifier == step[1] || node.shows(step[1]) else { return }
+            contact = Contact(number: "", spots: spots)
+        }
+        guard contact != nil else { return nil }
+        let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
+        guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
+            contact = nil
+            return "drag takes how far to the right and down, such as \"60 20\", not \(step[2].debugDescription)"
+        }
+        // The finger loses the first 10 points, and rests before it lifts.
+        let distance = max(abs(numbers[0]), abs(numbers[1])), rest = distance > 10 ? 1 - 10 / distance : 0
+        guard rest > 0 else {
+            contact = nil
+            return .some(nil)
+        }
+        for index in 1...9 {
+            let part = -rest * Double(index) / 9
+            guard Host.unsupported == nil else { break }
+            guard move(numbers[0] * part, numbers[1] * part, isTotal: true, on: root) else {
+                contact = nil
+                return nil
+            }
+            _ = Host.settled(root)
+        }
+        end(speed: (0, 0), on: root)
+        return .some(nil)
+    }
+
     /// Returns whether a scroll view takes the movement.
     @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool {
         guard var contact else { return false }
