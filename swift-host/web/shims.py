@@ -59,7 +59,11 @@ EDITS = {
     "ImageIO": [("ImageSource.swift", r"public enum CGImagePropertyOrientation[^}]*\}",
                  "public typealias CGImagePropertyOrientation = WebCoreImage.CGImagePropertyOrientation"),
                 ("ImageSource.swift", r"(?m)^import WebGraphics$", "import WebGraphics\nimport WebCoreImage")],
-    "os": [("os.swift", r"(?ms)^public struct OSAllocatedUnfairLock.*?(?=^// MARK: Signposts)", "")],
+    "os": [
+        ("os.swift", r"(?ms)^public struct OSAllocatedUnfairLock.*?(?=^// MARK: Signposts)", ""),
+        ("os.swift", r"(?m)^(public func os_log\(.*_ args: )CVarArg\.\.\.", r"\1Any..."),
+        ("os.swift", r"(?m)^(func _osLog\(.*_ args: )\[CVarArg\]", r"\1[Any]"),
+    ],
     "OSLog": [("OSLog.swift", r"(?m)^@_exported import os$", "@_exported import os\nimport VphoneFoundation")],
     "Vision": [
         ("Vision.swift", r"(?m)^#if !canImport\(ObjectiveC\)", "#if false"),

@@ -521,6 +521,10 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_os_log_renders_collections_and_numbers(self):
+        report = self.report(FIXTURE / "LogValues.swift", "--checks", FIXTURE / "log-values.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_unavailable_map_keeps_its_annotations(self):
         report = self.report(FIXTURE / "OfflineMap.swift", "--checks", FIXTURE / "offline-map.json")
         self.assertNotIn("lenient_steps", report)
