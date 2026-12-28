@@ -129,10 +129,11 @@ class MovingRows(lists.Rows):
             at = row.view.node_place
             if place[0]:
                 number = found[at[:-1]] = found.get(at[:-1], -1) + 1
-                first, start, own = at, top, False
-            own = own or "background" in row.traits
-            if place[1] and self.style.cards and not own:
-                box = Rect(x + self.style.margin, y + start, w - 2 * self.style.margin, top + tall - start)
+                first, start, own = None, top, False
+            if row.traits is not None:  # Rows out of view have a place in the card, but none of them draws it.
+                first, own = first or at, own or "background" in row.traits
+            if place[1] and self.style.cards and first and not own:
+                box = Rect(x + self.style.margin, y + start - self.offset, w - 2 * self.style.margin, top + tall - start)
                 self.whole.add(at[:-1])
                 self.cards[first] = draw.moved((*at[:-1], number, "card"), None, box)
         super().place(x, y, width, height, draw)
