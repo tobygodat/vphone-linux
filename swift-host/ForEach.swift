@@ -111,24 +111,24 @@ public struct ForEach: View, Primitive {
     private init(ids: [AnyHashable], views: RowViews) { (self.ids, self.views) = (ids, views) }
 }
 
-/// Makes the view of a row when it is first shown, so that a long list costs only the rows in view. A row counts as part of
-/// the body around it: what it reads runs that body again, and until then its view stays the same.
+/// Makes the view of a row when it is first shown, so that a long list costs only the rows in view. The view stays the same
+/// until something changes that the closure has read.
 @MainActor private final class RowViews {
     private let count: Int, make: (Int) -> Group
-    private var made: [Group?] = [], body: Reader?
+    private var made: [Group?] = []
+    nonisolated(unsafe) private var readers: [Reader] = []
 
     init(count: Int, _ make: @escaping (Int) -> Group) { (self.count, self.make) = (count, make) }
+    deinit { for reader in readers { reader.stop() } }
 
     func at(_ offsets: some Collection<Int>) -> [Group] {
-        guard let record = Reading.record, count > 0 else { return offsets.map(make) }
-        let now = record.reader(for: .body)
-        if body !== now { (body, made) = (now, Array(repeating: nil, count: count)) }
+        guard let record = Reading.record, Reading.part == .result, count > 0 else { return offsets.map(make) }
+        if made.isEmpty || readers.contains(where: { $0.isOutdated || $0.record !== record }) {
+            for reader in readers { reader.stop() }
+            (readers, made) = ([], Array(repeating: nil, count: count))
+        }
         if offsets.contains(where: { made[$0] == nil }) {
-            let part = Reading.part
-            Reading.part = .body
-            defer { Reading.part = part }
-            func fill() { for offset in offsets where made[offset] == nil { made[offset] = make(offset) } }
-            if part == .body { fill() } else { Reading.track(fill) }
+            readers.append(record.finishBody { for offset in offsets where made[offset] == nil { made[offset] = make(offset) } })
         }
         return offsets.map { made[$0]! }
     }

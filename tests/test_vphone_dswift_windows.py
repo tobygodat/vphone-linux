@@ -481,7 +481,7 @@ struct Root: View {
         self.assertTrue(run["ok"], run.get("error"))
         # State of the view runs its body again, and a model that only the rows read runs only the rows.
         self.assertEqual(run["log"].count("body"), 2)
-        before = run["log"][:run["log"].index("row 100")]
+        before = run["log"][:next(n for n, line in enumerate(run["log"]) if line.startswith("row ") and int(line[4:]) >= 100)]
         self.assertEqual((before.count("row 2"), before.count("screen 2")), (3, 3))
         self.assertLess(len(before), 100)
 
