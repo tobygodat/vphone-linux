@@ -1156,9 +1156,9 @@ extension Alignment {
             return OptionsBox(ideal: Double(children.count) * (widest + 20), height: 31)
         }
         if node.turnPage != nil { return PageBox(stack(children.filter { $0.kind != "dots" }, face)) }
+        if let rows = node.list as? RowMeasuring { return rows.box(node, face, in: self) }
         if node.kind == "layers" { return LayersBox(views(children, face), node.layerAlignment ?? .center) }
         if node.kind == "scroll" { return ScrollViewBox(node, stack(children, face)) }
-        if let rows = node.list as? RowMeasuring { return rows.box(node, face, in: self) }
         if node.kind == "skip" { return Sized() }
         if node.isTabs || node.isDocked {
             let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true

@@ -159,7 +159,7 @@ class Grids(unittest.TestCase):
         trees, log = self.run_app(CELLS, "GridCells", [["expect", "Next"], *[["tap", "Next"]] * (len(PAGES) - 1)])
         told = {name: [float(value) for value in values] for name, *values in (line.split("|") for line in log if "|" in line)}
         for page, tree in zip(PAGES, trees[-len(PAGES):], strict=True):
-            drawn = {item["title"]: item["rect"] for item in layout.positions(tree)}
+            drawn = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
             self.assertEqual(set(drawn), set(page))
             for name, frame in page.items():
                 with self.subTest(name):
@@ -174,7 +174,7 @@ class Grids(unittest.TestCase):
         ])
         self.assertEqual([line for line in log if line[:3] in ("in ", "out")], [
             "in Wide", "in Narrow", "out Wide", "in Wide", "out Narrow", "in Narrow", "out Wide"])
-        self.assertFalse(any(item["title"].startswith("Wide") for item in layout.positions(trees[-1])))
+        self.assertFalse(any(item.get("title", "").startswith("Wide") for item in layout.positions(trees[-1])))
 
 
 if __name__ == "__main__":
