@@ -22,6 +22,10 @@ public struct Selector: Hashable, Sendable, ExpressibleByStringLiteral {
     }
 }
 
+/// Only a name. Calling it stops the app, because no method can be found by it.
+public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
+public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
+
 public func _S<Target: AnyObject, Argument, Result>(
     _ method: @escaping (Target) -> @MainActor (Argument) throws -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column
 ) -> Selector {

@@ -1,4 +1,5 @@
 import Foundation
+@_exported import VPhoneNames
 @_spi(Resources) import SwiftUI
 
 // Linux has no Core Foundation types in Swift. These make `query as CFDictionary` and `kSecClass as String` mean the same.
@@ -7,8 +8,6 @@ public typealias CFData = Data
 public typealias CFDictionary = [AnyHashable: Any]
 public typealias CFTypeRef = AnyObject
 public typealias OSStatus = Int32
-public let kCFBooleanTrue: Bool! = true
-public let kCFBooleanFalse: Bool! = false
 
 // The values are Apple's, because apps save and compare them.
 public let kSecClass = "class", kSecClassGenericPassword = "genp", kSecClassInternetPassword = "inet"
@@ -135,7 +134,7 @@ private final class Keychain: @unchecked Sendable {
     }
 }
 
-private func note(_ text: String) {
+func note(_ text: String) {
     let say: @MainActor @Sendable () -> Void = { SideEffects.ignore(text) }
     if Thread.isMainThread { MainActor.assumeIsolated(say) } else { Task { @MainActor in say() } }
 }

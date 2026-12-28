@@ -39,6 +39,13 @@ struct Root: View {
         var bytes = [UInt8](repeating: 0, count: 32)
         print("random", SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes), Set(bytes).count > 8)
         print("message", SecCopyErrorMessageString(errSecItemNotFound, nil) as String? ?? "none")
+        var error: Unmanaged<CFError>?
+        let access = SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnlocked, [.biometryAny, .or, .devicePasscode], &error)
+        print("guarded", SecItemAdd(Store.query("cy", [kSecValueData as String: Data("five".utf8), kSecAttrAccessControl as String: access!]) as CFDictionary, nil), Store.load("cy"))
+        let none = SecAccessControlCreateWithFlags(nil, "nonsense", .userPresence, &error)
+        print("nonsense", none == nil, error.map { CFErrorGetCode($0.takeRetainedValue()) } ?? 0)
+        SecRequestSharedWebCredential("example.com" as CFString, nil) { found, error in print("shared", found == nil, error.map(CFErrorGetCode) ?? 0) }
+        print("made", (SecCreateSharedWebCredentialPassword()! as String).split(separator: "-").map(\.count))
     }
 }
 """
@@ -57,7 +64,8 @@ class Keychain(unittest.TestCase):
             self.assertEqual((work / "out/swift-host/0001/app.log").read_text().splitlines(), [
                 "missing (-25300, nil) -25300", "add 0", "again -25299", 'found (0, Optional("one"))', 'update 0 (0, Optional("three"))',
                 'all 0 ["ann Ann", "bo -"]', "no class -50 key -4", 'delete 0 (-25300, nil) (0, Optional("four"))', "random 0 true",
-                "message The specified item could not be found in the keychain."])
+                "message The specified item could not be found in the keychain.",
+                'guarded 0 (0, Optional("five"))', "nonsense true -50", "shared true -25300", "made [3, 3, 3, 3]"])
             self.assertIn("empty when a run starts", result.stdout)
 
 

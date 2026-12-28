@@ -28,17 +28,28 @@ public struct mach_task_basic_info: Sendable {
 
 public typealias mach_task_basic_info_data_t = mach_task_basic_info
 
-/// Answers only MACH_TASK_BASIC_INFO about the app itself.
+/// Answers only MACH_TASK_BASIC_INFO and TASK_VM_INFO about the app itself.
 public func task_info(_ task: mach_port_t, _ flavor: task_flavor_t, _ info: UnsafeMutablePointer<integer_t>?,
                       _ count: UnsafeMutablePointer<mach_msg_type_number_t>) -> kern_return_t {
-    let words = MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size
+    let whole = flavor == task_flavor_t(TASK_VM_INFO)
+    let words = (whole ? MemoryLayout<task_vm_info>.size : MemoryLayout<mach_task_basic_info>.size) / MemoryLayout<integer_t>.size
     var usage = rusage()
-    guard task == mach_task_self_, flavor == task_flavor_t(MACH_TASK_BASIC_INFO), let info, count.pointee >= words,
+    guard task == mach_task_self_, whole || flavor == task_flavor_t(MACH_TASK_BASIC_INFO), let info, count.pointee >= words,
           let text = try? String(contentsOfFile: "/proc/self/status", encoding: .utf8),
           getrusage(__rusage_who_t(RUSAGE_SELF.rawValue), &usage) == 0 else { return KERN_INVALID_ARGUMENT }
     func bytes(_ name: String) -> mach_vm_size_t {
         text.split(separator: "\n").first { $0.hasPrefix(name) }?.split(whereSeparator: \.isWhitespace).dropFirst().first
             .flatMap { mach_vm_size_t($0) }.map { $0 * 1024 } ?? 0
+    }
+    if whole {
+        var found = task_vm_info()
+        (found.virtual_size, found.resident_size, found.resident_size_peak) = (bytes("VmSize:"), bytes("VmRSS:"), bytes("VmHWM:"))
+        (found.internal, found.external, found.compressed) = (bytes("RssAnon:"), bytes("RssFile:"), bytes("VmSwap:"))
+        (found.page_size, found.phys_footprint) = (integer_t(getpagesize()), found.internal + found.compressed)
+        found.limit_bytes_remaining = UInt64(os_proc_available_memory())
+        UnsafeMutableRawPointer(info).copyMemory(from: &found, byteCount: MemoryLayout<task_vm_info>.size)
+        count.pointee = mach_msg_type_number_t(words)
+        return KERN_SUCCESS
     }
     var found = mach_task_basic_info()
     (found.virtual_size, found.resident_size, found.resident_size_max) = (bytes("VmSize:"), bytes("VmRSS:"), bytes("VmHWM:"))
