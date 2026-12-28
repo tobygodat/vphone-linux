@@ -6,6 +6,7 @@ Runs beside the compiler, in a container or not. Each scenario gets a directory 
 import argparse
 import json
 import os
+import re
 import runpy
 import signal
 import subprocess
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REFUSED = re.compile(r" is disabled$| takes no touches, because of |^This slider has no step\.|^Expected one control named .*, found 0$")
 
 
 def execute(command, **more):
@@ -76,6 +78,18 @@ class Web:
         return app
 
 
+def attempt(app, directory, steps, still, timeout):
+    """Run a scenario. A check fails if it touches a view that is disabled or takes no touches, or adjusts a slider without steps. On
+    iOS nothing happens then. Where the recording says so too, such a step counts as done."""
+    while True:
+        result = launch(app, directory, steps, timeout)
+        trace = json.loads((directory / "trace.json").read_text()) if (directory / "trace.json").is_file() else {}
+        index = trace.get("completed")
+        if index not in still or not REFUSED.search(trace.get("failure") or ""):
+            return result
+        still, steps = still - {index}, [*steps[:index], ["absent", "vphone: refused"], *steps[index + 1:]]
+
+
 def launch(app, directory, steps, timeout):
     environment = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory),
                        TZ="UTC", LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8")
@@ -116,7 +130,7 @@ def main(host, folder, timeout, engine=None):
             if error is None:
                 directory = folder / f"{name}.{scenario}"
                 directory.mkdir()
-                status, detail = launch(app, directory, steps, int(timeout))
+                status, detail = attempt(app, directory, steps, set(case.get("still", {}).get(scenario, ())), int(timeout))
             else:
                 status, detail = "build", error
             seconds = round(time.monotonic() - start, 1)
