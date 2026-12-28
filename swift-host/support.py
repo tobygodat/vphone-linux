@@ -50,6 +50,9 @@ NEEDS = {
     "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
+    "CoreBluetooth": re.compile(r"\bimport\s+(?:\w+\s+)?CoreBluetooth\b"),
+    "MessageUI": re.compile(r"\bimport\s+(?:\w+\s+)?MessageUI\b"),
+    "MultipeerConnectivity": re.compile(r"\bimport\s+(?:\w+\s+)?MultipeerConnectivity\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
@@ -61,6 +64,8 @@ BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit
             "MediaPlayer": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "MessageUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "MultipeerConnectivity": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
@@ -87,6 +92,9 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "Compression": "frameworks/Compression/*.swift",
            "CryptoKit": "frameworks/CryptoKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
+           "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",
+           "MessageUI": "web/modules/MessageUI/*.swift",
+           "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
