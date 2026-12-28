@@ -800,6 +800,12 @@ struct Request: View {{
         self.assertEqual(positions[0], positions[-2])
         self.assertEqual(positions[1], positions[-1])
 
+    def test_async_item_loading_returns_registered_data_and_rejects_missing_types(self):
+        checks = self.work / "items.json"
+        checks.write_text(json.dumps({"load": [["eventually", "Local bytes", "500"]]}))
+        report = self.report(FIXTURE / "LocalItem.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+
     def test_mixer_names_differ(self):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
