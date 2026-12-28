@@ -71,7 +71,10 @@ ASKS_ICU = [
     "$s20FoundationEssentials8TimeZoneV14secondsFromGMTACSgSi_tcfC",
 ]
 
-TRACED = tuple(f" {name}" for name in ASKS_ICU)
+# The types that Apple prints in another way than Foundation on Linux. See PrintedSizes.swift.
+SIZES = [f"$s10Foundation{name}V{part}" for name in ("7CGPoint", "6CGSize", "6CGRect") for part in ("N", "Ma", "Mn")]
+LINK_SIZES = ["-Xlinker", "-u", "-Xlinker", "swift_host_sizes"]
+TRACED = tuple(f" {name}" for name in ASKS_ICU + SIZES)
 DEVICE = [f"--defsym=$s20FoundationEssentials{name}V{part}=swift_host_{name[1:].lower()}"
           for name in ("6Locale", "8Calendar") for part in ("7currentACvgZ", "19autoupdatingCurrentACvgZ")]
 # The defsyms put the locale and calendar of the device in place of Foundation's. See Currency.swift.
@@ -80,8 +83,19 @@ LINK_ICU = [part for flag in ("-u", "swift_host_icu", *DEVICE) for part in ("-Xl
 
 def asks_icu(traced):
     """Whether the linker saw the app refer to a locale, calendar or time zone and yet left ICU out."""
-    files = [line.split(": ")[0] for line in traced]
+    files = [line.split(": ")[0] for line in traced if line.rstrip().endswith(tuple(ASKS_ICU))]
     return any("/libFoundation" not in name for name in files) and not any(re.search(r"\b(Currency|SwiftUI)\.o\)?$", name) for name in files)
+
+
+def names_sizes(text):
+    return re.search(rb"\bCG(Point|Size|Rect)\b", text)
+
+
+def prints_sizes(traced):
+    """Whether the app may print a point, size or rectangle although no source names one, such as the size of a GeometryProxy."""
+    files = [line.split(": ")[0] for line in traced if line.rstrip().endswith(tuple(SIZES))]
+    # The linker names itself for the symbols that it traces.
+    return any(name != "<internal>" and "/libFoundation" not in name and "/SwiftUI.a" not in name for name in files)
 
 
 def needs_model_names(text):
@@ -200,10 +214,11 @@ def compile_source(command, *, cwd=None, env=None):
     output = "".join(output)
     if result.returncode:
         raise ValueError(f"{Path(command[0]).name} exited {result.returncode}\n{output}")
-    if LINK_ICU[-1] not in command and asks_icu(traced):
+    more = [flag for flags, asks in ((LINK_ICU, asks_icu), (LINK_SIZES, prints_sizes)) if flags[-1] not in command and asks(traced) for flag in flags]
+    if more:
         # An incremental build links again only if the app is missing.
         Path(cwd or ".", command[-1]).unlink()
-        return compile_source([*command[:-2], *LINK_ICU, *command[-2:]], cwd=cwd, env=env)
+        return compile_source([*command[:-2], *more, *command[-2:]], cwd=cwd, env=env)
     if output:
         print(output, file=sys.stderr)
     return output
@@ -383,6 +398,10 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         else:
             for name in ASKS_ICU:
                 app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
+        if any(map(names_sizes, [*texts, *(packages.texts() if packages else [])])):
+            app_flags.extend(LINK_SIZES)
+        else:
+            app_flags.extend(part for name in SIZES for part in ("-Xlinker", f"--trace-symbol={name}"))
     hot = getattr(args, "hot_build", None)
     hot_host = getattr(args, "hot_host", None)
     if hot:
