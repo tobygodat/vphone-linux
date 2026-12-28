@@ -131,14 +131,17 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
     func settle(elapsed: Int = 0) {
         let end = ProcessInfo.processInfo.systemUptime + 2
         var still = false
-        for _ in 0..<(hasAnswers ? 1000 : 200) {
-            _ = rest(until: end, elapsed: elapsed)
+        let animationFrames = 200
+        for frame in 1...(hasAnswers ? 1000 : animationFrames) {
+            let worked = rest(until: end, elapsed: elapsed)
             _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
             // Layout starts animations and the work of `.task` and `onAppear`, so look for more once it is done.
             // Only the next frame says that a UIKit view's animation runs.
-            let quiet = !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end, elapsed: elapsed)
+            let moving = animating || runtime.isAnimating
+            let sampling = hasAnswers && frame >= animationFrames - 1 && !worked
+            let quiet = (!moving || sampling) && !runtime.needsFrame && !rest(until: end, elapsed: elapsed)
             if quiet && still {
                 leaves = read()
                 return
