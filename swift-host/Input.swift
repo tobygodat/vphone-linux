@@ -34,8 +34,10 @@ extension TextSelectability where Self == EnabledTextSelectability { public stat
 extension TextSelectability where Self == DisabledTextSelectability { public static var disabled: Self { Self() } }
 
 extension View {
-    /// Never runs: a check types text but does not press Return.
-    public func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View { self }
+    /// Every `onSubmit` around a field runs, the innermost first. Nothing submits a search.
+    public func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View {
+        modify { if triggers.contains(.text) { $0.addSubmit(action) } }
+    }
     public func submitLabel(_ label: SubmitLabel) -> some View { self }
     public func autocorrectionDisabled(_ disable: Bool = true) -> some View { self }
     public func disableAutocorrection(_ disable: Bool?) -> some View { self }
@@ -50,29 +52,42 @@ extension View {
 
     /// With `false`, checks find no control in the view.
     public func allowsHitTesting(_ enabled: Bool) -> some View {
-        modify { if !enabled { $0.ignoreTaps() } }
+        modify { if !enabled { $0.changeAll { ($0.tap, $0.enter, $0.adjust) = (nil, nil, nil) } } }
     }
 
     /// A long press would show the items, which checks can't do.
     public func contextMenu(@ViewBuilder menuItems: () -> Group) -> some View { self }
+    public func contextMenu(@ViewBuilder menuItems: () -> Group, @ViewBuilder preview: () -> Group) -> some View { self }
 }
 
 extension Node {
-    fileprivate mutating func ignoreTaps() {
-        (tap, enter) = (nil, nil)
-        func quiet(_ nodes: [Node]) -> [Node] {
+    /// Changes this node and every node in, behind and in front of it.
+    fileprivate mutating func changeAll(_ change: (inout Node) -> Void) {
+        change(&self)
+        func all(_ nodes: [Node]) -> [Node] {
             nodes.map { node in
                 var node = node
-                node.ignoreTaps()
+                node.changeAll(change)
                 return node
             }
         }
-        children = children.map(quiet)
+        children = children.map(all)
         steps = steps.map { step in
             switch step {
-            case .behind(let nodes, let alignment): .behind(quiet(nodes), alignment)
-            case .front(let nodes, let alignment): .front(quiet(nodes), alignment)
+            case .behind(let nodes, let alignment): .behind(all(nodes), alignment)
+            case .front(let nodes, let alignment): .front(all(nodes), alignment)
             default: step
+            }
+        }
+    }
+
+    fileprivate mutating func addSubmit(_ action: @escaping () -> Void) {
+        changeAll { node in
+            guard node.kind == "field" else { return }
+            let inner = node.submit
+            node.submit = {
+                inner?()
+                action()
             }
         }
     }

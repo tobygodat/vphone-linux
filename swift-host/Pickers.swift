@@ -82,7 +82,7 @@ public struct Picker<Selection: Hashable>: View {
             return option
         }
         if look == "inline", let section = tree.section {
-            return section(Node(kind: "text", title: title), buttons.map { button in
+            return section(tree.environment.hidesLabels ? nil : Node(kind: "text", title: title), buttons.map { button in
                 var row = button
                 row.picker = "row"
                 return row
@@ -102,7 +102,7 @@ public struct Picker<Selection: Hashable>: View {
             if ["segmented", "inline", "wheel"].contains(style) {
                 return tree.render(beside: Group([open(options, selected, as: style, in: tree)]))
             }
-            return tree.render(beside: closed(options, selected, style))
+            return tree.render(beside: closed(options, selected, style, hidesLabel: tree.environment.hidesLabels))
         }
     }
 
@@ -116,23 +116,23 @@ public struct Picker<Selection: Hashable>: View {
         return [Node(kind: "divider")] + items + [Node(kind: "divider")]
     }
 
-    private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ style: String) -> Group {
+    private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ style: String, hidesLabel: Bool) -> Group {
         var label = Node(kind: "text", title: title, value: options.first { $0.0 == selected }?.1.title)
         label.picker = style == "navigationLink" ? "link" : "menu"
-        label.ordered = style == "menu"
+        (label.ordered, label.hidesLabel) = (style == "menu", hidesLabel)
         guard style == "navigationLink" else {
             return VStack(alignment: .leading) {
-                Button { expanded.toggle() } label: { Group([label]) }
+                Button(body: Button.styled(role: nil, label: Group([label])) { expanded.toggle() })
                 if expanded { choices(options, selected) { expanded = false } }
             }.body
         }
         return Group { tree in
-            let path = tree.screen?.selections
-            return tree.link(Group([label])) {
+            let pop = tree.screen?.pop
+            return tree.link(Group([label]), opens: {
                 VStack {
-                    choices(options, selected) { path?.wrappedValue.removeLast() }
+                    choices(options, selected) { pop?() }
                 }.padding().navigationTitle(title).group
-            }
+            })
         }
     }
 }

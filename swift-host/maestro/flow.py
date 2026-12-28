@@ -15,6 +15,8 @@ import time
 
 LOOKUP, OPTIONAL_LOOKUP, SCROLL = 17000, 7000, 20000
 MAX_ERASE = 50
+# How far one scroll goes, and the height of the screen that percentages are of, in points.
+PAGE, HEIGHT = 400, 874
 MAX_STEPS = 4096
 MAX_DEPTH = 32
 SUFFIXES = (".yaml", ".yml")
@@ -39,8 +41,8 @@ NOTES = {
     "clearKeychain": "The host has no keychain, so there was nothing to clear",
     "hideKeyboard": "The host has no keyboard. The field lost its focus",
     "permissions": "Permissions have no effect here",
-    "pressKey Enter": "The field lost its focus. The host has no submit action to run",
-    "scroll": "Nothing scrolls here: every row is always on the screen",
+    "pressKey Enter": "Ran the field's submit actions. The field lost its focus unless the app chose another",
+    "sideways": "Sideways scrolling is not supported: looked for the element without scrolling",
     "takeScreenshot": "Saved as an SVG drawing, not a PNG of a device",
     "waitForAnimationToEnd": "The host has no animations, so this did not wait",
 }
@@ -377,7 +379,7 @@ class Reader:
         if key == "back":
             return self.do_back(item, f"{name} Back", None)
         if key == "enter":
-            return self.step(item, "hide", f"{name} Enter", options, "pressKey Enter")
+            return self.step(item, "submit", f"{name} Enter", options, "pressKey Enter")
         if key == "backspace":
             return self.step(item, "erase", f"{name} Backspace", options, count=1)
         return self.reject(item, f"{name} {value.value} is not supported")
@@ -389,7 +391,7 @@ class Reader:
         return self.step(item, "hide", name, self.options(item, name, value), "hideKeyboard")
 
     def do_scroll(self, item, name, value):
-        return self.step(item, "look", name, self.options(item, name, value), name, acts=True)
+        return self.step(item, "scroll", name, self.options(item, name, value), acts=True, scroll=PAGE)
 
     def do_clearKeychain(self, item, name, value):
         return self.step(item, "look", name, self.options(item, name, value), name)
@@ -414,30 +416,33 @@ class Reader:
         if "element" not in options:
             return self.reject(item, f"{name} needs an element")
         selector, described, _ = self.selector(options["element"], name)
-        return self.step(item, "find", f"{name} {described}", options, "scroll", selector=selector, acts=True,
-                         wait=self.number(options.get("timeout"), name, SCROLL))
+        direction = self.text(options["direction"], name).upper() if "direction" in options else "DOWN"
+        points = {"DOWN": {"scroll": PAGE}, "UP": {"scroll": -PAGE}}.get(direction, {})
+        return self.step(item, "find", f"{name} {described}", options, None if points else "sideways", selector=selector, acts=True,
+                         wait=self.number(options.get("timeout"), name, SCROLL), **points)
 
     def do_swipe(self, item, name, value):
-        """Vertical swipes scroll, which changes nothing here. Others could page or delete, so they are refused."""
+        """Vertical swipes scroll. Others could page or delete, so they are refused."""
         options = self.fields(value, name, {
             "direction", "start", "end", "from", "duration", "waitToSettleTimeoutMs", "label", "optional",
         }) if self.kind(value) == "map" else {}
         if "direction" in options:
             title = self.text(options["direction"], name).upper()
-            vertical = title in ("UP", "DOWN")
+            vertical, points = title in ("UP", "DOWN"), PAGE if title == "UP" else -PAGE
         elif "start" in options and "end" in options:
             start, end = (self.text(options[key], name) for key in ("start", "end"))
             title = f"{start} to {end}"
-            points = [re.fullmatch(r"\s*(\d+)%?\s*,\s*(\d+)%?\s*", text) for text in (start, end)]
-            vertical = all(points) and abs(int(points[0][2]) - int(points[1][2])) > abs(int(points[0][1]) - int(points[1][1]))
+            places = [re.fullmatch(r"\s*(\d+)%?\s*,\s*(\d+)(%?)\s*", text) for text in (start, end)]
+            vertical = all(places) and abs(int(places[0][2]) - int(places[1][2])) > abs(int(places[0][1]) - int(places[1][1]))
+            points = (int(places[0][2]) - int(places[1][2])) * (HEIGHT / 100 if places[0][3] else 1) if vertical else 0
         else:
             return self.reject(item, f"{name} needs a direction, or a start and an end")
         if not vertical:
             return self.reject(item, f"{name} {title} is not supported: only vertical swipes, which scroll, can run here")
         if "from" in options:
             selector, described, _ = self.selector(options["from"], f"{name} from")
-            return self.step(item, "find", f"{name} {title} from {described}", options, "scroll", selector=selector, acts=True)
-        return self.step(item, "look", f"{name} {title}", options, "scroll", acts=True)
+            return self.step(item, "scroll", f"{name} {title} from {described}", options, selector=selector, acts=True, scroll=points)
+        return self.step(item, "scroll", f"{name} {title}", options, acts=True, scroll=points)
 
     def do_retry(self, item, name, value):
         options = self.fields(value, name, {"maxRetries", "file", "env", "commands", "label", "optional"}) \
@@ -688,11 +693,11 @@ class Run:
             if op == "clear":
                 self.session.clear()
             return None, None
-        if op in ("find", "gone"):
-            return self.ask(op, self.wait(step), selector=step["selector"])
+        if op in ("find", "gone") or op == "scroll" and "selector" in step:
+            return self.ask(op, self.wait(step), **{k: step[k] for k in ("selector", "scroll") if k in step})
         if op == "tap":
             return self.ask(op, self.wait(step), selector=step["selector"], count=step["count"])
-        return self.ask(op, **{k: step[k] for k in ("text", "count") if k in step})
+        return self.ask(op, **{k: step[k] for k in ("text", "count", "scroll") if k in step})
 
     def remember_requests(self):
         self.unanswered += [r for r in self.session.unanswered if r not in self.unanswered]

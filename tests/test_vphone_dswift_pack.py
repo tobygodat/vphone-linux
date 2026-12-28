@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 DOCKER = ["--docker"] if os.getenv("VPHONE_TEST_SWIFT_DOCKER") == "1" else []
-HAS_TOOLCHAIN = platform.machine() == "x86_64" and (DOCKER or shutil.which("swiftc"))
+HAS_TOOLCHAIN = platform.machine() in ("x86_64", "aarch64") and (DOCKER or shutil.which("swiftc"))
 
 
 class SwiftBundle(unittest.TestCase):
@@ -53,13 +53,14 @@ class SwiftBundle(unittest.TestCase):
         (self.work / "vphone-check").rename(bundle)
         manifest = json.loads((bundle / "manifest.json").read_bytes())
         paths = {"app", "run", "README.txt", "LICENSE", "checks.json", "vphone_swift.py", "swift-host/run",
-                 "swift-host/render.py", "swift-host/layout.py", "swift-host/lists.py", "swift-host/paint.py", "swift-host/live_pool.py", "notices/Swift.txt", "notices/Foundation.txt",
+                 "swift-host/render.py", "swift-host/layout.py", "swift-host/motion.py", "swift-host/lists.py", "swift-host/paint.py", "swift-host/live_pool.py", "notices/Swift.txt", "notices/Foundation.txt",
                  "notices/ICU.txt", "notices/Inter.txt", "notices/SourceSerif.txt", "swift-host/text.py", "swift-host/shades.py", "swift-host/typeset.py", "swift-host/icons.py",
                  "swift-host/font/metrics.json", "swift-host/font/serif.json",
                  "swift-host/font/fitted.json", "swift-host/font/Inter.woff2",
                  "preview", "replay", "swift-host/preview", "swift-host/replay", "swift-host/replay.html",
                  "swift-host/recorder/index.html", "swift-host/recorder/preview.css",
-                 "swift-host/recorder/preview.js"}
+                 "swift-host/recorder/film.js", "swift-host/recorder/preview.js",
+                 "swift-host/recorder/screen.js"}
         self.assertEqual(set(manifest["files_sha256"]), paths)
         files = {str(p.relative_to(bundle)) for p in bundle.rglob("*") if p.is_file()}
         self.assertEqual(files, paths | {"manifest.json"})
@@ -72,7 +73,7 @@ class SwiftBundle(unittest.TestCase):
         self.assertEqual(manifest["inputs_sha256"]["host"][plugin.name], hashlib.sha256(plugin.read_bytes()).hexdigest())
         return bundle
 
-    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 or Arm64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_private_viewers(self):
         archive = self.work / "runner.tar.gz"
         subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
@@ -162,7 +163,7 @@ class SwiftBundle(unittest.TestCase):
             for name in ["trace.json", "app.log", *case["frames"]]:
                 self.assertEqual(*[(p / case["directory"] / name).read_bytes() for p in dirs])
 
-    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 or Arm64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_relocate_and_rebuild(self):
         src = self.work / "Shop copy.swift"
         src.write_text((EXAMPLES / "Market.swift").read_text() + "\n#Preview { Market() }\n")

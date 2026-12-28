@@ -38,6 +38,8 @@ enum LayoutStep {
     case priority(Double)
     case front([Node], Alignment)
     case mask([Node], Alignment)
+    /// The own size of a UIKit view along each axis, unless it may grow or shrink there to what it is offered.
+    case own(grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool), isElement: Bool)
     /// A step that needs nothing from the host but its JSON for `layout.py`.
     case effect(String)
 }
@@ -55,12 +57,12 @@ public enum Axis: String, Sendable, CaseIterable {
 
 /// The outline of a fill node. Its color, gradient or line width are on the node.
 struct Outline: Hashable {
-    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven }
+    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven, path }
     var kind: Kind
     var radius: Double = 0
     var line: Double?
     var isInset = false
-    /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim` and `dash`.
+    /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim`, `stroke`, `even`, `path` and `outer`.
     var detail = ""
 }
 
@@ -106,6 +108,15 @@ extension View {
     @_disfavoredOverload @_alwaysEmitIntoClient
     public func frame(width: CGFloat?, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
         frame(width: width.map { Double($0) }, height: height.map { Double($0) }, alignment: alignment)
+    }
+    @_disfavoredOverload @_alwaysEmitIntoClient
+    public func frame(
+        minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil,
+        minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil, alignment: Alignment = .center
+    ) -> some View {
+        frame(minWidth: minWidth.map { Double($0) }, idealWidth: idealWidth.map { Double($0) }, maxWidth: maxWidth.map { Double($0) },
+              minHeight: minHeight.map { Double($0) }, idealHeight: idealHeight.map { Double($0) }, maxHeight: maxHeight.map { Double($0) },
+              alignment: alignment)
     }
 
     public func frame(

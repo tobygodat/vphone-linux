@@ -18,11 +18,11 @@ import source  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import first, named, normal, numbers, resolve  # noqa: E402
 from packages import Builder, Unusable, module  # noqa: E402
-from support import FRAMEWORKS, Support  # noqa: E402
+from support import APPLE, Support  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
-OURS = {"SwiftUI", "Combine", "Foundation", "UIKit", "CoreGraphics", "Observation", "Dispatch", "Swift", *FRAMEWORKS}
+OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE}
 
 
 def versions(root):

@@ -20,9 +20,10 @@ from render import (
 )
 
 INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
-             "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
+             "progressStyle", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
+REDACTED = "#0000002e"
 CHROME = {"bordered", "borderedProminent"}
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
@@ -225,13 +226,20 @@ class Switch(View):
     def __init__(self, label, node, env):
         super().__init__()
         self.label, self.node, self.env = label, node, env
+        self.tall = 22 if env.get("row") else 28
 
     def measure(self, width, height):
+        if self.node.get("unlabeled"):
+            return 62, self.tall
         w, h = self.label.size(None if width is None else max(0, width - 70), None)
-        return w + 70 if width is None else width, max(28, h)
+        return w + 70 if width is None else width, max(self.tall, h)
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
+        if self.node.get("unlabeled"):
+            draw.switch(self.node, self.env, Rect(x, y + h / 2 - 14, w, 28))
+            draw.lines.append("<text />")
+            return
         label = self.label.size(max(0, w - 70), None)
         draw.switch(self.node, self.env, Rect(x + w - 62, y + h / 2 - 14, 62, 28))
         self.label.place(x, y + (h - label[1]) / 2, max(0, w - 70), None, draw)
@@ -253,6 +261,8 @@ class Input(View):
         w = natural if width is None else width
         if self.form == "editor":
             return w, self.label.size(max(1, w - 10), None)[1] + 16 if height is None else height
+        if self.form == "search":
+            return w, 44 if height is None else height
         high = 22
         if self.form == "secure" and not self.pad:
             high = 21 if self.empty else self.label.line
@@ -265,6 +275,15 @@ class Input(View):
         if self.pad:
             draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), 6)
         room = max(1, w - 2 * self.pad)
+        if self.form == "search":
+            if h > 28:
+                draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), h / 2)
+            icon = Label({"kind": "text", "title": "magnifyingglass", "isSymbol": True}, {"foreground": "secondary"}, draw)
+            iw, ih = icon.size(None, None)
+            with draw.aside():
+                draw.symbol(icon.node, icon.env, Rect(x + 12, y + (h - ih) / 2, iw, ih))
+            self.label.place(x + 38, y + (h - self.label.line) / 2, max(1, w - 50), self.label.line, draw)
+            return
         if self.form == "editor":
             draw.rect(Rect(x, y, w, h), draw.shade("#ffffff"))
             with draw.clip(Rect(x, y, w, h), 0):
@@ -320,11 +339,13 @@ class Control(Wrapper):
         return [None if v is None else max(0, v - p) for v, p in zip((width, height), pad)]
 
     def above(self, width, height):
-        return self.chrome[1]
+        return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) / 2 if self.chrome[1] else 0
 
     def measure(self, width, height):
         w, h = self.child.size(*self.inner(width, height))
         w, h = w + 2 * self.chrome[0], h + 2 * self.chrome[1]
+        if self.chrome[0] and self.env.get("buttonShape") == "circle":
+            w = h = max(w, h)
         return max(w + 20, width or 0) if self.full else w, h
 
     def place(self, x, y, width, height, draw):
@@ -334,7 +355,9 @@ class Control(Wrapper):
             draw.cell, box = None, Rect(x, y - 7, box.w, box.h + 14)
         with draw.control(self.node, self.env, box, bool(self.chrome[0])):
             with draw.untitled() if "content" in self.node else nullcontext():
-                self.child.place(x + self.chrome[0], y + self.chrome[1], *self.inner(width, height), draw)
+                inner = self.inner(width, height)
+                w, h = self.child.size(*inner)
+                self.child.place(x + (box.w - w) / 2 if self.chrome[0] else x, y + (box.h - h) / 2 if self.chrome[1] else y, *inner, draw)
             if self.full and (self.node.get("navigationLink") or self.node.get("selected")):
                 draw.chevron(box) if self.node.get("navigationLink") else draw.check(box, self.env)
 
@@ -488,6 +511,8 @@ class Own(Wrapper):
 EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
     "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
+    "multiply": (0, 0, 0), "saturation": (1, -1e6, 1e6), "brightness": (1, -1e6, 1e6), "contrast": (1, -1e6, 1e6), "hue": (1, -1e6, 1e6),
+    "turn": (8, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0),
 }
 
 
@@ -525,6 +550,32 @@ class Mask(Behind):
             self.back.place(x + (w - bw) * self.alignment[0], y + (h - bh) * self.alignment[1], w, h, draw)
             put_child()
             self.child.place(x, y, width, height, draw)
+
+
+class Match(Wrapper):
+    """A view that shares its place with others of the same name. Those that are no source stand where the source does and take no
+    other room than before."""
+
+    def __init__(self, child, name, position, size, across, down, is_source):
+        super().__init__(child)
+        self.name, self.position, self.sized, self.anchor, self.is_source = name, position, size, (across, down), is_source
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        if self.is_source:
+            draw.shared.setdefault(self.name, (Rect(x, y, w, h), self.anchor))
+            self.child.place(x, y, width, height, draw)
+            return
+        if self.name not in draw.shared and self.name not in draw.places:
+            draw.places[self.name] = None  # Another pass finds a source that comes later.
+        source, anchor = draw.shared.get(self.name) or draw.places[self.name] or (None, None)
+        if source:
+            if self.sized:
+                width, height = source.w, source.h
+                w, h = self.child.size(width, height)
+            if self.position:
+                x, y = source.x + source.w * anchor[0] - w * self.anchor[0], source.y + source.h * anchor[1] - h * self.anchor[1]
+        self.child.place(x, y, width, height, draw)
 
 
 class Position(Wrapper):
@@ -596,6 +647,19 @@ class Scheme(Wrapper):
             self.child.place(x, y, width, height, draw)
 
 
+class Accent(Wrapper):
+    """Draws its child with another accent color."""
+
+    def __init__(self, child, color):
+        super().__init__(child)
+        self.accent = color
+
+    def place(self, x, y, width, height, draw):
+        before, draw.accent = draw.accent, self.accent
+        self.child.place(x, y, width, height, draw)
+        draw.accent = before
+
+
 class SafeArea(Wrapper):
     """Lets its child grow to the screen's edges where it already reaches the safe area."""
 
@@ -608,6 +672,14 @@ class SafeArea(Wrapper):
         grown = draw.bleed(box, self.edges)
         draw.covers = draw.covers or grown.y < box.y
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
+
+
+def default_gap(first, second):
+    """The default gap in a column, as recorded in EdgeSpacing and SymbolStacks. Two edges with several kinds take the largest gap
+    of a pair. Two boxes count only when there is no other pair."""
+    above, below = first.ends[1], second.ends[0]
+    gaps = [edge_gap(a, b) for a in above for b in below if (a, b) != ("box", "box")]
+    return max(gaps) if gaps else 8 if above and below else 0
 
 
 def together(children):
@@ -623,52 +695,60 @@ class Stack(View):
         self.axis, self.children, self.alignment = axis, children, alignment
         self.last = {"firstTextBaseline": False, "lastTextBaseline": True}.get(alignment)
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
-        self.plan = {}
+        self.plan, self.order = {}, {}
         if children:
             self.ends = (children[0].ends[0], children[-1].ends[1]) if axis else together(children)
 
     def spacing(self, first, second):
-        """The default gap, as recorded in EdgeSpacing and SymbolStacks. Two edges with several kinds take the largest gap of a pair.
-        Two boxes count only when there is no other pair."""
-        above, below = first.ends[1], second.ends[0]
         if self.axis == 0:
-            return 8
-        gaps = [edge_gap(a, b) for a in above for b in below if (a, b) != ("box", "box")]
-        return max(gaps) if gaps else 8 if above and below else 0
+            return 8 if first.ends[1] and second.ends[0] else 0
+        return default_gap(first, second)
 
     def split(self, size):
         return size if self.axis == 0 else size[::-1]
 
     def ask(self, child, along, across):
-        return self.split(child.size(*self.split((along, across))))
+        return child.size(across, along)[::-1] if self.axis else child.size(along, across)
+
+    def groups(self, across):
+        """At a given cross size, priority and flexibility decide the same order for every length."""
+        if across not in self.order:
+            least = [self.ask(child, 0, across)[0] for child in self.children]
+            spread = [self.ask(child, math.inf, across)[0] - low for child, low in zip(self.children, least)]
+            waiting = sum(least)
+            groups = []
+            for priority in sorted({child.priority for child in self.children}, reverse=True):
+                group = [i for i, child in enumerate(self.children) if child.priority == priority]
+                waiting -= sum(least[i] for i in group)
+                groups.append((sorted(group, key=spread.__getitem__), waiting))
+            self.order[across] = groups
+        return self.order[across]
 
     def proposals(self, along, across):
-        """Least flexible views choose first, and each may take an equal share of what is left."""
+        """Keep both the shares offered to the children and the sizes they chose for this proposal."""
         key = along, across
         if key in self.plan:
             return self.plan[key]
         if along is None or along == math.inf:
-            result = [along] * len(self.children)
+            shares = [along] * len(self.children)
+            sizes = [self.ask(child, along, across) for child in self.children]
         else:
             left = along - sum(self.gaps)
-            least = [self.ask(child, 0, across)[0] for child in self.children]
-            spread = [self.ask(child, math.inf, across)[0] - low for child, low in zip(self.children, least)]
-            result = [0] * len(self.children)
-            waiting = sum(least)
-            for priority in sorted({child.priority for child in self.children}, reverse=True):
-                group = [i for i, child in enumerate(self.children) if child.priority == priority]
-                waiting -= sum(least[i] for i in group)
+            shares = [0] * len(self.children)
+            sizes = [None] * len(self.children)
+            for group, waiting in self.groups(across):
                 left -= waiting
-                for done, i in enumerate(sorted(group, key=lambda i: spread[i])):
-                    result[i] = max(0, left / (len(group) - done))
-                    left -= self.ask(self.children[i], result[i], across)[0]
+                for done, i in enumerate(group):
+                    shares[i] = max(0, left / (len(group) - done))
+                    sizes[i] = self.ask(self.children[i], shares[i], across)
+                    left -= sizes[i][0]
                 left += waiting
-        self.plan[key] = result
-        return result
+        self.plan[key] = shares, sizes
+        return shares, sizes
 
     def measure(self, width, height):
         along, across = self.split((width, height))
-        sizes = [self.ask(c, p, across) for c, p in zip(self.children, self.proposals(along, across))]
+        _, sizes = self.proposals(along, across)
         most = max((s[1] for s in sizes), default=0)
         if self.last is not None and sizes:
             bases = self.bases(width, height, self.last)
@@ -678,9 +758,10 @@ class Stack(View):
     def bases(self, width, height, last):
         """The baseline of each child in a row, or its lower edge if it has no text."""
         result = []
-        for child, share in zip(self.children, self.proposals(width, height)):
+        shares, sizes = self.proposals(width, height)
+        for child, share, size in zip(self.children, shares, sizes):
             base = child.baseline(share, height, last)
-            result.append(child.size(share, height)[1] if base is None else base)
+            result.append(size[1] if base is None else base)
         return result
 
     def tops(self, width, height, sizes):
@@ -694,8 +775,7 @@ class Stack(View):
     def baseline(self, width, height, last):
         """The highest first baseline, or the lowest last one."""
         along, across = self.split((width, height))
-        shares = self.proposals(along, across)
-        sizes = [self.ask(c, p, across) for c, p in zip(self.children, shares)]
+        shares, sizes = self.proposals(along, across)
         starts, at = [], 0
         for size, gap in zip(sizes, [*self.gaps, 0]):
             starts.append(at)
@@ -709,8 +789,7 @@ class Stack(View):
     def place(self, x, y, width, height, draw):
         along, across = self.split((width, height))
         at, start = self.split((x, y))
-        shares = self.proposals(along, across)
-        sizes = [self.ask(child, share, across) for child, share in zip(self.children, shares)]
+        shares, sizes = self.proposals(along, across)
         spots = []
         for child, share, size, top, gap in zip(self.children, shares, sizes, self.tops(width, height, sizes), [*self.gaps, 0]):
             spots.append((child, self.split((at, start + top)), self.split((share, across))))
@@ -759,27 +838,43 @@ class Mark(Wrapper):
 class Bar(View):
     """How much of a task is done."""
 
-    def __init__(self, fraction, env):
+    def __init__(self, node, env):
         super().__init__()
-        self.fraction, self.env = fraction, env
+        self.node, self.env = node, env
 
     def measure(self, width, height):
         return 100 if width is None else width, 4
 
     def place(self, x, y, width, height, draw):
-        draw.bar(self.fraction, self.env, Rect(x, y, *self.size(width, height)))
+        draw.bar(self.node, self.env, Rect(x, y, *self.size(width, height)))
+
+
+class Slide(View):
+    """The track and knob of a slider."""
+
+    def __init__(self, node, env):
+        super().__init__()
+        self.node, self.env = node, env
+
+    def measure(self, width, height):
+        return width or 0, 31
+
+    def place(self, x, y, width, height, draw):
+        box = Rect(x, y, *self.size(width, height))
+        with draw.control(self.node, self.env, box, False):
+            draw.slide(self.node, self.env, box)
 
 
 class Spinner(View):
-    def __init__(self, env):
+    def __init__(self, node, env):
         super().__init__()
-        self.env, self.side = env, 37 if env.get("controlSize") in ("large", "extraLarge") else 20
+        self.node, self.env, self.side = node, env, 37 if env.get("controlSize") in ("large", "extraLarge") else 20
 
     def measure(self, width, height):
         return self.side, self.side
 
     def place(self, x, y, width, height, draw):
-        draw.spinner(self.env, Rect(x, y, self.side, self.side))
+        draw.spinner(self.node, self.env, Rect(x, y, self.side, self.side))
 
 
 class Screen(View):
@@ -828,6 +923,62 @@ class TopBar(View):
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
 
 
+class SearchRow(View):
+    """A search field below the title or, while someone searches, in place of the whole bar with a button that closes it."""
+
+    def __init__(self, parts, drop):
+        super().__init__()
+        self.parts, self.drop = parts, drop
+
+    def measure(self, width, height):
+        return 0 if width is None else width, 54 + self.drop
+
+    def place(self, x, y, width, height, draw):
+        y += self.drop
+        room = width - 32 - (55 if len(self.parts) == 2 else 0)
+        self.parts[0].place(x + 16, y, room, 44, draw)
+        if len(self.parts) == 2:
+            draw.rect(Rect(x + width - 60, y, 44, 44), draw.shade("#fdfdfd"), 22, 6)
+            self.parts[1].place(x + width - 60, y, 44, 44, draw)
+
+
+class Middle(Wrapper):
+    """Fills the given room, with the view in the middle."""
+
+    def measure(self, width, height):
+        return 44 if width is None else width, 44 if height is None else height
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        cw, ch = self.child.size(None, None)
+        self.child.place(x + (w - cw) / 2, y + (h - ch) / 2, None, None, draw)
+
+
+class LowSearch(View):
+    """A search field at the bottom of the screen or, while someone searches, above the keyboard with a button that closes it.
+    The glass around the field is an estimate, since recordings only have the field itself."""
+
+    def __init__(self, content, parts):
+        super().__init__()
+        self.content, self.parts = content, parts
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        opened, phone = len(self.parts) == 2, draw.bottom
+        room = 52 if phone else 66
+        draw.bottom += room
+        cw, ch = self.content.size(w, h - room)
+        self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
+        draw.bottom -= room
+        middle = y + h - (326 if opened else 18) if phone else y + h - 32
+        left, wide = (x + 8, w - 76) if opened else (x + 28, w - 56)
+        draw.rect(Rect(left, middle - 24, wide, 48), draw.shade("#fdfdfd"), 24, 6)
+        self.parts[0].place(left, middle - 14, wide, 28, draw)
+        if opened:
+            draw.rect(Rect(x + w - 51, middle - 19, 38, 38), draw.shade("#fdfdfd"), 19, 6)
+            self.parts[1].place(x + w - 51, middle - 19, 38, 38, draw)
+
+
 class Dock(View):
     """A bar at the bottom of the screen, over what is left for the content."""
 
@@ -854,7 +1005,7 @@ class Choice(View):
 
     def __init__(self, title, value, node, env):
         super().__init__()
-        self.title, self.value, self.env = title if env.get("row") else None, value, env
+        self.title, self.value, self.env = title if env.get("row") and not node.get("unlabeled") else None, value, env
         self.arrows = self.ARROWS if node["picker"] == "menu" else 0
         self.pad = (0, 0) if self.title or not self.arrows else (12, 7)
 
@@ -876,6 +1027,33 @@ class Choice(View):
             draw.label(self.value, self.value.setting.set(None, None), Rect(end - self.arrows - value[0], top, *value))
             if self.arrows:
                 draw.arrows(end - 5, top + value[1] / 2, self.env)
+
+
+class Badged(Wrapper):
+    """A row with its badge at the end."""
+
+    def __init__(self, child, badge):
+        super().__init__(child)
+        self.badge = badge
+
+    def inner(self, width, height):
+        room = self.badge.size(None, None)[0] + 8
+        return None if width is None else max(0, width - room), height
+
+    def measure(self, width, height):
+        w, h = self.child.size(*self.inner(width, height))
+        bw, bh = self.badge.size(None, None)
+        return max(w + bw + 8, width or 0), max(h, bh)
+
+    def above(self, width, height):
+        return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) / 2
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        bw, bh = self.badge.size(None, None)
+        self.child.place(x, y + self.above(width, height), *self.inner(width, height), draw)
+        with draw.aside():
+            draw.label(self.badge, self.badge.setting.set(None, None), Rect(x + w - bw, y + (h - bh) / 2, bw, bh))
 
 
 class Segments(View):
@@ -959,9 +1137,9 @@ class PageView(View):
 class Glass(View):
     """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
 
-    def __init__(self, items, prominent):
+    def __init__(self, items):
         super().__init__()
-        self.items, self.prominent = items, prominent
+        self.items = items
         self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
 
     def measure(self, width, height):
@@ -969,7 +1147,7 @@ class Glass(View):
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        draw.rect(box, draw.color("accentColor") if self.prominent else draw.shade("#fdfdfd"), 22, 6)
+        draw.rect(box, draw.shade("#fdfdfd"), 22, 6)
         at = x + 4
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
@@ -1009,7 +1187,7 @@ class TabBar(View):
 
     def place(self, x, y, width, height, draw):
         draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fdfdfd"), 31, 8)
-        for index, (node, icon, name) in enumerate(self.tabs):
+        for index, (node, icon, name, badge) in enumerate(self.tabs):
             if node["kind"] != "button":
                 continue
             box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
@@ -1025,22 +1203,29 @@ class TabBar(View):
                 if name:
                     w = min(box.w - 8, name.size(None, None)[0])
                     draw.label(name, name.setting.set(None, None), Rect(box.x + (box.w - w) / 2, top, w, name.line))
+                if badge:
+                    with draw.aside():
+                        w, h = badge.size(None, None)
+                        wide = max(18, w + 10)
+                        at = Rect(box.x + box.w / 2 + 11, box.y + 1, wide, 18)
+                        draw.rect(at, draw.color("red"), 9)
+                        draw.label(badge, badge.setting.set(None, None), Rect(at.x + (wide - w) / 2, at.y + (18 - h) / 2, w, h))
 
 
 class Scroll(View):
     """Gives its content its ideal length along the scrolling axes and shows the start of it."""
 
-    def __init__(self, axes, children, draw):
+    def __init__(self, node, children, draw):
         super().__init__()
-        self.axes = axes
+        self.axes, self.offset = node["axes"], node.get("offset", (0, 0))
+        self.skips = lists.skips([node])
         self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
-        draw.lists.append(self)
 
     def inner(self, width, height):
         return tuple(None if scrolls else size for scrolls, size in zip(self.axes, (width, height)))
 
     def content(self, width):
-        return self.child.size(*self.inner(width, self.shown.h))[1] if self.axes[1] else 0
+        return self.child.size(*self.inner(width, self.shown.h))[1] - self.offset[1] if self.axes[1] else 0
 
     def measure(self, width, height):
         own = self.child.size(*self.inner(width, height))
@@ -1048,8 +1233,9 @@ class Scroll(View):
 
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
+        draw.lists.append(self)
         with draw.clip(draw.bleed(box), 0):
-            self.child.place(x, y, *self.inner(width, height), draw)
+            self.child.place(x - self.offset[0], y - self.offset[1], *self.inner(width, height), draw)
 
 
 class Anchor(Wrapper):
@@ -1069,10 +1255,13 @@ class Message(View):
         super().__init__()
         self.style = style
         self.width = 320 if style == "alert" else 240
-        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {"font": n.get("font", "subheadline")}, draw) for n in nodes if n["kind"] == "text"]
+        texts = [n for n in nodes if n["kind"] == "text"]
+        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {
+            "font": n.get("font", "subheadline"), "foreground": "#878787|#6d6d6d" if index and style == "alert" else "primary",
+        }, draw) for index, n in enumerate(texts)]
         self.fields = [(n, Label(n, {}, draw, lines=1)) for n in nodes if n["kind"] == "field"]
-        colors = {"destructive": "red"}
-        self.buttons = [(n, Label(n, {"foreground": colors.get(n.get("role"), "primary"), "fontWeight": 500}, draw, lines=1))
+        self.fill, self.key, red = ("#e9ecee", "#cecece", "#eb2a2d|#ff686b") if style == "alert" else ("#fdfeff", "#dfdfdf", "#f22f32|#ff686b")
+        self.buttons = [(n, Label(n, {"foreground": red if n.get("role") == "destructive" else "primary", "fontWeight": 500}, draw, lines=1))
                         for n in nodes if n["kind"] == "button"]
         room = (self.width - 2 * self.EDGE - 8) / 2
         self.paired = style == "alert" and len(self.buttons) == 2 and all(label.size(None, None)[0] + 24 <= room for _, label in self.buttons)
@@ -1086,7 +1275,10 @@ class Message(View):
             tall = text.size(room, None)[1]
             yield (text.node, text), Rect(self.INSET, y, room, tall)
             y += tall
-        y += (20 if len(self.texts) == 1 else 20.33) if self.texts else 0
+        if len(self.texts) == 1:
+            y += 18 if self.style == "dialog" else 20
+        elif self.texts:
+            y += 20.33
         full = self.width - 2 * self.EDGE
         for index, part in enumerate(self.fields):
             y += 13 if index else 3
@@ -1105,7 +1297,7 @@ class Message(View):
         return box.w, box.h
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#f7f7f9"), 34, 16)
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade(self.fill), 34, 16)
         for part, box in self.layout():
             if part is None:
                 continue
@@ -1116,7 +1308,7 @@ class Message(View):
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 around = Rect(box.x - 14, box.y - 6, box.w + 28, box.h + 12) if node["kind"] == "field" else box
-                draw.rect(around, draw.shade("#76768029"), around.h / 2)
+                draw.rect(around, draw.shade("#76768029" if node["kind"] == "field" else self.key), around.h / 2)
                 high = label.line
                 pad = 0 if node["kind"] == "field" else 12
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
@@ -1192,6 +1384,11 @@ class Builder:
     def __init__(self, draw):
         self.draw = draw
 
+    @staticmethod
+    def haunted(view, nodes):
+        """For motion.py, which adds the views that are on their way out."""
+        return view
+
     def views(self, nodes, env, axis=None):
         """Outside of a list, a section is only the views in it."""
         return [view for node in nodes for view in
@@ -1218,7 +1415,7 @@ class Builder:
             return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
         outer = env.get("taps")
-        env = self.surroundings(node, env)
+        env = {**self.surroundings(node, env), "redacted": node.get("redacted", False)}
         if env.get("tint") == "automatic":
             del env["tint"]
         steps = node.get("steps", [])
@@ -1226,13 +1423,21 @@ class Builder:
             count = node.get("labelSteps", 0)
             inside = {**env, "taps": True}
             return self.steps(self.steps(self.tappable(node, inside, axis), steps[:count], inside), steps[count:], env)
+        if "badge" in node and env.get("row") and not node.get("navigationLink"):
+            return Badged(self.view({key: value for key, value in node.items() if key != "badge"}, env, axis), self.badge(node, env))
         if kind in ("button", "toggle", "field"):
             env = {key: value for key, value in env.items() if key != "taps"}
             count = node.get("labelSteps", 0)
             view = self.steps(self.label(node, env), steps[:count], env)
+            if "badge" in node and env.get("row"):
+                view = Badged(view, self.badge(node, env))
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env), steps[count:], env)
         return self.steps(self.tappable(node, env, axis), steps, env)
+
+    def badge(self, node, env):
+        env = {key: value for key, value in env.items() if key not in ("paint", "style")}
+        return Label({"kind": "text", "title": node["badge"]}, {**env, "foreground": "secondary"}, self.draw, lines=1)
 
     def tappable(self, node, env, axis):
         view = self.plain(node, env, axis)
@@ -1279,7 +1484,7 @@ class Builder:
             tint = env.get("tint", "accentColor")
             if env.get("style") == "borderedProminent":
                 env = {**env, "foreground": "secondary" if env.get("disabled") else "white", "paint": None}
-            elif env.get("style") == "plain" or env.get("row") and node.get("navigationLink"):
+            elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
             elif level:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
@@ -1289,7 +1494,8 @@ class Builder:
             if node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
                 env = {"textAlignment": "center", **env}
             views = self.views(node["content"], env, 0)
-            return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
+            view = views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
+            return Padding(view, 4, 0, 4, 0) if node.get("disclosure") and not env.get("row") else view
         if node.get("isSymbol"):
             return Picture(node, env, self.draw) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
         label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" and node.get("fieldForm") not in ("tall", "editor") else None)
@@ -1297,24 +1503,37 @@ class Builder:
 
     def plain(self, node, env, axis):
         kind = node["kind"]
+        if kind == "text" and "content" in node:
+            views = self.views(node["content"], env, axis)
+            return Mark(views[0] if len(views) == 1 else Stack(0, views, None, 0.5), node)
         if kind == "text":
             return Picture(node, env, self.draw) if "stretch" in node else Label(node, env, self.draw)
         if kind == "fill":
             return Fill(node, env)
         if kind == "progress":
             return Mark(self.progress(node, env), node)
+        if kind == "slider":
+            track = Slide(node, env)
+            if "parts" not in node:
+                return track
+            before, after = node["parts"]
+            return Stack(0, [*self.views(before, env, 0), track, *self.views(after, env, 0)], 8, 0.5)
         if kind == "spacer":
             return Spacer(axis, node.get("gap", 8))
         if kind == "divider":
             return Divider(axis)
+        if kind == "skip":
+            return lists.Skip(axis, node["length"])
         nodes = node["children"]
         alignment = node.get("alignment", ["center", "center"])
         if kind == "layers":
             return Layers(self.views(nodes, env), alignment)
         if kind == "scroll":
-            return Scroll(node["axes"], self.views(nodes, env, 1), self.draw)
+            return Scroll(node, self.views(nodes, env, 1), self.draw)
         if node.get("list"):
             return lists.Rows(node, self, env)
+        if node.get("lazy"):
+            return lists.Lazy(node, self, env)
         if node.get("picker") == "segmented":
             return Segments(self.options(node, env, fontSize=13, fontWeight=500), env)
         if node.get("picker") == "wheel":
@@ -1327,12 +1546,22 @@ class Builder:
             *content, bar = nodes
             views = self.views(content, env, 1)
             content = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+            low = [item for group in bar["children"] if group.get("slot") == "lowSearch" for item in group["children"]]
+            if low:
+                return LowSearch(content, [self.search_part(item, env) for item in low])
             return Dock(content, self.tab_bar(bar, env) if node.get("tabs") else self.bottom_bar(bar, env), node.get("tabs"), node.get("free"))
         if "navigationBar" in node or node.get("toolbar"):
             bar, *content = nodes
             content = self.views(content, env, 1)
             content = content[0] if len(content) == 1 else Stack(1, content, None, 0.5)
-            return Screen(self.bars(bar, node, env), content)
+            bars = self.bars(bar, node, env)
+            # As recorded, no space parts the first card from a large title or a search field.
+            top = content
+            while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
+                top = top.children[0]
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+                top.top = 0
+            return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
         return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
 
@@ -1343,8 +1572,8 @@ class Builder:
         small = {key: value for key, value in pale.items() if not key.startswith("font")} | {"font": "caption"}
         style = env.get("progressStyle", "linear" if "fraction" in node else "circular")
         if style == "circular":
-            return Stack(1, [Spinner(env), *self.views(label, pale, 1), *self.views(current, small, 1)], 6.39, 0.5)
-        return Stack(1, [*self.views(label, env, 1), Bar(node.get("fraction"), env), *self.views(current, small, 1)], 4, 0)
+            return Stack(1, [Spinner(node, env), *self.views(label, pale, 1), *self.views(current, small, 1)], 6.39, 0.5)
+        return Stack(1, [*self.views(label, env, 1), Bar(node, env), *self.views(current, small, 1)], 4, 0)
 
     def bars(self, bar, node, env):
         nodes = bar["children"]
@@ -1353,10 +1582,16 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Back(n) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
-        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing")}
+        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing", "search")}
         if not back and not title and not any(groups.values()):
             return []
         inline = node["navigationBar"] == "inline"
+        search = [SearchRow([self.search_part(item, env) for item in group["children"]], 16 if self.draw.roof else 0)
+                  for group in groups["search"]]
+        if any(len(row.parts) == 2 for row in search):
+            return search
+        for row in search:
+            row.drop = 0
         middle = None
         if groups["title"]:
             shown = groups["title"][0]["children"]
@@ -1370,12 +1605,17 @@ class Builder:
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
-        return bars
+        return bars + search
+
+    def search_part(self, item, env):
+        if item["kind"] == "field":
+            return self.view(item, env, 0)
+        cross = Label({"kind": "text", "title": "xmark", "isSymbol": True}, {**env, "foreground": "primary"}, self.draw)
+        return Control(Middle(cross), item, {})
 
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
         env = {key: value for key, value in env.items() if key not in ("style", "row")}
-        color = "white" if node.get("prominent") else "primary"
         env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
         shown = [item for item in node["children"] if item["kind"] != "spacer"]
         items = []
@@ -1383,7 +1623,7 @@ class Builder:
             is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
             own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
             if is_button:
-                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", color)))
+                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", "primary")))
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
             else:
                 view = self.view(item, env, 0)
@@ -1396,7 +1636,7 @@ class Builder:
                 view = Anchor(view)
             view.titled = not is_symbol
             items.append(view)
-        return Glass(items, node.get("prominent"))
+        return Glass(items)
 
     def bottom_bar(self, bar, env):
         """Spacers part the groups. Without one, everything is in the middle."""
@@ -1424,7 +1664,8 @@ class Builder:
                 if node.get("isSymbol") or "value" in node else None
             name = None if node.get("isSymbol") or not node.get("title") else Label(
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
-            tabs.append((node, icon, name))
+            badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
+            tabs.append((node, icon, name, badge))
         return TabBar(tabs)
 
     def steps(self, view, steps, env):
@@ -1455,11 +1696,15 @@ class Builder:
                 view = (Front if kind == "front" else Mask)(view, over, values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "accent":
+                view = Accent(view, *values)
             elif kind == "scheme":
                 view = Scheme(view, *values)
             elif kind == "priority":
                 view = Wrapper(view)
                 view.priority = values[0]
+            elif kind == "match":
+                view = Match(view, *values)
             elif kind == "position":
                 view = Position(view, *values)
             elif kind == "z":
@@ -1486,12 +1731,20 @@ def unnamed(line):
     return re.sub('<text (?!data-aside)', '<text data-aside="" ', line)
 
 
+def joint(outer, inner):
+    """The matrix that does the inner change first."""
+    p, q, r, s, t, u = outer
+    a, b, c, d, e, f = inner
+    return p * a + r * b, q * a + s * b, p * c + r * d, q * c + s * d, p * e + r * f + t, q * e + s * f + u
+
+
 class Canvas:
     """Turns placed views into SVG."""
 
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
-        self.dark = dark
+        self.builder = lambda: Builder(self)
+        self.dark, self.accent = dark, "accentColor"
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -1501,6 +1754,7 @@ class Canvas:
         self.cell = None
         self.boxes = {}
         self.shrink = None
+        self.places = {}
         self.start()
 
     def start(self):
@@ -1509,6 +1763,7 @@ class Canvas:
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
         self.names = 0
+        self.shared = {}
         self.open()
 
     def open(self):
@@ -1527,12 +1782,13 @@ class Canvas:
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
         start, scale = len(self.lines), (self.width - 16) / self.width
-        if top > self.screen - full:
+        partial = top > self.screen - full
+        if partial:
             self.shrink = scale, 8, self.height * (1 - scale) - 8
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
-            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#fff"))
+            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#fff"))
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
@@ -1565,6 +1821,8 @@ class Canvas:
         return f"o{self.names}"
 
     def color(self, name):
+        if name.partition("@")[0] == "accentColor" and self.accent != "accentColor":
+            return paint.fade(self.palette[self.accent], int(name[12:] or "ff", 16) / 255)
         return self.palette[name]
 
     def shade(self, light):
@@ -1618,12 +1876,31 @@ class Canvas:
     def turned(self, box, a, b, c, d, anchor):
         x, y = box.x + anchor[0] * box.w, box.y + anchor[1] * box.h
         e, f = x - a * x - c * y, y - b * x - d * y
-        p, q, r, s, t, u = before = self.matrix
-        self.matrix = p * a + r * b, q * a + s * b, p * c + r * d, q * c + s * d, p * e + r * f + t, q * e + s * f + u
+        before = self.matrix
+        self.matrix = joint(before, (a, b, c, d, e, f))
         self.lines.append(f'<g transform="matrix({a:.6g} {b:.6g} {c:.6g} {d:.6g} {e:.6g} {f:.6g})">')
         yield
         self.lines.append("</g>")
         self.matrix = before
+
+    @contextmanager
+    def space(self, map, box):
+        """Shows what is inside through a projective map, in strips that each lie at one distance."""
+        strips = paint.strips(map, box)
+        middle = paint.flat(map, box.x + box.w / 2, box.y + box.h / 2)
+        name, before = self.name(), self.matrix
+        matrix = 'transform="matrix({:.6g} {:.6g} {:.6g} {:.6g} {:.6g} {:.6g})"'
+        for outline, place in strips:
+            clip = self.name()
+            self.lines.append(f'<clipPath id="{clip}"><path d="{outline}"/></clipPath><g {matrix.format(*place)}>'
+                              f'<g clip-path="url(#{clip})"><use href="#{name}"/></g></g>')
+        hidden = ' opacity="0"' if strips else ""
+        # The view itself lies unseen on top, or alone if one map is right for all of it. The preview page takes taps there.
+        self.lines.append(f'<g {matrix.format(*middle)}{hidden}><g id="{name}">')
+        self.matrix = joint(before, middle)
+        yield
+        self.matrix = before
+        self.lines.append("</g></g>")
 
     @contextmanager
     def leaf(self):
@@ -1645,9 +1922,18 @@ class Canvas:
             with self.turned(box, cos, sin, -sin, cos, values[1:]):
                 yield
             return
+        if kind == "turn":
+            with self.leaf(), self.space(paint.turn(values, box), box):
+                yield
+            return
         if kind in ("opacity", "shadow"):
             look = f'opacity="{values[0]:g}"' if kind == "opacity" else f'filter="url(#{self.filter(kind, values, box)})"'
             self.around = [*self.around, f"<g {look}>"]
+            yield
+            self.around = self.around[:-1]
+            return
+        if kind == "blend":
+            self.around = [*self.around, f'<g style="mix-blend-mode:{values[0]}">']
             yield
             self.around = self.around[:-1]
             return
@@ -1659,7 +1945,10 @@ class Canvas:
         """Draws everything inside as one picture and changes that."""
         if kind == "clip":
             name = self.name()
-            self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"/></clipPath><g clip-path="url(#{name})">')
+            rule = ' clip-rule="evenodd"' if values[0].get("even") else ""
+            self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"{rule}/></clipPath><g clip-path="url(#{name})">')
+        elif kind == "group":
+            self.lines.append('<g style="isolation:isolate">')
         else:
             self.lines.append(f'<g filter="url(#{self.filter(kind, values, box)})">')
         yield
@@ -1674,6 +1963,8 @@ class Canvas:
             if kind == "solidBlur":
                 work += '<feComponentTransfer><feFuncA type="linear" slope="255"/></feComponentTransfer>'
                 area = box
+        elif kind in paint.RECOLORS:
+            work = paint.recolor(kind, paint.channels(self.color(*values)) if kind == "multiply" else values)
         else:
             radius, x, y, color = values
             work = (f'<feDropShadow dx="{x:g}" dy="{y:g}" stdDeviation="{radius:g}" flood-color="{self.color(color)[:7]}" '
@@ -1760,7 +2051,7 @@ class Canvas:
         if chrome:
             prominent = env["style"] == "borderedProminent" and not disabled
             fill = self.color(env.get("tint", "accentColor")) if prominent else self.shade("#76768029")
-            self.rect(box, fill, box.h / 2)
+            self.rect(box, fill, env.get("buttonRadius", 8) if env.get("buttonShape") == "rounded" else box.h / 2)
         if disabled and chrome:
             self.lines.append('<g opacity=".5">')
         yield
@@ -1795,7 +2086,7 @@ class Canvas:
         shadow = (env.get("paint") or {}).get("shadow")
         if shadow:
             self.lines.append(f'<g filter="url(#{self.filter("shadow", [*shadow[1:], shadow[0]])})">')
-        if node.keys() & {"trim", "inset", "stroke", "corners", "cornerSize"}:
+        if node.keys() & {"trim", "inset", "stroke", "corners", "cornerSize", "path"}:
             self.outlined(node, box, color)
         elif shape == "ellipse":
             line = node.get("line", node.get("innerLine"))
@@ -1818,12 +2109,17 @@ class Canvas:
 
     def outlined(self, node, box, color):
         """A shape that needs a path: trimmed, dashed, inset or with uneven corners."""
-        width = node.get("line", node.get("innerLine"))
+        width, pen = node.get("line", node.get("innerLine")), node.get("stroke")
+        if "outer" in node:
+            # The outline of a stroke, filled, looks like that stroke.
+            width, pen = node["outer"][0], (node["outer"][1:] or [None])[0]
         shape = {key: node[key] for key in paint.DETAILS & node.keys()}
         shape["inset"] = shape.get("inset", 0) + node.get("innerLine", 0) / 2
-        look = f'fill="{color}"'
+        look = f'fill="{color}"' + (' fill-rule="evenodd"' if node.get("even") else "")
         if width is not None:
-            cap, join, miter, dash, phase = node.get("stroke", ("butt", "miter", 10, [], 0))
+            if pen:
+                shape["stroke"] = pen
+            cap, join, miter, dash, phase = pen or ("butt", "miter", 10, [], 0)
             look = (f'fill="none" stroke="{color}" stroke-width="{width:g}" stroke-linecap="{cap}" stroke-linejoin="{join}" '
                     f'stroke-miterlimit="{max(1, miter):g}"')
             if any(dash):
@@ -1834,6 +2130,9 @@ class Canvas:
     def symbol(self, node, env, box):
         own = "stretch" in node or "file" in node.get("symbol", {})
         self.mark(node, box if own else icons.within(node, env, self.type(env), box))
+        if env.get("redacted"):
+            self.lines.append(rect(*box, self.shade(REDACTED), 3))
+            return
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         if "file" in look:
             look["file"] = look["file"].split("|")[-1 if self.dark else 0]
@@ -1894,7 +2193,12 @@ class Canvas:
         node, env, (text, lines) = view.node, view.env, placed
         self.texts.append(box.x)
         self.mark(node, box)
-        centered = node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink") and "style" not in env)
+        if env.get("redacted"):
+            for index, line in enumerate(lines):
+                wide = min(box.w, text.width(line))
+                self.lines.append(rect(box.x, box.y + index * text.pitch + 2, wide, max(1, text.ascent), self.shade(REDACTED), 3))
+            return
+        centered = node["kind"] == "button" and not (env.get("row") and node.get("navigationLink") and "style" not in env)
         side = typeset.SIDES[view.setting.side or ("center" if centered else "leading")]
         looks = []
         for run in text.runs:
@@ -1939,13 +2243,27 @@ class Canvas:
                        f'stroke-width="{max(0.5, size * 0.06):g}"{dash}/>')
 
     @alone
-    def bar(self, fraction, env, box):
+    def bar(self, node, env, box):
+        fraction = node.get("fraction")
         self.rect(box, self.shade("#78788033"), 2)
         if fraction:
             self.rect(box._replace(w=max(box.h, box.w * fraction)), self.color(env.get("tint", "accentColor")), 2)
 
     @alone
-    def spinner(self, env, box):
+    def slide(self, node, env, box):
+        """The knob stays inside the ends. The text without words is there for the preview page."""
+        fraction = node["fraction"]
+        track, at = box._replace(y=box.y + box.h / 2 - 3, h=6), box.x + max(0, box.w - 38) * fraction
+        self.lines.append("<text />")
+        if not box.w:
+            return
+        self.rect(track, self.shade("#78788033"), 3)
+        if fraction:
+            self.rect(track._replace(w=at - box.x + 19), self.color(env.get("tint", "accentColor")), 3)
+        self.rect(Rect(at, box.y + box.h / 2 - 12, 38, 24), "#fff", 12, 4)
+
+    @alone
+    def spinner(self, node, env, box):
         """Eight spokes, the brightest at the top."""
         color = self.color(env["tint"]) if "tint" in env else "#8e8e93"
         x, y, half = box.x + box.w / 2, box.y + box.h / 2, box.w / 2
@@ -1957,14 +2275,19 @@ class Canvas:
             )
 
     @alone
-    def switch(self, node, env, box):
-        on = node["value"] == "on"
-        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303840"), 14)
-        self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
+    def switch(self, node, env, box, share=None):
+        """`share` is how far the knob is on its way, for a moment in between."""
+        if share is None:
+            share = 1 if node["value"] == "on" else 0
+        if share < 1:
+            self.rect(box, self.shade("#30303848"), 14)
+        if share > 0:
+            self.rect(box, paint.fade(self.color(env.get("tint", "green")), share), 14)
+        self.rect(Rect(box.x + 2 + 22 * share, box.y + 2, 36, 24), "#fff", 12)
 
     @alone
     def back(self, node, x, y):
-        self.rect(Rect(x, y, 44, 44), "#fdfdfd", 22, 6)
+        self.rect(Rect(x, y, 44, 44), self.shade("#fdfdfd"), 22, 6)
         self.lines.append(f'<path d="M{x + 25:g} {y + 14:g}l-8 8 8 8" fill="none" stroke="{self.shade("#000")}" stroke-width="2.5" '
                           'stroke-linecap="round" stroke-linejoin="round"/>')
         self.lines.append(f'<text x="{x + 22:g}" y="{y + 22:g}" text-anchor="middle" fill="none">{printable(node["title"])}</text>')
@@ -1981,6 +2304,16 @@ class Canvas:
             f'<path d="M{box.x + box.w - 14:g} {box.y + box.h / 2:g}l4.5 5 8 -11" fill="none" stroke="{self.color(env.get("tint", "accentColor"))}" '
             'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
         )
+
+    @alone
+    def rounded(self, mark, x, y, size):
+        """The sign before a row in edit mode, around a middle."""
+        if mark == "open":
+            self.lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="{size / 2 - 0.75:g}" fill="none" stroke="{self.shade("#c6c6c8")}" stroke-width="1.5"/>')
+            return
+        self.lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="{size / 2:g}" fill="{self.color("red" if mark == "remove" else "accentColor")}"/>')
+        path = f"M{x - 5:g} {y:g}h10" if mark == "remove" else f"M{x - 5:g} {y:g}l3.5 4 6.5 -8"
+        self.lines.append(f'<path d="{path}" fill="none" stroke="#fffffe" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
 
     @alone
     def arrows(self, x, y, env):
@@ -2020,7 +2353,25 @@ class Canvas:
         ])
 
 
+def more(view, phone):
+    """How much of a list or scroll view the picture leaves out. Phone layout shows what a phone does once rows are skipped."""
+    extra = view.content(view.shown.w) - view.shown.h
+    return extra if not view.skips else 0 if phone else min(extra, 874)
+
+
 def scene(canvas, nodes):
+    """Draws a screen, and again if a view needs to know where a later one stands."""
+    extra = layers(canvas, nodes)
+    if None in canvas.places.values():
+        canvas.places = {name: canvas.shared.get(name) for name in canvas.places} | canvas.shared
+        canvas.boxes = {}
+        canvas.start()
+        extra = layers(canvas, nodes)
+        canvas.places = {}
+    return extra
+
+
+def layers(canvas, nodes):
     """Draws a screen over those behind it. Returns how much taller the picture must be to show all of it."""
     top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
     if top is None:
@@ -2033,10 +2384,10 @@ def scene(canvas, nodes):
             return content(canvas, top["children"])
     start = len(canvas.lines)
     with canvas.aside():
-        scene(canvas, top["backdrop"])
+        layers(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
-        canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
+        canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
     with canvas.scheme(top.get("dark", canvas.dark)):
         return over(canvas, top, style)
 
@@ -2063,22 +2414,24 @@ def over(canvas, top, style):
     if message.fields and canvas.top:
         y = max(safe.y, 304 - h / 2)
     if style == "dialog" and anchor:
-        x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
-        y = anchor.y - 13 - h
-        if y < safe.y:
-            y = min(anchor.y + anchor.h + 13, safe.y + safe.h - h)
+        above, below = anchor.y - 13 - h, anchor.y + anchor.h + 13
+        if above >= safe.y or below + h <= safe.y + safe.h:
+            x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+            y = above if above >= safe.y else below
     message.place(x, y, None, None, canvas)
     return 0
 
 
 def content(canvas, nodes):
     canvas.open()
-    views = Builder(canvas).views(nodes, {}, 1)
+    builder = canvas.builder()
+    views = builder.views(nodes, {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    root = builder.haunted(root, nodes)
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
-    return max(0, ch - h, *(view.content(view.shown.w) - view.shown.h for view in canvas.lists if canvas.ends(view.shown)))
+    return max(0, ch - h, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
 
 
 def draw(tree, *, phone=False, typefaces=None):
@@ -2102,7 +2455,7 @@ def positions(tree, typefaces=None):
         for node in nodes:
             blocked = disabled or node.get("disabled", False)
             node = dict(node)
-            if node.get("hidden"):
+            if node.get("hidden") or node.get("redacted"):
                 result.append(node)
                 continue
             node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
@@ -2111,6 +2464,8 @@ def positions(tree, typefaces=None):
                 if node.get("picker") == "wheel":
                     for child in node["children"]:
                         found[child["place"]]["kind"] = "text"
+            if node["kind"] == "slider" and "parts" in node:
+                node["parts"] = [number(part, blocked) for part in node["parts"]]
             if "background" in node.get("row", {}):
                 node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
             if "children" not in node and ("title" in node or "label" in node):
@@ -2126,14 +2481,18 @@ def positions(tree, typefaces=None):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent",
-         "pages", "taps", "gesture", "link", "submenu"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
+BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
+          "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
-    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
+    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
+             "slider", "presentation"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
+    "buttonShape": {"capsule", "circle", "rounded"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
     "symbolMode": SYMBOL_MODES, "symbolScale": {"small", "medium", "large"},
 }
@@ -2182,16 +2541,26 @@ def valid_step(step):
         return len(values) == 2 and (values[0] is None or real(values[0], 1e-6)) and values[1] in ("fit", "fill")
     if kind == "fixed":
         return len(values) == 2 and all(type(v) is bool for v in values)
+    if kind == "match":
+        return len(values) == 6 and isinstance(values[0], str) and all(type(v) is bool for v in (*values[1:3], values[5])) and paint.reals(values[3:5], 2)
     if kind == "own":
         return len(values) == 5 and all(type(v) is bool for v in values)
     if kind == "clip":
         return len(values) == 1 and paint.valid_shape(values[0])
+    if kind == "blend":
+        return len(values) == 1 and values[0] in BLENDS
     if kind in EFFECTS:
         count, low, high = EFFECTS[kind]
-        numbers = values[:-1] if kind == "shadow" else values
-        return paint.reals(numbers, count, low, high) and (kind != "shadow" or values[0] >= 0 and valid_color(values[3]))
+        colored = kind in ("shadow", "multiply")
+        if colored and not valid_color(values[-1] if values else None):
+            return False
+        return paint.reals(values[:-1] if colored else values, count, low, high) and (kind != "shadow" or values[0] >= 0)
     if kind in ("behind", "front", "mask"):
         return len(values) == 2 and valid_places(values[0]) and isinstance(values[1], list)
+    if kind == "scheme":
+        return values in (["dark"], ["light"])
+    if kind == "accent":
+        return len(values) == 1 and valid_color(values[0])
     if kind == "priority":
         return len(values) == 1 and real(values[0], -100_000)
     return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
@@ -2201,7 +2570,7 @@ def valid_node(node):
     for key, value in node.items():
         if key in CHOICES:
             good = isinstance(value, str) and value in CHOICES[key]
-        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization", "fontName"):
+        elif key in ("title", "value", "badge", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization", "fontName"):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True
@@ -2211,6 +2580,8 @@ def valid_node(node):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
+        elif key == "buttonRadius":
+            good = real(value)
         elif key == "fontSize":
             good = real(value, 1, 1024)
         elif key == "fontWeight":
@@ -2218,11 +2589,11 @@ def valid_node(node):
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
         elif key == "parts":
-            count = {"progress": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            count = {"progress": 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
             good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
                 count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
         elif key == "fraction":
-            good = node["kind"] == "progress" and real(value, 0, 1)
+            good = node["kind"] in ("progress", "slider") and real(value, 0, 1)
         elif key == "labelSteps":
             good = type(value) is int and 0 <= value <= len(node.get("steps", []))
         elif key == "alignment":
@@ -2233,7 +2604,7 @@ def valid_node(node):
             good = valid_gradient(value)
         elif key == "paint":
             good = paint.valid_paint(value, PHONE_COLORS)
-        elif key in ("corners", "cornerSize", "inset", "trim", "stroke"):
+        elif key in paint.DETAILS - {"shape", "radius"}:
             good = node["kind"] == "fill" and paint.valid_detail(key, value)
         elif key == "symbol":
             good = valid_symbol(value)
@@ -2241,6 +2612,12 @@ def valid_node(node):
             good = isinstance(value, str) and set(value.split(".")) <= SYMBOL_VARIANTS
         elif key == "axes":
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
+        elif key == "length":
+            good = node["kind"] == "skip" and real(value, high=1e9)
+        elif key == "offset":
+            good = isinstance(value, list) and len(value) == 2 and all(real(v, high=1e9) for v in value)
+        elif key == "tracks":
+            good = "lazy" in node and isinstance(value, list) and all(map(lists.valid_track, value))
         elif key == "listStyle":
             good = lists.valid_list(node)
         elif key in ("form", "bare", "rowSpacing", "sectionSpacing"):
@@ -2250,13 +2627,15 @@ def valid_node(node):
         elif key == "children":
             good = node["kind"] in ("row", "column", "layers", "scroll", "presentation") and isinstance(value, list)
         elif key == "content":
-            good = node["kind"] in ("button", "toggle") and isinstance(value, list)
+            good = node["kind"] in ("button", "toggle", "text") and isinstance(value, list)
         elif key == "backdrop":
             good = node["kind"] == "presentation" and isinstance(value, list)
         else:
             good = key == "steps" and isinstance(value, list) and all(isinstance(s, list) and s and valid_step(s) for s in value)
         if not good:
             return False
+    if node["kind"] == "skip":
+        return "length" in node
     if node["kind"] == "presentation":
         return node.keys() >= {"presentation", "backdrop", "children"}
     if node["kind"] == "scroll":
@@ -2266,6 +2645,10 @@ def valid_node(node):
         return "children" in node and (not barred or bool(node["children"]))
     if node["kind"] == "progress":
         return "parts" in node
+    if node["kind"] == "slider":
+        return "fraction" in node and "title" in node
+    if node.get("shape") == "path":
+        return "path" in node
     if node["kind"] == "dots":
         return re.fullmatch(r"\d{1,6} of \d{1,6}", node.get("value", "")) is not None
     if node["kind"] == "toggle" and node.get("value") not in ("on", "off"):

@@ -5,6 +5,7 @@ every fifth pixel of each 100 by 100 point sample.
 """
 
 import json
+import math
 import os
 import re
 import shutil
@@ -132,6 +133,38 @@ class SwiftDrawing(unittest.TestCase):
     @unittest.skipUnless(CHROMIUM, "needs chromium")
     def test_gradients_have_apples_pixels(self):
         self.compare_pixels("GradientPixels")
+
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_paths_match_apple(self):
+        self.compare_pixels("PathPixels")
+
+    def test_scaling_the_outline_of_a_stroke_is_reported(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Demo: View {
+    var body: some View { Path(CGRect(x: 0, y: 0, width: 9, height: 9)).strokedPath(StrokeStyle(lineWidth: 2)).applying(CGAffineTransform(scaleX: 2, y: 2)) }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "x"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Scaling or turning the outline of a stroke is not supported.", result.stdout + result.stderr)
+
+    def test_what_a_path_says_about_itself_matches_apple(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        shutil.copy(CASES / "PathValues.swift", work)
+        (work / "check.json").write_text(json.dumps({"check": [["tap", "Print"], ["expect", "Print"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "PathValues.swift", "--view", "PathValues", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        log = next((work / "out/swift-host").glob("*/app.log")).read_text().splitlines()
+        # Apple's outline of a stroke is a path of its own. Ours is the line in the middle and a width.
+        outline = "stroked: 20 25 m"
+        lines = [line for line in APPLE["PathValues"] if not line.startswith(outline)]
+        ours = [line for line in log if line != "stroked: 20 20 m 80 20 l 80 60 l 20 60 l h"]
+        self.assertEqual([re.sub("at .*, holds", "holds", line) if line.startswith("stroked") else line for line in ours],
+                         [re.sub("at .*, holds", "holds", line) if line.startswith("stroked") else line for line in lines])
 
     def compare_frames(self, case, near=1):
         steps = APPLE[case]
@@ -306,6 +339,103 @@ class SwiftDrawing(unittest.TestCase):
         self.assertEqual([text.get("fill") for text in svg.findall(".//{*}text")], ["#34c75980", "#3c3c4399", "#ff383c80"])
         self.assertIn("#ff383c80", [r.get("fill") for r in svg.findall(".//{*}rect")])
 
+    def test_color_effects_change_every_color_in_the_view(self):
+        def shown(color, kind, *values):
+            matrix = [float(v) for v in re.search('values="([^"]*)"', paint.recolor(kind, values))[1].split()]
+            rows = [matrix[i:i + 5] for i in range(0, 20, 5)]
+            return [round(min(1, max(0, sum(a * b for a, b in zip(row, [*color, 1, 1])))), 3) for row in rows]
+
+        orange = 0.8, 0.4, 0.2
+        self.assertEqual(shown(orange, "multiply", 127.5, 255, 0, 255), [0.4, 0.4, 0, 1])
+        self.assertEqual(shown(orange, "brightness", 0.3), [1, 0.7, 0.5, 1])
+        self.assertEqual(shown(orange, "contrast", 0.5), [0.65, 0.45, 0.35, 1])
+        self.assertEqual(shown(orange, "contrast", -1), [0.2, 0.6, 0.8, 1])
+        self.assertEqual(shown(orange, "saturation", 0), [0.471, 0.471, 0.471, 1])
+        self.assertEqual(shown(orange, "hue", 360), [0.8, 0.4, 0.2, 1])
+        trees = self.exercise("""
+            VStack {
+                Button("Press \\(count)") { count += 1 }.colorMultiply(.green).saturation(count == 0 ? 0 : 1)
+                Text("a").brightness(0.1).contrast(2).grayscale(1).hueRotation(.degrees(90)).colorInvert()
+            }
+        """, [["tap", "Press 0"], ["expect", "Press 1"]])
+        button, text = trees[-1][0]["children"]
+        self.assertEqual([step[0] for step in button["steps"]], ["multiply", "saturation"])
+        self.assertEqual([step[0] for step in text["steps"]], ["brightness", "contrast", "saturation", "hue", "contrast"])
+        list(layout.checked(trees[-1]))
+        self.assertEqual(len(ET.fromstring(render(trees[-1], phone=True)).findall(".//{*}feColorMatrix")), 7)
+        for wrong in (["multiply"], ["multiply", "no color"], ["saturation"], ["turn", 1]):
+            self.assertFalse(layout.valid_step(wrong), wrong)
+
+    def test_blend_modes_mix_with_what_is_behind(self):
+        (tree,) = self.exercise("""
+            ZStack {
+                Color.red.frame(width: 60, height: 60)
+                Color.blue.frame(width: 40, height: 40).blendMode(.screen)
+                VStack { Text("a"); Text("b") }.blendMode(.colorDodge).compositingGroup().opacity(0.5)
+                Text("c").blendMode(.normal)
+            }
+        """, [["expect", "a"]])
+        list(layout.checked(tree))
+        svg = render(tree, phone=True)
+        self.assertEqual(re.findall("mix-blend-mode:([a-z-]+)", svg), ["screen", "color-dodge", "color-dodge"])
+        # The two texts blend inside of one faded picture.
+        self.assertRegex(svg, r'(?s)<g opacity="0.5">\s*<g style="isolation:isolate">(\s*<g style="mix-blend-mode:color-dodge">.*?</g>){2}\s*</g>')
+        self.assertFalse(layout.valid_step(["blend", "none"]))
+        self.assertFalse(layout.valid_step(["blend"]))
+
+    def test_bordered_buttons_take_a_shape(self):
+        (tree,) = self.exercise("""
+            VStack {
+                Button("Wide title") { }
+                Button("Wide title") { }.buttonBorderShape(.roundedRectangle(radius: 5))
+                Button("Go") { }.buttonBorderShape(.circle)
+            }.buttonStyle(.bordered)
+        """, [["expect", "Go"]])
+        list(layout.checked(tree))
+        svg = ET.fromstring(render(tree, phone=True))
+        rects = [[float(r.get(k)) for k in ("width", "height", "rx")] for r in svg.findall(".//{*}g[@data-hit]/{*}rect")]
+        (plain, rounded, circle) = rects
+        self.assertAlmostEqual(plain[2], plain[1] / 2, 3)
+        self.assertEqual((rounded[:2], rounded[2]), (plain[:2], 5))
+        self.assertEqual(circle[0], circle[1])
+
+    def test_a_turn_in_space_follows_its_perspective(self):
+        box = layout.Rect(100, 200, 120, 80)
+        for values in ([50, 0, 1, 0, 0.5, 0.5, 0, 1], [60, 1, 0, 0, 0.5, 1, 0, 1], [40, 1, 1, 0, 0, 0, 10, 0.5]):
+            rows = paint.turn(values, box)
+            strips = paint.strips(rows, box)
+            direction = [part / math.hypot(*rows[2][:2]) for part in rows[2][:2]]
+            for x, y in ((x, y) for x in range(100, 221, 7) for y in range(200, 281, 8)):
+                left, top, far = (a * x + b * y + c for a, b, c in rows)
+                at = x * direction[0] + y * direction[1]
+                # Strips overlap a little, and the last one is on top.
+                *_, (_, (a, b, c, d, e, f)) = (strip for strip in strips if at >= min(
+                    float(px) * direction[0] + float(py) * direction[1] for px, py in re.findall(r"([-\d.e+]+) ([-\d.e+]+)", strip[0])))
+                self.assertAlmostEqual(a * x + c * y + e, left / far, delta=0.5)
+                self.assertAlmostEqual(b * x + d * y + f, top / far, delta=0.5)
+        # The far side is on the right for a turn about the y axis, and at the top for one about the x axis.
+        self.assertGreater(paint.turn([50, 0, 1, 0, 0.5, 0.5, 0, 1], box)[2][0], 0)
+        self.assertLess(paint.turn([50, 1, 0, 0, 0.5, 0.5, 0, 1], box)[2][1], 0)
+        # Apple's TurnPixels recording, "anchor z near": between which sampled pixels the corners lie.
+        rows = paint.turn([60, 0, 1, 0, 0.5, 0.5, 20, 1], layout.Rect(20, 20, 60, 60))
+        for x, y, across, down in ((20, 20, (2.5, 7.5), (7.5, 12.5)), (80, 20, (47.5, 52.5), (27.5, 32.5))):
+            left, top, far = (a * x + b * y + c for a, b, c in rows)
+            self.assertTrue(across[0] < left / far < across[1], left / far)
+            self.assertTrue(down[0] < top / far < down[1], top / far)
+
+    def test_a_card_that_is_turned_over_is_mirrored_and_works(self):
+        trees = self.exercise("""
+            VStack {
+                Button("Press \\(count)") { count += 1 }.rotation3DEffect(.degrees(Double(count) * 180), axis: (x: 0, y: 1, z: 0))
+                Text("tilted").rotation3DEffect(.degrees(45), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.5)
+            }
+        """, [["tap", "Press 0"], ["expect", "Press 1"]])
+        list(layout.checked(trees[-1]))
+        svg = render(trees[-1], phone=True)
+        self.assertIn('transform="matrix(-1 0 0 1 402 0)"', svg)
+        self.assertEqual(len(ET.fromstring(svg).findall(".//{*}text")), 2)
+        self.assertGreater(svg.count("<use "), 8)
+
     def test_an_angular_gradient_covers_a_stroke_outside_the_frame(self):
         (tree,) = self.exercise("""
             VStack {
@@ -361,6 +491,9 @@ class SwiftDrawing(unittest.TestCase):
             {"paint": {"kind": "radial", "stops": [[0, "red"]], "center": [0, 0]}}, {"paint": {"kind": []}},
             {"lines": [0, 2]}, {"underline": ["wave", None]}, {"underline": ["solid", "url(x)"]}, {"kerning": "1"}, {"weight": 450},
             {"textAlignment": []}, {"parts": [[], []]}, {"fraction": 2},
+            {"shape": "path"}, {"shape": "path", "path": [["L", 1, 1]]}, {"shape": "path", "path": [["M", 1, "1"]]},
+            {"shape": "path", "path": [["M", 1, 1], ["A", 1, 1]]}, {"even": 1}, {"outer": [-1]}, {"outer": [1, "round"]},
+            {"steps": [["clip", {"shape": "path"}]]},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 list(layout.checked([{**good, **change}]))

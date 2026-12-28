@@ -7,13 +7,14 @@ from render import fade
 CURVE = 0.5522847498
 FADE = {1: 1, 2: 0.5, 3: 0.25, 4: 0.2, 5: 0.15}
 LABELS = {1: "primary", 2: "secondary", 3: "#3c3c434d", 4: "#3c3c432e", 5: "#3c3c4316"}
-SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven"}
+SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven", "path"}
 KINDS = {
     "color": {"color"}, "soft": {"color"}, "level": {"level"}, "tint": set(),
     "linear": {"stops", "from", "to"}, "radial": {"stops", "center", "radii"},
     "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
 }
-DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke"}
+DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer"}
+MARKS = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
 
 
 def channels(color):
@@ -95,6 +96,30 @@ def outline(shape, box):
     return [part for part in parts if part[0] != part[-1]]
 
 
+def drawn(elements, x, y):
+    """The parts of an app's own path as lines and curves, and whether each part is closed."""
+    parts, start, at = [], (0, 0), (0, 0)
+    for mark, *numbers in elements:
+        points = [(x + a, y + b) for a, b in zip(numbers[::2], numbers[1::2])]
+        if mark == "M":
+            start = at = points[0]
+            parts.append(([], False))
+            continue
+        if mark == "Z":
+            if parts and at != start:
+                parts[-1][0].append((at, start))
+            if parts:
+                parts[-1] = parts[-1][0], True
+            at = start
+            continue
+        if mark == "Q":
+            handle, end = points
+            points = [tuple(a + (b - a) * 2 / 3 for a, b in zip(side, handle)) for side in (at, end)] + [end]
+        parts[-1][0].append((at, *points))
+        at = points[-1]
+    return [(lines, closed) for lines, closed in parts if lines]
+
+
 def point(part, t):
     points = list(part)
     while len(points) > 1:
@@ -144,16 +169,25 @@ def trim(parts, start, end):
 
 def path(shape, box):
     """The `d` of a shape's path."""
-    parts = outline(shape, box)
+    subpaths = drawn(shape["path"], box[0], box[1]) if shape["shape"] == "path" else [(outline(shape, box), True)]
+    # Dashes go on along the last side only if the path has that side and does not end with Z.
     whole = not any(shape.get("stroke", [0, 0, 0, ()])[3])
     if "trim" in shape and shape["trim"] != [0, 1]:
-        parts, whole = trim(parts, *shape["trim"]), False
-    if not parts:
-        return ""
-    text = [f"M{parts[0][0][0]:g} {parts[0][0][1]:g}"]
-    for part in parts:
-        text.append(("L" if len(part) == 2 else "C") + " ".join(f"{x:g} {y:g}" for x, y in part[1:]))
-    return "".join(text) + ("Z" if whole else "")
+        kept = trim([part for parts, _ in subpaths for part in parts], *shape["trim"])
+        subpaths, starts = [], {parts[0][0] for parts, _ in subpaths if parts}
+        for part in kept:
+            if not subpaths or subpaths[-1][0][-1][-1] != part[0] or shape["shape"] == "path" and part[0] in starts:
+                subpaths.append(([], False))
+            subpaths[-1][0].append(part)
+    text = []
+    for parts, closed in subpaths:
+        if not parts:
+            continue
+        text.append(f"M{parts[0][0][0]:g} {parts[0][0][1]:g}")
+        for part in parts:
+            text.append(("L" if len(part) == 2 else "C") + " ".join(f"{x:g} {y:g}" for x, y in part[1:]))
+        text.append("Z" if closed and whole else "")
+    return "".join(text)
 
 
 def even(stops):
@@ -290,6 +324,14 @@ def valid_detail(key, value):
         return real(value)
     if key == "trim":
         return reals(value, 2, 0, 1)
+    if key == "even":
+        return value is True
+    if key == "path":
+        return (isinstance(value, list) and len(value) <= 100_000 and (not value or value[0][:1] == ["M"]) and all(
+            isinstance(part, list) and part and isinstance(part[0], str) and part[0] in MARKS and reals(part[1:], MARKS[part[0]])
+            for part in value))
+    if key == "outer":
+        return isinstance(value, list) and 1 <= len(value) <= 2 and real(value[0], 0) and (len(value) == 1 or valid_detail("stroke", value[1]))
     return (key == "stroke" and isinstance(value, list) and len(value) == 5 and value[0] in ("butt", "round", "square")
             and value[1] in ("miter", "round", "bevel") and real(value[2], 0) and isinstance(value[3], list)
             and len(value[3]) <= 64 and all(real(v, 0) for v in value[3]) and real(value[4]))
@@ -297,5 +339,87 @@ def valid_detail(key, value):
 
 def valid_shape(shape):
     return isinstance(shape, dict) and "shape" in shape and shape.keys() <= DETAILS and all(
-        valid_detail(key, value) for key, value in shape.items()) and (shape["shape"] != "uneven" or "corners" in shape)
+        valid_detail(key, value) for key, value in shape.items()) and (shape["shape"] != "uneven" or "corners" in shape) and (shape["shape"] != "path" or "path" in shape)
 
+
+
+RECOLORS = {"multiply", "saturation", "brightness", "contrast", "hue"}
+LIGHT = 0.213, 0.715, 0.072
+
+
+def recolor(kind, values):
+    """The SVG filter that changes the colors of a picture."""
+    scale, add, alpha = [[float(i == j) for j in range(3)] for i in range(3)], 0, 1
+    if kind == "multiply":
+        *scales, alpha = (value / 255 for value in values)
+        scale = [[scales[i] * (i == j) for j in range(3)] for i in range(3)]
+    elif kind == "brightness":
+        add = values[0]
+    elif kind == "contrast":
+        scale, add = [[values[0] * (i == j) for j in range(3)] for i in range(3)], (1 - values[0]) / 2
+    elif kind == "saturation":
+        scale = [[light * (1 - values[0]) + values[0] * (i == j) for j, light in enumerate(LIGHT)] for i in range(3)]
+    else:
+        cos, sin = math.cos(math.radians(values[0])), math.sin(math.radians(values[0]))
+        turn = (-0.213, -0.715, 0.928), (0.143, 0.140, -0.283), (-0.787, 0.715, 0.072)
+        scale = [[light + cos * ((i == j) - light) + sin * turn[i][j] for j, light in enumerate(LIGHT)] for i in range(3)]
+    rows = [f"{r:.6g} {g:.6g} {b:.6g} 0 {add:.6g}" for r, g, b in scale]
+    return f'<feColorMatrix values="{" ".join(rows)} 0 0 0 {alpha:.6g} 0"/>'
+
+
+def turn(values, box):
+    """The rows of the 3 by 3 matrix that shows a box turned about an axis. A side that comes closer looks larger."""
+    degrees, *axis, across, down, depth, perspective = values
+    length = math.hypot(*axis)
+    cos, sin = (math.cos(math.radians(degrees)), math.sin(math.radians(degrees))) if length else (1, 0)
+    x, y, z = (part / (length or 1) for part in axis)
+    turned = [
+        (cos + x * x * (1 - cos), x * y * (1 - cos) - z * sin, x * z * (1 - cos) + y * sin),
+        (y * x * (1 - cos) + z * sin, cos + y * y * (1 - cos), y * z * (1 - cos) - x * sin),
+        (z * x * (1 - cos) - y * sin, z * y * (1 - cos) + x * sin, cos + z * z * (1 - cos)),
+    ]
+    px, py = box.x + across * box.w, box.y + down * box.h
+    # From the anchor, with the view at -depth before it turns and the axis at 0.
+    across, down, (a, b, c) = [(a, b, -depth * c) for a, b, c in turned]
+    near = -perspective / max(box.w, box.h, 1e-6)
+    far = near * a, near * b, near * c + 1
+    rows = [[value + place * share for value, share in zip(row, far)] for row, place in ((across, px), (down, py))]
+    return [(a, b, c - a * px - b * py) for a, b, c in (*rows, far)]
+
+
+def flat(map, x, y):
+    """The affine map closest to a projective one around a point. They agree along the line where all is as far away as the point."""
+    (a, c, e), (b, d, f), (g, h, i) = map
+    far = g * x + h * y + i
+    far = far if abs(far) > 1e-3 else 1e-3
+    left, top = (a * x + c * y + e) / far, (b * x + d * y + f) / far
+    a, b, c, d = (a - left * g) / far, (b - top * g) / far, (c - left * h) / far, (d - top * h) / far
+    return a, b, c, d, left - a * x - c * y, top - b * x - d * y
+
+
+def strips(map, box):
+    """Cuts the plane into strips for `flat`: the outline of each and its matrix. None if one map is right for all of it.
+    What is behind the eye is left out."""
+    g, h, i = map[2]
+    slope = math.hypot(g, h)
+    x, y = box.x + box.w / 2, box.y + box.h / 2
+    big = 3000
+    if slope * max(box.w, box.h) < 1e-4:
+        return []
+    u, v = g / slope, h / slope
+    reach = abs(u) * box.w / 2 + abs(v) * box.h / 2
+    aside = abs(v) * box.w / 2 + abs(u) * box.h / 2
+    nearest = max(0.1, g * x + h * y + i - slope * reach)
+    # The map is off by most at the ends of a strip. This keeps that to about half a point.
+    count = min(100, max(8, math.ceil(3 * slope * reach * (reach / 8 + aside) / nearest ** 2)))
+    result = []
+    # A quarter more on each side, for what is drawn outside of the box.
+    for n in range(-(count // 4), count + count // 4):
+        start, end = (-reach + 2 * reach * (n + k) / count for k in (0, 1))
+        middle = (start + end) / 2
+        if g * (x + u * start) + h * (y + v * start) + i <= 0.05:
+            continue
+        end += 1.2 * (n < count + count // 4 - 1)
+        spots = [(x + u * s - v * t, y + v * s + u * t) for s, t in ((start, -big), (end, -big), (end, big), (start, big))]
+        result.append(("M" + "L".join(f"{a:.6g} {b:.6g}" for a, b in spots) + "z", flat(map, x + u * middle, y + v * middle)))
+    return result

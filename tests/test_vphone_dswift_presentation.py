@@ -141,6 +141,25 @@ class Presentation(unittest.TestCase):
         self.near(self.places(trees[5]), {
             "Only": [71, 409.67, 260, 20.33], "Cancel": [57, 450, 140, 48], "Remove": [205, 450, 140, 48]})
 
+    def test_alerts_with_an_error(self):
+        self.exercise("""
+            struct Failure: LocalizedError { let errorDescription: String?; let failureReason: String? }
+            struct Root: View {
+                @State private var error: Failure?
+                @State private var short = false
+                @State private var long = false
+                var body: some View {
+                    VStack {
+                        Button("Short") { error = Failure(errorDescription: "No room", failureReason: nil); short = true }
+                            .alert(isPresented: $short, error: error) { Button("Fine") {} }
+                        Button("Long") { error = Failure(errorDescription: "No network", failureReason: "The cable is out"); long = true }
+                            .alert(isPresented: $long, error: error) { _ in Button("Later") {} } message: { Text(verbatim: $0.failureReason ?? "") }
+                    }
+                }
+            }
+        """, [["tap", "Short"], ["expect", "No room"], ["tap", "Fine"], ["absent", "No room"],
+              ["tap", "Long"], ["expect", "No network"], ["expect", "The cable is out"], ["tap", "Later"], ["expect", "Long"]])
+
     def test_partial_sheets_and_alert_fields_stand_where_apple_puts_them(self):
         _, trees = self.exercise("""
             struct Page: View {
@@ -191,6 +210,37 @@ class Presentation(unittest.TestCase):
             }
         """, [["tap", "Add"], ["expect", "2"]])
         self.assertEqual(log, ["parent 1", "text 1", "appear text", "parent 2", "text 2", "change text", "change parent"])
+
+    def test_dialog_on_a_full_screen_is_centered(self):
+        tree = [{"kind": "presentation", "ordered": True, "presentation": "dialog", "indicator": False,
+                 "backdrop": [{"kind": "fill", "foreground": "white", "anchor": True}],
+                 "children": [{"kind": "text", "title": "Question", "font": "headline"},
+                              {"kind": "button", "title": "Normal"},
+                              {"kind": "button", "title": "Delete", "role": "destructive"}]}]
+        self.near(self.places(tree), {
+            "Question": [111, 382, 180, 20.33], "Normal": [97, 420.33, 208, 48], "Delete": [97, 476.33, 208, 48]})
+        for dark, colors in ((False, ("#fdfeff", "#dfdfdf", "#f22f32")), (True, ("#1f2121", "#3c3c3c", "#ff686b"))):
+            svg = render([{**tree[0], "dark": dark}], phone=True)
+            for color in colors:
+                self.assertIn(color, svg)
+            self.assertNotIn('fill="#0000007a"', svg)
+            self.assertNotIn('fill="#0003"', svg)
+
+    def test_alert_and_partial_sheet_colors(self):
+        """Background, panel, buttons and ink from the light and dark PresentationColors recordings."""
+        panel = {"kind": "presentation", "ordered": True, "indicator": False, "backdrop": []}
+        alert = [{"kind": "text", "title": "Notice", "font": "headline"}, {"kind": "text", "title": "Message"},
+                 {"kind": "button", "title": "Delete", "role": "destructive"}]
+        for dark, dim, fill, button, ink, red, sheet in (
+            (False, "#0003", "#e9ecee", "#cecece", "#878787", "#eb2a2d", "#e6e6e7"),
+            (True, "#0000007a", "#1f2223", "#3c3c3c", "#6d6d6d", "#ff686b", "#202020"),
+        ):
+            svg = render([dict(panel, presentation="alert", children=alert, dark=dark)], phone=True)
+            for color in (dim, fill, button, ink, red):
+                self.assertIn(color, svg)
+            svg = render([dict(panel, presentation="sheet", children=[], dark=dark, detent=469.67)], phone=True)
+            self.assertIn(dim, svg)
+            self.assertIn(sheet, svg)
 
     def test_dialog_points_at_its_view(self):
         log, trees = self.exercise("""

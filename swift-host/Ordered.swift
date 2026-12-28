@@ -50,7 +50,7 @@ extension String {
                 ("list", node.isList), ("section", node.isSection),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
                 ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent), ("gesture", node.isGesture),
-                ("link", node.isLink), ("submenu", node.opensMenu),
+                ("link", node.isLink), ("submenu", node.opensMenu), ("redacted", node.isRedacted == true), ("unlabeled", node.hidesLabel), ("disclosure", node.isDisclosure),
             ] where flag { self += ",\"\(key)\":true" }
             if let form = node.fieldForm { self += ",\"fieldForm\":\"\(form.rawValue)\"" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
@@ -65,6 +65,7 @@ extension String {
             if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
             if let picker = node.picker { self += ",\"picker\":\"\(picker)\"" }
             if node.turnPage != nil { self += ",\"pages\":true" }
+            if let badge = node.badge { self += ",\"badge\":" + (try quoted(badge.text)) }
             if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {
@@ -85,6 +86,7 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }
             if !node.steps.isEmpty {
@@ -96,12 +98,15 @@ extension String {
                 self += "]"
                 if let count = node.labelSteps { self += ",\"labelSteps\":\(count)" }
             }
+            #if VPHONE_EVENTUALLY
+            if let detail = Motion.detail { self += detail(node) }
+            #endif
             self += "}"
         }
         self += "]"
     }
 
-    private mutating func appendStep(_ step: LayoutStep) throws {
+    mutating func appendStep(_ step: LayoutStep) throws {
         func list(_ values: [Double?]) -> String {
             values.map { $0.map { $0 == .infinity ? "\"infinity\"" : "\($0)" } ?? "null" }.joined(separator: ",")
         }
@@ -125,6 +130,8 @@ extension String {
             self += "\(names(alignment)),"
             try appendOrdered(nodes)
             self += "]"
+        case .own(let grows, let shrinks, let isElement):
+            self += "[\"own\",\(grows.width),\(grows.height),\(shrinks.width),\(shrinks.height),\(isElement)]"
         case .effect(let json): self += json
         case .safeArea(let edges):
             self += "[\"safeArea\"" + edges.names.sorted().map { ",\"\($0)\"" }.joined() + "]"

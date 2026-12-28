@@ -43,6 +43,7 @@ struct SheetOptions {
 /// One place that can show a screen, and who is showing one over it.
 final class PresentationSlot: Source {
     var id: AnyHashable?
+    let scope = ScreenScope()
     weak var showing: PresentationSlot?
     var scheme: ColorScheme?
     /// Set once a view on this screen uses `preferredColorScheme`.
@@ -70,7 +71,7 @@ public struct ButtonRole: Equatable, Sendable {
 
 /// Where an item goes in the bars of a navigation screen.
 public struct ToolbarItemPlacement: Equatable, Sendable {
-    enum Slot: String { case leading, title, trailing, bottom, keyboard }
+    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch }
     let slot: Slot
     let name: String
 
@@ -85,6 +86,8 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let confirmationAction = Self(slot: .trailing, name: "confirmationAction")
     public static let cancellationAction = Self(slot: .leading, name: "cancellationAction")
     public static let destructiveAction = Self(slot: .trailing, name: "destructiveAction")
+    static let search = Self(slot: .search, name: "search")
+    static let lowSearch = Self(slot: .lowSearch, name: "lowSearch")
     public static let bottomBar = Self(slot: .bottom, name: "bottomBar")
     public static let status = Self(slot: .bottom, name: "status")
     /// On show while a field has the focus.
@@ -123,7 +126,12 @@ extension Node {
             let here = items.filter { $0.placement.slot == slot }
             let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
             for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where !group.isEmpty {
-                var node = Node(kind: "row", children: group.flatMap(\.nodes))
+                var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
+                    guard item.isDone else { return item }
+                    var item = item
+                    (item.title, item.label, item.isSymbol) = ("checkmark", "Done", true)
+                    return item
+                })
                 node.slot = slot.rawValue
                 node.isProminent = isProminent
                 result.append(node)
