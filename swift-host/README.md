@@ -267,6 +267,19 @@ After an edit to an app with two or more files, Swift recompiles the changed fil
 
 Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
 
+### Start a fresh Linux worker with a compiled host
+
+On the build machine, run `./swift-host/cache export hosts.zip`. This builds any missing modules for ordinary checks and for preview or `eventually`. Keep the archive private. It contains native code, not your app, app sources, Swift toolchain or a complete build cache.
+
+Copy the archive to a trusted worker. **Import only archives you built and kept under your control.** The compatibility checks do not authenticate code.
+
+```sh
+./swift-host/cache import hosts.zip
+./vphone swift --demo
+```
+
+Use the same host sources, target, Swift toolchain and CPU mode (one or multiple CPUs). The checkout, compiler and cache paths may differ. The first run still compiles your app. Other variants, such as Combine publishers, `@Observable`, `--hot`, packed workers and Maestro, build as usual. This does not populate the Docker or web engine caches.
+
 ### Language mode
 
 Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-version 5` to `./swift-host/run`. If the app target sets **Default Actor Isolation** to `MainActor`, add `--default-isolation MainActor`. An [Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) supplies both settings itself.
