@@ -95,6 +95,75 @@ struct Root: View {
                      "AudioServicesPlaySystemSound: nothing is heard or felt", "AVAudioApplication.requestRecordPermission: there is no microphone"):
             self.assertIn("Not real: " + line, self.output)
 
+    def test_an_audio_engine_plays_in_silence(self):
+        log = self.run_app("""import SwiftUI
+import AVFoundation
+final class Sounds: @unchecked Sendable {
+    let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+    let format = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!
+    func buffer(_ frames: AVAudioFrameCount) -> AVAudioPCMBuffer {
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        for frame in 0 ..< Int(frames) { buffer.floatChannelData![0][frame] = Float(frame % 4) / 4 }
+        return buffer
+    }
+    func play(_ done: @escaping @Sendable (String) -> Void) {
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        print(engine.outputConnectionPoints(for: player, outputBus: 0).first!.node === engine.mainMixerNode, engine.mainMixerNode.nextAvailableInputBus)
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: engine.inputNode.outputFormat(forBus: 0)) { _, _ in print("heard") }
+        let started = Date()
+        player.scheduleBuffer(buffer(1600)) { print("first", Date().timeIntervalSince(started) >= 0.2, Thread.isMainThread) }
+        player.scheduleBuffer(buffer(800), completionCallbackType: .dataPlayedBack) { print("second", Date().timeIntervalSince(started) >= 0.3, $0 == .dataPlayedBack); done("played") }
+        try! engine.start()
+        player.play()
+        print(engine.isRunning, player.isPlaying)
+    }
+    func loop(_ done: @escaping @Sendable (String) -> Void) {
+        player.scheduleBuffer(buffer(8), at: nil, options: .loops) { done("stopped") }
+    }
+    func samples() {
+        let input = buffer(8), wanted = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 2, interleaved: true)!
+        let converter = AVAudioConverter(from: format, to: wanted)!
+        let output = AVAudioPCMBuffer(pcmFormat: wanted, frameCapacity: 32)!
+        var given = false, error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, status in
+            status.pointee = given ? .noDataNow : .haveData
+            defer { given = true }
+            return given ? nil : input
+        }
+        print(status, output.frameLength, (0 ..< 8).map { output.int16ChannelData![0][$0] })
+        var packed = AudioStreamBasicDescription()
+        (packed.mSampleRate, packed.mFormatID, packed.mChannelsPerFrame) = (8000, kAudioFormatMPEG4AAC, 1)
+        print(AVAudioConverter(from: format, to: AVAudioFormat(streamDescription: &packed)!) == nil)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("a.wav")
+        let file = try! AVAudioFile(forWriting: url, settings: format.settings)
+        try! file.write(from: input)
+        try! file.write(from: input)
+        let again = try! AVAudioFile(forReading: url), read = AVAudioPCMBuffer(pcmFormat: again.processingFormat, frameCapacity: 32)!
+        again.framePosition = 5
+        try! again.read(into: read)
+        print(again.length, again.processingFormat == format, read.frameLength, read.floatChannelData![0][0], try! AVAudioPlayer(contentsOf: url).duration)
+    }
+}
+struct Root: View {
+    @State private var state = "quiet"
+    private static let sounds = Sounds()
+    private func show(_ text: String) { DispatchQueue.main.async { state = text } }
+    var body: some View { VStack {
+        Text(state)
+        Button("Play") { Self.sounds.play { text in show(text) } }
+        Button("Loop") { Self.sounds.loop { text in show(text) }; state = "looping" }
+        Button("Stop") { Self.sounds.player.stop() }
+        Button("Samples") { Self.sounds.samples() }
+    } }
+}""", [["tap", "Play"], ["eventually", "played", "10000"], ["tap", "Loop"], ["expect", "looping"], ["tap", "Stop"], ["eventually", "stopped", "10000"], ["tap", "Samples"]])
+        self.assertEqual(log, ["true 1", "true true", "first true false", "second true true", "inputRanDry 16 [0, 0, 4096, 4096, 8192, 8192, 12288, 12288]",
+                               "true", "16 true 11 0.25 0.002"])
+        for line in ("AVAudioEngine: nothing is heard", "AVAudioInputNode.installTap: there is no microphone, so the tap is never called",
+                     "AVAudioConverter: there is no AAC or other packed sound, so the app gets nil"):
+            self.assertIn("Not real: " + line, self.output)
+
     def test_a_film_from_the_web_waits(self):
         log = self.run_app("""import SwiftUI
 import AVKit
