@@ -344,6 +344,8 @@ def build(args, *, eventual=False, portable=False, flow=False):
             archive = library / "SwiftUI.a"
             host = [archive] if archive.exists() and not hot else [library / name for name in host_objects]
             objects = [library / source.with_suffix(".o").name for source in native]
+            if incremental and library.parent != cache:
+                objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             shared, modules = [], []
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]

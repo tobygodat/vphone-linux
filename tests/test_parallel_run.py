@@ -198,6 +198,25 @@ class SharedHosts(unittest.TestCase):
         self.assertEqual(self.log.read_text(), "made\nmade\n")
         self.assertFalse((self.root / "a/key").is_symlink())
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_incremental_links_never_write_their_library_lists_in_the_store(self):
+        store = self.root / "modules"
+        examples = ROOT / "swift-host/examples"
+
+        def check(name):
+            work = self.root / name
+            work.mkdir()
+            source = work / "Imports.swift"
+            source.write_text(f"import {name}\n")
+            subprocess.run([ROOT / "swift-host/run", examples / "Market.swift", source, "--checks",
+                            examples / "market.json", "--output", work / "out"], check=True, stdout=subprocess.PIPE,
+                           env=dict(os.environ, XDG_CACHE_HOME=str(work), VPHONE_HOST_STORE=str(store)))
+
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(check, ("Foundation", "Glibc")))
+        self.assertEqual(len(list(store.glob("*/Batch.o"))), 1)
+        self.assertEqual(list(store.rglob("*.autolink")), [])
+
     def test_failed_builds_and_deleted_stores_are_made_again(self):
         sys.path.insert(0, str(ROOT / "swift-host"))
         self.addCleanup(sys.path.remove, str(ROOT / "swift-host"))
