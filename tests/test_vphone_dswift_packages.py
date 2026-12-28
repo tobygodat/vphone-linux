@@ -124,16 +124,18 @@ class PackageTests(unittest.TestCase):
         bundle.mkdir()
         seen = []
         (bundle / "project.pbxproj").write_text(PROJECT)
-        sources, _ = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
+        sources, project = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
         self.assertEqual(sources, [self.source])
         self.assertEqual(fetch.named(self.work, seen)["remote"], [remote(kind="upToNextMajorVersion", minimumVersion="5.4.0")])
-        for old, new, message in (("[CP] Check", "Check", "PBXShellScript"), ("Pods-Hello.release", "Mine", "baseConfiguration"),
-                                  ("Pods_Hello.framework", "Closed.framework", "linked frameworks"),
-                                  ("XCRemoteSwift", "Other", "packageReferences")):
+        self.assertNotIn("left_out", project)
+        for old, new, left_out in (("[CP] Check", "Check", "script Check Pods Manifest.lock"), ("Pods-Hello.release", "Mine", "settings in Mine.xcconfig"),
+                                   ("Pods_Hello.framework", "Closed.framework", "linked Closed.framework")):
             with self.subTest(new):
                 (bundle / "project.pbxproj").write_text(PROJECT.replace(old, new))
-                with self.assertRaisesRegex(ValueError, message):
-                    xcode_sources.resolve(bundle)
+                self.assertEqual(xcode_sources.resolve(bundle)[1]["left_out"], [left_out])
+        (bundle / "project.pbxproj").write_text(PROJECT.replace("XCRemoteSwift", "Other"))
+        with self.assertRaisesRegex(ValueError, "packageReferences"):
+            xcode_sources.resolve(bundle)
 
     def test_what_is_not_swift_is_refused(self):
         with self.assertRaisesRegex(ValueError, "package Words is not only Swift: words.c"):

@@ -123,26 +123,29 @@ To discover controls before writing checks, use [explore](../swift-host/README.m
 Use a new recording path. Restart exploration after an edit to the project, source files, or target membership.
 
 This runs **Swift source on Linux**, not an Xcode build.
-The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` (from 5 on, only its first number counts) and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
+The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
 The JSON result reports them as `project.swift_version` and `project.default_isolation`. Without them,
 the app uses Swift 6 and `nonisolated`. The CLI rejects per-SDK values and build configurations that disagree.
 It [loads images, colors, strings and data files](../swift-host/RESOURCES.md) and can [answer `URLSession` requests from a file](../swift-host/RESOURCES.md#answer-requests-from-a-file).
 It does not apply other Xcode build settings, run scripts or plugins from the project, or build the test targets.
 The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
 
-The project needs one iPhone app target. With several, choose one with `--target NAME`.
-Test targets are ignored. App extensions, watch apps and apps for other systems are left out, and `project.left_out` lists them.
-The app must use group-relative paths inside the project directory and one of these layouts:
+The CLI picks the iPhone app target. Of several, it takes the one named like the project, or the one you name with `--target NAME`.
+The app's Swift files may be listed in its Sources phase, lie in synchronized folders, or both.
+The CLI honors each target's file exceptions (`membershipExceptions`) and platform filters.
 
-- **Explicit sources:** The Sources phase lists Swift files without per-file settings or platform filters.
-- **Synchronized folder:** The app owns one folder and its Sources phase is empty.
-  The CLI includes nested Swift files and resources, and honors the app's file exclusions (`membershipExceptions`).
-  It rejects overlapping folders, other packages, custom file types, and other exception sets.
-  It accepts only [known resource extensions](../tools/xcode_sources.py) alongside Swift files.
+What the app may compile without is left out. `project.left_out` names each item, and so does the text output:
 
-Mixed layouts, symlinks in source paths, configuration-based file filters, `.xcconfig` files,
-dependencies on framework targets, third-party binary frameworks, and custom build phases return exit `2`.
-Apple's own linked frameworks, phases that embed frameworks or extensions, and scripts that only run SwiftLint are accepted. No script ever runs.
+- other targets, such as extensions, watch apps, Mac apps and frameworks
+- scripts and copy phases, which never run
+- linked frameworks other than Apple's, `.xcconfig` files, and linker, compiler and bridging header settings
+- listed files that are missing or not Swift
+
+An app that imports a left-out framework stops at that import when it is compiled.
+From 5 on, only the first number of `SWIFT_VERSION` counts.
+
+Symlinks in source paths, paths outside the project directory, overlapping synchronized folders, custom build rules,
+and settings that filter source files by name return exit `2`.
 For a standalone view from an unsupported project, pass its Swift files with `--view` instead.
 
 ### Read the evidence

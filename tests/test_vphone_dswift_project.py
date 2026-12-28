@@ -175,26 +175,20 @@ extension LapCount: View {
 
     def test_invalid_membership_never_runs(self):
         for source, old, new, diagnostic in [
-            (SYNC, "bundle.unit-test", "application", "one app"),
             (SYNC, "app /*", "app = {}; app /*", "duplicate"),
             (SYNC, "rootObject = project;", "rootObject = missing;", "missing"),
-            (SYNC, "target = app;", "target = tests;", "exception"),
             (SYNC, '"Views/Old Timer.swift"', '"Views/Missing.swift"', "exception"),
             (SYNC, "path = Tests", 'path = "Lap Book/Tests"', "overlap"),
             (SYNC, "exceptions = (skip,);", "explicitFolders = (Views);", "explicitFolders"),
             (SYNC, "PBXSourcesBuildPhase;", "PBXSourcesBuildPhase; buildActionMask = 0;", "buildActionMask"),
-            (SYNC, "(book,)", "(book, specs,)", "synchronized"),
             (SYNC, "dependencies = ();", "dependencies = (dependency);", "dependencies"),
             (SYNC, "buildRules = ();", "packageProductDependencies = (lib);", "packageProductDependencies"),
             (SYNC, "PBXFrameworksBuildPhase; files = ()", "PBXFrameworksBuildPhase; files = (lib)", "framework"),
-            (SYNC, "isa = PBXResourcesBuildPhase;", 'isa = PBXShellScriptBuildPhase; shellScript = "touch ran\\n";', "PBXShellScript"),
             (SYNC, "PRODUCT_NAME", '"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]"', "EXCLUDED"),
             (SYNC, "name = Debug;", "baseConfigurationReference = cfg;", "baseConfiguration"),
             (SYNC, 'path = "Lap Book"', 'path = "../escape"', "path"),
             (SYNC, 'path = "Lap Book"', 'path = "/tmp"', "path"),
-            (SYNC, "PBXSourcesBuildPhase; files = ()", "PBXSourcesBuildPhase; files = (a)", "mixed"),
             (EXPLICIT, "files = (b, a)", "files = (b, a, b)", "duplicate"),
-            (EXPLICIT, "fileRef = screen;", "fileRef = screen; platformFilter = ios;", "platformFilter"),
             (EXPLICIT, "path = Views", 'path = "$(SRCROOT)"', "path"),
             (EXPLICIT, "path = LapBook.swift", 'path = "../../Other.swift"', "path"),
             (EXPLICIT, "fileRef = entry", "fileRef = absent", "absent"),
@@ -218,31 +212,33 @@ extension LapCount: View {
              self.root / BUNDLE, json.dumps(target)], cwd=ROOT / "tools", capture_output=True, text=True, check=False)
         return json.loads(result.stdout) if result.returncode == 0 else result.stderr.splitlines()[-1]
 
-    def test_the_iphone_app_is_chosen_among_targets(self):
-        def beside(kind, settings="", name="Other", app=""):
-            return SYNC.replace("targets = (tests, app,)", "targets = (other, tests, app,)").replace(
-                "dependencies = ();", f"dependencies = ({app});", 1).replace("        configs = {", f"""
+    def beside(self, kind, settings="", name="Other", waits=""):
+        """The project with one more target."""
+        return SYNC.replace("targets = (tests, app,)", "targets = (other, tests, app,)").replace(
+            "dependencies = ();", f"dependencies = ({waits});", 1).replace("        configs = {", f"""
         waits = {{isa = PBXTargetDependency; target = other; }};
-        other = {{isa = PBXNativeTarget; name = {name}; productType = "com.apple.product-type.{kind}"; buildConfigurationList = others; }};
+        other = {{isa = PBXNativeTarget; name = "{name}"; productType = "com.apple.product-type.{kind}"; buildConfigurationList = others; }};
         others = {{isa = XCConfigurationList; buildConfigurations = (another,); }};
         another = {{isa = XCBuildConfiguration; name = Debug; buildSettings = {{{settings}}}; }};
         configs = {{""", 1)
 
-        for kind, settings in (("app-extension", ""), ("application.watchapp2", ""), ("application", "SDKROOT = macosx;"),
+    def test_the_iphone_app_is_chosen_among_targets(self):
+        self.assertNotIn("left_out", self.read(SYNC))
+        for kind, settings in (("app-extension", ""), ("application.watchapp2", ""), ("framework", ""), ("application", "SDKROOT = macosx;"),
                                ("application", "SDKROOT = watchos;"),
                                ("application", 'SDKROOT = xros; SUPPORTED_PLATFORMS = "xros xrsimulator";')):
             for waits in ("", "waits,"):
                 with self.subTest(kind=kind, settings=settings, waits=waits):
-                    project = self.read(beside(kind, settings, app=waits))
-                    self.assertEqual((project["target"], project["left_out"]), ("Lap Book", ["Other"]))
-        self.assertNotIn("left_out", self.read(SYNC))
-        both = beside("application", 'SDKROOT = auto; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";')
-        self.assertIn("found 2: 'Lap Book', 'Other'. Choose one with --target", self.read(both))
-        self.assertEqual(self.read(both, "Lap Book")["left_out"], ["Other"])
-        self.assertIn("no single app target 'Shop'", self.read(both, "Shop"))
-        self.assertIn("unsupported target type", self.read(beside("framework")))
+                    project = self.read(self.beside(kind, settings, waits=waits))
+                    self.assertEqual((project["target"], project["left_out"]), ("Lap Book", ["target Other"]))
+        both = self.beside("application", 'SDKROOT = auto; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";')
+        self.assertEqual(self.read(both)["target"], "Lap Book")  # It has the project's name.
+        both = both.replace('name = "Lap Book"', "name = Laps")
+        self.assertIn("found 2. Choose one with --target: 'Laps', 'Other'", self.read(both))
+        self.assertEqual(self.read(both, "Laps")["left_out"], ["target Other"])
+        self.assertIn("one app target named 'Shop', found 0", self.read(both, "Shop"))
 
-    def test_what_does_not_change_the_code_is_accepted(self):
+    def test_what_is_left_out_is_named(self):
         def linking(path, tree):
             return SYNC.replace("PBXFrameworksBuildPhase; files = ()", "PBXFrameworksBuildPhase; files = (lib)").replace(
                 "        configs = {", f"""        lib = {{isa = PBXBuildFile; fileRef = binary; }};
@@ -252,19 +248,60 @@ extension LapCount: View {
         def phase(text):
             return SYNC.replace("resources = {isa = PBXResourcesBuildPhase;", f"resources = {{{text}")
 
-        lint = r'isa = PBXShellScriptBuildPhase; shellScript = "%s";'
-        path = r'export PATH=\"$PATH:/opt/homebrew/bin\"\n'
-        for text in (linking("System/Library/Frameworks/HealthKit.framework", "SDKROOT"),
-                     linking("Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/CloudKit.framework", "DEVELOPER_DIR"),
-                     phase("isa = PBXCopyFilesBuildPhase; dstSubfolderSpec = 13;"),
-                     phase(lint % (path + r'if which swiftlint >/dev/null; then\n  swiftlint\nelse\n  echo \"warning: missing\"\nfi\n')),
-                     SYNC.replace("buildSettings = {", "buildSettings = {SWIFT_VERSION = 5.9;")):
-            project = self.read(text)
-            self.assertIsInstance(project, dict, project)
-        for text, message in ((linking("Closed.framework", "<group>"), "linked frameworks"),
-                              (phase("isa = PBXCopyFilesBuildPhase; dstSubfolderSpec = 7;"), "PBXCopyFiles"),
-                              (phase(lint % r"swiftlint\n./make-secrets.sh > Secrets.swift\n"), "PBXShellScript")):
-            self.assertIn(message, self.read(text))
+        def setting(text):
+            return SYNC.replace("buildSettings = {", "buildSettings = {" + text)
+
+        for text, *left_out in (
+            (linking("System/Library/Frameworks/HealthKit.framework", "SDKROOT"),),
+            (linking("Carthage/Build/Closed.xcframework", "<group>"), "linked Closed.xcframework"),
+            (phase("isa = PBXCopyFilesBuildPhase; name = Embed; dstSubfolderSpec = 13;"), "copy phase Embed"),
+            (phase('isa = PBXShellScriptBuildPhase; name = Lint; shellScript = "touch ran\\n";'), "script Lint"),
+            (phase('isa = PBXShellScriptBuildPhase; shellScript = "touch ran\\n";'), "script without a name"),
+            (setting('OTHER_LDFLAGS = "";'),),
+            (setting('OTHER_LDFLAGS = ("$(inherited)", "-lc++");'), "setting OTHER_LDFLAGS = -lc++"),
+            (setting('"SWIFT_OBJC_BRIDGING_HEADER[arch=*]" = bridge.h;'), "setting SWIFT_OBJC_BRIDGING_HEADER[arch=*] = bridge.h"),
+            (setting("SWIFT_VERSION = 5.9;"), "SWIFT_VERSION 5.9, for language mode 5"),
+            (SYNC.replace("name = Debug;", "name = Debug; baseConfigurationReference = keys;").replace(
+                "        configs = {", '        keys = {isa = PBXFileReference; path = Keys.xcconfig; sourceTree = "<group>"; };\n        configs = {', 1),
+             "settings in Keys.xcconfig"),
+            (EXPLICIT.replace("files = (b, a)", "files = (b, a, none)").replace("        configs = {", "        none = {isa = PBXBuildFile; };\n        configs = {", 1),
+             "a source without a file"),
+            (EXPLICIT.replace("files = (b, a)", "files = (b, a, c)").replace("        configs = {", """        c = {isa = PBXBuildFile; fileRef = metal; };
+        metal = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Waves.metal; sourceTree = "<group>"; };
+        configs = {""", 1), "Waves.metal: not Swift"),
+        ):
+            with self.subTest(left_out=left_out):
+                project = self.read(text)
+                self.assertIsInstance(project, dict, project)
+                self.assertEqual(project.get("left_out", []), left_out)
+                self.assertCountEqual(project["sources"], ["Lap Book/LapBook.swift", "Lap Book/Views/Lap Count.swift"])
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_which_files_belong_to_the_app(self):
+        entry, screen, old = "Lap Book/LapBook.swift", "Lap Book/Views/Lap Count.swift", "Lap Book/Views/Old Timer.swift"
+        for text, sources, *left_out in (
+            (EXPLICIT.replace("fileRef = screen;", "fileRef = screen; platformFilter = ios;"), [entry, screen]),
+            (EXPLICIT.replace("fileRef = screen;", "fileRef = screen; platformFilters = (macos, );"), [entry], "Lap Count.swift: for macos"),
+            (EXPLICIT.replace('path = "Lap Count.swift"', "path = Gone.swift"), [entry], "Lap Book/Views/Gone.swift: missing file"),
+            (EXPLICIT.replace('path = LapBook.swift; sourceTree = "<group>"', 'path = "Lap Book/LapBook.swift"; sourceTree = SOURCE_ROOT'), [entry, screen]),
+            # An exception of another target only adds the file to that one.
+            (SYNC.replace("target = app;", "target = tests;", 1), [entry, screen, old]),
+            (SYNC.replace("(book,)", "(book, more,)").replace("children = (book, specs)", "children = (book, specs, more)").replace(
+                "        specs = {", """        more = {isa = PBXFileSystemSynchronizedRootGroup; path = More; sourceTree = "<group>"; };
+        specs = {""", 1), [entry, screen, "More/Extra.swift"], "Note.m: not Swift"),
+            (SYNC.replace("specs = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests;",
+                          """lent = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Shared.swift, ); target = app; };
+        specs = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; exceptions = (lent, );"""), [entry, screen, "Tests/Shared.swift"]),
+        ):
+            (self.root / "More").mkdir(exist_ok=True)
+            for name in ("More/Extra.swift", "More/Note.m", "Tests/Shared.swift"):
+                (self.root / name).parent.mkdir(exist_ok=True)
+                (self.root / name).touch()
+            with self.subTest(sources=sources, left_out=left_out):
+                project = self.read(text)
+                self.assertIsInstance(project, dict, project)
+                self.assertCountEqual(project["sources"], sources)
+                self.assertEqual(project.get("left_out", []), left_out)
 
     @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_a_path_may_go_up_inside_the_project(self):
@@ -275,7 +312,7 @@ extension LapCount: View {
     def test_unsupported_inputs(self):
         for more in ([BUNDLE], ["Another.swift"], ["--view", "LapCount"]):
             self.assertIn("one .xcodeproj", self.invoke(*more)["error"])
-        for name in ("Package.swift", "Extra.swift\n.swift", "Helper.m"):
+        for name in ("Package.swift", "Extra.swift\n.swift"):
             path = self.root / "Lap Book" / name
             path.touch()
             self.assertFalse(self.invoke()["ok"])

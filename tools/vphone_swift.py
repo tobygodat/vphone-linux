@@ -567,8 +567,8 @@ def evidence(results, failure):
 def show(summary):
     if project := summary.get("project"):
         print(f"Target {project['target']!r}: {len(project['sources'])} Swift files only (not an Xcode build)")
-        if beside := project.get("left_out"):
-            print("Left out:", ", ".join(beside))
+        for item in project.get("left_out", ()):
+            print("Left out:", item)
     if resources := summary.get("resources"):
         from app_resources import summary as describe
 
