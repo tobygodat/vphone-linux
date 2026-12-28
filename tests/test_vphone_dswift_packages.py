@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "swift-host"), str(ROOT / "tools")]
 import fetch  # noqa: E402
 import thirdparty  # noqa: E402
+import vphone_swift  # noqa: E402
 import xcode_sources  # noqa: E402
 
 APP = """import SwiftUI
@@ -803,6 +805,59 @@ public func word(_ n: Int) -> String { #word(n) }
             self.assertIn("Hello 00", changed["first_failure"]["error"])
             broken = self.run_app(self.macros(**{"Sources/Wording/Wording.swift": "public let wording: Strin = 1\n"}), "four", steps=steps)
             self.assertEqual(broken["error"], "macro Wording does not compile: 1 errors, first Wording.swift:1: cannot find type 'Strin' in scope")
+
+    def place_of_macros(self, start=()):
+        """Where a macro ran and where its app did, as each saw it: machine, user and group, capabilities, network devices, and a file of ours."""
+        secret = self.work / "ours.txt"
+        secret.write_text("Not given to the build")
+        look = f"""import Foundation
+func place() -> String {{
+    let status = (try? String(contentsOfFile: "/proc/self/status", encoding: .utf8)) ?? ""
+    let rights = status.split(separator: "\\n").filter {{ $0.hasPrefix("Cap") || $0.hasPrefix("NoNewPrivs") }}.map {{ $0.split(separator: "\\t").last ?? "" }}
+    let network = (try? FileManager.default.contentsOfDirectory(atPath: "/sys/class/net").sorted()) ?? []
+    let machine = (try? String(contentsOfFile: "/proc/sys/kernel/hostname", encoding: .utf8)) ?? ""
+    return [machine.trimmingCharacters(in: .whitespacesAndNewlines), "\\(getuid()):\\(getgid())", rights.joined(separator: ","), network.joined(separator: ","),
+            FileManager.default.fileExists(atPath: "{secret}") ? "sees" : "blind"].joined(separator: " ")
+}}
+"""
+        plan = self.macros(**{"Sources/Plugin/Place.swift": look, "Sources/Greetings/Two/Text.swift": look + "public func appPlace() -> String { place() }\n"})
+        plugin = self.work / "greetings/Sources/Plugin/Plugin.swift"
+        plugin.write_text(plugin.read_text().replace("literal: wording", "literal: place()"))
+        self.source.write_text("""import Foundation
+import Greetings
+import SwiftUI
+import Words
+
+@main struct Hello: App {
+    init() { print("PLACES", #word(0) + "|" + appPlace()) }
+    var body: some Scene { WindowGroup { Text("Hello") } }
+}
+""")
+        checks, output = self.work / "checks.json", self.work / "places"
+        checks.write_text('{"start": [["expect", "Hello"]]}')
+        output.mkdir()
+        command = [*(start and start([self.source, checks, plan, self.work / "greetings"], output)),
+                   ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, "--output", output / "host"]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        line, = (line for log in output.rglob("app.log") for line in log.read_text().splitlines() if line.startswith("PLACES "))
+        macro, app = line.removeprefix("PLACES ").split("|")
+        return macro.removesuffix(" 0").split(" "), app.split(" ")
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_macro_runs_with_the_rights_of_the_app(self):
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
+            macro, app = self.place_of_macros()
+        self.assertEqual(macro, app)
+        self.assertEqual((macro[0], macro[1], macro[4]), (socket.gethostname(), f"{os.getuid()}:{os.getgid()}", "sees"))
+
+    @unittest.skipUnless(os.getenv("VPHONE_TEST_SWIFT_DOCKER") == "1", "needs VPHONE_TEST_SWIFT_DOCKER=1")
+    def test_a_macro_of_a_build_in_a_container_runs_in_it(self):
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
+            macro, app = self.place_of_macros(vphone_swift.docker)
+        self.assertEqual(macro, app)
+        self.assertNotEqual(macro[0], socket.gethostname())
+        self.assertEqual(macro[1:], [f"{os.getuid()}:{os.getgid()}", ",".join(["0000000000000000"] * 5 + ["1"]), "lo", "blind"])
 
     def test_the_output_names_the_macros_that_run(self):
         data = json.loads(self.macros().read_text())
