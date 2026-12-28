@@ -344,6 +344,13 @@ class RealEngine(WebEngine):
         self.assertNotIn("lenient_steps", report)
 
     def test_forms_space_sections_wrap_footers_and_align_fields(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "390x844,0,0"}):
+            self.check_form(390)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VPHONE_WINDOW", None)
+            self.check_form(402)
+
+    def check_form(self, width):
         checks = self.work / "forms.json"
         checks.write_text(json.dumps({"a": [["expect", "One"]]}))
         folder = Path(self.report(FIXTURE / "Forms.swift", "--checks", checks)["output"], "0001")
@@ -351,14 +358,14 @@ class RealEngine(WebEngine):
         self.assertAlmostEqual(rects["Two"][1] - rects["One"][1], 91, delta=0.5)
         footer = next(rect for title, rect in rects.items() if title.startswith("This footer"))
         self.assertGreater(footer[3], 30)
-        self.assertLessEqual(footer[0] + footer[2], 354)
+        self.assertLessEqual(footer[0] + footer[2], width - 36)
         self.assertGreater(rects["Four"][1], footer[1] + footer[3] + 30)
         starts = {}
         for x, y in re.findall(r'<use xlink:href="[^"]*" x="([^"]*)" y="([^"]*)"/>', (folder / "000.svg").read_text()):
             starts.setdefault(round(float(y)), []).append(float(x))
         trailing, middle, leading = (min(starts[y]) for y in sorted(starts)[-3:])
-        self.assertGreater(trailing, 280)
-        self.assertAlmostEqual(middle, 178, delta=2)
+        self.assertGreater(trailing, width - 110)
+        self.assertAlmostEqual(middle, width / 2 - 17, delta=2)
         self.assertAlmostEqual(leading, 36, delta=1)
 
     def test_the_safe_area_reaches_delegate_apps_and_backgrounds_pass_it(self):
@@ -375,6 +382,33 @@ class RealEngine(WebEngine):
         self.assertIn(whole.format("100%, 0%, 0%"), colored)
         self.assertNotIn(whole.format("0%, 0%, 100%"), kept)
         self.assertIn('fill="rgb(0%, 0%, 100%)" fill-opacity="1" d="M 0 62 L 402 62 ', kept)
+
+    def test_window_at_launch_and_after_layout(self):
+        app = self.work / "ScreenSize.swift"
+        app.write_text(r"""import SwiftUI
+@main struct ScreenSize: App {
+    let size = UIScreen.main.bounds.size
+    var body: some Scene {
+        WindowGroup {
+            Text(verbatim: "\(Int(size.width))x\(Int(size.height))")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+""")
+        checks = self.work / "screen.json"
+        for override, size, rect in [(None, "402x874", [0, 62, 402, 778]), ("390x844,0,0", "390x844", [0, 0, 390, 844])]:
+            with self.subTest(override=override), mock.patch.dict(os.environ):
+                os.environ.pop("VPHONE_WINDOW", None)
+                if override:
+                    os.environ["VPHONE_WINDOW"] = override
+                checks.write_text(json.dumps({"size": [["expect", size]]}))
+                screen = self.report(app, "--checks", checks)
+                width, height = size.split("x")
+                self.assertIn(f'viewBox="0 0 {width} {height}"', Path(screen["output"], "0001/000.svg").read_text())
+                orders = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
+                tree = json.loads(Path(orders["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
+                self.assertEqual(next(item["rect"] for item in tree if item["title"] == "Orders, About"), rect)
 
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
