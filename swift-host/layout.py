@@ -1476,7 +1476,9 @@ class Builder:
             return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
         outer = env.get("taps")
-        env = {**self.surroundings(node, env), "redacted": node.get("redacted", False)}
+        # What the views over and behind this one take, instead of this view's own color.
+        beside = {key: env[key] for key in ("foreground", "paint") if key in env}
+        env = {**self.surroundings(node, env), "redacted": node.get("redacted", False), "beside": beside}
         if env.get("tint") == "automatic":
             del env["tint"]
         steps = node.get("steps", [])
@@ -1729,6 +1731,10 @@ class Builder:
             tabs.append((node, icon, name, badge))
         return TabBar(tabs, env.get("tint", "accentColor"))
 
+    def layers(self, values, env):
+        env = {key: value for key, value in env.items() if key not in ("row", "foreground", "paint")}
+        return Layers(self.views(values[1], {**env, **env.get("beside", {})}), values[0])
+
     def steps(self, view, steps, env):
         for step in steps:
             kind, *values = step
@@ -1753,10 +1759,9 @@ class Builder:
                 if is_element and hasattr(inside, "node"):
                     view = Mark(view, inside.node)
             elif kind == "behind":
-                view = Behind(view, Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0]), values[0])
+                view = Behind(view, self.layers(values, env), values[0])
             elif kind in ("front", "mask"):
-                over = Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0])
-                view = (Front if kind == "front" else Mask)(view, over, values[0])
+                view = (Front if kind == "front" else Mask)(view, self.layers(values, env), values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
             elif kind == "accent":

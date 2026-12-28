@@ -22,6 +22,27 @@ public struct Alignment: Hashable, Sendable {
     public static let bottomTrailing = Alignment(horizontal: .trailing, vertical: .bottom)
 }
 
+extension Node {
+    /// Overlays, backgrounds and masks don't take the style of the view they are on, only one that is set after they are.
+    mutating func changeLayers(_ change: (inout Node) -> Void) {
+        func changed(_ nodes: [Node]) -> [Node] {
+            nodes.map { node in
+                var node = node
+                change(&node)
+                return node
+            }
+        }
+        for index in steps.indices {
+            switch steps[index] {
+            case .front(let nodes, let alignment): steps[index] = .front(changed(nodes), alignment)
+            case .behind(let nodes, let alignment): steps[index] = .behind(changed(nodes), alignment)
+            case .mask(let nodes, let alignment): steps[index] = .mask(changed(nodes), alignment)
+            default: break
+            }
+        }
+    }
+}
+
 /// One modifier that changes layout or paint. A node lists them from the inside out, in the order the app wrote them.
 enum LayoutStep {
     case padding([Double])
