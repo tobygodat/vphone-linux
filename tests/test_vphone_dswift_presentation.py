@@ -191,6 +191,43 @@ class Presentation(unittest.TestCase):
         self.near(self.places(trees[6]), {
             "Two": [71, 206.67, 260, 20.33], "Name": [71, 250, 260, 35], "Note": [71, 298, 260, 35], "Done": [57, 359, 288, 48]})
 
+    def test_a_sheet_over_a_sheet_starts_lower_and_the_screen_stays_as_dark(self):
+        """The places and colors of the NestedSheets recording."""
+        _, trees = self.exercise("""
+            struct Second: View {
+                var body: some View {
+                    ScrollViewReader { reader in
+                        ScrollView { VStack(spacing: 0) { Color.blue.frame(height: 900); Button("End") { reader.scrollTo("end", anchor: .bottom) }.id("end") } }
+                            .onAppear { reader.scrollTo("end", anchor: .bottom) }
+                    }
+                }
+            }
+            struct First: View {
+                @State private var full = false
+                @State private var half = false
+                var body: some View {
+                    VStack { Text("First"); Button("Full") { full = true }; Button("Half") { half = true } }
+                        .sheet(isPresented: $full) { Second() }
+                        .sheet(isPresented: $half) { Text("Low").presentationDetents([.medium]) }
+                }
+            }
+            struct Root: View {
+                @State private var first = false
+                var body: some View { Button("Open") { first = true }.sheet(isPresented: $first) { First() } }
+            }
+        """, [["tap", "Open"], ["expect", "First"], ["tap", "Full"], ["tap", "End"], ["tap", "vphone.dismiss"], ["tap", "Half"], ["expect", "Low"]])
+        self.near({"First": self.places(trees[1])["First"]}, {"First": [184.33, 418.5, 33.33, 20.33]})
+        self.assertAlmostEqual(sum(self.places(trees[4])["End"][1::2]), 840, delta=0.1)
+        second = [{**trees[4][0], "children": [{"kind": "text", "title": "Second"}]}]
+        self.near(self.places(second), {"Second": [172, 445.83, 58, 20.33]})
+        dims = '<rect x="0" y="0" width="402" height="874" rx="0" fill="{}"/>'
+        for dark, screen, sheet in ((False, "#0003", "#0000001f"), (True, "#0000007a", "#00000049")):
+            for step, covered in ((1, 0), (4, 1), (6, 1)):
+                with self.subTest(dark=dark, step=step):
+                    svg = render([{**trees[step][0], "dark": dark}], phone=True)
+                    self.assertEqual(svg.count(dims.format(screen)), 1)
+                    self.assertEqual(svg.count(f'<rect x="0" y="62" width="402" height="812" rx="0" fill="{sheet}"/>'), covered)
+
     def test_preferences_come_before_other_actions(self):
         log, _ = self.exercise("""
             struct Amount: PreferenceKey {

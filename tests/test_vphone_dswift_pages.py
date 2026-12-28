@@ -165,6 +165,35 @@ class Pages(unittest.TestCase):
               ["swipe", "elm 1", "left"], ["swipe", "oak 1", "left"], ["expect", "at end"], ["swipe", "x", "left"], ["expect", "y"], ["absent", "x"],
               ["swipe", "Stays", "left"], ["expect", "Stays"], ["absent", "Never"]])
 
+    def test_an_if_that_shows_nothing_gets_no_page_and_no_tab(self):
+        log, _ = self.exercise("""
+            struct Root: View {
+                @State private var shown: Set<Int> = [1, 4, 5]
+                @State private var extra = false
+                var body: some View {
+                    VStack {
+                        Button("Fewer") { shown = [5] }
+                        Button("None") { shown = [] }
+                        Button("Extra") { extra.toggle() }
+                        TabView {
+                            ForEach(0..<7) { index in
+                                if shown.contains(index) { Text("leaf \\(index)").onAppear { print("appear \\(index)") } }
+                            }
+                        }.tabViewStyle(.page(indexDisplayMode: .always))
+                        TabView {
+                            if extra { Text("Hidden body").tabItem { Text("Hidden") } }
+                            Text("Home body").tabItem { Text("Home") }
+                            Text("Last body").tabItem { Text("Last") }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "leaf 1"], ["value", "page dots", "1 of 3"], ["swipe", "leaf 1", "left"], ["expect", "leaf 4"], ["value", "page dots", "2 of 3"],
+              ["swipe", "leaf 4", "left"], ["swipe", "leaf 5", "left"], ["expect", "leaf 5"], ["value", "page dots", "3 of 3"],
+              ["tap", "Fewer"], ["expect", "leaf 5"], ["value", "page dots", "1 of 1"], ["tap", "None"], ["absent", "page dots"],
+              ["expect", "Home body"], ["absent", "Hidden"], ["tap", "Last"], ["expect", "Last body"], ["tap", "Home"], ["tap", "Extra"], ["expect", "Hidden"]])
+        self.assertEqual(log[:2], ["appear 1", "appear 4"])
+
     def test_swiping_a_row_with_actions_leaves_the_page(self):
         self.exercise("""
             struct Root: View {
