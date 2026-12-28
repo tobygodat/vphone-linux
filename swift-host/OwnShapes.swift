@@ -65,7 +65,7 @@ final class PathLook: OwnLook, @unchecked Sendable {
     override func drawn(_ change: @escaping (inout Node) -> Void) -> Group {
         Group { tree in
             tree.placed { place in
-                var node = Node(kind: "fill", shape: self.path(in: CGRect(origin: .zero, size: place.size)).outline, ordered: true)
+                var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: self.path(in: CGRect(origin: .zero, size: place.size)).outline)))
                 change(&node)
                 return Group([node])
             } in: { inside in
