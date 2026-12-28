@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "swift-host/conformance/run"
@@ -48,6 +49,23 @@ def leaf(kind, title, rect=(0, 0, 10, 10), **more):
 def recording(*steps, printed=()):
     return {"window": [402, 874], "steps": [
         {"step": i, "printed": list(printed) if i == 0 else [], "nodes": nodes} for i, nodes in enumerate(steps)]}
+
+
+class Download(unittest.TestCase):
+    def test_a_run_that_fetched_the_recordings_first_is_no_failure(self):
+        with tempfile.TemporaryDirectory() as cache:
+            target = Path(cache).resolve() / "vphone-conformance" / runner["COMMIT"]
+
+            def git(folder, command, *_):
+                if command == "checkout":
+                    for copy in (folder, target):
+                        copy.mkdir(exist_ok=True)
+                        (copy / "recording.json").touch()
+                return runner["COMMIT"] if command == "rev-parse" else ""
+
+            with patch.dict(os.environ, XDG_CACHE_HOME=cache), patch.dict(runner["fetch"].__globals__, git=git):
+                self.assertEqual(runner["fetch"](), target)
+            self.assertEqual(os.listdir(target.parent), [target.name])
 
 
 @unittest.skipIf(offline, f"needs the pinned recordings: {offline}")
