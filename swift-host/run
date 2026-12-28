@@ -492,7 +492,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             objects = [library / source.with_suffix(".o").name for source in native]
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
-            supports, macros = {}, support.macros(compile_source, make_once, compiler, cache, tmp)
+            supports, macros = {}, support.macros(compile_source, make_once, compiler, lambda: toolchain(compiler, clang), cache, tmp)
             for name, module_files in support.built():
                 names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
@@ -851,6 +851,8 @@ def batch(app, output, cases, jobs, timeout):
         env.setdefault("LD_BIND_NOW", "1")
         command = [app, "--swift-host-batch", str(jobs), str(timeout), str(int(bind))]
         with subprocess.Popen(command, stdin=inputs, stdout=subprocess.PIPE, cwd=output, env=env) as parent:
+            import layout  # noqa: F401  (loads the drawing code while the app starts)
+
             for line in parent.stdout:
                 index, pid, status, expired = map(int, line.split())
                 name, steps = cases[index - 1]
