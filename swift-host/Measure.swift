@@ -687,7 +687,12 @@ private final class FixedBox: Around {
 }
 
 /// The name of the space of every scroll view.
-struct ScrollSpace: Hashable {}
+struct ScrollSpace: Hashable {
+    /// The way that scrolls. Not part of the name.
+    var axis = Axis.vertical
+    static func == (a: Self, b: Self) -> Bool { true }
+    func hash(into hasher: inout Hasher) {}
+}
 
 private final class MarkBox: Around {
     let mark: Placing
@@ -1049,7 +1054,7 @@ private final class DockBox: Sized {
         scene.clip = scene.clip.intersection(scene.bleed(box))
         scene.length = (own.width, own.height)
         isPlacing = true
-        scene.spaces.append((AnyHashable(ScrollSpace()), box))
+        scene.spaces.append((AnyHashable(ScrollSpace(axis: isVertical ? .vertical : .horizontal)), box))
         defer { scene.spaces.removeLast() }
         placeContent(x - spot.x, y - spot.y, in: scene)
         isPlacing = false
