@@ -201,6 +201,38 @@ struct Demo: View {
         for color, width in (("#ff383c", 20), ("#0088ff", 8), ("#34c759", 3)):
             self.assertRegex(drawn, f'fill="none"[^>]* stroke="{color}"[^>]* stroke-width="{width}"')
 
+    def test_a_background_style_colors_the_backgrounds_inside(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Demo: View {
+    var body: some View {
+        VStack {
+            Text("Plain").frame(width: 200, height: 20).background()
+            VStack {
+                Text("Red").frame(width: 201, height: 20).background(.background)
+                Text("Blue").frame(width: 202, height: 20).background(in: Rectangle()).backgroundStyle(.blue)
+                Rectangle().fill(.background.opacity(0.5)).frame(width: 203, height: 20)
+                Text("White").frame(width: 204, height: 20).background(.white)
+            }
+            .backgroundStyle(.red)
+            Text("Outside").frame(width: 205, height: 20).backgroundStyle(.red).background()
+            GroupBox { Color.clear }.backgroundStyle(.green).frame(width: 199, height: 20)
+            Text("Fade").frame(width: 206, height: 20).background().backgroundStyle(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing))
+        }
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "Plain"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tree = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"][0]["tree"]
+        def fills(tree):
+            return {int(width): color for width, color in re.findall(r'<rect [^>]*?width="(199|20[0-6])"[^>]*? fill="([^"]*)"', render(tree, phone=True))}
+        light = fills(tree)
+        self.assertRegex(light.pop(206), r"^url\(#")
+        self.assertEqual(light, {199: "#34c759", 200: "#ffffff", 201: "#ff383c", 202: "#0088ff", 203: "#ff383c80", 204: "#fff", 205: "#ffffff"})
+
     @unittest.skipUnless(CHROMIUM, "needs chromium")
     def test_canvases_match_apple(self):
         self.compare_pixels("CanvasPixels")

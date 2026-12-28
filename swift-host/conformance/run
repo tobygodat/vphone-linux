@@ -22,10 +22,11 @@ COMMIT = "c98b824158465d891eee14cf38c256b0145f4ac4"
 # These cases stop an animation part of the way with an animation of their own, which the recorder then waited for.
 HELD = re.compile(r": CustomAnimation\b")
 PUMP = 700
+COLORS = ("color", "ink")
 TOLERANCE = 1.0
-MATCH, DIFFERS, MISSING, CRASHED, TIMED_OUT, UNKNOWN = (
-    "match", "differs", "does not compile", "crashed", "timed out", "not comparable")
-ORDER = (MATCH, DIFFERS, CRASHED, TIMED_OUT, MISSING, UNKNOWN)
+MATCH, PARTLY, DIFFERS, MISSING, CRASHED, TIMED_OUT, UNKNOWN = (
+    "match", "matches, colors not compared", "differs", "does not compile", "crashed", "timed out", "not comparable")
+ORDER = (MATCH, PARTLY, DIFFERS, CRASHED, TIMED_OUT, MISSING, UNKNOWN)
 DIFFERENCE = re.compile(r"step (?P<step>\d+).*?, (?P<what>item|printed line) (?P<item>\d+)")
 ABSENT = re.compile(r"no such module '([^']+)'|cannot find (?:type )?'([^']+)' in scope|has no member '([^']+)'"
                     r"|unknown attribute '([^']+)'|no exact matches in call to (?:\w+ )*'([^']+)'|extra argument '([^']+)'")
@@ -111,7 +112,10 @@ def plan(reference, recordings, record, pumps):
 
 
 def translated(step, before, after):
-    """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped."""
+    """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped.
+    The host has no pixels, so a step that reads a color only takes its place in the count."""
+    if step[0] in COLORS:
+        return ["absent", "vphone: no color"]
     if step[0] == "touch twice" and len(step) == 2:
         return ["taps", step[1], "2"]
     if step[0] == "select" and before["nodes"] == after["nodes"]:
@@ -148,7 +152,8 @@ def convert(trace):
     for frame in trace["frames"]:
         for node in walk(frame["tree"]):
             bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
-            for item in bar.get("children", ()):
+            items = bar.get("children", ())
+            for item in [*items, *(part for item in items if item.get("slot") == "title" for part in item.get("children", ()))]:
                 if item["kind"] == "text":
                     # `layout.positions` keeps the identifier, but not the bar.
                     item["identifier"] = "vphone.title"
@@ -183,13 +188,33 @@ def between(frame):
     frame["tree"] = [dict(node, rect=spots[name].pop(0)) for node in frame["tree"] if spots[name := node.get("label", node.get("title"))]]
 
 
+def is_stepper(buttons):
+    return [button.get("label", "").rpartition(", ")[2] for button in buttons] == ["Decrement", "Increment"]
+
+
+def merge_steppers(nodes):
+    """VoiceOver reads a stepper's label with each of its buttons, not by itself."""
+    for node in list(walk(nodes)):
+        parts = node.get("children", ())
+        if parts and is_stepper(parts[-1].get("children", ())):
+            for part in parts[:-1]:
+                part["unspoken"] = True
+
+
 def give_positions(frame):
     """Name the default host's elements as Apple does and, on screens that layout.py places, give them their places."""
+    merge_steppers(frame["tree"])
     if frame["tree"] and frame["tree"][0].get("ordered"):
-        frame["tree"], frame["placed"] = layout.positions(frame["tree"]), True
+        frame["tree"], frame["placed"] = [node for node in layout.positions(frame["tree"]) if not node.get("unspoken")], True
         if "motion" in frame:
             between(frame)
+        # A switch without its label is a button with that label and a toggle without a name.
+        frame["tree"] = [part for node in frame["tree"] for part in (
+            ({**node, "kind": "button"}, {**node, "title": "", "label": ""}) if node["kind"] == "toggle" and node.get("unlabeled") else (node,))]
     for node in walk(frame["tree"]):
+        # iOS calls the buttons of a disabled stepper enabled.
+        if node["kind"] == "button" and node.get("label", "").endswith((", Decrement", ", Increment")):
+            node["disabled"] = False
         if node.get("link") or node.get("fieldForm") == "editor":
             node["kind"] = "element"
         if node.get("picker") == "menu" and "value" in node:
@@ -197,8 +222,10 @@ def give_positions(frame):
             node["title"] = node["title"] if node.get("hasIcon") else f'{node["title"]}, {value}'
         if "label" in node and "children" not in node:
             node["title"] = node["label"]
-            if node["kind"] in ("fill", "dots") or node.get("isSymbol") and node["kind"] != "button":
+            if node["kind"] in ("fill", "dots"):
                 node["kind"] = "element"
+        if node.get("isSymbol") and node["kind"] != "button":
+            node["kind"] = "element"
 
 
 def walk(nodes):
@@ -275,10 +302,12 @@ def judge(outcome, folder, recording, compare, pumped=False):
     nodes = [node["kind"] in compare.KINDS for step in recording["steps"] for node in step["nodes"]]
     compared = sum(nodes) + len(printed)
     result.update(compared=compared, recorded=len(nodes) + len(printed))
+    if colors := sum(step.get("command", [""])[0] in COLORS for step in recording["steps"]):
+        result["colors"] = colors
     if 2 * compared < result["recorded"]:
         return dict(result, status=UNKNOWN, error=f"only {compared} of {result['recorded']} recorded items are text, "
                     "controls or printed lines, and those agree")
-    return dict(result, status=MATCH)
+    return dict(result, status=PARTLY if colors else MATCH)
 
 
 def check_wrong_step(played, folder):
@@ -330,7 +359,8 @@ def reason(result):
         return (result["missing"][0] + ": " if result["missing"] else "") + result["error"]
     if result["status"] == DIFFERS:
         return result["difference"]["text"]
-    return result.get("error") or f"{result['compared']} items agree"
+    colors = f", {result['colors']} colors left out" if "colors" in result else ""
+    return (result.get("error") or f"{result['compared']} items agree") + colors
 
 
 def show(summary):
@@ -339,11 +369,11 @@ def show(summary):
     for status in ORDER:
         for name, result in summary["results"].items():
             if result["status"] == status:
-                print(f"{name:26}{status:18}{reason(result)[:200]}")
+                print(f"{name:26}{status:30}{reason(result)[:200]}")
                 for other in result.get("also", ()):
-                    print(f"{'':26}{'and':18}{other['text'][:200]}")
+                    print(f"{'':26}{'and':30}{other['text'][:200]}")
     totals = summary["totals"]
-    print(f"\nBehaviour: {totals[MATCH]} of {summary['scenarios']} recordings match · "
+    print(f"\nBehaviour: {totals[MATCH]} of {summary['scenarios']} recordings match fully · "
           + " · ".join(f"{totals[status]} {status}" for status in ORDER[1:]))
     if score := summary["frames"]:
         print(f"Frames, scored apart: {score['frame']} of {score['of']} elements have Apple's position and size within "
@@ -352,6 +382,8 @@ def show(summary):
         print("Frames: not scored, because this engine's traces have no positions")
     if skipped := [name for name, result in summary["results"].items() if result.get("screens", {}).get("unplaced")]:
         print(f"Not scored: {summary['screens']['unplaced']} of {summary['screens']['of']} screens without positions, in " + ", ".join(skipped))
+    if colors := sum(result.get("colors", 0) for result in summary["results"].values()):
+        print(f"Not compared: {colors} colors in recordings where everything else agrees or too little can be compared")
     print(f"Deliberately wrong step: {summary['wrong step']}")
 
 
@@ -366,14 +398,15 @@ def changes(before, after):
         print(f"  {name}: {old[name]['status']} -> {new[name]['status']}\n    was {reason(old[name])[:200]}\n    now {reason(new[name])[:200]}")
     if before["frames"] and after["frames"] and old.keys() == new.keys():
         print("  Frames: {frame} of {of}".format(**before["frames"]) + " -> {frame} of {of}".format(**after["frames"]))
-    lost = [name for name in moved if old[name]["status"] == MATCH]
+    agree = (MATCH, PARTLY)
+    lost = [name for name in moved if old[name]["status"] in agree and new[name]["status"] not in agree]
     if lost:
         print("Lost: " + ", ".join(lost))
     return bool(lost)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Exits 0 when every chosen case matches, 1 when one does not, "
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Exits 0 when every chosen case matches in full, 1 when one does not, "
                                      "2 when it could not measure. With --compare, 1 means that a match was lost.")
     parser.add_argument("cases", nargs="*", metavar="CASE", help="case names, such as StateID (default: all)")
     parser.add_argument("--engine", choices=("default", "web"), default="default")

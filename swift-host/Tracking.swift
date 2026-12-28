@@ -105,6 +105,8 @@ final class Reader: @unchecked Sendable {
     fileprivate var probes: [Probe] = []
     #endif
     let part: Reading.Part
+    /// Whether something it read has changed. Only the main thread uses this.
+    var isOutdated = false
 
     init(_ record: Record, _ part: Reading.Part) {
         self.record = record

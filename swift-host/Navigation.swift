@@ -77,8 +77,11 @@ extension ViewTree {
         _ label: Group, _ views: LabelMaker? = nil, opens destination: (() -> Group)? = nil, _ isOpen: Binding<Bool>? = nil, value: AnyHashable? = nil
     ) -> [Node] {
         guard let screen else {
-            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
-            return []
+            // Without a stack around it, iOS draws the link and doesn't let it open.
+            if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
+            var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: {}))
+            for index in nodes.indices { nodes[index].disabled = true }
+            return nodes
         }
         let tap: () -> Void
         if let destination, let isOpen {
@@ -122,7 +125,10 @@ extension ViewTree {
         })
         (hasBars, screen!.isLegacy) = (true, legacy)
         // A new stack appears before its root, and later after it.
-        if memory.tree == nil { choices += 1 }
+        if memory.tree == nil {
+            choices += 1
+            _ = ScreenOrder.of(self)
+        }
         memory.tree = self
         let values = memory.shown(of: path.values()), keys = pushed.wrappedValue
         // How many columns of a split view are on top of the first one.
@@ -216,8 +222,7 @@ extension ViewTree {
                 keeps(self.path + [.screen(depth)], isShown: true)
                 if depth < memory.top { for gone in (depth + 1)...memory.top {
                     forgets(self.path + [.screen(gone)])
-                    let screen = self.path + [.screen(gone)]
-                    if !poppedScreens.contains(screen) { poppedScreens.append(screen) }
+                    ScreenOrder.of(self).closes(self.path + [.screen(gone)])
                 } }
                 memory.top = depth
                 if column?.holdsStack == true { return nodes }
