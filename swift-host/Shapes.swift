@@ -24,7 +24,8 @@ public struct _Look: Sendable {
 
 /// What a shape of the app's needs. The rest is in OwnShapes.swift, which apps without such shapes don't link.
 class OwnLook: @unchecked Sendable {
-    func path(in rect: CGRect) -> Path { Path() }
+    /// The path, or the line along it.
+    func path(in rect: CGRect, along stroke: StrokeStyle?) -> Path { Path() }
     func trimmed(from start: Double, to end: Double) -> OwnLook { self }
     /// A node with the outline of the path, after the change.
     @MainActor func drawn(_ change: @escaping (inout Node) -> Void) -> Group { Group([]) }
@@ -148,8 +149,7 @@ extension Outline {
 
 extension _Look {
     func path(in rect: CGRect) -> Path {
-        let path = own?.path(in: rect) ?? outline.later(in: rect)
-        return stroke.map { path.strokedPath($0) } ?? path
+        own?.path(in: rect, along: stroke) ?? outline.later(in: rect, along: stroke)
     }
     func inset(by amount: CGFloat) -> EditedShape {
         var look = self
