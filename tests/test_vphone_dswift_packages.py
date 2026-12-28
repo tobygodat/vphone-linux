@@ -421,6 +421,87 @@ import Greetings
         with self.assertRaisesRegex(ValueError, "package Words is not only Swift: words.c"):
             thirdparty.Packages(self.package(**{"Sources/Words/words.c": "int n;"}))
 
+    def test_a_link_in_a_package_becomes_what_it_names(self):
+        origin, cache = self.work / "origin", self.work / "cache"
+        (origin / "Sources/Shared/Deep").mkdir(parents=True)
+        (origin / "Sources/Words").mkdir()
+        (origin / "Sources/Shared/Deep/One.swift").write_text("let one = 1\n")
+        (self.work / "private.txt").write_text("not the package's")
+        for name, target in {"Sources/Words/Shared": "../Shared", "Sources/Words/One.swift": "../Shared/Deep/One.swift", "Sources/Words/Whole": "../..",
+                             "Sources/Words/Outside.txt": "../../../private.txt", "Sources/Words/Lost": "../Nothing"}.items():
+            (origin / name).symlink_to(target)
+
+        def git(*arguments):
+            return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *arguments], cwd=origin, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "Links")
+        commit = git("rev-parse", "HEAD")
+
+        def from_folder(*arguments, cwd):
+            """fetch.git reads from https addresses only."""
+            return subprocess.run(["git", *(str(origin) if part.startswith("https:") else part for part in arguments)], cwd=cwd,
+                                  capture_output=True, text=True, check=False)
+
+        with mock.patch.object(fetch, "git", from_folder):
+            words = fetch.checkout(cache, "https://example.com/words", commit) / "Sources/Words"
+        self.assertEqual((words / "Shared/Deep/One.swift").read_text(), "let one = 1\n")
+        self.assertEqual((words / "One.swift").read_text(), "let one = 1\n")
+        self.assertEqual({name: (words / name).read_text() for name in ("Whole", "Outside.txt", "Lost")},
+                         {"Whole": "../..", "Outside.txt": "../../../private.txt", "Lost": "../Nothing"})
+        self.assertFalse(any(path.is_symlink() for path in cache.rglob("*")))
+
+    def test_a_product_comes_from_the_package_that_the_manifest_names(self):
+        """swift-issue-reporting and the package it replaced both have an IssueReporting."""
+        plan = self.package()
+        data = json.loads(plan.read_text())
+        folder, manifest = data["packages"].pop("greetings")
+        manifest["targets"][0]["dependencies"] = [{"product": ["Words", "new-words", None, None]}]
+        words = manifest["targets"].pop(1)
+        for package in ("old-words", "new-words"):
+            data["packages"][package] = [folder, dict(manifest, name=package, products=[{"name": "Words", "targets": ["Words"]}], targets=[words])]
+        data["packages"]["greetings"] = [folder, manifest]
+        plan.write_text(json.dumps(data))
+        self.assertEqual(thirdparty.Packages(plan).order, [("new-words", "Words"), ("greetings", "Greetings")])
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_reports_problems_as_on_ios(self):
+        """As IssueReporting does: to the error output under Swift 6, with the library of SwiftUI if one is loaded. The number brings in Foundation."""
+        plan = self.package(**{"Sources/Words/Words.swift": """@preconcurrency import Foundation
+import os
+func warn(_ text: String) { fputs("\\(text)\\n", stderr) }
+func hasSwiftUI() -> Bool {
+    (0 ..< _dyld_image_count()).contains { _dyld_get_image_name($0).map { String(cString: $0) }?.hasSuffix("/SwiftUI") == true && _dyld_get_image_header($0) != nil }
+}
+public func word(_ n: Int) -> String {
+    warn("said")
+    return hasSwiftUI() ? "found" : "Hello \\(n)"
+}
+"""})
+        data = json.loads(plan.read_text())
+        data["packages"]["greetings"][1].update(toolsVersion={"_version": "6.0.0"})
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "reports")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_may_have_objective_c_that_is_only_for_apple(self):
+        shim = "#if __has_include(<UIKit/UIKit.h>)\n@import UIKit;\n@implementation Shim\n@end\n#endif\n"
+        for name, more, error in (("empty", "", None), ("code", "int n;\n", "package Shim is Objective-C: shim.m"),
+                                  ("apple", "#import <UIKit/UIKit.h>\n", "package Shim is Objective-C: shim.m")):
+            with self.subTest(name):
+                plan = self.package(**{"Sources/Shim/shim.m": shim + more, "Sources/Shim/include/shim.h": "// Nothing\n",
+                                       "Sources/Greetings/Two/Text.swift": "import Shim\n"})
+                data = json.loads(plan.read_text())
+                targets = data["packages"]["greetings"][1]["targets"]
+                targets[0]["dependencies"].append({"byName": ["Shim", None]})
+                targets.append({"name": "Shim", "type": "regular"})
+                plan.write_text(json.dumps(data))
+                built = self.run_app(plan, name)
+                self.assertEqual((built["ok"], built.get("error")), (not error, error), built)
+
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_has_targets_in_c(self):
         """One without a module map, whose header needs that of the other."""

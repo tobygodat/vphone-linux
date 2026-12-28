@@ -96,10 +96,13 @@ class Builder:
             for target in manifest["targets"]:
                 self.targets[package, target["name"]] = target
             for product in manifest["products"]:
-                self.products.setdefault(product["name"], [(package, name) for name in product["targets"]])
+                self.products.setdefault(product["name"], {})[package] = [(package, name) for name in product["targets"]]
 
-    def wanted(self, name):
-        return self.products.get(name) or [key for key in self.targets if key[1] == name][:1]
+    def wanted(self, name, package=None):
+        """The targets of a product. Two packages may have one of the same name, and a manifest says which it wants."""
+        found = self.products.get(name, {})
+        named = (found[key] for key in found if package and package.lower() in (key.lower(), self.packages[key][1]["name"].lower()))
+        return next(named, None) or next(iter(found.values()), None) or [key for key in self.targets if key[1] == name][:1]
 
     def dependencies(self, key):
         for item in self.targets[key].get("dependencies", []):
@@ -109,7 +112,7 @@ class Builder:
             if kind != "product" and (key[0], value[0]) in self.targets:
                 yield key[0], value[0]
                 continue
-            found = self.wanted(value[0])
+            found = self.wanted(value[0], value[1] if kind == "product" else None)
             if not found:
                 package = str(value[1] if kind == "product" else "").lower()
                 reason = next((f"which {why}" for name, why in self.problems.items() if name in package or package and package in name),

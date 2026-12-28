@@ -232,12 +232,26 @@ def revision(url, requirement, record=None):
     return None
 
 
+def follow(folder):
+    """Put a copy in place of each link to something else in the package. Git leaves a link as a small file with its target."""
+    whole = folder.resolve()
+    for entry in git("ls-files", "-s", "-z", cwd=folder).stdout.split("\0"):
+        if not entry.startswith("120000 "):
+            continue
+        link = folder / entry.split("\t", 1)[1]
+        target = (link.parent / link.read_text()).resolve()
+        if whole not in target.parents or whole / ".git" in (target, *target.parents) or target in link.resolve().parents or not target.exists():
+            continue
+        link.unlink()
+        (shutil.copytree if target.is_dir() else shutil.copyfile)(target, link)
+
+
 def checkout(cache, url, commit):
     address(url)
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise Unusable("names no full commit")
     folder = cache / f"{url.rsplit('/', 1)[-1].lower()}-{commit[:12]}"
-    if (folder / ".complete").exists():
+    if (folder / ".linked").exists():
         return folder
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -250,8 +264,9 @@ def checkout(cache, url, commit):
     if git("rev-parse", "HEAD", cwd=folder).stdout.strip() != commit:
         shutil.rmtree(folder)
         raise Unusable(f"did not return commit {commit}")
+    follow(folder)
     shutil.rmtree(folder / ".git")
-    (folder / ".complete").touch()
+    (folder / ".linked").touch()
     return folder
 
 
