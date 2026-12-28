@@ -2,6 +2,7 @@
 
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 FIXTURE = ROOT / "tests/fixtures/web"
-sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
+sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host"), str(ROOT / "tests")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
 import packages  # noqa: E402
@@ -148,6 +149,20 @@ _vphoneReport("Call", "note")
 """))
         with self.assertRaisesRegex(ValueError, "no longer has"):
             reports.insert(text, [("func gone", "Call", "note")], "file")
+
+    def test_reads_only_the_projects_own_font_list(self):
+        bundle = self.work / "Orders.xcodeproj"
+        bundle.mkdir()
+        source = (FIXTURE / bundle.name / "project.pbxproj").read_text()
+        (bundle / "project.pbxproj").write_text(source.replace("PRODUCT_BUNDLE_IDENTIFIER", "INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER"))
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/Main.swift").touch()
+        plist = self.work / "Info.plist"
+        plist.write_bytes(plistlib.dumps({"UIAppFonts": ["Boxes-Regular.ttf"]}))
+        self.assertEqual(project.read(bundle)[1].get("UIAppFonts"), ["Boxes-Regular.ttf"])
+        moved = plist.rename(plist.with_name("Other.plist"))
+        plist.symlink_to(moved)
+        self.assertNotIn("UIAppFonts", project.read(bundle)[1])
 
     def test_leaves_out_what_only_xcode_or_the_type_checker_needs(self):
         text = '''let a = 1
@@ -507,6 +522,67 @@ class RealEngine(WebEngine):
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
 
+    def test_url_session_uses_the_same_local_answers(self):
+        folder = EXAMPLES / "Ferries"
+        args = (folder / "Ferries.swift", "--responses", folder / "responses.json", "--checks")
+        report = self.report(*args, folder / "checks.json")
+        self.assertEqual(report["unanswered"], ["GET https://api.ferries.example/v1/sailings?day=today&harbor=west"])
+        checks = self.work / "too-early.json"
+        checks.write_text(json.dumps({"notice": [["tap", "Show notice"], ["expect", "Bring a coat"]]}))
+        failure = self.report(*args, checks, status=1)["results"][0]
+        self.assertIn("still waiting, use eventually: GET https://api.ferries.example/v1/notice (400 ms)", failure["error"])
+
+    def test_response_deadlines_and_unfinished_loads(self):
+        from test_vphone_dswift_responses import ANSWERS, SOURCE
+
+        app = self.work / "Probe.swift"
+        app.write_text(SOURCE)
+        checks = self.work / "steps.json"
+        checks.write_text(json.dumps({
+            "on time": [["tap", "Chain"], ["eventually", "three slow answers", "900"]],
+            "too early": [["tap", "Chain"], ["eventually", "three slow answers", "899"]],
+            "forever": [["tap", "Forever"], ["expect", "Ready"]],
+        }))
+        answers = self.work / "answers.json"
+        answers.write_text(json.dumps(ANSWERS))
+        report = self.report(app, "--view", "Root", "--responses", answers, "--checks", checks, status=1)
+        on_time, early, forever = report["results"]
+        self.assertTrue(on_time["ok"])
+        self.assertIn("timed out after 899 ms", early["error"])
+        self.assertIn("never settles", forever["error"])
+
+    def test_response_diagnostics_hide_credentials_but_matching_uses_the_whole_url(self):
+        app = self.work / "Request.swift"
+        url = "https://one.example/abcdef1234567890abcd?token=sample&day=today"
+        app.write_text(f"""
+import Foundation
+import SwiftUI
+struct Request: View {{
+    @State private var text = "Waiting"
+    var body: some View {{
+        Text(text).task {{
+            do {{
+                let (data, _) = try await URLSession.shared.data(from: URL(string: "{url}")!)
+                text = String(decoding: data, as: UTF8.self)
+            }} catch {{ text = "Missing" }}
+        }}
+    }}
+}}
+""")
+        checks = self.work / "steps.json"
+        checks.write_text(json.dumps({"load": [["expect", "Matches"]]}))
+        answers = self.work / "answers.json"
+        args = (app, "--view", "Request", "--responses", answers, "--checks", checks)
+        answers.write_text(json.dumps({"GET " + url: {"text": "Matches"}}))
+        self.report(*args)
+        answers.write_text(json.dumps({"GET https://one.example/other": {"text": "Other"}}))
+        report = self.report(*args, status=1)
+        self.assertEqual(report["unanswered"], ["GET https://one.example/REDACTED?day=today&token=REDACTED"])
+        for file in Path(report["output"]).rglob("*"):
+            if file.is_file() and file.suffix in (".json", ".log"):
+                self.assertNotIn("sample", file.read_text())
+                self.assertNotIn("abcdef1234567890abcd", file.read_text())
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),
@@ -539,6 +615,43 @@ class RealEngine(WebEngine):
         checks = self.work / "birds.json"
         checks.write_text(json.dumps({"log": steps}))
         self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
+
+    def test_app_fonts_choose_a_file_for_both_measurement_and_drawing(self):
+        app = self.work / "Fonts.swift"
+        app.write_text("""
+import SwiftUI
+struct Fonts: View {
+    var body: some View {
+        VStack {
+            Text("ab AV").font(.custom("Boxes-Regular", size: 20))
+            Text("ab AV").font(.custom("boxes", size: 20)).bold()
+            Text("ab AV").font(.custom("Boxes Bold", size: 20))
+            Text("ab AV").font(.custom("Missing", size: 20))
+            Text("ab AV").font(.system(size: 20))
+            Text("ab AV").font(.custom("Boxes-Regular", size: 20)).italic()
+            Text("a一b").font(.custom("Boxes-Regular", size: 20))
+            Text("一").font(.system(size: 20))
+        }
+    }
+}
+""")
+        checks = self.work / "fonts.json"
+        checks.write_text(json.dumps({"fonts": [["expect", "ab AV"]]}))
+        fonts = ROOT / "tests/fixtures/fonts"
+        report = self.report(app, "--view", "Fonts", "--resources", fonts / "Boxes-Regular.ttf",
+                             "--resources", fonts / "Boxes-Bold.ttf", "--checks", checks)
+        folder = Path(report["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        sizes = [item["rect"][2:] for item in tree]
+        self.assertEqual(sizes[:3], [[50, 30], [58, 30], [58, 30]])
+        self.assertEqual(sizes[3], sizes[4])
+        self.assertNotEqual(sizes[0], sizes[3])
+        self.assertEqual(sizes[5], sizes[0])
+        self.assertAlmostEqual(sizes[6][0], 20 + sizes[7][0], delta=0.01)
+        self.assertAlmostEqual(tree[1]["rect"][1] - tree[0]["rect"][1], 30, delta=0.34)
+        svg = (folder / "000.svg").read_text()
+        for right in (9, 11):
+            self.assertIn(f"M 1 0 L 1 -10 L {right} -10 L {right} 0 Z", svg)
 
     def test_text_has_the_default_hosts_size(self):
         apple = json.loads((ROOT / "tests/fixtures/text.json").read_text())
