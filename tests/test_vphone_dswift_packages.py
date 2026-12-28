@@ -279,8 +279,8 @@ public func word(_ n: Int) -> String {
         """The app's own files name nothing that needs ICU, and the linker doesn't see that a URL does."""
         plan = self.package(**{"Sources/Words/Words.swift": """import Foundation
 public func word(_ n: Int) -> String {
-    let host = URL(string: "https://b\u00fccher.example")?.host()
-    return host == "xn--bcher-kva.example" ? "Hello \\(n)" : host ?? "no host"
+    let address = URL(string: "https://b\u00fccher.example")?.absoluteString
+    return address == "https://xn--bcher-kva.example" ? "Hello \\(n)" : address ?? "no address"
 }
 """})
         built = self.run_app(plan, "names")
