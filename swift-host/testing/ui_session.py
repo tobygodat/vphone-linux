@@ -29,7 +29,7 @@ WIDTH, HEIGHT = 402, 874
 FIELDS = {"secure": "secureTextField", "editor": "textView", "search": "searchField"}
 SCROLLER = re.compile(r'<rect data-scroll="(\d+)" data-room="([^"]*)" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"')
 # What iOS says for a symbol without a label, as far as recorded. Others go by their own name here.
-SYMBOLS = {"gear": "Settings", "leaf": "Leaf", "star": "Favorite", "cart": "shopping cart", "ellipsis": "More"}
+SYMBOLS = {"gear": "Settings", "leaf": "Leaf", "star": "Favorite", "cart": "shopping cart", "ellipsis": "More", "plus": "Add"}
 # How much of an element's height or width a swipe scrolls, with the way it glides on. A guess.
 SWIPE = 0.75
 
