@@ -293,6 +293,41 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
 import Foundation
 @MainActor public private(set) var _vphoneBackgroundState = false"""),
+    ("Sources/SwiftUIWebCore/API/Searchable.swift", "    public static let automatic = SearchFieldPlacement",
+     "    package var displayMode: NavigationBarDrawerDisplayMode = .automatic\n    public static let automatic = SearchFieldPlacement"),
+    ("Sources/SwiftUIWebCore/API/Searchable.swift", '        SearchFieldPlacement(name: "navigationBarDrawer")',
+     '        SearchFieldPlacement(name: "navigationBarDrawer", displayMode: displayMode)'),
+    ("Sources/SwiftUIWebCore/Runtime/SearchNodes.swift", "    var keepsBar: Bool\n",
+     "    var keepsBar: Bool\n    var inDrawer: Bool\n"),
+    ("Sources/SwiftUIWebCore/Runtime/SearchNodes.swift", "                     selection: environment._searchSelection,",
+     """\
+                     inDrawer: modifier.placement == .navigationBarDrawer(displayMode: .always),
+                     selection: environment._searchSelection,"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+        var top: CGFloat
+        var bottom: CGFloat
+""", """\
+        var top: CGFloat
+        var fieldBand: CGFloat
+        var bottom: CGFloat { source.inDrawer ? 0 : fieldBand }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+        return SearchChrome(source: source, presented: presented, scopes: scopes, top: top,
+                            bottom: presented ? PlatformMetrics.searchPresentedBandHeight : PlatformMetrics.searchBandHeight)
+""", """\
+        let band = presented ? PlatformMetrics.searchPresentedBandHeight : PlatformMetrics.searchBandHeight
+        if source.inDrawer {
+            let inset = presented ? PlatformMetrics.searchPresentedFieldTop : PlatformMetrics.searchFieldTop
+            let height = inset + PlatformMetrics.searchFieldHeight
+            return SearchChrome(source: source, presented: presented, scopes: scopes, top: top + height, fieldBand: height)
+        }
+        return SearchChrome(source: source, presented: presented, scopes: scopes, top: top, fieldBand: band)
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift",
+     "        let band = CGRect(x: 0, y: frame.height - chrome.bottom, width: frame.width, height: chrome.bottom)",
+     """\
+        let y = chrome.source.inDrawer ? barHeight : frame.height - chrome.bottom
+        let band = CGRect(x: 0, y: y, width: frame.width, height: chrome.fieldBand)"""),
     ("Sources/SwiftUIWebCore/API/Navigation.swift", "    @State private var localPath: [AnyHashable] = []\n",
      """\
     @State private var localPath: [AnyHashable] = []
