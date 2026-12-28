@@ -1123,7 +1123,7 @@ An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`,
 
 ### CommonCrypto
 
-An app that imports `CommonCrypto` gets MD5, SHA-1, SHA-2, HMAC, PBKDF2, `CCRandomGenerateBytes` and AES in the ECB, CBC, CTR, CFB, CFB8 and OFB modes, all of which really compute. Results, lengths and errors are the same as Apple's in a comparison of 14,678 calls, also where Apple is lenient: decrypting with a wrong key gives bytes and no error. DES, 3DES, RC4, Blowfish and CAST return `kCCUnimplemented`. The code is for checks: nobody has reviewed it for secrets that matter. Other apps don't compile or link it.
+An app that imports `CommonCrypto` gets MD5, SHA-1, SHA-2, HMAC, PBKDF2, `CCRandomGenerateBytes` and AES in the ECB, CBC, CTR, CFB, CFB8 and OFB modes, all of which really compute. Results, lengths and errors are the same as Apple's in a comparison of 14,880 results, also where Apple is lenient: decrypting with a wrong key gives bytes and no error. DES, 3DES, RC4, Blowfish and CAST return `kCCUnimplemented`. The code is for checks: nobody has reviewed it for secrets that matter. Other apps don't compile or link it.
 
 ### Sheets, alerts and dialogs
 
