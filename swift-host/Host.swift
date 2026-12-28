@@ -439,11 +439,14 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
-                guard matches.count == 1, let control = matches.first else {
+                // The comparison with Apple's recordings taps the second of two equal names with ["tap", name, "2"].
+                let place = op == "tap" && step.count == 3 ? Int(step[2]) ?? 0 : matches.count == 1 ? 1 : 0
+                guard matches.indices.contains(place - 1) else {
                     let kind = enabledOnly ? "enabled control" : "control"
                     trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)" + (matches.isEmpty ? root.lostItems : "")
                     break
                 }
+                let control = matches[place - 1]
                 if op == "value" {
                     let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {

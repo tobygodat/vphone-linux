@@ -22,6 +22,7 @@ COMMIT = "c98b824158465d891eee14cf38c256b0145f4ac4"
 # These cases stop an animation part of the way with an animation of their own, which the recorder then waited for.
 HELD = re.compile(r": CustomAnimation\b")
 PUMP = 700
+COLORS = ("color", "ink")
 TOLERANCE = 1.0
 MATCH, DIFFERS, MISSING, CRASHED, TIMED_OUT, UNKNOWN = (
     "match", "differs", "does not compile", "crashed", "timed out", "not comparable")
@@ -111,7 +112,10 @@ def plan(reference, recordings, record, pumps):
 
 
 def translated(step, before, after):
-    """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped."""
+    """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped.
+    The host has no pixels, so a step that reads a color only takes its place in the count."""
+    if step[0] in COLORS:
+        return ["absent", "vphone: no color"]
     if step[0] == "touch twice" and len(step) == 2:
         return ["taps", step[1], "2"]
     if step[0] == "select" and before["nodes"] == after["nodes"]:
@@ -148,7 +152,8 @@ def convert(trace):
     for frame in trace["frames"]:
         for node in walk(frame["tree"]):
             bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
-            for item in bar.get("children", ()):
+            items = bar.get("children", ())
+            for item in [*items, *(part for item in items if item.get("slot") == "title" for part in item.get("children", ()))]:
                 if item["kind"] == "text":
                     # `layout.positions` keeps the identifier, but not the bar.
                     item["identifier"] = "vphone.title"
@@ -183,21 +188,43 @@ def between(frame):
     frame["tree"] = [dict(node, rect=spots[name].pop(0)) for node in frame["tree"] if spots[name := node.get("label", node.get("title"))]]
 
 
+def is_stepper(buttons):
+    return [button.get("label", "").rpartition(", ")[2] for button in buttons] == ["Decrement", "Increment"]
+
+
+def merge_steppers(nodes):
+    """VoiceOver reads a stepper's label with each of its buttons, not by itself."""
+    for node in list(walk(nodes)):
+        parts = node.get("children", ())
+        if parts and is_stepper(parts[-1].get("children", ())):
+            for part in parts[:-1]:
+                part["unspoken"] = True
+
+
 def give_positions(frame):
     """Name the default host's elements as Apple does and, on screens that layout.py places, give them their places."""
+    merge_steppers(frame["tree"])
     if frame["tree"] and frame["tree"][0].get("ordered"):
-        frame["tree"], frame["placed"] = layout.positions(frame["tree"]), True
+        frame["tree"], frame["placed"] = [node for node in layout.positions(frame["tree"]) if not node.get("unspoken")], True
         if "motion" in frame:
             between(frame)
+        # A switch without its label is a button with that label and a toggle without a name.
+        frame["tree"] = [part for node in frame["tree"] for part in (
+            ({**node, "kind": "button"}, {**node, "title": "", "label": ""}) if node["kind"] == "toggle" and node.get("unlabeled") else (node,))]
     for node in walk(frame["tree"]):
+        # iOS calls the buttons of a disabled stepper enabled.
+        if node["kind"] == "button" and node.get("label", "").endswith((", Decrement", ", Increment")):
+            node["disabled"] = False
         if node.get("link") or node.get("fieldForm") == "editor":
             node["kind"] = "element"
         if node.get("picker") == "menu" and "value" in node:
             node["title"] = f'{node["title"]}, {node.pop("value")}'
         if "label" in node and "children" not in node:
             node["title"] = node["label"]
-            if node["kind"] in ("fill", "dots") or node.get("isSymbol") and node["kind"] != "button":
+            if node["kind"] in ("fill", "dots"):
                 node["kind"] = "element"
+        if node.get("isSymbol") and node["kind"] != "button":
+            node["kind"] = "element"
 
 
 def walk(nodes):
@@ -274,6 +301,8 @@ def judge(outcome, folder, recording, compare, pumped=False):
     nodes = [node["kind"] in compare.KINDS for step in recording["steps"] for node in step["nodes"]]
     compared = sum(nodes) + len(printed)
     result.update(compared=compared, recorded=len(nodes) + len(printed))
+    if colors := sum(step.get("command", [""])[0] in COLORS for step in recording["steps"]):
+        result["colors"] = colors
     if 2 * compared < result["recorded"]:
         return dict(result, status=UNKNOWN, error=f"only {compared} of {result['recorded']} recorded items are text, "
                     "controls or printed lines, and those agree")
@@ -329,7 +358,8 @@ def reason(result):
         return (result["missing"][0] + ": " if result["missing"] else "") + result["error"]
     if result["status"] == DIFFERS:
         return result["difference"]["text"]
-    return result.get("error") or f"{result['compared']} items agree"
+    colors = f", {result['colors']} colors not compared" if "colors" in result else ""
+    return (result.get("error") or f"{result['compared']} items agree") + colors
 
 
 def show(summary):
@@ -351,6 +381,8 @@ def show(summary):
         print("Frames: not scored, because this engine's traces have no positions")
     if skipped := [name for name, result in summary["results"].items() if result.get("screens", {}).get("unplaced")]:
         print(f"Not scored: {summary['screens']['unplaced']} of {summary['screens']['of']} screens without positions, in " + ", ".join(skipped))
+    if colors := sum(result.get("colors", 0) for result in summary["results"].values()):
+        print(f"Not compared: {colors} colors in recordings that match otherwise or are not comparable")
     print(f"Deliberately wrong step: {summary['wrong step']}")
 
 
