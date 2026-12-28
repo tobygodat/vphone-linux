@@ -67,6 +67,27 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
+    def test_a_coordinate_space_is_not_a_transition_step(self):
+        self.play("""
+            struct Fade: ViewModifier, Sendable {
+                let amount: Double
+                func body(content: Content) -> some View {
+                    content.opacity(amount).coordinateSpace(name: "chart").offset(x: 30 * amount)
+                }
+            }
+            struct Root: View {
+                @State private var showing = false
+                var body: some View {
+                    VStack {
+                        Button("Show") { withAnimation(.linear(duration: 1)) { showing = true } }
+                        if showing {
+                            Text("Chart").transition(.modifier(active: Fade(amount: 0.2), identity: Fade(amount: 0.8)))
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Show"], ["pump", 500], ["expect", "Chart"], ["pump", 500], ["expect", "Chart"]])
+
     def test_sizes_are_apples_and_the_drawings(self):
         log, trees = self.play("""
             struct Root: View {
