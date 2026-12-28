@@ -37,7 +37,7 @@ public struct _NoValue { public init() {} }
 
 public protocol PersistentModel: AnyObject, Observable, Hashable, Identifiable {
     static var _properties: [_Property] { get }
-    static var _unique: [[PartialKeyPath<Self>]] { get }
+    static var _unique: [[AnyKeyPath]] { get }
     var _$backing: _Backing { get }
     init(_backing: _Backing)
 }
