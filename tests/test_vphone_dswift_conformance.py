@@ -242,6 +242,23 @@ struct Twice: View {
         self.assertEqual(results["Twice.main"]["status"], "match", results["Twice.main"])
         self.assertIn('Expected one control named "Add", found 2', results["Twice.third"]["difference"]["text"])
 
+    def test_a_program_without_a_view_gets_our_modules(self):
+        source = """import SwiftUI
+import UIKit
+let box = Path(CGRect(x: 0, y: 0, width: 10, height: 4)).boundingRect
+print(box.width, UIEdgeInsets(top: 1, left: 2, bottom: 3, right: 4).right)
+try await Task.sleep(for: .milliseconds(10))
+print("later")
+"""
+        (self.copy / "cases/Program.swift").write_text(source)
+        (self.copy / "cases/Program.json").write_text('{"main": []}')
+        digests = {key: hashlib.sha256((self.copy / "cases" / f"Program.{suffix}").read_bytes()).hexdigest()
+                   for key, suffix in (("sourceSha256", "swift"), ("stepsSha256", "json"))}
+        (self.copy / "recordings/Program.main.json").write_text(json.dumps(
+            {**recording([], printed=("10.0 4.0", "later")), "case": "Program", "scenario": "main", "swiftMode": 6, **digests}))
+        text, _ = self.run_tool("Program", "--reference", self.copy, "--json", status=0)
+        self.assertEqual(json.loads(text)["results"]["Program.main"]["status"], "match", text)
+
     def test_a_recording_of_another_source_is_refused(self):
         with (self.copy / "cases/Studio.swift").open("a") as file:
             file.write("\n")
