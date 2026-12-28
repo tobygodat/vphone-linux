@@ -18,7 +18,7 @@ import source  # noqa: E402
 from adapted import ADAPTED, phone  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
-from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
+from packages import Builder, Unusable, bundle_accessor, module, on_ios  # noqa: E402
 from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
 from support import APPLE, LIBRARIES, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
 
@@ -37,9 +37,15 @@ RETYPED = [
     (re.compile(r"\bNSMutableString\(\)"), "NSMutableString(capacity: 0)"),
     (re.compile(r"\bFoundation\.(?=URLSession|URLRequest\b|HTTPURLResponse\b)"), "FoundationNetworking."),
     (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
+    # Newer headers of glibc take no FILE that may be nil.
+    (re.compile(r"\bif append \{(\s+)fseeko\(result, 0, SEEK_END\)"), r"if append, let result {\1fseeko(result, 0, SEEK_END)"),
     # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
     (re.compile(r"\bcanImport\(Security\)"), "false"),
 ]
+
+
+def on_linux(condition):
+    return on_ios(condition) or "linux" in condition["platformNames"]
 
 
 def unlinked(text):
@@ -225,13 +231,23 @@ class Packages(Builder):
                 self.visit(needed)
         self.order.append(key)
 
+    def dependencies(self, key):
+        """Those for iOS, and the C libraries of the system that a package takes only on Linux."""
+        yield from super().dependencies(key)
+        for item in self.targets[key].get("dependencies", []):
+            kind, value = next(iter(item.items()))
+            needed, condition = (key[0], value[0]), value[-1]
+            if kind != "product" and not on_ios(condition) and on_linux(condition) and self.targets.get(needed, {}).get("type") == "system":
+                yield needed
+
     def linked(self, key):
         """The C libraries of the system that a target links, by the names that the linker has for them."""
         if self.targets[key]["type"] == "system":
             return LINK.findall(self.sources[key][0].read_text(encoding="utf-8", errors="replace"))
         named = self.root(key) / (self.targets[key].get("publicHeadersPath") or "include") / "module.modulemap"
         found = LINK.findall(named.read_text(encoding="utf-8", errors="replace")) if named.is_file() else []
-        return found + [value for kind, value in self.settings(self.targets[key], ("linker",)) if kind == "linkedLibrary"]
+        return found + [item["kind"]["linkedLibrary"]["_0"] for item in self.targets[key].get("settings", [])
+                        if "linkedLibrary" in item["kind"] and on_linux(item.get("condition"))]
 
     def swift(self, key):
         if self.targets[key]["type"] == "system":
