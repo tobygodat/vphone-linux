@@ -426,6 +426,13 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
+| `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
+| `import BackgroundTasks`, `backgroundTask` | Requests are taken and can be listed. No task starts, because the app is always in front. |
+| `import EventKit`, `EventKitUI` | Events, reminders, alarms and repeat rules as values. Access is always refused, so nothing is found and saving fails. The event editor is a placeholder with Cancel. |
+| `import Photos` | Access is always refused, so saving fails with `PHPhotosError.accessUserDenied` and the block of `performChanges` never runs. Albums and photos can't be fetched. |
+| `import Network` | `NWPathMonitor` reports Wi-Fi, once. No socket is opened: a connection waits with `ENETDOWN`, a listener fails with it, and a browser finds nothing. |
+| `import WeatherKit` | All the values and queries. Every request fails with `WeatherError.unknown`, and a check prints a `Not real:` line. |
+| [`import CoreBluetooth`, `MultipeerConnectivity`, `MessageUI`](#bluetooth-nearby-devices-and-mail) | Bluetooth is unsupported, no device is nearby, and mail and messages can't be sent. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | [`import AppIntents`, `CoreSpotlight`](#app-intents-and-spotlight) | Buttons and toggles run intents in the app. No Siri, Shortcuts or Spotlight, no schemas, and no `EntityPropertyQuery`. |
 | [`import CloudKit`](#cloudkit) | Records, references, shares and queries as values. Every request fails as on an iPhone that is signed out. No `CKSyncEngine`. |
@@ -567,11 +574,11 @@ Without `pump`, every change goes straight to its final screen, and a check cost
 [["tap", "Open"], ["pump", 250], ["expect", "25 %"], ["pump", 750], ["expect", "100 %"]]
 ```
 
-The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
+The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up, and a shape of your own is drawn again from its `animatableData`. If its size moves too, the path for the last size is stretched, where iOS asks the shape for a path of each size. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
 
 **What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. A `.spring`, `.smooth`, `.snappy` or `.bouncy` that interrupts another of them takes over its place and speed, up to 5 of 300 points from the recording. One that interrupts any other animation stops it and starts at rest from there, up to 6 points from it. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
 
-**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here, and the cards of a list. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here, and the cards of a list. **`.contentTransition(.numericText())` rolls the digits** as filmed on iOS 27.2 with one digit: always for 0.9 seconds, whatever the animation of the change, but not without one. How a number of several digits rolls is a guess: digits that stay the same stand still, counted from the end. The other content transitions fade. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
 
 ### Timelines, keyframes and phases
 
@@ -932,7 +939,7 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 - Lines, polygons, overlays, map controls and styles are left out of the drawing. The camera never moves by itself, so `onMapCameraChange` never runs.
 - `CLGeocoder` and `MKGeocodingRequest` fail as they do without a network. `openInMaps` records the web link, which `["did", "open", url]` checks.
 - Distances and map points follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/LocationValues.main.json). `MKMapPoint.distance(to:)` gives the distance on the ground, 0.2% more than iOS between Paris and London.
-- There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
+- There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter` or `CLLocationUpdate`. A `MapProxy` converts points in the reader's own space or the screen's, not in a named one.
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 
@@ -1016,6 +1023,16 @@ Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other a
 - **No file browser opens.** `fileImporter`, `fileExporter` and `fileMover` close at once, as if the person had tapped Cancel.
 - **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
 - Units, quantities, samples and workouts work as values. Predicates take everything. There are no workout sessions, live builders, characteristics or clinical records.
+
+### Bluetooth, nearby devices and mail
+
+These stand-ins are the web engine's own. Apps that don't import one don't compile or link it.
+
+- **`CoreBluetooth`:** the state is `unsupported`, so a scan finds nothing.
+- **`MultipeerConnectivity`:** there are no nearby devices. Advertising fails, and `MCSession.send` throws.
+- **`MessageUI`:** `canSendMail()` and `canSendText()` are false. Making a mail or message controller anyway stops the app.
+
+A check that reaches Bluetooth or nearby devices prints a `Not real:` line.
 
 ### The App Store
 
