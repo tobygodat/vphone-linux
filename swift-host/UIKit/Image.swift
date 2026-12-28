@@ -1,11 +1,12 @@
 @_spi(Resources) import SwiftUI
+@_spi(Resources) import CoreGraphics
 @_spi(Resources) import VPhoneAssets
 
 /// What `#imageLiteral` makes where nothing asks for another type.
 public typealias _ImageLiteralType = UIImage
 
 /// A PNG or JPEG picture, or a symbol by name. The host reads a picture's size and shows its bytes. It never changes
-/// pixels, so what would need that is missing, or stops the app with a message.
+/// pixels, so what would need that is missing, or stops the app with a message. What an app draws is an SVG picture.
 open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
@@ -16,7 +17,7 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         case asset(CatalogImage)
         case symbol(String)
     }
-    enum Format: String { case png, jpg }
+    enum Format: String { case png, jpg, svg }
 
     private let source: Source
     private let points: CGSize
@@ -80,6 +81,43 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
     }
 
+    /// The picture before it is turned as `imageOrientation` says. Nil for a symbol.
+    open var cgImage: CGImage? {
+        guard case .symbol = source else {
+            let data: Data? = switch source {
+            case .data(let data, _): data
+            case .asset(let asset): FileManager.default.contents(atPath: Bundle.main.bundlePath + "/vphone-assets/" + asset.fileShown)
+            default: nil
+            }
+            let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(imageOrientation)
+            let (width, height) = (Int((points.width * scale).rounded()), Int((points.height * scale).rounded()))
+            return data.map { CGImage(data: $0, width: turned ? height : width, height: turned ? width : height) }
+        }
+        return nil
+    }
+    public convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, scale: 1, orientation: .up) }
+    /// The picture is always drawn the way its own data says, whatever the orientation.
+    public convenience init(cgImage: CGImage, scale: CGFloat, orientation: Orientation) {
+        let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation)
+        let (width, height) = turned ? (cgImage.height, cgImage.width) : (cgImage.width, cgImage.height)
+        let points = CGSize(width: Double(width) / scale, height: Double(height) / scale)
+        guard let header = Header(cgImage.data) else {
+            reportResource("UIImage(cgImage:): the host can only show PNG and JPEG pictures and what the app drew.")
+            self.init(.none, points: points, scale: scale)
+            return
+        }
+        self.init(.data(cgImage.data, header.format), points: points, scale: scale, orientation: orientation)
+    }
+
+    /// An animated picture is not possible here, so this is its first frame.
+    public class func animatedImage(with images: [UIImage], duration: TimeInterval) -> UIImage? {
+        if images.count > 1 { reportResource("UIImage.animatedImage(with:duration:): the host shows the first frame only.") }
+        return images.first
+    }
+    open var images: [UIImage]? { nil }
+    open var duration: TimeInterval { 0 }
+    open override func copy() -> Any { UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: renderingMode) }
+
     /// The original bytes of a PNG picture.
     open func pngData() -> Data? { bytes(as: .png, "pngData()") }
     /// The original bytes of a JPEG picture, whatever the quality.
@@ -95,6 +133,10 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         }
         guard let (data, format) = found else { return nil }
         if format == wanted.rawValue { return data }
+        if format == "svg" {
+            onMain { SideEffects.reached("UIImage.\(call)", "the bytes are a drawing that only this host can read, not a \(wanted == .png ? "PNG" : "JPEG") file") }
+            return data
+        }
         reportResource("UIImage.\(call): the host can't convert a \(format == "jpg" ? "JPEG" : format == "png" ? "PNG" : format) picture.")
         return nil
     }
@@ -154,6 +196,14 @@ struct Header {
         let bytes = [UInt8](data)
         func number(_ at: Int, _ count: Int) -> Int? {
             at >= 0 && at + count <= bytes.count ? bytes[at..<at + count].reduce(0) { $0 << 8 | Int($1) } : nil
+        }
+        // What `CGContext` makes.
+        if data.starts(with: Array(#"<svg data-vphone="drawing""#.utf8)) {
+            let numbers = String(decoding: bytes.prefix(200), as: UTF8.self).split(separator: "\"")
+            func value(_ name: String) -> Int? { numbers.firstIndex { $0.hasSuffix(" \(name)=") }.flatMap { Int(numbers[$0 + 1]) } }
+            guard let width = value("width"), let height = value("height") else { return nil }
+            (format, self.width, self.height) = (.svg, width, height)
+            return
         }
         if bytes.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
             guard let width = number(16, 4), let height = number(20, 4), width > 0, height > 0 else { return nil }
