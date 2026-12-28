@@ -1971,7 +1971,8 @@ class Builder:
             else:
                 view = self.view(item, env, 0)
             if not is_symbol:
-                view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
+                end = 16 if "isBare" in item else 12
+                view = Padding(view, 0, end if index == 0 else 2.25, 0, end if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
                 view = Control(view, item, {})
