@@ -1383,17 +1383,18 @@ class Glass(View):
 
     def __init__(self, items, is_bare=False):
         super().__init__()
-        self.items, self.is_bare = items, is_bare
+        # Without glass, as recorded in ToolbarGroups, an item reaches the margin.
+        self.items, self.is_bare, self.edge = items, is_bare, 0 if is_bare else 4
         self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
 
     def measure(self, width, height):
-        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 8, 44
+        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 2 * self.edge, 44
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         if not self.is_bare:
             draw.glass(box, 22, 6)
-        at = x + 4
+        at = x + self.edge
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
             item.place(at, y + (44 - h) / 2, None, None, draw)
@@ -1970,7 +1971,8 @@ class Builder:
             else:
                 view = self.view(item, env, 0)
             if not is_symbol:
-                view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
+                end = 16 if "isBare" in item else 12
+                view = Padding(view, 0, end if index == 0 else 2.25, 0, end if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
                 view = Control(view, item, {})
