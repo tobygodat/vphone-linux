@@ -27,6 +27,21 @@ class Nodes(list):
     ghosts = ()
 
 
+def containers(node):
+    """The lists of views in a view, each with its name. The `parts` of a text or button are no views of their own."""
+    for key in ("children", "content", "backdrop"):
+        if key in node:
+            yield key, node[key]
+    if node["kind"] in ("progress", "slider"):
+        yield from ((("parts", index), part) for index, part in enumerate(node.get("parts", ())))
+
+
+def put(node, inside):
+    """Replaces the lists that `containers` found."""
+    parts = [views for key, views in inside.items() if key[0] == "parts"]
+    node.update({key: views for key, views in inside.items() if key[0] != "parts"}, **({"parts": parts} if parts else {}))
+
+
 def annotate(nodes, place, animation, build, members):
     """Copies of the nodes that know their place, and the animation of the change `build` that applies to each."""
     result, plain = Nodes(), 0
@@ -54,9 +69,7 @@ def annotate(nodes, place, animation, build, members):
                 step[2] = annotate(step[2], step.place, now, build, members)
             steps.append(step)
         node = {**node, "steps": steps[::-1], "at": own, "animation": now}
-        for key in ("children", "content", "backdrop"):
-            if key in node:
-                node[key] = annotate(node[key], (*own, key), now, build, members)
+        put(node, {key: annotate(inside, (*own, key), now, build, members) for key, inside in containers(node)})
         here[own] = animation, node.get("transit")
         result.append(node)
     return result
@@ -75,6 +88,8 @@ class Moving(Builder):
 
     def plain(self, node, env, axis):
         view = MovingRows(node, self, env) if node.get("list") else super().plain(node, env, axis)
+        if node["kind"] == "progress" and "at" in node:
+            view = MovingMark(view.child, node)
         return self.haunted(view, node.get("children"))
 
     @staticmethod
@@ -132,6 +147,15 @@ class MovingRows(lists.Rows):
     def line(self, row, card, place, starts, draw):
         super().line(row, draw.moved((*draw.row, "row"), None, card), place, starts, draw)
         draw.row = None
+
+
+class MovingMark(layout.Mark):
+    """A progress view, which is one element with its labels."""
+
+    def place(self, x, y, width, height, draw):
+        draw.mark(self.node, draw.moved((*self.node["at"], "element"), None, Rect(x, y, *self.size(width, height))))
+        with draw.single("title" in self.node):
+            self.child.place(x, y, width, height, draw)
 
 
 class MovingMatch(layout.Match):
@@ -296,6 +320,25 @@ class Still(Canvas):
         if "at" in node:
             self.moved(node["at"], None, box)
             self.look(node, env, box)
+
+    def gauge(self, node, box):
+        """Where a bar, slider or spinner is, and the node with the share that it shows."""
+        if "at" not in node:
+            return node, box
+        self.seen_values[node["at"]] = {"fraction": node["fraction"]} if "fraction" in node else {}
+        return node, self.moved(node["at"], None, box)
+
+    def bar(self, node, env, box):
+        node, box = self.gauge(node, box)
+        super().bar(node, env, box)
+
+    def slide(self, node, env, box):
+        node, box = self.gauge(node, box)
+        super().slide(node, env, box)
+
+    def spinner(self, node, env, box):
+        _, box = self.gauge(node, box)
+        super().spinner(node, env, box)
 
     def mark(self, node, box):
         self.move_cell()
@@ -478,6 +521,15 @@ class Between(Still):
         node, env, _ = self.changed(node, env)
         Canvas.fill(self, node, env, box)
 
+    def gauge(self, node, box):
+        if "at" not in node:
+            return node, box
+        box = self.moved(node["at"], None, box)
+        if "fraction" in node:
+            ends = [(a["fraction"], b["fraction"], *more) for a, b, *more in self.changes(node["at"], "seen_values") if "fraction" in a and "fraction" in b]
+            node = {**node, "fraction": min(1, max(0, way(node["fraction"], ends)))}
+        return node, box
+
     def symbol(self, node, env, box):
         if "at" in node:
             box = self.moved(node["at"], None, box)
@@ -625,8 +677,8 @@ def gather(nodes, animations):
             animations[step.place] = step.animation
             if step[0] in ("behind", "front", "mask"):
                 gather(step[2], animations)
-        for key in ("children", "content", "backdrop"):
-            gather(node.get(key, ()), animations)
+        for _, inside in containers(node):
+            gather(inside, animations)
 
 
 def show(canvas, tree, watched):
@@ -643,9 +695,8 @@ def haunt(nodes, ghosts):
         for step in node["steps"]:
             if step[0] in ("behind", "front", "mask"):
                 haunt(step[2], ghosts)
-        for key in ("children", "content", "backdrop"):
-            if key in node:
-                haunt(node[key], ghosts)
+        for _, inside in containers(node):
+            haunt(inside, ghosts)
 
 
 def canvas(motion, phone, kind=Between, typefaces=None):
@@ -757,9 +808,7 @@ def stripped(nodes, count):
             raise ValueError("Invalid animation")
         if not all(which is None or whole(which, count - 1) for which in transit[2:]):
             raise ValueError("Invalid animation")
-        for key in ("children", "content", "backdrop"):
-            if key in node:
-                node[key] = stripped(node[key], count)
+        put(node, {key: stripped(inside, count) for key, inside in containers(node)})
         node["steps"] = [[*step[:2], stripped(step[2], count)] if step[0] in ("behind", "front", "mask") else step for step in node.get("steps", [])]
         result.append(node)
     return result
