@@ -183,6 +183,8 @@ struct Reports {
 
     // A record goes away on the main thread, like everything else that uses it.
     nonisolated(unsafe) private var readers: (body: Reader?, result: Reader?, watch: Reader?)
+    nonisolated(unsafe) private var later: [Reader] = []
+    private var limit = 8
 
     fileprivate init(key: [Identity], depth: Int, parent: Record?) {
         self.key = key
@@ -194,6 +196,7 @@ struct Reports {
         readers.body?.stop()
         readers.result?.stop()
         readers.watch?.stop()
+        for reader in later { reader.stop() }
     }
 
     fileprivate func runBody(in tree: ViewTree) {}
@@ -204,6 +207,20 @@ struct Reports {
         if let reader = part == .body ? readers.body : readers.result { return reader }
         let reader = Reader(self, part)
         if part == .body { readers.body = reader } else { readers.result = reader }
+        return reader
+    }
+
+    /// Runs app code of the body that waited until now, such as the closure of a `ForEach`. What it reads runs the body again.
+    func finishBody(_ code: () -> Void) -> Reader {
+        if later.count >= limit {
+            later.removeAll { $0.record == nil }
+            limit = max(8, later.count * 2)
+        }
+        let own = (readers.body, Reading.part), reader = Reader(self, .body)
+        later.append(reader)
+        (readers.body, Reading.part) = (reader, .body)
+        defer { (readers.body, Reading.part) = own }
+        Reading.track(code)
         return reader
     }
 
@@ -492,7 +509,10 @@ private final class ViewRecord<V: View>: Record {
     @discardableResult private func mark() -> Bool {
         Outside.lookAll()
         let changes = Changes.shared.take()
-        for reader in changes.readers { reader.record?.mark(reader.part) }
+        for reader in changes.readers {
+            reader.isOutdated = true
+            reader.record?.mark(reader.part)
+        }
         return changes.isOwn
     }
 

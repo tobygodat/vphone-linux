@@ -666,24 +666,7 @@ Use `specifier:` for a fixed number of places, `format:` for a price or percenta
 | `List`, `Form` | those that touch the visible part |
 | `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid` in a `ScrollView` | also those within one more length of the scroll view on each side |
 
-### Scroll as a finger does
-
-A `pan` step moves one scroll view as a finger, wheel or trackpad does. The [preview](PREVIEW.md) and an open [grid](GRID.md) app record these steps when you scroll:
-
-```json
-[["pan", "2", "by 0 40 0 60"], ["pan", "2", "end"],
- ["pan", "1", "to 0 30 0 90"], ["pan", "1", "end 0 400"]]
-```
-
-- **The number** is that of the innermost scroll view there. The outermost first one on the screen is 1, and those inside it come next. Lists count, and views with scrolling disabled don't.
-- **`by`** adds distances to the right and down, one pair after another, as a wheel does. **`to`** gives the whole distance from where the finger came down, so moving past the end and back works as on a phone. Positive numbers have the same direction as in `scroll`. The screen follows after each pair.
-- **`end`** lets go. Paging and aligned views then come to rest and update `scrollPosition(id:)`. An optional speed in points a second lets a short flick turn a page. A scroll view without such a rule stays where it is.
-
-The first movement decides which view moves until `end`: the innermost that scrolls in that direction and has room, or the one around it. As recorded on iOS 27.2, an exact diagonal goes to the one that scrolls sideways, and a view at its end passes nothing on until the next touch. Pulling a view with `.refreshable` down by 120 points at its top runs the action once, before the finger lifts. A page takes 10 points off what a finger moves, so that is 130 for a finger. On iOS it lies between 120 and 140. This works in every `ScrollView`, also in one that `scroll` can't move.
-
-A drag on a view with a gesture scrolls too, unless the gesture takes the finger within its first 10 points. A `DragGesture` does, also with `.simultaneousGesture`; a tap or a long press doesn't. The scroll view doesn't move by those 10 points.
-
-A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
+The closure of a `ForEach` also runs only for these rows, and once for each run of the `body` around it. A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
 
 - A list whose rows all have the usual height runs `onDisappear` for rows that leave before it builds the new ones, as on iOS. Lists with other rows build the new ones first here.
 - Rows written one by one, not in a `ForEach`, run their `body` even while out of view. So do all rows of a `ForEach` whose elements are sections, or inside a stack in a row. Their `onAppear` waits.
@@ -705,6 +688,23 @@ Actions run in the order recorded on iOS 27.2: later siblings first, and a view 
 The first values of an `.onReceive` arrive before any `.onAppear`, except in two places: inside an `if` or a `ForEach`, and around a view that has an `.onAppear` and holds others with actions. There they arrive after the `.onAppear` of the views around them. These orders are those recorded on iOS 27.2. Apple documents none of this, so don't rely on it.
 
 One difference is known: iOS runs the `body` of views in a `ScrollView` before those of its siblings, from last to first. Here they run in the order of the code.
+
+### Scroll as a finger does
+
+A `pan` step moves one scroll view as a finger, wheel or trackpad does. The [preview](PREVIEW.md) and an open [grid](GRID.md) app record these steps when you scroll:
+
+```json
+[["pan", "2", "by 0 40 0 60"], ["pan", "2", "end"],
+ ["pan", "1", "to 0 30 0 90"], ["pan", "1", "end 0 400"]]
+```
+
+- **The number** is that of the innermost scroll view there. The outermost first one on the screen is 1, and those inside it come next. Lists count, and views with scrolling disabled don't.
+- **`by`** adds distances to the right and down, one pair after another, as a wheel does. **`to`** gives the whole distance from where the finger came down, so moving past the end and back works as on a phone. Positive numbers have the same direction as in `scroll`. The screen follows after each pair.
+- **`end`** lets go. Paging and aligned views then come to rest and update `scrollPosition(id:)`. An optional speed in points a second lets a short flick turn a page. A scroll view without such a rule stays where it is.
+
+The first movement decides which view moves until `end`: the innermost that scrolls in that direction and has room, or the one around it. As recorded on iOS 27.2, an exact diagonal goes to the one that scrolls sideways, and a view at its end passes nothing on until the next touch. Pulling a view with `.refreshable` down by 120 points at its top runs the action once, before the finger lifts. A page takes 10 points off what a finger moves, so that is 130 for a finger. On iOS it lies between 120 and 140. This works in every `ScrollView`, also in one that `scroll` can't move.
+
+A drag on a view with a gesture scrolls too, unless the gesture takes the finger within its first 10 points. A `DragGesture` does, also with `.simultaneousGesture`; a tap or a long press doesn't. The scroll view doesn't move by those 10 points.
 
 ### Navigate between screens
 
