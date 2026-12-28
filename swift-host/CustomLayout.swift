@@ -199,9 +199,9 @@ public struct HStackLayout: StackLayout {
     public var alignment: VerticalAlignment
     public var spacing: CGFloat?
     public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) { (self.alignment, self.spacing) = (alignment, spacing) }
-    func around(_ content: Group) -> Group { HStack(alignment: alignment, spacing: spacing.map(Double.init)) { content }.body }
+    func around(_ content: Group) -> Group { HStack(alignment: alignment, spacing: spacing.map { Double($0) }) { content }.body }
     @MainActor private func box(_ subviews: Subviews) -> StackBox {
-        StackBox(isRow: true, subviews.map(\.box), gap: spacing.map(Double.init), alignment: Alignment(horizontal: .center, vertical: alignment).part.1,
+        StackBox(isRow: true, subviews.map(\.box), gap: spacing.map { Double($0) }, alignment: Alignment(horizontal: .center, vertical: alignment).part.1,
                  last: alignment == .firstTextBaseline ? false : alignment == .lastTextBaseline ? true : nil)
     }
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -216,9 +216,9 @@ public struct VStackLayout: StackLayout {
     public var alignment: HorizontalAlignment
     public var spacing: CGFloat?
     public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) { (self.alignment, self.spacing) = (alignment, spacing) }
-    func around(_ content: Group) -> Group { VStack(alignment: alignment, spacing: spacing.map(Double.init)) { content }.body }
+    func around(_ content: Group) -> Group { VStack(alignment: alignment, spacing: spacing.map { Double($0) }) { content }.body }
     @MainActor private func box(_ subviews: Subviews) -> StackBox {
-        StackBox(isRow: false, subviews.map(\.box), gap: spacing.map(Double.init), alignment: Alignment(horizontal: alignment, vertical: .center).part.0)
+        StackBox(isRow: false, subviews.map(\.box), gap: spacing.map { Double($0) }, alignment: Alignment(horizontal: alignment, vertical: .center).part.0)
     }
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         MainActor.assumeIsolated { box(subviews).fitted(proposal) }
