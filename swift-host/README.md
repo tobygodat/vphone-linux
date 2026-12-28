@@ -378,6 +378,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
 | [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
 | `Grid`, `GridRow`, `ViewThatFits` | Places as recorded from Apple. |
+| `alignmentGuide`, `AlignmentID` | In stacks, `ZStack`, frames, overlays and backgrounds. Not in `Grid`, lazy stacks or list rows. |
 | `Layout`, `LayoutValueKey`, `AnyLayout`, `HStackLayout`, `VStackLayout`, `ZStackLayout`, `GridLayout` | The app's code runs while the app does. `sizeThatFits` is also asked for a width or height of 0, where iOS doesn't always ask. The cache is made anew after each change. No `explicitAlignment`. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |

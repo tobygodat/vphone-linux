@@ -1,5 +1,5 @@
-"""`Grid`, `ViewThatFits` and layouts of the app's own. The places come from recordings of Apple's simulator: GridCells, LayoutForms and
-LayoutSwaps. `fixtures/layouts` has the last two."""
+"""`Grid`, `ViewThatFits` and layouts of the app's own. The places come from recordings of Apple's simulator: GridCells and those in
+`fixtures/layouts`."""
 
 import json
 import os
@@ -184,6 +184,40 @@ struct Root: View {
 }
 """
 
+WORDS = ["one", "two", "three", "four", "five", "six"]
+FLOW = """import SwiftUI
+struct Root: View {
+    @State private var count = 5
+    private let words = WORDS
+    var body: some View {
+        VStack {
+            Button("More") { count += 1 }
+            tags(room: 200)
+        }
+    }
+    private func tags(room: CGFloat) -> some View {
+        var x = CGFloat.zero, y = CGFloat.zero
+        let shown = Array(words.prefix(count))
+        return ZStack(alignment: .topLeading) {
+            ForEach(shown, id: \\.self) { word in
+                Text(word).frame(width: 90, height: 30, alignment: .leading)
+                    .alignmentGuide(.leading) { size in
+                        if abs(x - size.width) > room { (x, y) = (0, y - size.height) }
+                        let place = x
+                        x = word == shown.last ? 0 : x - size.width
+                        return place
+                    }
+                    .alignmentGuide(.top) { _ in
+                        let place = y
+                        if word == shown.last { y = 0 }
+                        return place
+                    }
+            }
+        }
+    }
+}
+""".replace("WORDS", json.dumps(WORDS))
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Grids(unittest.TestCase):
@@ -230,6 +264,21 @@ class Grids(unittest.TestCase):
                       "ratio offered 100.0 x 50.0", "padded offered 80.0 x 40.0", "ideal offered 70.0 x 20.0", "scrolled offered 402.0 x nil",
                       "scrolled across offered nil x 60.0", "in Grid offered 152.0 x 40.0"):
             self.assertIn(offer, log)
+
+    def test_views_meet_at_guides_and_corners(self):
+        self.recorded("GuideFrames", [["expect", "Next"], ["tap", "Next"]])
+        # Its first two pages repeat the IDs of a grid's rows, which is another matter.
+        self.recorded("AlignCorners", [["expect", "Next"], *[["tap", "Next"]] * 3])
+
+    def test_guides_that_count_their_views(self):
+        """The flow layout of apps from before `Layout`: each closure moves on from the view before it."""
+        trees, _ = self.run_app(FLOW, "Root", [["expect", "one"], ["tap", "More"], ["expect", "six"]])
+        for tree, count in zip(trees[-2:], (5, 6)):
+            places = {item["title"]: item["rect"] for item in layout.positions(tree)}
+            first = places["one"]
+            for index, name in enumerate(WORDS[:count]):
+                self.assertAlmostEqual(places[name][0] - first[0], index % 2 * 90, delta=0.5, msg=name)
+                self.assertAlmostEqual(places[name][1] - first[1], index // 2 * 30, delta=0.5, msg=name)
 
     def test_views_keep_their_state_when_the_layout_changes(self):
         log = self.recorded("LayoutSwaps", [["expect", "Turn"], ["tap", "one 0"], ["tap", "Turn"], ["tap", "Turn"]])

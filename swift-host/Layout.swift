@@ -1,6 +1,36 @@
 import FoundationEssentials
 
-public enum VerticalAlignment: String, Sendable { case top, center, bottom, firstTextBaseline, lastTextBaseline }
+/// Where a view lines up with others. AlignmentGuides.swift adds the app's own.
+public struct HorizontalAlignment: Hashable, Sendable {
+    let line: Line
+    public static let leading = Self(line: Line("leading"))
+    public static let center = Self(line: Line("center"))
+    public static let trailing = Self(line: Line("trailing"))
+}
+public struct VerticalAlignment: Hashable, Sendable {
+    let line: Line
+    public static let top = Self(line: Line("top"))
+    public static let center = Self(line: Line("center"))
+    public static let bottom = Self(line: Line("bottom"))
+    public static let firstTextBaseline = Self(line: Line("firstTextBaseline"))
+    public static let lastTextBaseline = Self(line: Line("lastTextBaseline"))
+}
+
+struct Line: Hashable, Sendable {
+    let name: String
+    /// Says where the line is in a view without a guide for it, if the app defined the line.
+    let own: (any OwnLine)?
+    init(_ name: String, own: (any OwnLine)? = nil) { (self.name, self.own) = (name, own) }
+    static func == (a: Self, b: Self) -> Bool { a.name == b.name }
+    func hash(into hasher: inout Hasher) { hasher.combine(name) }
+    /// The name for `layout.py`. A line of the app comes with the places it had.
+    var told: String { own.map { own in MainActor.assumeIsolated { own.told } } ?? name }
+}
+/// The object is a view of Measure.swift.
+@MainActor protocol OwnLine: AnyObject, Sendable {
+    func place(in view: AnyObject, _ width: Double?, _ height: Double?) -> Double
+    var told: String { get }
+}
 
 public struct Alignment: Hashable, Sendable {
     public let horizontal: HorizontalAlignment
@@ -50,6 +80,8 @@ enum LayoutStep {
 @MainActor class PlaceMark: Source {
     var isReady = false
     weak var waiting: Record?
+    /// The JSON of a step, if drawing needs one.
+    var told: String? { nil }
 }
 @MainActor protocol Settling: AnyObject {
     /// Places the screen. Returns whether views have to be built again for it.

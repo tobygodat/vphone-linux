@@ -73,20 +73,6 @@ public struct ViewSpacing: Sendable {
     }
 }
 
-/// The size of a view and where its guides are.
-public struct ViewDimensions: Equatable, Sendable {
-    public let width, height: CGFloat
-    let bases: [CGFloat]
-    public subscript(guide: HorizontalAlignment) -> CGFloat { width * Alignment(horizontal: guide, vertical: .center).part.0 }
-    public subscript(guide: VerticalAlignment) -> CGFloat {
-        switch guide {
-        case .firstTextBaseline: bases[0]
-        case .lastTextBaseline: bases[1]
-        default: height * Alignment(horizontal: .center, vertical: guide).part.1
-        }
-    }
-}
-
 /// One of the views in a layout. Only the main thread asks for sizes, as on iOS.
 public struct LayoutSubview: Equatable, @unchecked Sendable {
     fileprivate let box: Sized, steps: [LayoutStep], arranged: Arranged, index: Int
@@ -107,12 +93,7 @@ public struct LayoutSubview: Equatable, @unchecked Sendable {
         }
     }
     public func dimensions(in proposal: ProposedViewSize) -> ViewDimensions {
-        let size = sizeThatFits(proposal)
-        return MainActor.assumeIsolated {
-            ViewDimensions(width: size.width, height: size.height, bases: [false, true].map {
-                box.baseline(proposal.across, proposal.down, last: $0).map { CGFloat($0) } ?? size.height
-            })
-        }
+        MainActor.assumeIsolated { ViewDimensions(box, proposal.across, proposal.down) }
     }
     public func place(at position: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) {
         MainActor.assumeIsolated { arranged.spots[index] = (position, anchor, proposal) }

@@ -94,6 +94,65 @@ class View:
         """From the top to the baseline of the first or last text inside, or None without one."""
         return None
 
+    # Whether this view or one inside has a guide of the app's own.
+    guided = False
+
+    def guide(self, name, axis, width, height):
+        """Where the app put a line of this view, from the top or the leading edge, or None without a guide for it."""
+        return None
+
+    def find_line(self, name, axis, width, height):
+        """Where a line of this view is. Measure.swift has the same rules."""
+        found = self.guide(name.split("|", 1)[0], axis, width, height) if self.guided else None
+        if found is not None:
+            return found
+        long = self.size(width, height)[axis]
+        if name[0] == "@":
+            return answer(name, *self.size(width, height))
+        if name in BASELINES:
+            base = self.baseline(width, height, BASELINES[name])
+            return long if base is None else base
+        return long * PLACES.get(name, 0.5)
+
+
+BASELINES = {"firstTextBaseline": False, "lastTextBaseline": True}
+
+
+def answer(name, width, height):
+    """What the app's code said for the nearest size. The name of a line of its own ends with the sizes and answers."""
+    known = [tuple(map(float, part.split())) for part in name.split("|")[1:]]
+    return min(known, key=lambda one: abs(one[0] - width) + abs(one[1] - height))[2] if known else 0
+
+
+def met(name, places):
+    """Where a container has a line, by the guides in it. The middle of several is a guess."""
+    if not places:
+        return None
+    return (max if BASELINES[name] else min)(places) if name in BASELINES else sum(places) / len(places)
+
+
+class Blank(View):
+    """The box around an aligned view, for the usual place of a line in it."""
+
+    def __init__(self, width, height):
+        super().__init__()
+        self.own = width, height
+
+    def measure(self, width, height):
+        return self.own
+
+
+def starts(child, own, inner, alignment, host=None, offer=()):
+    """Where a view starts in a box, so that their lines meet. `host` is the view that the box belongs to, if it may have guides."""
+    size, result = child.size(*inner), []
+    for axis, name in enumerate(alignment):
+        if child.guided or host and host.guided or name[0] == "@":
+            base = host.find_line(name, axis, *offer) if host else Blank(*own).find_line(name, axis, None, None)
+            result.append(base - child.find_line(name, axis, *inner))
+        else:
+            result.append((own[axis] - size[axis]) * PLACES.get(name, 0.5))
+    return result
+
 
 class Spacer(View):
     """Takes what the other views leave, and only along its stack."""
@@ -302,7 +361,11 @@ class Wrapper(View):
     def __init__(self, child):
         super().__init__()
         self.child = child
-        self.priority, self.ends, self.depth = child.priority, child.ends, child.depth
+        self.priority, self.ends, self.depth, self.guided = child.priority, child.ends, child.depth, child.guided
+
+    def guide(self, name, axis, width, height):
+        at = self.child.guide(name, axis, *self.inner(width, height))
+        return None if at is None else at + (self.above(width, height) if axis else self.aside(width, height))
 
     def measure(self, width, height):
         return self.child.size(width, height)
@@ -315,6 +378,10 @@ class Wrapper(View):
 
     def above(self, width, height):
         """How far the child starts below the top."""
+        return 0
+
+    def aside(self, width, height):
+        """How far the child starts from the leading edge."""
         return 0
 
     def baseline(self, width, height, last):
@@ -376,6 +443,9 @@ class Padding(Wrapper):
     def above(self, width, height):
         return self.edges[0]
 
+    def aside(self, width, height):
+        return self.edges[1]
+
     def measure(self, width, height):
         top, leading, bottom, trailing = self.edges
         w, h = self.child.size(*self.inner(width, height))
@@ -385,21 +455,38 @@ class Padding(Wrapper):
         self.child.place(x + self.edges[1], y + self.edges[0], *self.inner(width, height), draw)
 
 
+class Guide(Wrapper):
+    """A view with a line where the app put it."""
+
+    def __init__(self, child, name, axis, answers):
+        super().__init__(child)
+        self.guided, self.name, self.axis, self.answers = True, name, axis, answers
+
+    def guide(self, name, axis, width, height):
+        if (name, axis) == (self.name, self.axis):
+            return answer(self.answers, *self.child.size(width, height))
+        return self.child.guide(name, axis, width, height)
+
+
 class Aligned(Wrapper):
     """Puts its child in a box of another size."""
 
     def __init__(self, child, alignment):
         super().__init__(child)
-        self.alignment = [PLACES.get(name, 0.5) for name in alignment]
+        self.alignment = alignment
+
+    def starts(self, width, height):
+        return starts(self.child, self.size(width, height), self.inner(width, height), self.alignment)
 
     def above(self, width, height):
-        return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) * self.alignment[1]
+        return self.starts(width, height)[1]
+
+    def aside(self, width, height):
+        return self.starts(width, height)[0]
 
     def place(self, x, y, width, height, draw):
-        w, h = self.size(width, height)
-        inner = self.inner(width, height)
-        cw, ch = self.child.size(*inner)
-        self.child.place(x + (w - cw) * self.alignment[0], y + (h - ch) * self.alignment[1], *inner, draw)
+        left, top = self.starts(width, height)
+        self.child.place(x + left, y + top, *self.inner(width, height), draw)
 
 
 class Frame(Aligned):
@@ -521,12 +608,15 @@ class Behind(Wrapper):
 
     def __init__(self, child, back, alignment):
         super().__init__(child)
-        self.back, self.alignment = back, [PLACES.get(name, 0.5) for name in alignment]
+        self.back, self.alignment = back, alignment
+
+    def place_back(self, x, y, width, height, draw):
+        own = self.size(width, height)
+        left, top = starts(self.back, own, own, self.alignment, self.child, (width, height))
+        self.back.place(x + left, y + top, *own, draw)
 
     def place(self, x, y, width, height, draw):
-        w, h = self.size(width, height)
-        bw, bh = self.back.size(w, h)
-        self.back.place(x + (w - bw) * self.alignment[0], y + (h - bh) * self.alignment[1], w, h, draw)
+        self.place_back(x, y, width, height, draw)
         self.child.place(x, y, width, height, draw)
 
 
@@ -535,19 +625,15 @@ class Front(Behind):
 
     def place(self, x, y, width, height, draw):
         self.child.place(x, y, width, height, draw)
-        w, h = self.size(width, height)
-        bw, bh = self.back.size(w, h)
-        self.back.place(x + (w - bw) * self.alignment[0], y + (h - bh) * self.alignment[1], w, h, draw)
+        self.place_back(x, y, width, height, draw)
 
 
 class Mask(Behind):
     """Shows its child only as far as the other view is opaque."""
 
     def place(self, x, y, width, height, draw):
-        w, h = self.size(width, height)
-        bw, bh = self.back.size(w, h)
         with draw.masked() as put_child:
-            self.back.place(x + (w - bw) * self.alignment[0], y + (h - bh) * self.alignment[1], w, h, draw)
+            self.place_back(x, y, width, height, draw)
             put_child()
             self.child.place(x, y, width, height, draw)
 
@@ -692,8 +778,12 @@ class Stack(View):
 
     def __init__(self, axis, children, gap, alignment):
         super().__init__()
-        self.axis, self.children, self.alignment = axis, children, alignment
-        self.last = {"firstTextBaseline": False, "lastTextBaseline": True}.get(alignment)
+        self.axis, self.children = axis, children
+        self.guided = any(child.guided for child in children)
+        # The line on which the children meet, if one of them may have it anywhere. Otherwise a part of the spare room.
+        named = isinstance(alignment, str)
+        self.meets = alignment if named and (self.guided or alignment[0] == "@" or alignment in BASELINES) else None
+        self.alignment = PLACES.get(alignment, 0.5) if named else alignment
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
         self.plan, self.order = {}, {}
         if children:
@@ -750,27 +840,34 @@ class Stack(View):
         along, across = self.split((width, height))
         _, sizes = self.proposals(along, across)
         most = max((s[1] for s in sizes), default=0)
-        if self.last is not None and sizes:
-            bases = self.bases(width, height, self.last)
+        if self.meets and sizes:
+            bases = self.bases(along, across)
             most = max(bases) + max(size[1] - base for size, base in zip(sizes, bases))
         return self.split((sum(s[0] for s in sizes) + sum(self.gaps), most))
 
-    def bases(self, width, height, last):
-        """The baseline of each child in a row, or its lower edge if it has no text."""
-        result = []
-        shares, sizes = self.proposals(width, height)
-        for child, share, size in zip(self.children, shares, sizes):
-            base = child.baseline(share, height, last)
-            result.append(size[1] if base is None else base)
-        return result
+    def bases(self, along, across):
+        """Where the line is in each child."""
+        shares, _ = self.proposals(along, across)
+        return [child.find_line(self.meets, 1 - self.axis, *self.split((share, across))) for child, share in zip(self.children, shares)]
 
     def tops(self, width, height, sizes):
         """How far each child starts from the top of a row or the leading edge of a column."""
-        if self.last is None:
+        if not self.meets:
             room = self.split(self.size(width, height))[1]
             return [(room - size[1]) * self.alignment for size in sizes]
-        bases = self.bases(width, height, self.last)
+        bases = self.bases(*self.split((width, height)))
         return [max(bases) - base for base in bases]
+
+    def guide(self, name, axis, width, height):
+        along, across = self.split((width, height))
+        shares, sizes = self.proposals(along, across)
+        found, at = [], 0
+        for child, share, size, top, gap in zip(self.children, shares, sizes, self.tops(width, height, sizes), [*self.gaps, 0]):
+            inside = child.guide(name, axis, *self.split((share, across)))
+            if inside is not None:
+                found.append(inside + self.split((at, top))[axis])
+            at += size[0] + gap
+        return met(name, found)
 
     def baseline(self, width, height, last):
         """The highest first baseline, or the lowest last one."""
@@ -801,25 +898,42 @@ class Stack(View):
 class Layers(View):
     def __init__(self, children, alignment):
         super().__init__()
-        self.children, self.alignment = children, [PLACES.get(name, 0.5) for name in alignment]
+        self.children, self.alignment = children, alignment
+        self.guided = any(child.guided for child in children)
+        # Whether the views may meet elsewhere than at a part of their size.
+        self.meets = self.guided or any(name[0] == "@" or name in BASELINES for name in alignment)
         if children:
             self.ends = together(children)
 
+    def plan(self, width, height):
+        """The size, and where each child starts."""
+        sizes, places = [child.size(width, height) for child in self.children], []
+        own = [max(side, default=0) for side in zip(*sizes)] or [0, 0]
+        for axis, name in enumerate(self.alignment):
+            if self.meets:
+                lines = [child.find_line(name, axis, width, height) for child in self.children]
+                most = max(lines, default=0)
+                own[axis] = most + max((size[axis] - line for size, line in zip(sizes, lines)), default=0)
+                places.append([most - line for line in lines])
+            else:
+                places.append([(own[axis] - size[axis]) * PLACES.get(name, 0.5) for size in sizes])
+        return tuple(own), list(zip(*places))
+
     def measure(self, width, height):
-        sizes = [child.size(width, height) for child in self.children]
-        return max((w for w, _ in sizes), default=0), max((h for _, h in sizes), default=0)
+        return self.plan(width, height)[0]
+
+    def guide(self, name, axis, width, height):
+        found = [(child.guide(name, axis, width, height), start[axis]) for child, start in zip(self.children, self.plan(width, height)[1])]
+        return met(name, [inside + start for inside, start in found if inside is not None])
 
     def baseline(self, width, height, last):
-        h = self.size(width, height)[1]
-        found = [(child.baseline(width, height, last), child.size(width, height)[1]) for child in self.children]
-        found = [base + (h - own) * self.alignment[1] for base, own in found if base is not None]
+        found = [(child.baseline(width, height, last), start[1]) for child, start in zip(self.children, self.plan(width, height)[1])]
+        found = [base + start for base, start in found if base is not None]
         return (max if last else min)(found) if found else None
 
     def place(self, x, y, width, height, draw):
-        w, h = self.size(width, height)
-        for child in sorted(self.children, key=lambda child: child.depth):
-            cw, ch = child.size(width, height)
-            child.place(x + (w - cw) * self.alignment[0], y + (h - ch) * self.alignment[1], width, height, draw)
+        for child, (left, top) in sorted(zip(self.children, self.plan(width, height)[1]), key=lambda one: one[0].depth):
+            child.place(x + left, y + top, width, height, draw)
 
 
 class Mark(Wrapper):
@@ -1567,7 +1681,7 @@ class Builder:
         if "grid" in node:
             return cells.Grid(node, env, self)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
-        return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
+        return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), across)
 
     def progress(self, node, env):
         """The label of a bar is above it and its value below. A spinner has both below it."""
@@ -1685,6 +1799,8 @@ class Builder:
                 view = Aspect(view, *values)
             elif kind == "fixed":
                 view = Fixed(view, *values)
+            elif kind == "guide":
+                view = Guide(view, *values)
             elif kind == "own":
                 inside = view
                 while isinstance(inside, Wrapper) and not hasattr(inside, "node"):
@@ -2485,6 +2601,9 @@ def positions(tree, typefaces=None):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
+# A line of the app's own: its number, then widths and heights of views with its place in them.
+ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
+LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
          "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
@@ -2520,7 +2639,7 @@ def valid_symbol(box):
 
 
 def valid_places(value):
-    return isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) and NAME.fullmatch(v) for v in value)
+    return isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) and (NAME.fullmatch(v) or LINE.fullmatch(v)) for v in value)
 
 
 def valid_color(value):
@@ -2565,6 +2684,9 @@ def valid_step(step):
         return values in (["dark"], ["light"])
     if kind == "accent":
         return len(values) == 1 and valid_color(values[0])
+    if kind == "guide":
+        return (len(values) == 3 and valid_places([values[0], "top"]) and values[1] in (0, 1) and isinstance(values[2], str)
+                and ANSWERS.fullmatch(values[2]) is not None)
     if kind == "priority":
         return len(values) == 1 and real(values[0], -100_000)
     return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}

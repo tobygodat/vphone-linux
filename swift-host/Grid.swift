@@ -68,7 +68,7 @@ private final class GridNote: Note, RowMeasuring {
 
     override func json() -> String {
         func gap(_ value: Double?) -> String { value.map { "\($0)" } ?? "null" }
-        return ",\"grid\":[\"\(alignment.horizontal.rawValue)\",\"\(alignment.vertical.rawValue)\",\(gap(across)),\(gap(down))]"
+        return ",\"grid\":[\"\(alignment.horizontal.line.told)\",\"\(alignment.vertical.line.told)\",\(gap(across)),\(gap(down))]"
     }
 
     func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized {
