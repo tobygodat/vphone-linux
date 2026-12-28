@@ -5,8 +5,7 @@
 // `automaticallyMergesChangesFromParent` and `mergeChanges(fromContextDidSave:)` give).
 //
 // Not Core Data: blocks passed to `perform` run at once, on the caller's thread (Core Data
-// queues them on the context's queue); merge policies are recorded, and a save's values win
-// over the store's (`mergeByPropertyObjectTrump`).
+// queues them on the context's queue).
 
 import Combine
 @_spi(Storage) import SwiftUI
@@ -32,6 +31,22 @@ open class NSMergePolicy: @unchecked Sendable {
     public static let mergeByPropertyObjectTrump = NSMergePolicy(merge: .mergeByPropertyObjectTrumpMergePolicyType)
     public static let overwrite = NSMergePolicy(merge: .overwriteMergePolicyType)
     public static let rollback = NSMergePolicy(merge: .rollbackMergePolicyType)
+}
+
+/// An object whose stored values changed after its context read them.
+open class NSMergeConflict: @unchecked Sendable {
+    public let sourceObject: NSManagedObject
+    init(sourceObject: NSManagedObject) { self.sourceObject = sourceObject }
+}
+
+/// Objects with the same values for attributes that have to be unique.
+open class NSConstraintConflict: @unchecked Sendable {
+    public let constraint: [String]
+    public let databaseObject: NSManagedObject?
+    public let conflictingObjects: [NSManagedObject]
+    init(constraint: [String], databaseObject: NSManagedObject?, conflictingObjects: [NSManagedObject]) {
+        (self.constraint, self.databaseObject, self.conflictingObjects) = (constraint, databaseObject, conflictingObjects)
+    }
 }
 
 nonisolated(unsafe) public let NSErrorMergePolicy: Any = NSMergePolicy.error
@@ -73,7 +88,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
     nonisolated(unsafe) static weak var _vphoneMain: NSManagedObjectContext?
     /// No undo history is kept.
     public var undoManager: UndoManager? { get { nil } set { if newValue != nil { fatalError("vphone: Core Data undo is not available") } } }
-    /// Recorded; a context here always takes the stores' rows when it fetches.
+    /// Whether objects with unsaved changes take what other contexts save. The others take it at the next fetch either way.
     public var automaticallyMergesChangesFromParent = false
     public var mergePolicy: Any = NSMergePolicy.error
     public var stalenessInterval: TimeInterval = -1
@@ -103,6 +118,8 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
     var _registered: [String: NSManagedObject] = [:]
     private var _inserted: [NSManagedObject] = []
     private var _deleted: [NSManagedObject] = []
+    /// An object was inserted and deleted again since the last save, which counts as a change.
+    private var _forgotInserted = false
     /// Counts the context's changes (a child context syncs when its parent's count moved).
     private(set) var _version = 0
     /// The source version (the coordinator's generation, or the parent's version) last synced.
@@ -121,7 +138,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     // MARK: State
 
-    public var hasChanges: Bool { !_inserted.isEmpty || !_deleted.isEmpty || _registered.values.contains { $0.isUpdated } }
+    public var hasChanges: Bool { _forgotInserted || !_inserted.isEmpty || !_deleted.isEmpty || _registered.values.contains { $0.isUpdated } }
     public var insertedObjects: Set<NSManagedObject> { Set(_inserted) }
     public var updatedObjects: Set<NSManagedObject> { Set(_registered.values.filter { $0.isUpdated }) }
     public var deletedObjects: Set<NSManagedObject> { Set(_deleted) }
@@ -275,6 +292,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         if object.isInserted {
             object.isInserted = false
             _inserted.removeAll { $0 === object }
+            _forgotInserted = true
             object.isDeleted = true
         } else {
             object.isDeleted = true
@@ -346,7 +364,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     /// Takes the source's rows: objects not held yet are made, held objects with no unsaved
     /// changes take the rows' values, and held objects whose rows are gone are let go.
-    func _sync(force: Bool = false) {
+    func _sync(force: Bool = false, merging: Bool = false) {
         _adoptPermanentIDs()
         let version = _sourceVersion()
         guard force || version != _syncedVersion else { return }
@@ -366,7 +384,10 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         for key in rows.keys.sorted(by: _cdKeyOrder) {
             guard let row = rows[key] else { continue }
             if let object = _registered[key] {
-                guard !object.hasChanges else { continue }
+                guard !object.hasChanges else {
+                    if merging || automaticallyMergesChangesFromParent { object._rebase(on: row) }
+                    continue
+                }
                 if row.contains(where: { !($1 is _CDRef) && !_cdEqual($1, object._held[$0]) }) { object._willTakeValues() }
                 refreshed.append((object, row))
                 continue
@@ -447,6 +468,12 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     /// Returns an array of items of the type the request names that meet its criteria.
     open func fetch<T>(_ request: NSFetchRequest<T>) throws -> [T] {
+        if request.resultType == .dictionaryResultType {
+            let groups = (request.propertiesToGroupBy ?? []).compactMap(_cdPropertyName)
+            if !groups.isEmpty || (request.propertiesToFetch ?? []).contains(where: { ($0 as? NSExpressionDescription)?._sumsUp == true }) {
+                return try _summary(request, groups).compactMap { $0 as? T }
+            }
+        }
         let objects = try _objects(for: request)
         switch request.resultType {
         case .managedObjectResultType:
@@ -457,12 +484,8 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
             return [NSNumber(value: objects.count)].compactMap { $0 as? T }
         case .dictionaryResultType:
             let all: [Any] = _entity(of: request).map { $0.attributesByName.keys.sorted() } ?? []
-            let names: [String] = (request.propertiesToFetch ?? all).compactMap { property in
-                if let name = property as? String { return name }
-                if let description = property as? NSPropertyDescription { return description.name }
-                if let description = property as? NSExpressionDescription { return description.name }
-                return nil
-            }
+            let names = (request.propertiesToFetch ?? all).compactMap(_cdPropertyName)
+            let made = (request.propertiesToFetch ?? []).compactMap { $0 as? NSExpressionDescription }
             var rows: [[String: Any]] = objects.map { object in
                 var row: [String: Any] = [:]
                 for name in names {
@@ -470,6 +493,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
                         if let related = value as? NSManagedObject { row[name] = related.objectID } else { row[name] = value }
                     }
                 }
+                for column in made { row[column.name] = _cdUnwrap(column.expression?._value(object, variables: [:])) }
                 return row
             }
             if request.returnsDistinctResults {
@@ -514,12 +538,72 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
     /// The object with the ID if the context holds it.
     open func registeredObject(for objectID: NSManagedObjectID) -> NSManagedObject? { _registered[objectID._key] }
 
+    /// The rows of a dictionary fetch whose columns sum up objects, one for each group.
+    private func _summary<T>(_ request: NSFetchRequest<T>, _ groups: [String]) throws -> [[String: Any]] {
+        let (limit, offset) = (request.fetchLimit, request.fetchOffset)
+        (request.fetchLimit, request.fetchOffset) = (0, 0)
+        defer { (request.fetchLimit, request.fetchOffset) = (limit, offset) }
+        var order: [[String]] = groups.isEmpty ? [[]] : [], members: [[String]: [NSManagedObject]] = [:]
+        for object in try _objects(for: request) {
+            let group = groups.map { "\(_cdUnwrap(_cdValue(of: object, keyPath: $0)) ?? "nil")" }
+            if members[group] == nil, !groups.isEmpty { order.append(group) }
+            members[group, default: []].append(object)
+        }
+        var rows = order.map { group in
+            var row: [String: Any] = [:]
+            for property in request.propertiesToFetch ?? [] {
+                if let column = property as? NSExpressionDescription {
+                    row[column.name] = column._value(of: members[group] ?? [])
+                } else if let name = _cdPropertyName(property), let value = _cdUnwrap(_cdValue(of: members[group]?.first, keyPath: name)) {
+                    row[name] = (value as? NSManagedObject)?.objectID ?? value
+                }
+            }
+            return row
+        }
+        if let having = request.havingPredicate { rows = rows.filter { having.evaluate(with: $0) } }
+        rows = Array(rows.dropFirst(offset))
+        return limit > 0 ? Array(rows.prefix(limit)) : rows
+    }
+
+    private func _insertBatch(_ request: NSBatchInsertRequest) throws -> NSBatchInsertResult {
+        guard let entity = request.entity ?? _model?.entitiesByName[request.entityName] else {
+            throw NSError(domain: NSCocoaErrorDomain, code: 134060, userInfo: [NSLocalizedDescriptionKey: "A batch insert must have an entity."])
+        }
+        let scratch = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        scratch.persistentStoreCoordinator = persistentStoreCoordinator
+        scratch.mergePolicy = mergePolicy
+        var made: [NSManagedObject] = []
+        func add(_ fill: (NSManagedObject) -> Bool) -> Bool {
+            let object = entity.managedObjectClass.init(entity: entity, insertInto: scratch)
+            if fill(object) { scratch.delete(object); return false }
+            made.append(object)
+            return true
+        }
+        for values in request.objectsToInsert ?? [] { _ = add { $0.setValuesForKeys(values); return false } }
+        if let handler = request.dictionaryHandler {
+            while add({ object in
+                let values = NSMutableDictionary()
+                if handler(values) { return true }
+                for case let (key as String, value) in values { object.setValue(value is NSNull ? nil : value, forKey: key) }
+                return false
+            }) {}
+        }
+        if let handler = request.managedObjectHandler { while add(handler) {} }
+        try scratch.save()
+        switch request.resultType {
+        case .statusOnly: return NSBatchInsertResult(result: true)
+        case .objectIDs: return NSBatchInsertResult(result: made.filter { !$0.isDeleted }.map(\.objectID))
+        case .count: return NSBatchInsertResult(result: made.count)
+        }
+    }
+
     /// Runs a store request: a batch delete removes the matching rows from the stores.
     open func execute(_ request: NSPersistentStoreRequest) throws -> NSPersistentStoreResult {
         if let fetch = request as? NSFetchRequest<NSFetchRequestResult> {
             return NSAsynchronousFetchResult(finalResult: try self.fetch(fetch).map { $0 as Any })
         }
         if let history = request as? NSPersistentHistoryChangeRequest { return _executeHistory(history) }
+        if let insert = request as? NSBatchInsertRequest { return try _insertBatch(insert) }
         guard let delete = request as? NSBatchDeleteRequest else {
             throw NSError(domain: NSCocoaErrorDomain, code: 134091, userInfo: [NSLocalizedDescriptionKey: "Unsupported store request \(type(of: request))."])
         }
@@ -547,7 +631,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     /// Merges the objects a save notification names (here: the context takes the stores' rows).
     open func mergeChanges(fromContextDidSave notification: Notification) {
-        _sync(force: true)
+        _sync(force: true, merging: true)
         _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
     }
 
@@ -566,14 +650,20 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         _adoptPermanentIDs()
         _announce()
         NotificationCenter.default.post(name: .NSManagedObjectContextWillSave, object: self, userInfo: nil)
-        let inserted = _inserted
-        let deleted = _deleted
-        let updated = _registered.values.filter { $0.isUpdated }.sorted { _cdKeyOrder($0.objectID._key, $1.objectID._key) }
+        if parent == nil, automaticallyMergesChangesFromParent { _sync() }
+        func updatedNow() -> [NSManagedObject] {
+            _registered.values.filter { $0.isUpdated }.sorted { _cdKeyOrder($0.objectID._key, $1.objectID._key) }
+        }
+        var inserted = _inserted, deleted = _deleted, updated = updatedNow()
         for object in inserted + updated { object.willSave() }
         _announce()
         for object in inserted { try object.validateForInsert() }
         for object in updated { try object.validateForUpdate() }
         for object in deleted { try object.validateForDelete() }
+        if parent == nil {
+            try _resolveConflicts()
+            (inserted, deleted, updated) = (_inserted, _deleted, updatedNow())
+        }
 
         if let parent {
             _push(into: parent, inserted: inserted, updated: updated, deleted: deleted)
@@ -590,6 +680,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         }
         _inserted = []
         _deleted = []
+        _forgotInserted = false
         for object in inserted + updated {
             object.isInserted = false
             object._changedKeys = []
@@ -604,6 +695,71 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         ])
         _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
         processPendingChanges()
+    }
+
+    /// Before a save: settles what other contexts saved since this one read it, and values that have to be unique, as the
+    /// merge policy says.
+    private func _resolveConflicts() throws {
+        let policy = (mergePolicy as? NSMergePolicy)?.mergeType ?? .errorMergePolicyType
+        func fail(_ code: Int, _ conflicts: [Any], _ text: String) -> NSError {
+            NSError(domain: NSCocoaErrorDomain, code: code, userInfo: ["conflictList": conflicts, NSLocalizedDescriptionKey: text])
+        }
+        let rows = _sourceRows()
+        let stale = _registered.values.compactMap { object -> (NSManagedObject, _CDRow, [String])? in
+            guard object.isUpdated || object.isDeleted, let row = rows[object.objectID._key] else { return nil }
+            let moved = object._movedKeys(row)
+            return moved.isEmpty ? nil : (object, row, moved)
+        }
+        if policy == .errorMergePolicyType, !stale.isEmpty {
+            throw fail(NSManagedObjectMergeError, stale.map { NSMergeConflict(sourceObject: $0.0) }, "Could not merge changes.")
+        }
+        for (object, row, moved) in stale where !object.isDeleted {
+            switch policy {
+            case .mergeByPropertyObjectTrumpMergePolicyType:
+                object._rebase(on: row)
+            case .mergeByPropertyStoreTrumpMergePolicyType:
+                object._changedKeys.subtract(moved)
+                object._rebase(on: row)
+            case .rollbackMergePolicyType:
+                object._willTakeValues()
+                object._changedKeys = []
+                object._held = object._committed
+                object._rebase(on: row)
+            case .errorMergePolicyType, .overwriteMergePolicyType:
+                break
+            }
+        }
+
+        let entities = (_model?.entities ?? []).filter { !$0._uniqueNames.isEmpty }
+        guard !entities.isEmpty else { return }
+        _sync()
+        var conflicts: [NSConstraintConflict] = []
+        for entity in entities {
+            for names in entity._uniqueNames {
+                var seen: [[String]: NSManagedObject] = [:]
+                let objects = _registered.values.filter { $0.entity === entity && !$0.isDeleted }
+                for object in objects.sorted(by: { _cdKeyOrder($0.objectID._key, $1.objectID._key) }) {
+                    let values = names.compactMap { name in object._values[name].map { "\($0)" } }
+                    guard values.count == names.count else { continue }
+                    guard let first = seen[values] else { seen[values] = object; continue }
+                    guard first.hasChanges || object.hasChanges else { continue }
+                    let (kept, dropped) = object.hasChanges ? (first, object) : (object, first)
+                    seen[values] = kept
+                    if policy == .errorMergePolicyType {
+                        conflicts.append(NSConstraintConflict(constraint: names, databaseObject: kept.isInserted ? nil : kept, conflictingObjects: [dropped]))
+                        continue
+                    }
+                    if policy == .mergeByPropertyObjectTrumpMergePolicyType || policy == .overwriteMergePolicyType {
+                        for key in dropped._changedKeys.sorted() {
+                            if entity.relationshipsByName[key] != nil, dropped._targets(key).isEmpty { continue }
+                            kept.setValue(dropped.value(forKey: key), forKey: key)
+                        }
+                    }
+                    delete(dropped)
+                }
+            }
+        }
+        if !conflicts.isEmpty { throw fail(NSManagedObjectConstraintMergeError, conflicts, "Could not merge changes.") }
     }
 
     /// A child's save: the parent holds the inserted objects (with the same IDs), takes the
@@ -655,6 +811,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         _inserted = []
         for object in _deleted { object.isDeleted = false; object._deniedBy = nil }
         _deleted = []
+        _forgotInserted = false
         for object in _registered.values where !object._changedKeys.isEmpty || object.isDeleted {
             object._willTakeValues()
             object._values = object._committed
@@ -674,6 +831,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         _registered = [:]
         _inserted = []
         _deleted = []
+        _forgotInserted = false
         _syncedVersion = -1
         _version += 1
         _tellObservers(onMain: concurrencyType == .mainQueueConcurrencyType)
@@ -681,7 +839,11 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     /// The object takes its stored values again (`mergeChanges` keeps its unsaved changes).
     open func refresh(_ object: NSManagedObject, mergeChanges flag: Bool) {
-        guard !flag, object.managedObjectContext === self, !object.isInserted else { return }
+        guard object.managedObjectContext === self, !object.isInserted else { return }
+        if flag {
+            if object.hasChanges { _sourceRows()[object.objectID._key].map(object._rebase) } else { _sync(force: true) }
+            return
+        }
         object._willTakeValues()
         object._values = object._committed
         object._changedKeys = []
@@ -856,7 +1018,32 @@ open class NSExpressionDescription: NSPropertyDescription, @unchecked Sendable {
     public var expression: NSExpression?
     public var expressionResultType: NSAttributeType = .undefinedAttributeType
     public override init() { super.init() }
+
+    /// Whether the column is one value for many objects.
+    var _sumsUp: Bool {
+        guard case .function(let name, _)? = expression?.kind else { return false }
+        return ["sum:", "count:", "min:", "max:", "average:"].contains(name.lowercased())
+    }
+
+    func _value(of objects: [NSManagedObject]) -> Any? {
+        guard case .function(let name, let arguments)? = expression?.kind, _sumsUp, let argument = arguments.first else {
+            return objects.first.flatMap { _cdUnwrap(expression?._value($0, variables: [:])) }
+        }
+        let values = objects.compactMap { _cdUnwrap(argument._value($0, variables: [:])) }
+        let result: Any?
+        switch name.lowercased() {
+        case "count:": return values.count
+        case "min:": result = values.min { _cdCompare($0, $1) == .orderedAscending }
+        case "max:": result = values.max { _cdCompare($0, $1) == .orderedAscending }
+        default: result = _cdFunction(name, [values])
+        }
+        if expressionResultType._isInteger, let number = _cdDouble(result) { return Int(number) }
+        return result
+    }
 }
+
+/// The name of a property that a request names by text or by its description.
+func _cdPropertyName(_ property: Any) -> String? { property as? String ?? (property as? NSPropertyDescription)?.name }
 
 /// The result of a store request.
 open class NSPersistentStoreResult: @unchecked Sendable {
@@ -897,6 +1084,55 @@ open class NSBatchDeleteRequest: NSPersistentStoreRequest, @unchecked Sendable {
 
 /// The result of a batch delete: a status, the deleted IDs, or their count.
 open class NSBatchDeleteResult: NSPersistentStoreResult, @unchecked Sendable {
+    public let result: Any?
+    init(result: Any?) { self.result = result; super.init() }
+}
+
+/// What a batch insert request returns.
+public enum NSBatchInsertRequestResultType: UInt, Sendable {
+    case statusOnly = 0, objectIDs, count
+}
+
+/// A request that inserts objects into the persistent store without a context holding them.
+open class NSBatchInsertRequest: NSPersistentStoreRequest, @unchecked Sendable {
+    public let entityName: String
+    public let entity: NSEntityDescription?
+    public var objectsToInsert: [[String: Any]]?
+    /// Fills one object each time and returns true when there are no more.
+    public var dictionaryHandler: ((NSMutableDictionary) -> Bool)?
+    public var managedObjectHandler: ((NSManagedObject) -> Bool)?
+    public var resultType: NSBatchInsertRequestResultType = .statusOnly
+
+    private init(_ name: String, _ entity: NSEntityDescription?) {
+        (entityName, self.entity) = (name, entity)
+        super.init()
+    }
+    public convenience init(entity: NSEntityDescription, objects: [[String: Any]]) {
+        self.init(entity.name ?? "", entity)
+        objectsToInsert = objects
+    }
+    public convenience init(entity: NSEntityDescription, dictionaryHandler handler: @escaping (NSMutableDictionary) -> Bool) {
+        self.init(entity.name ?? "", entity)
+        dictionaryHandler = handler
+    }
+    public convenience init(entity: NSEntityDescription, managedObjectHandler handler: @escaping (NSManagedObject) -> Bool) {
+        self.init(entity.name ?? "", entity)
+        managedObjectHandler = handler
+    }
+    public convenience init(entityName: String, objects: [[String: Any]]) {
+        self.init(entityName, nil)
+        objectsToInsert = objects
+    }
+    public convenience init(entityName: String, dictionaryHandler handler: @escaping (NSMutableDictionary) -> Bool) {
+        self.init(entityName, nil)
+        dictionaryHandler = handler
+    }
+
+    open override var requestType: NSPersistentStoreRequestType { .batchInsertRequestType }
+}
+
+/// The result of a batch insert: a status, the new IDs, or their count.
+open class NSBatchInsertResult: NSPersistentStoreResult, @unchecked Sendable {
     public let result: Any?
     init(result: Any?) { self.result = result; super.init() }
 }
