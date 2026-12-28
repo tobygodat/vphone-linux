@@ -1,11 +1,14 @@
 """Check the Swift runner's JSON object boundaries and ordered batch reports."""
 
 import json
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
 
@@ -54,6 +57,28 @@ class SwiftSuites(unittest.TestCase):
             with self.subTest(tail=tail):
                 self.assertIn("error", self.invoke(first + tail, 2))
                 self.assertFalse(self.output.exists())
+
+    @patch.object(sys, "path", [str(HOST), *sys.path])
+    def test_reuse_only_identical_screens_in_a_batch(self):
+        runner = runpy.run_path(str(HOST / "run"))
+        drawings = runner["Drawings"]()
+
+        def screen(color):
+            return [{"ordered": True, "kind": "column", "alignment": ["center", "center"], "children": [
+                {"kind": "text", "title": "Tea", "foreground": color},
+            ]}]
+
+        red = drawings.draw(screen("red"))
+        blue = drawings.draw(screen("blue"))
+        self.assertEqual(red, runner["render"](screen("red")).encode())
+        self.assertEqual(blue, runner["render"](screen("blue")).encode())
+        self.assertNotEqual(red, blue)
+        self.assertIs(drawings.draw(screen("red")), red)
+        self.assertIsNot(runner["Drawings"]().draw(screen("red")), red)
+        drawings.limit = drawings.size
+        drawings.draw(screen("green"))
+        self.assertIsNot(drawings.draw(screen("red")), red)
+        self.assertLessEqual(drawings.size, drawings.limit)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_multiline_unicode_and_escaped_delimiters(self):
