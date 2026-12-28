@@ -668,7 +668,7 @@ Use `specifier:` for a fixed number of places, `format:` for a price or percenta
 
 A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
 
-- A list on iOS runs `onDisappear` for rows that leave before it builds the new ones. Here the new ones are built first.
+- A list whose rows all have the usual height runs `onDisappear` for rows that leave before it builds the new ones, as on iOS. Lists with other rows build the new ones first here.
 - Rows written one by one, not in a `ForEach`, run their `body` even while out of view. So do all rows of a `ForEach` whose elements are sections, or inside a stack in a row. Their `onAppear` waits.
 - iOS sometimes runs the `body` of a few more rows without showing them.
 - iOS guesses the length of sections it has not shown in a lazy stack. After a jump past them, their rows can be at other places here.
@@ -681,11 +681,13 @@ In **Phone layout**, the picture of a list with rows out of view is one phone sc
 
 `.onAppear` runs its action when a view was not on the previous screen, then builds the screen again. A view that stays, moves in a `ForEach` or gets new values does not appear again. Going Back makes the screen below appear again. The first frame in a trace comes after these actions. If each build shows another new view, the scenario fails.
 
-Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order.
+Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. When a screen is covered, and after Back, its views go in the order in which they first appeared. Views that an `if` brought in later take the place of those they replaced, and new rows follow the views around them. After an `if` switched, the views behind the last `if` or `ForEach` go last.
 
-`.onDisappear` runs when a view was on the previous screen and no longer is, such as after an `if`, a removed row, Back or a link to another screen. On each screen change, new views appear first, then old ones disappear from first to last. iOS does the same for an `if` or a removed row, but opens and closes screens in other orders.
+`.onDisappear` runs when a view was on the previous screen and no longer is, such as after an `if`, a removed row, Back or a link to another screen. On each screen change, new views appear first, then old ones disappear from first to last. Screens that a navigation stack closes go one after another, each with its tasks.
 
-The first values of every `.onReceive` arrive before any `.onAppear`, where iOS handles both one view at a time. Apple documents none of this, so don't rely on it.
+The first values of an `.onReceive` arrive before any `.onAppear`, except in two places: inside an `if` or a `ForEach`, and around a view that has an `.onAppear` and holds others with actions. There they arrive after the `.onAppear` of the views around them. These orders are those recorded on iOS 27.2. Apple documents none of this, so don't rely on it.
+
+One difference is known: iOS runs the `body` of views in a `ScrollView` before those of its siblings, from last to first. Here they run in the order of the code.
 
 ### Navigate between screens
 
@@ -1103,7 +1105,7 @@ Places follow recordings of Apple's simulator. Tapping the selected tab does not
 
 Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.
 
-`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A publisher that has finished, such as `Just`, is heard again each time the screen changes. Values sent by a button action or a timer arrive once that action has ended. A view whose publisher sends something new after every rebuild fails the scenario.
+`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A publisher that has finished, such as `Just`, is heard again each time the body that holds its `.onReceive` runs, except inside an `if` or a `ForEach`. Values sent by a button action or a timer arrive once that action has ended. A view whose publisher sends something new after every rebuild fails the scenario.
 
 **Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. In [checks that skip time](#check-a-delayed-update), the next deadline can also come from a task, queue or run-loop timer. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
 
@@ -1113,7 +1115,7 @@ Apps that `import Combine` build unchanged against [an independent module](Combi
 
 As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject`, `@Published` and `@Observable`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
 
-The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app. After a redraw, a finished publisher is also heard again in child views that Apple would not have rebuilt.
+The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app.
 
 ### Forms
 

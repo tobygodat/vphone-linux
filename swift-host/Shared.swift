@@ -226,12 +226,18 @@ struct PreferenceValues {
     /// Runs what they can do now, without waiting for clocks. Returns whether anything ran.
     func rest() -> Bool {
         guard count > 0 else { return false }
+        let ran = cancel()
+        return restHost() != 0 || ran
+    }
+
+    /// Cancels the tasks of the views that left, and runs what each does then.
+    @discardableResult func cancel() -> Bool {
         var ran = false
         while !cancelled.isEmpty {
             cancelled.removeFirst().cancel()
             if restHost() != 0 { ran = true }
         }
-        return restHost() != 0 || ran
+        return ran
     }
 }
 

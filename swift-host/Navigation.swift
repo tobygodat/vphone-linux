@@ -214,7 +214,11 @@ extension ViewTree {
                 if isDue { _ = render(Group([]), onAppear: again) }
                 let back = depth == 0 ? outer?.column?.back : { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }
                 keeps(self.path + [.screen(depth)], isShown: true)
-                if depth < memory.top { for gone in (depth + 1)...memory.top { forgets(self.path + [.screen(gone)]) } }
+                if depth < memory.top { for gone in (depth + 1)...memory.top {
+                    forgets(self.path + [.screen(gone)])
+                    let screen = self.path + [.screen(gone)]
+                    if !poppedScreens.contains(screen) { poppedScreens.append(screen) }
+                } }
                 memory.top = depth
                 if column?.holdsStack == true { return nodes }
                 let bar = navigationColumn(for: nodes, items, inherited: inherited, back: back)
