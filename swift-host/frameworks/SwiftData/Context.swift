@@ -1,4 +1,4 @@
-import CoreData
+@_spi(Storage) import CoreData
 
 public struct ModelConfiguration: Identifiable, Hashable, Sendable {
     public struct CloudKitDatabase: Hashable, Sendable {
@@ -45,7 +45,11 @@ public final class ModelContainer: Equatable, @unchecked Sendable {
     public let configurations: Set<ModelConfiguration>
     public let migrationPlan: (any SchemaMigrationPlan.Type)?
     let container: NSPersistentContainer
-    @MainActor public private(set) lazy var mainContext = ModelContext(container.viewContext, of: self)
+    @MainActor public private(set) lazy var mainContext = {
+        let context = ModelContext(container.viewContext, of: self)
+        context.savesByItself()
+        return context
+    }()
 
     public convenience init(
         for types: any PersistentModel.Type..., migrationPlan: (any SchemaMigrationPlan.Type)? = nil, configurations: ModelConfiguration...
@@ -151,6 +155,20 @@ public final class ModelContext: Equatable, @unchecked Sendable {
     public func transaction(block: () throws -> Void) throws {
         try block()
         try save()
+    }
+
+    /// Recorded: iOS saves the main context between 10 and 20 seconds after a change.
+    @MainActor fileprivate func savesByItself() {
+        var isWaiting = false
+        _ = objects._observe { [weak self] _ in
+            if isWaiting { return }
+            isWaiting = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(15))
+                if let self, self.autosaveEnabled { try? self.save() }
+                isWaiting = false
+            }
+        }
     }
 
     // MARK: Fetching

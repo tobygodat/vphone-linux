@@ -91,6 +91,24 @@ struct Jobs: View {
         seen = [line for index, line in enumerate(log) if index == 0 or line != log[index - 1]]
         self.assertEqual(seen, ['[] 0 0', '["t0"] 1 1', '["t1", "t0"] 2 2', '["t0", "t1"] 2 2', '["renamed", "t1"] 2 2', '["t1"] 1 1', '["renamed", "t1"] 2 2'])
 
+    def test_the_main_context_saves_by_itself(self):
+        log = self.run_view("""import SwiftData
+import SwiftUI
+@Model final class Memo { var text = "a"; init() {} }
+struct Root: View {
+    var body: some View { Memos().modelContainer(for: Memo.self, inMemory: true) }
+}
+struct Memos: View {
+    @Environment(\\.modelContext) private var context
+    @State private var saves = 0
+    var body: some View {
+        Button("Insert") { context.insert(Memo()); print(context.hasChanges) }
+        Text("Saved \\(saves) times").onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in saves += 1 }
+    }
+}
+""", "Root", [["tap", "Insert"], ["expect", "Saved 0 times"], ["eventually", "Saved 1 times", "25000"]])
+        self.assertEqual(log, ["true"])
+
     def test_values_actors_and_identifiers(self):
         log = self.run_view("""import SwiftData
 import SwiftUI

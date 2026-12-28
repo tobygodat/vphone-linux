@@ -858,7 +858,8 @@ An app that imports `SwiftData` gets models, containers, contexts, `@Query` and 
 - Relationships with their delete rules and inverses, `@Attribute(.unique)`, `#Unique`, `rollback` and `#Predicate` follow a [recording of Apple's SwiftData](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/SwiftDataModels.main.json). `@Query` shows the same results as [on iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/SwiftDataQuery.main.json), but iOS runs a view's `body` twice after a save and we run it once.
 - **Stores last as long as the process**, as with Core Data, so each scenario starts with an empty one. Several configurations share the first one's store.
 - **A fetch reads every object of its type**, then filters and sorts in Swift. With 10,000 objects, one fetch took about 0.07 s on a busy desktop.
-- A `let` property of a model is kept like a `var`. Xcode refuses it in Swift 6 mode.
+- **The main context saves by itself** 15 seconds after a change, unless `autosaveEnabled` is off. iOS does it between 10 and 20 seconds after one. In a check, only [`eventually`](#check-your-own-code) lets that time pass.
+- A `let` property of a model is kept like a `var`, as on iOS. Xcode refuses it in Swift 6 mode.
 
 Migration plans and `cloudKitDatabase` compile, but there is never an old store to migrate, and nothing goes to iCloud. `@Query` changes its results at once, without its animation. Setting an `undoManager` stops the app with a message. History (`fetchHistory`) doesn't compile.
 
