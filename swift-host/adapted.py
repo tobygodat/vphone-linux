@@ -95,11 +95,8 @@ ADAPTED = {
             ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
         ],
         {"Hash.swift": "sha256Text(", "Drawing.swift": "struct KingfisherWrapper"}),
-    # Its own filters need Core Image. Linux has no memory warnings, no lzfse and no Objective-C runtime.
+    # Its own filters need Core Image. Linux has no lzfse and no Objective-C runtime.
     "Nuke": Adaptation(r"\+CoreImage\.swift$", [
-        ("Cache.swift", r"^    private let memoryPressure: [^\n]*\n", ""),
-        ("Cache.swift", r"^        self\.memoryPressure = .*?self\.memoryPressure\.resume\(\)\n", ""),
-        ("Cache.swift", r"^        memoryPressure\.cancel\(\)\n", ""),
         ("DataCache.swift", r"\btry \(data as NSData\)\.(?:de)?compressed\(using: \.lzfse\) as Data", "data"),
         # Foundation on Linux answers what a delegate leaves out, and never tells it of a new or waiting task.
         ("DataLoader.swift", r"^ *\(delegate as\? \w+\)\?\.urlSession\?\(session, (?:didCreateTask|taskIsWaitingForConnectivity): task\)\n", ""),

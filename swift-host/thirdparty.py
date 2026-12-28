@@ -20,7 +20,7 @@ from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, bundle_accessor, module, on_ios  # noqa: E402
 from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
-from support import APPLE, LIBRARIES, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
+from support import APPLE, LIBRARIES, NEEDS, SOURCES, Support, managed_names, rewrite, shown, visible  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
@@ -43,6 +43,9 @@ RETYPED = [
     # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
     (re.compile(r"\bcanImport\(Security\)"), "false"),
 ]
+
+# What a target needs for the resources in its bundle.
+KINDS = {**dict.fromkeys((".xcassets", ".png", ".jpg", ".jpeg"), "VPhoneAssets"), **dict.fromkeys((".strings", ".stringsdict", ".xcstrings"), "VPhoneStrings")}
 
 
 def on_linux(condition):
@@ -228,9 +231,38 @@ class Packages(Builder):
         self.support.add(LIBRARIES[name][0] for key in self.order for name in self.linked(key) if name in LIBRARIES)
         self.language = language or "en"
         self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
-        self.support.add(name for found in self.resources.values() for path, _ in found
-                         if (name := {".xcassets": "VPhoneAssets", ".png": "VPhoneAssets", ".jpg": "VPhoneAssets", ".jpeg": "VPhoneAssets",
-                                      ".strings": "VPhoneStrings", ".stringsdict": "VPhoneStrings", ".xcstrings": "VPhoneStrings"}.get(path.suffix.lower())))
+        self.kinds = {key: {KINDS[path.suffix.lower()] for path, _ in found if path.suffix.lower() in KINDS} for key, found in self.resources.items()}
+        self.support.add(name for names in self.kinds.values() for name in sorted(names))
+        self.for_linux = {key for key in self.order if self.knows_linux(key)}
+
+    def knows_linux(self, key):
+        """Whether a target takes the side for Linux in its conditions. One that never mentions it is for a phone, unless it shows no views and
+        its C code has a side for Apple, because C always takes the one for Linux."""
+        if self.sources[key][0].suffix == ".c":
+            return True
+        if self.adaptation(key):
+            return False
+        text = b"\n".join(path.read_bytes() for path in self.sources[key])
+        if re.search(rb"\b(Linux|Glibc|Musl)\b", text):
+            return True
+        return not re.search(rb"\bimport\s+(SwiftUI|UIKit)\b", text) and any(other[0] == key[0] and self.sources[other][0].suffix == ".c" and any(b"__APPLE__" in path.read_bytes() for path in self.root(other).rglob("*.h"))
+                   for other in self.dependencies(key) if other in self.sources)
+
+    def settings(self, target, tool):
+        names = "linux" if any(self.targets[key] is target for key in self.for_linux) else "ios"
+        for item in target.get("settings", []):
+            condition = item.get("condition") or {}
+            if item["tool"] in tool and (not condition.get("platformNames") or names in condition["platformNames"]):
+                kind, value = next(iter(item["kind"].items()))
+                yield kind, value.get("_0") if isinstance(value, dict) else value
+
+    def flags_of(self, key):
+        names = visible("\n".join(path.read_text(encoding="utf-8", errors="replace") for path in self.sources[key]))
+        names += [name for name in self.kinds.get(key, ()) if name not in names]
+        # The app gets only one of these two, which hold the same titles.
+        if "VPhoneNumbers" in names and "VPhoneStrings" in self.support.modules:
+            names[names.index("VPhoneNumbers")] = "VPhoneStrings"
+        return shown(sorted(set(names)))
 
     def visit(self, key):
         if key in self.order:
@@ -359,7 +391,7 @@ class Packages(Builder):
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
         found = [(path, portable(path)) for path in self.sources[key]]
-        if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
+        if not change and key not in self.for_linux:
             found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
         if change:
             modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
@@ -401,7 +433,7 @@ class Packages(Builder):
             if manifest.get("own"):
                 language = language[:2] + (["-default-isolation", "MainActor"] if manifest["isolation"] == "MainActor" else [])
             options = [*flags, *language, "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
-                       "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
+                       "-package-name", module(manifest["name"]), "-module-name", name, *self.flags_of(key), *includes]
             contents = [(path.name, hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))

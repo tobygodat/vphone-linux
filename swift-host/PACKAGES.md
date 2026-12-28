@@ -24,7 +24,7 @@ A package in the project's own files is used from where it is, also if the proje
 | FancyScrollView, Request, SnapKit | With [changes](adapted.py), because the host has no `TupleView`, no `UINavigationController` behind a stack and no Objective-C runtime. The host follows only constraints for fixed sizes and to the same edge of the superview. |
 | Reachability | Always reports Wi-Fi, and never a change. |
 | ZIPFoundation, Gzip, GRDB | zlib and SQLite are the real libraries of the computer. |
-| Other packages | Built as they are, with their C targets and resources. `#if os(iOS)` is true in a target that never mentions Linux, and false in one that does. C++ and Objective-C are refused. A package written for Swift 6 that fails is compiled once more as Swift 5, because the host lacks some of the annotations that Swift 6 checks. Most that use UIKit drawing, Core Image or Metal stop with the first error. |
+| Other packages | Built as they are, with their C targets and resources. `#if os(iOS)` is true in a target that never mentions Linux, and false in one that does. The same goes for settings that a `Package.swift` gives for iOS or Linux only. C code always takes its side for Linux. C++ and Objective-C are refused. A package written for Swift 6 that fails is compiled once more as Swift 5, because the host lacks some of the annotations that Swift 6 checks. Most that use UIKit drawing, Core Image or Metal stop with the first error. |
 
 A package finds its own files, strings, colors and pictures in `Bundle.module`. Its fonts don't show, Xcode's generated names for its assets don't compile, and a Core Data model in a package is refused.
 

@@ -23,6 +23,7 @@ NEEDS = {
                               r"|rename(?:at)?x_np|(?:get|set|remove)xattr|memset_s|SO_NOSIGPIPE|SOCK_(?:STREAM|DGRAM|RAW)|IPPROTO_\w+|s(?:a|s|in6?|un)_len|vm_(?:kernel_)?page_size|natural_t)\b"),
     "VPhoneTables": re.compile(r"\bNS(?:(?:Hash|Map)Table|PointerFunctions)\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
+    "VPhoneMemoryPressure": re.compile(r"\b(?:makeMemoryPressureSource|DispatchSourceMemoryPressure)\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -123,7 +124,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift "
-                          "support/CoreFoundationNames.swift support/DarwinNotifications.swift support/CloudFiles.swift support/DarwinNames.swift", "VPhoneXML": "support/XML.swift", "VPhoneTables": "support/ObjectTables.swift",
+                          "support/CoreFoundationNames.swift support/DarwinNotifications.swift support/CloudFiles.swift support/DarwinNames.swift", "VPhoneXML": "support/XML.swift", "VPhoneMemoryPressure": "support/MemoryPressure.swift", "VPhoneTables": "support/ObjectTables.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
@@ -294,6 +295,17 @@ def needed(text):
     return names
 
 
+def visible(text):
+    """The modules whose names one package sees. Those of the app or another package could mean something else there, as `Logger` does."""
+    names = needed(text)
+    return names + [name for name in dict.fromkeys(other for module in names for other in BUILT_ON.get(module, ())) if name not in names]
+
+
+def shown(names):
+    """The compiler's options that let a file use these modules without an import."""
+    return [flag for name in names if name not in ("VPhoneResponses", "StoreKit", "CommonCrypto", *C_MODULES) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+
+
 def managed_names(text, module=None):
     """The names that a module with Core Data takes from there in place of Foundation's, and its classes by the names that a model may
     give them. The app finds its own classes unless `@objc` names them otherwise; those of another `module` are all listed."""
@@ -374,7 +386,7 @@ class Support:
 
     @property
     def flags(self):
-        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit", "CommonCrypto", *C_MODULES) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        return shown(self.visible)
 
     def __bool__(self):
         return bool(self.modules or self.compiled or self.rewritten)
