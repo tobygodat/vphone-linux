@@ -229,7 +229,9 @@ def build(args, *, eventual=False, portable=False, flow=False):
     ]
     parallel = len(os.sched_getaffinity(0)) > 1
     host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O"]
-    object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
+    object_flags = [
+        "-j", "2", "-enable-batch-mode", "-driver-batch-count", "2", "-Xfrontend", "-function-sections",
+    ] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import Support
 
@@ -251,6 +253,8 @@ def build(args, *, eventual=False, portable=False, flow=False):
     hot = getattr(args, "hot_build", None)
     if hot:
         app_flags.extend(hot.flags)
+    elif parallel:
+        app_flags.extend(["-Xlinker", "--gc-sections"])
     if getattr(args, "hot_host", False):
         host_flags.extend(["-D", "VPHONE_HOT"])
     if eventual:
