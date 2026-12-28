@@ -185,7 +185,9 @@ struct Root: View {
 """
         tree = self.frames(source, "Root", [
             ["expect", "Call 555 now or not"], ["expect", "Earn 5% or less, code, gone, site"], ["expect", "HeadOne twoitemnext"],
-            ["expect", "One two"], ["expect", "One\n  two"], ["expect", "https://example.com/x"]])[0]
+            ["absent", "One two"], ["expect", "https://example.com/x"]])[0]
+        # Both ways to read only inline marks keep the line break, as recorded in AttributedRuns.
+        self.assertEqual([node.get("title") for node, _ in leaves(tree)].count("One\n  two"), 2)
         first, second = [node["parts"][0] for node, _ in list(leaves(tree))[:2]]
         self.assertEqual(first[0], {"kind": "text", "title": "Call ", "font": "title3"})
         self.assertEqual({key: first[1].get(key) for key in ("title", "fontSize", "fontWeight", "foreground", "underline", "kerning")},

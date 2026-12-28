@@ -1,6 +1,50 @@
 import FoundationEssentials
 
-public enum VerticalAlignment: String, Sendable { case top, center, bottom, firstTextBaseline, lastTextBaseline }
+/// Where a view lines up with others. AlignmentGuides.swift adds the app's own.
+public struct HorizontalAlignment: Hashable, Sendable {
+    let line: Line
+    public static var leading: Self { Self(line: Line(number: 0)) }
+    public static var center: Self { Self(line: Line(number: 1)) }
+    public static var trailing: Self { Self(line: Line(number: 2)) }
+}
+public struct VerticalAlignment: Hashable, Sendable {
+    let line: Line
+    public static var top: Self { Self(line: Line(number: 3)) }
+    public static var center: Self { Self(line: Line(number: 1)) }
+    public static var bottom: Self { Self(line: Line(number: 4)) }
+    public static var firstTextBaseline: Self { Self(line: Line(number: 5)) }
+    public static var lastTextBaseline: Self { Self(line: Line(number: 6)) }
+}
+
+struct Line: Hashable, Sendable {
+    let number: UInt16
+    /// The lines of the app, which say where they are in a view without a guide for them. Their numbers follow the usual ones.
+    nonisolated(unsafe) static var owners: [any OwnLine] = []
+    static let usual = 7
+
+    var own: (any OwnLine)? { number < Self.usual ? nil : Self.owners[Int(number) - Self.usual] }
+    var name: String {
+        switch number {
+        case 0: "leading"
+        case 1: "center"
+        case 2: "trailing"
+        case 3: "top"
+        case 4: "bottom"
+        case 5: "firstTextBaseline"
+        case 6: "lastTextBaseline"
+        default: "@\(Int(number) - Self.usual)"
+        }
+    }
+    static var first: Self { Self(number: 5) }
+    static var last: Self { Self(number: 6) }
+    /// The name for `layout.py`. A line of the app comes with the places it had.
+    var told: String { own.map { own in MainActor.assumeIsolated { own.told } } ?? name }
+}
+/// The object is a view of Measure.swift.
+@MainActor protocol OwnLine: AnyObject, Sendable {
+    func place(in view: AnyObject, _ width: Double?, _ height: Double?) -> Double
+    var told: String { get }
+}
 
 public struct Alignment: Hashable, Sendable {
     public let horizontal: HorizontalAlignment
@@ -50,6 +94,8 @@ enum LayoutStep {
 @MainActor class PlaceMark: Source {
     var isReady = false
     weak var waiting: Record?
+    /// The JSON of a step, if drawing needs one.
+    var told: String? { nil }
     /// The steps that a gesture on the view hears. See Touch.swift.
     nonisolated var touches: [String]? { nil }
 }

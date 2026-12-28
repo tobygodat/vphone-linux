@@ -20,13 +20,20 @@ NEEDS = {
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
+    "Kingfisher": re.compile(r"\bimport\s+(?:\w+\s+)?Kingfisher\b"),
+    "KingfisherSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?KingfisherSwiftUI\b"),
+    "SDWebImageSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?SDWebImageSwiftUI\b"),
+    "Lottie": re.compile(r"\bimport\s+(?:\w+\s+)?Lottie\b"),
+    "PhotosUI": re.compile(r"\bimport\s+(?:\w+\s+)?PhotosUI\b"),
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
     "Charts": re.compile(r"\bimport\s+(?:\w+\s+)?Charts\b"),
@@ -48,8 +55,12 @@ NEEDS = {
     "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
+PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
+            "Kingfisher": PICTURES, "KingfisherSwiftUI": ("Kingfisher", *PICTURES), "SDWebImageSwiftUI": PICTURES,
+            "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"), "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -62,7 +73,10 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
+           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
+           "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "Kingfisher": "frameworks/Kingfisher/*.swift",
+           "KingfisherSwiftUI": "frameworks/KingfisherSwiftUI/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
+           "Lottie": "frameworks/Lottie/*.swift", "PhotosUI": "frameworks/PhotosUI/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
            "MapKit": "frameworks/MapKit/*.swift", "Charts": "frameworks/Charts/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",

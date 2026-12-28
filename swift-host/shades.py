@@ -52,6 +52,8 @@ THROUGH = {
     "regular": ((196, 0.238, -0.0391, 0.434, -0.103), (34.1, 0.273, -0.0901, 0.375, 0.0112)),
     "thick": ((232, 0.103, -0.0486, 0.211, -0.0647), (31.6, 0.143, -0.123, 0.181, 0)),
     "glass": ((133, 0.503, -0.0313, 0.969, -0.0562), (31.8, 1, -0.399, 1.33, -0.445)),
+    # Fitted to three colors of the GlassFrames recording, all in light mode.
+    "clear": ((32, 0.982, -0.107, 1.06, 0),) * 2,
     "chosen": ((-51.4, 1.13, 0, 1.2, 0), (-17.7, 0.869, 0, 1.2, 0)),  # over the glass of the tab bar
 }
 
@@ -64,6 +66,12 @@ def through(name, dark, back):
     level = 0.2126 * back[0] + 0.7152 * back[1] + 0.0722 * back[2]
     share = level / 255
     return [min(255, max(0, own + (bright + curve * share) * level + (color + fading * share) * (part - level))) for part in back]
+
+
+def stained(tint, back):
+    """The color of glass with a tint, over a color. As recorded, it is a little darker over dark colors."""
+    share = (0.2126 * back[0] + 0.7152 * back[1] + 0.0722 * back[2]) / 255
+    return [min(255, max(0, part - 32 + 31 * share)) for part in tint]
 
 
 def vivid(tint, dark, behind):

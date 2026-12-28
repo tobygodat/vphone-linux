@@ -420,9 +420,10 @@ extension Path {
     }
 }
 
-extension Path: Shape, Primitive, Outlined {
+extension Path: Shape, Primitive {
     public func path(in rect: CGRect) -> Path { self }
 
+    nonisolated public var _look: _Look { _Look(outline) }
     nonisolated var outline: Outline {
         var text = "", isFirst = true
         func add(_ name: String, _ points: CGPoint...) {

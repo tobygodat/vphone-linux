@@ -16,10 +16,29 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
-    public static func buildExpression(_ view: some View) -> Group { view.group }
+    @inline(__always) public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
-    public static func buildBlock(_ groups: Group...) -> Group {
+    public static func buildBlock<Content: View>(_ view: _BuiltView<Content>) -> _BuiltView<Content> { view }
+    // A box for every view would make each app larger, so only long blocks use one.
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart) -> Group {
+        joined(a._group, b._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart, _ d: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group, d._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart, _ d: some _BuiltPart, _ e: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group, d._group, e._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart, _ d: some _BuiltPart, _ e: some _BuiltPart, _ f: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group, d._group, e._group, f._group)
+    }
+    public static func buildBlock(_ parts: any _BuiltPart...) -> Group { joined(parts.map(\._group)) }
+    private static func joined(_ groups: Group...) -> Group { joined(groups) }
+    private static func joined(_ groups: [Group]) -> Group {
         if groups.count == 1 { return groups[0] }
         var nodes: [Node] = []
         for group in groups {
@@ -40,9 +59,23 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     }
 
     public static func buildOptional(_ view: Group?) -> Group { (view ?? Group([])).branch(view != nil) }
-    public static func buildEither(first: Group) -> Group { first.branch(true) }
-    public static func buildEither(second: Group) -> Group { second.branch(false) }
+    public static func buildOptional(_ view: _BuiltView<some View>?) -> Group { buildOptional(view?._group) }
+    public static func buildEither(first: some _BuiltPart) -> Group { first._group.branch(true) }
+    public static func buildEither(second: some _BuiltPart) -> Group { second._group.branch(false) }
+
+    public static func buildFinalResult(_ group: Group) -> Group { group }
+    public static func buildFinalResult(_ view: _BuiltView<some View>) -> Group { view._group }
+    /// A single view keeps its type where the app names it, as in `where Content == EmptyView`.
+    @_disfavoredOverload public static func buildFinalResult<Content: View>(_ view: _BuiltView<Content>) -> Content { view.view }
 }
+
+/// What a `ViewBuilder` has made of one or more views.
+@preconcurrency @MainActor public protocol _BuiltPart { var _group: Group { get } }
+public struct _BuiltView<Content: View>: _BuiltPart {
+    let view: Content
+    @inline(__always) public var _group: Group { view.group }
+}
+extension Group: _BuiltPart { public var _group: Group { self } }
 
 protocol Primitive: View where Body == Group {}
 
@@ -74,7 +107,6 @@ public struct Group: View, Primitive {
 }
 
 public enum PreviewLayout: Sendable { case device, sizeThatFits, fixed(width: Double, height: Double) }
-public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public struct RoundedColor: Sendable {
     let color: Color
     let radius: Double
@@ -85,7 +117,11 @@ public struct RoundedColor: Sendable {
     }
 }
 
-public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
+public enum UIKeyboardType: String, Sendable, Encodable {
+    case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad
+    case twitter, webSearch, asciiCapableNumberPad
+    public static let alphabet = asciiCapable
+}
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
     public init() {}
@@ -174,6 +210,8 @@ struct Node {
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
+    /// The Dynamic Type size of the texts inside, if it differs from that further out.
+    var typeSize: String?
     var hasCase = false
     /// The views in a control's label, unless its title and symbol say it all.
     var content: [Node]?
@@ -592,18 +630,20 @@ public struct TextField: View, Primitive {
 
 public struct VStack: View, Primitive {
     public let body: Group
-    public init(alignment: HorizontalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
+    public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
+        let gap = spacing.map { Double($0) }
         body = content().map {
-            [Node(kind: "column", children: $0, gap: spacing ?? 8, alignment: alignment, isSpaced: spacing != nil)]
+            [Node(kind: "column", children: $0, gap: gap ?? 8, alignment: alignment, isSpaced: gap != nil)]
         }
     }
 }
 
 public struct HStack: View, Primitive {
     public let body: Group
-    public init(alignment: VerticalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
+    public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
+        let gap = spacing.map { Double($0) }
         body = content().map {
-            [Node(kind: "row", children: $0, gap: spacing ?? 8, rowAlignment: alignment, isSpaced: spacing != nil,
+            [Node(kind: "row", children: $0, gap: gap ?? 8, rowAlignment: alignment, isSpaced: gap != nil,
                   ordered: alignment != .center)]
         }
     }
@@ -611,7 +651,7 @@ public struct HStack: View, Primitive {
 
 public struct Spacer: View, Primitive {
     let minLength: Double?
-    public init(minLength: Double? = nil) { self.minLength = minLength }
+    public init(minLength: CGFloat? = nil) { self.minLength = minLength.map { Double($0) } }
     public var body: Group {
         var node = Node(kind: "spacer")
         if let minLength { (node.gap, node.isSpaced, node.ordered) = (minLength, true, true) }
@@ -767,17 +807,11 @@ extension ViewTree {
     func navigationColumn(
         for nodes: [Node], _ items: [BarItem], inherited: NavigationBarItem.TitleDisplayMode, back: (() -> Void)?
     ) -> Node {
-        let low = Node.bar(items, [.lowSearch])
-        if !low.isEmpty {
-            let isOpen = low.contains { $0.children?.count == 2 }
-            let others = items.filter { $0.placement != .lowSearch }
-            if !Node.bar(others, [.bottom]).isEmpty {
-                Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
-            }
-            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, inherited: inherited, back: back)]
-            var column = Node(kind: "column", children: above + [Node(kind: "row", children: low)])
-            (column.isDocked, column.ordered) = (true, true)
-            return column
+        for (index, item) in items.enumerated() {
+            guard let search = item.search else { continue }
+            var items = items
+            items[index].search = nil
+            return search(nodes, items) { self.navigationColumn(for: nodes, $0, inherited: inherited, back: back) }
         }
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
@@ -796,14 +830,7 @@ extension ViewTree {
         if let back, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
             header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: back))
         }
-        let search = isHidden ? [] : Node.bar(items, [.search])
-        if search.contains(where: { $0.children?.count == 2 }) {
-            // An open search takes the whole bar.
-            var column = Node(kind: "column", children: [Node(kind: "row", children: search)] + nodes, gap: 18, alignment: .leading, ordered: true)
-            column.navigationBar = .inline
-            return column
-        }
-        let slots = (isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])) + search
+        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing, .search])
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline
@@ -816,8 +843,11 @@ extension ViewTree {
         header += slots
         if !header.isEmpty {
             header.append(Node(kind: "spacer"))
-            column.children = [Node(kind: "row", children: header, gap: 14)] + nodes
+            var row = Node(kind: "row", children: header, gap: 14)
+            items.lazy.compactMap(\.fill).first?.apply(.navigationBar, in: items, to: &row)
+            column.children = [row] + nodes
             column.navigationBar = mode ?? .automatic
+            if row.ordered { column.ordered = true }
         }
         if !slots.isEmpty { column.ordered = true }
         let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])
