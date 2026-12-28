@@ -71,7 +71,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
 | `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `cgImage`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
 | `UIBezierPath`, `CGPath` | Lines, curves, arcs, rounded corners and `contains`. `Path(path.cgPath)` works in a shape. |
-| `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext` | [Drawings](#draw-a-picture) that views can show. |
+| `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext`, `ImageRenderer` | [Drawings](#draw-a-picture) that views can show. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |
 | `UIDevice.current` | An iPhone with iOS 27.2. The battery is unknown. So is the orientation, until the app calls `beginGeneratingDeviceOrientationNotifications()`, which makes it portrait. `identifierForVendor` is the same in every run. |
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
@@ -97,6 +97,8 @@ Some calls leave the screen. The host records them, and a check can ask for them
 - `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
+
+`ImageRenderer` makes a picture of a SwiftUI view. It needs no `import UIKit`, and has `cgImage`, `uiImage`, `render`, `scale`, `proposedSize` and `isOpaque`. The picture holds the view's layout, which the host draws where the picture shows, so it looks like the same view on the screen. As with drawings, nothing can read its pixels. The view in it has state of its own, is always light, and none of its actions run. That it is light and runs no `onAppear` was not compared with a recording. The web engine can't draw these pictures yet.
 
 There is no drawing of text into a picture, no `CGLayer`, no PDF and no pattern colors. The pixels are not compared with a recording from iOS.
 

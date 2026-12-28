@@ -378,7 +378,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
-| [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
+| [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | `defaultScrollAnchor` sets where one starts and stays. No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
 | [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`, shapes of your own and `Canvas`](#paths). |
 | `safeAreaInset`, `safeAreaBar`, `safeAreaPadding` | Places follow recordings from an iPhone simulator. A flexible bar takes its ideal size, which is a guess. No blur behind `safeAreaBar`. |
@@ -414,6 +414,8 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
+| [`import AppIntents`, `CoreSpotlight`](#app-intents-and-spotlight) | Buttons and toggles run intents in the app. No Siri, Shortcuts or Spotlight, no schemas, and no `EntityPropertyQuery`. |
+| [`import CloudKit`](#cloudkit) | Records, references, shares and queries as values. Every request fails as on an iPhone that is signed out. No `CKSyncEngine`. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
 | `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
 | `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |
@@ -462,7 +464,7 @@ Circle().trim(from: 0, to: 0.7)
 
 These work:
 
-- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `transformEffect`, `projectionEffect` and a `GeometryEffect` of your own, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
 - **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
 - **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
@@ -639,6 +641,8 @@ A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its 
 
 `ScrollViewReader` finds rows that are not built yet, by the `ForEach` ID or `.id`. `proxy.scrollTo(id, anchor:)` puts the anchor of the row at the same anchor of the view. Without an anchor it moves as little as shows the row.
 
+`.defaultScrollAnchor(.bottom)` starts a scroll view at its end and keeps it there while its content grows, until a check scrolls away. With `.center` or `for: .initialOffset` it goes back to that anchor too, whenever its content changes its length before the first scroll. Content shorter than the scroll view stands at the anchor too. The form with `for:` sets the anchor for one of these roles. These places are those recorded on iOS 27.2. After a finger or `scrollTo` has moved it, it stays where it is, unless it is at its anchor for changes of size, as recorded.
+
 In **Phone layout**, the picture of a list with rows out of view is one phone screen. The other layout is up to 874 points longer. When a plain `ScrollView`, or a list that shows all its rows, reaches the bottom of the screen, the picture grows to show all of it.
 
 `.onAppear` runs its action when a view was not on the previous screen, then builds the screen again. A view that stays, moves in a `ForEach` or gets new values does not appear again. Going Back makes the screen below appear again. The first frame in a trace comes after these actions. If each build shows another new view, the scenario fails.
@@ -675,7 +679,11 @@ New captures mark the stack with `navigationBar` (`large` or `inline`). Recordin
 
 In Phone layout, a plain text `NavigationLink` in a `List` takes the available row width, with a trailing disclosure mark when it fits. The label and mark share one target. Other controls keep their own targets. A list under a navigation bar groups these rows and separates them with fine lines. Links with explicit button styles, backgrounds, frames or symbols keep their own presentation. New traces distinguish links inside lists with `navigationLink: true` on the existing button; older traces never infer links from button names.
 
-The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, split views and system gestures are unsupported.
+The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Going back with a swipe is unsupported.
+
+A `NavigationStack` inside another container belongs to the screen around it, as recorded on iOS 27.2. There is one bar, with the title and items of the inner stack; the outer items stand before the inner ones. A screen that the inner stack opens covers both. In a tab of a `TabView` that is inside a stack, the outer title shows and the inner items don't. Only a `NavigationView` has a bar of its own, below the outer one. A `NavigationSplitView` inside another container is unsupported.
+
+**iOS doesn't open every inner stack, and neither does this host.** On a screen that something opened, a `NavigationStack` stays only if a `NavigationLink` with a destination led there and the stack has no `path:`. After a value link, or with a path of its own, its views appear and leave at once and the screen below stays, as in all seven recorded variants. The value stays in the outer path. Leave the inner stack out, and use the outer path for its screens.
 
 #### Paths, values and bindings
 
@@ -742,7 +750,9 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 
 Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing`, `headerProminence`, `contentMargins`, `defaultMinListRowHeight` and `defaultMinListHeaderHeight`, which sets footers too. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
 
-`List(_:children:)` and `OutlineGroup` show an element with children as a button that opens them, and one whose children are nil as a plain row. Groups inside a closed one are still open when it opens again. The rows of a `Section(isExpanded:)` leave the list while it is closed. Its header is a button in the `sidebar` style, and in other styles only your code can close it. Nothing inside a closed group or section is built. Apple's three recordings of these agree. iOS also indents the rows inside a group, which this host doesn't.
+`List(_:children:)` and `OutlineGroup` show an element with children as a button that opens them, and one whose children are nil as a plain row. Groups inside a closed one are still open when it opens again. The rows of a `Section(isExpanded:)` leave the list while it is closed. Its header is a button in the `sidebar` style, and in other styles only your code can close it. Nothing inside a closed group or section is built. Apple's three recordings of these agree. The rows inside a group start 20 points further in for each level, as recorded.
+
+The cards of a list stay 16 points off the edges of the screen, and at least 8 off the edges of a list that doesn't reach them, as recorded.
 
 `contentMargins` puts space around the content of a scroll view, or takes the place of a list's own margins and the space above its first section. A row that is scrolled to stops short of it. The margin nearest to the scroll view counts, and one around several views reaches the first scroll view in each, not those inside that one. Apple's recordings cover the side and top margins of a list and those above and below a scroll view; the rest follows its documentation. The host draws no scroll indicators, so margins for them change nothing.
 
@@ -770,7 +780,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.redacted(reason: .placeholder)` draws gray bars instead of text and `.unredacted()` undoes it.
 
-`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. A check can't pull a list down either, so the action of `.refreshable` runs only when a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
+`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `GroupBox` puts its views on a gray card, with the places recorded on iOS 27.2. Its corners and color are estimates. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. A check can't pull a list down either, so the action of `.refreshable` runs only when a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -794,7 +804,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. `ContentUnavailableView` has the sizes and spacing of Apple's recording. Checks see its picture and title as two elements, where Apple makes them one.
 
-`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either, and `.presentationCompactAdaptation(.popover)` still shows a popover as a sheet. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -837,7 +847,7 @@ A list or lazy stack only builds the rows [near its visible part](#scrolling-and
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
-Construct a fresh child at each position. The host rejects duplicate IDs, unless the repeated rows show nothing, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+The same view value may show in several places or several times, each with state of its own. The host rejects duplicate IDs, unless the repeated rows show nothing, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
 ### State shared between views
 
@@ -852,6 +862,8 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 
 - `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` follows [dark mode](#dark-mode). `editMode` is always nil.
 - `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
+- `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
+- `DynamicProperty`: property wrappers of your own, with `@State` or `@ObservedObject` inside. `update()` runs before each body of the view.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
 - `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
@@ -963,6 +975,27 @@ An app that imports `UserNotifications` gets a stand-in. Other apps don't compil
 - Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
 - `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
 
+### App Intents and Spotlight
+
+An app that imports `AppIntents` or `CoreSpotlight` gets a stand-in. Other apps don't compile or link it. A check that reaches Siri, Shortcuts or Spotlight prints a `Not real:` line.
+
+- **`Button(intent:)` and `Toggle(isOn:intent:)` run the intent in the app**, and then the intent it opens. `OpenURLIntent` counts as `["did", "open", "https://…"]`. An intent works after the tap has returned, so wait for what it changes with [`eventually`](#check-your-own-code). If it throws, the error is in the app log.
+- **Nothing outside the app runs an intent.** App shortcuts, phrases, summaries, widget configurations and Focus filters compile and are never asked for.
+- **Nobody answers a question.** `requestValue`, `requestConfirmation` and `requestChoice` throw. A dialog or a snippet that an intent returns is not shown, and `SiriTipView` shows nothing.
+- Reading a parameter that has neither a value nor a default stops the app with a message that names it.
+- `CSSearchableIndex` takes every item without an error and keeps none.
+- Without `@AppIntent(schema:)` and the other App Intents macros, `EntityPropertyQuery`, and `@Dependency` values that are made asynchronously.
+
+### CloudKit
+
+An app that imports `CloudKit` gets a stand-in for an iPhone where nobody is signed in to iCloud. Other apps don't compile or link it. A check that reaches iCloud prints a `Not real:` line.
+
+- **Every request fails with `CKError.notAuthenticated`**, with `async`, completion handlers and operations. `accountStatus` gives `.noAccount`. Nothing is stored, not even for one run.
+- The answers of completion handlers and operations come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
+- Records, IDs, references, assets, zones, shares, queries and subscriptions work as values. What the server would set, such as `creationDate`, is `nil`.
+- `UICloudSharingController` shows a placeholder and invites nobody. No push arrives, so `CKNotification(fromRemoteNotificationDictionary:)` gives `nil`.
+- Without `CKSyncEngine`.
+
 ### Files and health data
 
 Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other apps don't compile or link them. A check that reaches a file browser or the health store prints a `Not real:` line.
@@ -1000,7 +1033,7 @@ An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`,
 
 ### Sheets, alerts and dialogs
 
-`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
+`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone, unless its content asks for `.presentationCompactAdaptation(.popover)`), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
 
 - `dismiss`, `presentationMode` and the binding all close a sheet. `onDismiss` runs before the content's `onDisappear`. A sheet for a new item closes the old one first.
 - An alert's button runs its action and then clears the binding. The older `Alert` clears it first. An alert without buttons gets **OK**, and one with only destructive buttons gets **Cancel**.
@@ -1011,7 +1044,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 ### Tabs and tool bars
 
-`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. When a tab is hidden or comes back, `onDisappear` and `onAppear` run from the innermost view outwards, as recorded. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
 
 `.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
 
@@ -1109,7 +1142,7 @@ Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical 
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
-`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
+`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.textFieldStyle(.plain)`, `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 
 `.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height. A `List` instead shows its rows from the top and clips the rest.
 
@@ -1187,7 +1220,7 @@ The number identifies the gesture area in the starting picture, not a label that
 
 ### Preview declarations
 
-Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
+Leave `PreviewProvider`, `#Preview { MyView() }`, `#Preview("Name") { MyView() }` and `@Previewable @State` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 

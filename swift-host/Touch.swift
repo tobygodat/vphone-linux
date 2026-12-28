@@ -298,6 +298,8 @@ extension ExclusiveGesture.Value: Equatable where First.Value: Equatable, Second
     public var projectedValue: GestureState { self }
 
     func isSame(as other: GestureState) -> Bool { state.isSame(as: other.state) }
+    func fresh() -> GestureState { GestureState(wrappedValue: first, reset: onReset) }
+    var isTaken: Bool { state.isTaken }
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject { state.attach(to: previous, in: tree) }
 
     fileprivate func set(_ value: Value) { state.wrappedValue = value }

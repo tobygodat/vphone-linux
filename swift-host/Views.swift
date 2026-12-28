@@ -18,6 +18,9 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
 @freestanding(declaration)
 public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
+/// Marks the state of a preview, which never runs here.
+@attached(peer)
+public macro Previewable() = #externalMacro(module: "VPhonePreviews", type: "Previewable")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     @inline(__always) public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
@@ -127,10 +130,23 @@ public enum UIKeyboardType: String, Sendable, Encodable {
     public static let alphabet = asciiCapable
 }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
-public struct RoundedBorderTextFieldStyle: Sendable {
+public protocol TextFieldStyle { var _hasBorder: Bool { get } }
+public struct RoundedBorderTextFieldStyle: TextFieldStyle, Sendable {
     public init() {}
-    public static var roundedBorder: Self { Self() }
+    public var _hasBorder: Bool { true }
 }
+public struct PlainTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+    public var _hasBorder: Bool { false }
+}
+/// On an iPhone, a field without a style has no border.
+public struct DefaultTextFieldStyle: TextFieldStyle, Sendable {
+    public init() {}
+    public var _hasBorder: Bool { false }
+}
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { public static var roundedBorder: Self { Self() } }
+extension TextFieldStyle where Self == PlainTextFieldStyle { public static var plain: Self { Self() } }
+extension TextFieldStyle where Self == DefaultTextFieldStyle { public static var automatic: Self { Self() } }
 public enum Edge: Int8, Hashable, Sendable, CaseIterable {
     case top, leading, bottom, trailing
 
@@ -189,6 +205,8 @@ struct Node {
     var ordered = false
     /// A button only for checks: it looks like the views that the gesture is on.
     var isGesture = false
+    /// Whether a disabled control is drawn fainter as a whole. Nil leaves it to the control's kind and style.
+    var fades: Bool?
     /// A dialog points at this view.
     var isAnchor = false
     /// `AnyHashable` drops the optional around a tag, but a list doesn't.
@@ -245,6 +263,7 @@ final class AppearMark {
 final class ScrollSpot {
     var x = 0.0, y = 0.0
     var rules: ScrollRuling?
+    var pull: ScrollPull?
 }
 
 /// Where a scroll view comes to rest, and who hears of it. See ScrollTargets.swift.
@@ -252,6 +271,12 @@ final class ScrollSpot {
     func claim(_ spot: ScrollSpot)
     /// Scrolls by these points and on to where the view comes to rest.
     func move(_ scroll: ScrollBox, by points: Double, in tree: ViewTree)
+}
+
+/// Places a scroll view by its anchors. ScrollAnchor.swift has the only one, so that other apps do not link it.
+@MainActor class ScrollPull {
+    /// `spare` is how much longer the content is than its scroll view.
+    func place(_ spot: ScrollSpot, spare: (Double, Double), axes: Axis.Set, byHand: Bool, aligns: Bool) {}
 }
 
 /// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
@@ -426,8 +451,8 @@ extension View {
         navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
     }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
-    public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
-        modify { $0.textFieldStyle = style }
+    public func textFieldStyle(_ style: some TextFieldStyle) -> some View {
+        modify { $0.textFieldStyle = style._hasBorder ? RoundedBorderTextFieldStyle() : nil }
     }
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }

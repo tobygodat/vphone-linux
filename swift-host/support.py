@@ -27,7 +27,7 @@ NEEDS = {
     "SwiftData": re.compile(r"\bimport\s+(?:\w+\s+)?SwiftData\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+                        r"|\bui(?:Color|Image)\s*:|\bImageRenderer\b|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
@@ -61,6 +61,9 @@ NEEDS = {
     "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
+    "CoreSpotlight": re.compile(r"\bimport\s+(?:\w+\s+)?CoreSpotlight\b"),
+    "CloudKit": re.compile(r"\bimport\s+(?:\w+\s+)?CloudKit\b"),
+    "AppIntents": re.compile(r"\bimport\s+(?:\w+\s+)?AppIntents\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
@@ -77,7 +80,9 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "CoreSpotlight": ("UniformTypeIdentifiers",), "AppIntents": ("CoreSpotlight", "UniformTypeIdentifiers", "VPhoneStrings"),
+            "CloudKit": ("CoreData", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
@@ -107,6 +112,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "Compression": "frameworks/Compression/*.swift",
            "CryptoKit": "frameworks/CryptoKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
+           "CoreSpotlight": "frameworks/CoreSpotlight/*.swift", "AppIntents": "frameworks/AppIntents/*.swift",
+           "CloudKit": "frameworks/CloudKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
@@ -242,11 +249,11 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
-        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
-            self.modules.remove("VPhoneNumbers")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
         if package:
             # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
             for names in (self.modules, package.modules):
@@ -405,8 +412,20 @@ def copy_images(app, trace, directory):
             target.parent.mkdir(exist_ok=True)
             part = target.with_name(f"{name}.{os.getpid()}.{id(trace)}")
             made = directory / "vphone-assets" / name
-            shutil.copyfile(made if made.is_file() else Path(app).resolve().parent / "vphone-assets" / name, part)
+            own = Path(app).resolve().parent / "vphone-assets"
+            if name.endswith(".svg") and made.is_file():
+                part.write_bytes(drawn(made.read_bytes(), [made.parent, own]))
+            else:
+                shutil.copyfile(made if made.is_file() else own / name, part)
             part.rename(target)
+
+
+def drawn(picture, folders):
+    """A picture that the app drew, with the views of an `ImageRenderer` in it."""
+    from render import app_fonts
+    from rendered import drawn
+
+    return drawn(picture, folders, app_fonts(folders[-1]))
 
 
 def copy_fonts(typefaces, directory):

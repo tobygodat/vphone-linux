@@ -74,6 +74,7 @@
     public convenience init<Name: Hashable>() where Value == Name? { self.init(none: nil) }
 
     func fresh() -> FocusState { FocusState(none: none) }
+    var isTaken: Bool { fields.isTaken }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let cell = fields.attach(to: previous, in: tree)

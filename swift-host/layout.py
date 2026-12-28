@@ -26,6 +26,9 @@ SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
 CHROME = {"bordered", "borderedProminent"}
+# The titles of disabled buttons, as recorded: on their own, on a gray button, in a row of a list and in a tool bar.
+DISABLED, DISABLED_CHROME, DISABLED_ROW = "#3c3c434d|#ebebf54d", "#3c3c4339|#ebebf539", "#00000040|#ffffff40"
+DISABLED_BAR = "#3c3c4370|#ffffff3a"
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
 
@@ -312,12 +315,12 @@ class Switch(View):
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
+        with draw.faded(0.5) if self.env.get("disabled") else nullcontext():
+            draw.switch(self.node, self.env, Rect(x + w - 62, y + h / 2 - 14, 62, 28))
         if self.node.get("unlabeled"):
-            draw.switch(self.node, self.env, Rect(x, y + h / 2 - 14, w, 28))
             draw.lines.append("<text />")
             return
         label = self.label.size(max(0, w - 70), None)
-        draw.switch(self.node, self.env, Rect(x + w - 62, y + h / 2 - 14, 62, 28))
         self.label.place(x, y + (h - label[1]) / 2, max(0, w - 70), None, draw)
 
     def baseline(self, width, height, last):
@@ -618,7 +621,7 @@ EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
     "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
     "multiply": (0, 0, 0), "saturation": (1, -1e6, 1e6), "brightness": (1, -1e6, 1e6), "contrast": (1, -1e6, 1e6), "hue": (1, -1e6, 1e6),
-    "turn": (8, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0), "draw": (0, 0, 0),
+    "turn": (8, -1e6, 1e6), "map": (9, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0), "draw": (0, 0, 0),
 }
 
 
@@ -949,6 +952,9 @@ class Stack(View):
 
     def place(self, x, y, width, height, draw):
         along, across = self.split((width, height))
+        if across is None:  # Views that grow then fill the row or column, as recorded in ScrollCards.
+            across = self.split(self.size(width, height))[1]
+            width, height = self.split((along, across))
         at, start = self.split((x, y))
         shares, sizes = self.proposals(along, across)
         spots = []
@@ -1413,12 +1419,14 @@ class TabBar(View):
             if back:
                 ink = shades.vivid(paint.channels(draw.color(ink))[:3], draw.dark, average([color for row in back for color in row]))
         draw.glass(Rect(x, y, *self.size(width, height)), 31, 8)
+        if chosen:
+            # With more than three tabs, it reaches under the names beside it.
+            draw.rect(chosen, plate, 27)
         for (node, icon, name, badge), box in zip(self.tabs, places):
             if node["kind"] != "button":
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 if node.get("selected"):
-                    draw.rect(box, plate, 27)
                     for part in filter(None, (icon, name)):
                         part.env["foreground"] = ink
                 top = box.y + (box.h - (28 if icon else 0) - (name.line if name else 0)) / 2
@@ -1470,7 +1478,7 @@ class Scroll(View):
 
 
 class Anchor(Wrapper):
-    """The view that a dialog points at."""
+    """The view that a dialog, menu or popover points at."""
 
     def place(self, x, y, width, height, draw):
         draw.anchor = Rect(x, y, *self.size(width, height))
@@ -1637,7 +1645,7 @@ class Builder:
     def views(self, nodes, env, axis=None):
         """Outside of a list, a section is only the views in it."""
         return [view for node in nodes for view in
-                (self.views(node["children"], env, axis) if node.get("section") else [self.view(node, env, axis)])]
+                (self.views(node["children"], self.surroundings(node, env), axis) if node.get("section") else [self.view(node, env, axis)])]
 
     @staticmethod
     def surroundings(node, env):
@@ -1677,8 +1685,17 @@ class Builder:
             if "badge" in node and env.get("row"):
                 view = Badged(view, self.badge(node, env))
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
-            return self.steps(Control(view, node, env), steps[count:], env)
+            return self.steps(Control(view, node, env if self.fades(node, env) else {**env, "disabled": False}), steps[count:], env)
         return self.steps(self.tappable(node, env, axis), steps, env)
+
+    @staticmethod
+    def fades(node, env):
+        """Whether iOS draws the whole control fainter when it is disabled. The others change parts of it, or nothing."""
+        if "fades" in node or node["kind"] != "button" or node.get("gesture"):
+            return node.get("fades", False)
+        if node.get("picker") == "menu" and "style" not in env:
+            return False
+        return "picker" in node or env.get("style") in (*CHROME, "plain") or env.get("row") and (node.get("navigationLink") or node.get("disclosure"))
 
     def badge(self, node, env):
         env = {key: value for key, value in env.items() if key not in ("paint", "style")}
@@ -1696,6 +1713,8 @@ class Builder:
         own = {key: value for key, value in own.items() if key != "foreground"}
         level = own["paint"].get("level")
         around = env.get("paint") or "foreground" in env and {"kind": "color", "color": env["foreground"]}
+        if around and around.get("color") in (DISABLED, DISABLED_CHROME, DISABLED_ROW, DISABLED_BAR):
+            around = None
         if level is None or not around or "level" in around:
             return own
         levels = around.get("levels", ())
@@ -1722,18 +1741,23 @@ class Builder:
             own = {"foreground": "primary", **env}
             views = self.views(node["content"], own, 0) if "content" in node else [Label({"kind": "text", "title": node["title"]}, own, self.draw, lines=1)]
             title = views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
-            pale["foreground"] = "secondary" if env.get("row") else env.get("tint", "accentColor")
+            tint = env.get("tint", "accentColor") if not env.get("disabled") or self.fades(node, env) else DISABLED
+            # How pale the value in a row gets is an estimate. The recording only has the title, which stays.
+            pale["foreground"] = ("secondary@80" if env.get("disabled") and not self.fades(node, env) else "secondary") if env.get("row") else tint
             return Choice(title, Label({"kind": "text", "title": node.get("value", "")}, pale, self.draw, lines=1), node, pale)
         if node.get("picker") == "row":
             env = {"foreground": "primary", **env}
         elif node["kind"] == "button" and not node.get("gesture"):
             level = (env.get("paint") or {}).get("level")
-            tint = env.get("tint", "accentColor")
+            chrome, tint = env.get("style") in CHROME, env.get("tint", "accentColor")
+            off = env.get("disabled") and (chrome or not self.fades(node, env))
+            if off:
+                tint = DISABLED_CHROME if chrome else DISABLED_ROW if env.get("row") else DISABLED
             if env.get("style") == "borderedProminent":
-                env = {**env, "foreground": "secondary" if env.get("disabled") else "white", "paint": None}
+                env = {**env, "foreground": tint if off else "white", "paint": None}
             elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
-            elif level:
+            elif level and not off:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
             else:
                 env = {"foreground": tint, **env}
@@ -1897,7 +1921,8 @@ class Builder:
             is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
             own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
             if is_button:
-                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", "primary")))
+                tint = DISABLED_BAR if own.get("disabled") else item.get("tint", env.get("tint", "primary"))
+                own["foreground"] = item.get("foreground", tint)
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
             else:
                 view = self.view(item, env, 0)
@@ -1905,7 +1930,7 @@ class Builder:
                 view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
-                view = Control(view, item, {"disabled": own.get("disabled")})
+                view = Control(view, item, {})
             if item.get("anchor"):
                 view = Anchor(view)
             view.titled = not is_symbol
@@ -2050,6 +2075,7 @@ class Canvas:
         self.top, self.bottom = (62, 34) if phone else (0, 0)
         self.screen = self.height
         self.roof = 0
+        self.shift = 0, 0
         self.cell = None
         self.boxes = {}
         self.shrink = None
@@ -2321,8 +2347,8 @@ class Canvas:
             with self.leaf(), self.aside(), self.drawing(box, *values):
                 yield
             return
-        if kind == "turn":
-            with self.leaf(), self.space(paint.turn(values, box), box):
+        if kind in ("turn", "map"):
+            with self.leaf(), self.space((paint.turn if kind == "turn" else paint.mapped)(values, box), box):
                 yield
             return
         if kind in ("opacity", "shadow"):
@@ -2448,9 +2474,10 @@ class Canvas:
 
     @contextmanager
     def below(self, y, top):
-        """Draws bars before the content, unless the content reaches under them."""
-        before, start = (self.edge, self.roof), len(self.lines)
-        self.edge, self.roof = y, self.roof if abs(top - self.edge) < 0.5 else top
+        """Draws bars before the content, unless the content reaches under them. Bars can be inside the content of others."""
+        before, outer, start = (self.edge, self.roof), (self.under, self.covers), len(self.lines)
+        touches = abs(top - self.edge) < 0.5
+        self.edge, self.roof = y, self.roof if touches else top
         self.under, self.covers = [], False
 
         def put_bars(draw):
@@ -2458,10 +2485,15 @@ class Canvas:
             del self.lines[start:]
             draw()
             bars = self.lines[start:]
-            self.lines[start:] = [*self.under, *(content + bars if self.covers else bars + content)]
+            under = self.under
+            if touches and outer[0] is not None:
+                # These backgrounds reach under the bars further out too.
+                outer[0].extend(under)
+                under = []
+            self.lines[start:] = [*under, *(content + bars if self.covers else bars + content)]
 
         yield put_bars
-        (self.edge, self.roof), self.under = before, None
+        (self.edge, self.roof), self.under, self.covers = before, outer[0], outer[1] or touches and self.covers
 
     @contextmanager
     def clip(self, box, radius):
@@ -2481,14 +2513,15 @@ class Canvas:
         hit = self.seen(box)
         dim = ' opacity=".5"' if disabled and not chrome else ""
         self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"{dim}>')
+        fainter = disabled and chrome and "picker" in node
         if chrome:
             prominent = env["style"] == "borderedProminent" and not disabled
             fill = self.color(env.get("tint", "accentColor")) if prominent else self.shade("#76768029")
             self.rect(box, fill, env.get("buttonRadius", 8) if env.get("buttonShape") == "rounded" else box.h / 2)
-        if disabled and chrome:
+        if fainter:
             self.lines.append('<g opacity=".5">')
         yield
-        self.lines.append("</g></g>" if disabled and chrome else "</g>")
+        self.lines.append("</g></g>" if fainter else "</g>")
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
@@ -2855,7 +2888,7 @@ def layers(canvas, nodes, covered=False):
     with canvas.aside():
         layers(canvas, top["backdrop"], stacked)
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
-    if style not in ("dialog", "menu") and not stacked:
+    if style not in ("dialog", "menu", "popover") and not stacked:
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
     with canvas.scheme(dark):
         return over(canvas, top, style, covered)
@@ -2876,6 +2909,9 @@ def over(canvas, top, style, covered):
         y = anchor.y + anchor.h - h if up else anchor.y
         panel.place(x, max(canvas.safe.y, min(y, canvas.safe.y + canvas.safe.h - h)), None, None, canvas)
         return 0
+    if style == "popover":
+        pop(canvas, top, anchor)
+        return 0
     message = Message(top["children"], style, canvas)
     safe = canvas.safe
     w, h = message.size(None, None)
@@ -2889,6 +2925,26 @@ def over(canvas, top, style, covered):
             y = above if above >= safe.y else below
     message.place(x, y, None, None, canvas)
     return 0
+
+
+def pop(canvas, top, anchor):
+    """Draws a popover by the view it points at, above it if there is room. `pop` in Measure.swift places it the same way."""
+    builder, safe = canvas.builder(), canvas.safe
+    views = builder.views(top["children"], {}, 1)
+    root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    anchor = anchor or Rect(safe.w / 2, safe.y, 0, 0)
+    above, below = anchor.y - 13 - safe.y, safe.y + safe.h - anchor.y - anchor.h - 13
+    w, h = root.size(None, None)
+    if w > safe.w - 16:
+        w, h = root.size(safe.w - 16, None)
+    up = above >= h or above >= below
+    h = min(h, max(above if up else below, 0))
+    x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+    box = Rect(x, anchor.y - 13 - h if up else anchor.y + anchor.h + 13, w, h)
+    radius = min(top.get("radius", 34), h / 2)
+    canvas.rect(box, canvas.color(top["background"]) if "background" in top else canvas.shade("#fdfeff"), radius, 16)
+    with canvas.clip(box, radius):
+        root.place(*box, canvas)
 
 
 def content(canvas, nodes):
@@ -2960,7 +3016,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
@@ -3065,7 +3121,7 @@ def valid_node(node):
             good = value is True
         elif key == "touch":
             good = valid_touch(value)
-        elif key in ("disabled", "bold", "italic", "indicator"):
+        elif key in ("disabled", "bold", "italic", "indicator", "fades"):
             good = type(value) is bool
         elif key in ("foreground", "tint", "background"):
             good = valid_color(value) or key == "tint" and value == "automatic"
@@ -3116,7 +3172,7 @@ def valid_node(node):
         elif key == "length":
             good = node["kind"] == "skip" and real(value, high=1e9)
         elif key == "offset":
-            good = isinstance(value, list) and len(value) == 2 and all(real(v, high=1e9) for v in value)
+            good = isinstance(value, list) and len(value) == 2 and all(real(v, -100_000 if "axes" in node else 0, 1e9) for v in value)
         elif key == "tracks":
             good = "lazy" in node and isinstance(value, list) and all(map(lists.valid_track, value))
         elif key == "listStyle":

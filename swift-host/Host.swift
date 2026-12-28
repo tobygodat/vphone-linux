@@ -20,10 +20,7 @@ import Combine
 extension App {
     public static func main() throws {
         Host.start()
-        Host.buildingRoot = true
-        let app = Self()
-        Host.buildingRoot = false
-        try Host.run(Launch.root(AppRoot(app: app)))
+        try Host.run(Launch.root(AppRoot(app: Self())))
     }
 }
 
@@ -198,7 +195,6 @@ extension Node {
 }
 
 @MainActor enum Host {
-    static var buildingRoot = false
     static var buildingBody = false
     static var unsupported: String?
     static func start() {

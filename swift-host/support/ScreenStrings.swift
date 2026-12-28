@@ -70,6 +70,10 @@ extension LabeledContent {
     public init(_ title: LocalizedStringKey, value: some StringProtocol) { self.init(title) { Text(String(value)) } }
 }
 
+extension GroupBox {
+    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(content: content) { key.text() } }
+}
+
 extension DisclosureGroup {
     public init(_ title: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Group) {
         self.init(isExpanded: isExpanded, content: content) { Text(title) }

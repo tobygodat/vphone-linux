@@ -290,6 +290,8 @@ protocol RowPlacement {}
 @MainActor final class Scenery {
     /// The screen of an iPhone 17 Pro, and what its bars leave.
     static let screen = Box(x: 0, y: 0, width: 402, height: 874)
+    /// The size offered to a view that is drawn outside the screen, while it is.
+    static var offer: (width: Double?, height: Double?)?
     fileprivate(set) var safe = Box(x: 0, y: 62, width: 402, height: 778)
     /// The safe area without the bars of the screen.
     fileprivate(set) var room = Box(x: 0, y: 62, width: 402, height: 778)
@@ -310,6 +312,8 @@ protocol RowPlacement {}
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
     private(set) var roof = 0.0
+    /// Where the view is that a popover points at.
+    fileprivate var anchor: Box?
 
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
     let tells: Bool
@@ -322,6 +326,14 @@ protocol RowPlacement {}
     /// Places a screen, and those behind it.
     private func show(_ nodes: [Node], isFront: Bool = true) {
         let presentation = nodes.first?.presentation
+        if let presentation, presentation.style == .popover {
+            anchor = nil
+            show(presentation.backdrop, isFront: false)
+            let count = scrolls.count
+            pop(nodes[0].children ?? [])
+            if isFront { front = Array(scrolls[count...]) }
+            return
+        }
         if presentation == nil || presentation!.style == .sheet || presentation!.style == .cover {
             let root = Measurer(isInSheet: presentation?.style == .sheet).stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
             if presentation?.style == .sheet {
@@ -331,8 +343,12 @@ protocol RowPlacement {}
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
             (room, spaces) = (safe, [])
-            let size = root.size(safe.width, safe.height)
-            root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, safe.width, safe.height, in: self)
+            let offer = Self.offer ?? (safe.width, safe.height), size = root.size(offer.width, offer.height)
+            if Self.offer != nil {
+                safe = Box(x: 0, y: 0, width: size.width, height: size.height)
+                room = safe
+            }
+            root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, offer.width, offer.height, in: self)
         }
         if isFront { front = scrolls }
         if let presentation { show(presentation.backdrop, isFront: false) }
@@ -340,6 +356,21 @@ protocol RowPlacement {}
 
     /// The scroll view being placed, if it is one to look in.
     var seeker: ScrollBox? { scrolls.last { $0.isPlacing }.flatMap { within == nil || $0.spot === within ? $0 : nil } }
+
+    /// Places a popover by the view it points at, above it if there is room. `layout.py` does the same.
+    private func pop(_ nodes: [Node]) {
+        let root = Measurer(isInSheet: false).stack(nodes, Typeface()), screen = Box(x: 0, y: 62, width: 402, height: 778)
+        let anchor = anchor ?? Box(x: screen.width / 2, y: screen.y, width: 0, height: 0)
+        let above = anchor.y - 13 - screen.y, below = screen.y + screen.height - anchor.y - anchor.height - 13
+        var size = root.size(nil, nil)
+        if size.width > screen.width - 16 { size = root.size(screen.width - 16, nil) }
+        let isAbove = above >= size.height || above >= below
+        size.height = min(size.height, max(isAbove ? above : below, 0))
+        let x = max(8, min(anchor.x + (anchor.width - size.width) / 2, screen.width - size.width - 8))
+        safe = Box(x: x, y: isAbove ? anchor.y - 13 - size.height : anchor.y + anchor.height + 13, width: size.width, height: size.height)
+        (roof, room, spaces, clip, length) = (safe.y, safe, [], Self.screen, (Self.screen.width, Self.screen.height))
+        root.put(safe.x, safe.y, size.width, size.height, in: self)
+    }
 
     /// The box, continued to the edge of the screen where it touches the safe area.
     func bleed(_ box: Box) -> Box {
@@ -743,6 +774,15 @@ private final class MarkBox: Around {
     }
 }
 
+/// The view that a popover points at.
+private final class AnchorBox: Around {
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height)
+        scene.anchor = Box(x: x, y: y, width: own.width, height: own.height)
+        child.put(x, y, width, height, in: scene)
+    }
+}
+
 /// A view with others in front of it or behind it, which take its size. Lists among those build all their rows.
 private final class BesideBox: Around {
     let other: Sized, isBehind: Bool
@@ -1105,15 +1145,19 @@ private final class DockBox: Sized {
 
     func scroll(by points: Double) {
         if isVertical { spot.y += points } else { spot.x += points }
-        _ = clampSpot()
+        _ = clampSpot(byHand: true)
     }
 
     /// Follows its content, whose start changed its length.
     func shift(by points: Double) { if isVertical { spot.y += points } else { spot.x += points } }
 
     /// Keeps to the content. Returns whether the place changed.
-    func clampSpot() -> Bool {
+    func clampSpot(byHand: Bool = false) -> Bool {
         let (before, size) = ((spot.x, spot.y), content())
+        if let pull = spot.pull {
+            pull.place(spot, spare: (size.width - box.width, size.height - box.height), axes: axes, byHand: byHand, aligns: self is ScrollViewBox)
+            return before != (spot.x, spot.y)
+        }
         spot.x = axes.contains(.horizontal) ? max(0, min(spot.x, size.width - box.width)) : 0
         spot.y = axes.contains(.vertical) ? max(0, min(spot.y, size.height - box.height)) : 0
         return before != (spot.x, spot.y)
@@ -1128,7 +1172,7 @@ private final class DockBox: Sized {
         let edges = margins
         if axes.contains(.horizontal) { move(&spot.x, target.x - box.x - edges[1], target.width, box.width - edges[1] - edges[3], anchor?.x) }
         if axes.contains(.vertical) { move(&spot.y, target.y - box.y - edges[0], target.height, box.height - edges[0] - edges[2], anchor?.y) }
-        _ = clampSpot()
+        _ = clampSpot(byHand: true)
     }
 }
 
@@ -1199,7 +1243,8 @@ extension Alignment {
     }
 
     func view(_ node: Node, _ outer: Typeface, isRow: Bool? = nil) -> Sized {
-        let view = unnamed(node, outer, isRow: isRow)
+        var view = unnamed(node, outer, isRow: isRow)
+        if node.isAnchor { view = AnchorBox(view) }
         view.cell = node.cell
         return view
     }

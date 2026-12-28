@@ -196,8 +196,10 @@
         let size = intrinsicSize
         let owns = (width: hasOwnSize.width || size.width != nil, height: hasOwnSize.height || size.height != nil)
         var shown = content ?? Group(any: Color.clear)
-        if size.width != nil || size.height != nil {
-            shown = Group(any: shown.frame(idealWidth: size.width, idealHeight: size.height))
+        // SwiftUI's ideal size of a view without a size of its own is zero, not the 10 points of a color.
+        let ideal = (width: size.width ?? (fills == nil && !owns.width ? 0 : nil), height: size.height ?? (fills == nil && !owns.height ? 0 : nil))
+        if ideal.width != nil || ideal.height != nil {
+            shown = Group(any: shown.frame(idealWidth: ideal.width, idealHeight: ideal.height))
         }
         for view in placedSubviews { shown = Group(any: shown.overlay(alignment: .topLeading) { view.placed(in: self) }) }
         func may(_ fill: Bool?, _ owns: Bool, _ priority: UILayoutPriority) -> Bool { !owns || fill ?? (priority <= .defaultLow) }
@@ -228,7 +230,13 @@
     }
 }
 
+public enum UIModalPresentationStyle: Int, Sendable {
+    case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover
+}
+
 @preconcurrency @MainActor open class UIViewController: UIResponder {
+    /// Only for reading back: SwiftUI's own sheets and covers show every controller here.
+    open var modalPresentationStyle = UIModalPresentationStyle.automatic
     public var title: String? { didSet { viewIfLoaded?.changed() } }
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
         didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }

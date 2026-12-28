@@ -5,16 +5,17 @@
     /// Runs once the first screen is built.
     public static var shown: [() -> Void] = []
 
-    static func root(_ view: any View) -> any View { begin.map { begin in building { begin()(view) } } ?? view }
+    static func root(_ view: any View) -> any View { begin?()(view) ?? view }
 
-    /// Views made before the first screen can have state, like an App's own.
-    private static func building<Result>(_ make: () -> Result) -> Result {
-        Host.buildingRoot = true
-        defer { Host.buildingRoot = false }
-        return make()
-    }
+    /// Makes the app active. Only set by views that read the scene phase before that, which see it change.
+    nonisolated(unsafe) static var activate: (@MainActor (ViewTree) -> Void)?
+    nonisolated(unsafe) private(set) static var isActive = false
 
     static func finish(_ root: ViewTree) {
+        // As recorded, views appear while the app is inactive.
+        _ = root.nodes
+        isActive = true
+        activate?(root)
         guard !shown.isEmpty else { return }
         _ = Host.settled(root)
         while !shown.isEmpty { shown.removeFirst()() }
@@ -23,7 +24,7 @@
     /// Starts the host with a view that UIKit code made.
     public static func run(_ view: () -> any View) throws {
         Host.start()
-        try Host.run(building(view))
+        try Host.run(view())
     }
 
     /// The text field with the focus gives it up. Returns whether there was one.
