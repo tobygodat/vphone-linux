@@ -239,6 +239,65 @@ class Looks(unittest.TestCase):
             self.assertIn("<use ", drawn)
 
 
+CHANGES = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    private func go(_ name: String, _ animation: Animation) -> some View { Button(name) { withAnimation(animation) { on.toggle() } } }
+    var body: some View {
+        VStack(alignment: .leading) {
+            go("Smooth", .smooth(duration: 1))
+            go("Bouncy", .bouncy(duration: 0.6))
+            go("Physics", .interpolatingSpring(stiffness: 50, damping: 8))
+            go("Linear", .linear(duration: 1))
+            Color.gray.frame(width: 20, height: 20).accessibilityElement().accessibilityLabel("box").offset(x: on ? 300 : 0)
+            Reader(x: on ? 300 : 0)
+        }.frame(width: 320, alignment: .leading)
+    }
+}
+struct Reader: View, Animatable {
+    var x: Double
+    nonisolated var animatableData: Double { get { x } set { x = newValue } }
+    var body: some View { Text("x \\(Int(x.rounded()))") }
+}
+"""
+# Where iOS 27.2 has the box after each tenth of a second, from the recording HeldChange. None is a tap on the second button.
+RECORDED = {
+    ("Smooth", "Smooth"): ([41, 109.33, 170, None, 176.67, 139.67, 98.67, 64.67, 41.33], 5),
+    ("Smooth", "Bouncy"): ([41, 109.33, 170, None, 138.33, 57.67, 9.33, -6.67, -6.33], 5),
+    ("Physics", "Physics"): ([56.33, 162, 255, None, 253.33, 153.33, 49.67, -12.67], 0.5),
+    ("Bouncy", "Linear"): ([102, 229.67, None, 266, 250, 217, 182.33], 0.5),
+}
+
+
+class Interrupted(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_an_animation_that_takes_over_moves_as_recorded(self):
+        checks = {" ".join(pair): [["tap", pair[0]], *(["pump", 100] if place is not None else ["tap", pair[1]] for place in places), ["expect", "Smooth"]]
+                  for pair, (places, _) in RECORDED.items()}
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(CHANGES)
+            (work / "checks.json").write_text(json.dumps(checks))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for saved in json.loads((work / "out/swift-host/report.json").read_text())["results"]:
+                places, delta = RECORDED[tuple(saved["name"].split())]
+                trace = json.loads((work / "out/swift-host" / saved["directory"] / "trace.json").read_text())
+                frames = {frame["step"]: frame for frame in trace["frames"]}
+                for step, place in enumerate(places, 2):
+                    if place is None:
+                        continue
+                    with self.subTest(saved["name"], step=step):
+                        spots = motion.positions(frames[step]["motion"])
+                        left = {name: box[0] for name, box in spots}
+                        self.assertAlmostEqual(left["box"] - left["Smooth"], place, delta=delta)
+                        number, = (int(name[2:]) for name, _ in spots if name.startswith("x "))
+                        self.assertAlmostEqual(number, left["box"] - left["Smooth"], delta=0.6)
+
+
 class UnusedCode(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_an_app_without_animations_holds_none_of_this(self):
