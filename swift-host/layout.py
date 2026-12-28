@@ -801,6 +801,9 @@ class SafeArea(Wrapper):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         grown = draw.bleed(box, self.edges)
+        if {"top", "bottom"} <= set(self.edges) and box.y < draw.edge - 0.5 and box.y + box.h > draw.height - draw.bottom + 0.5:
+            # As recorded, a view that is longer than the safe area is centered on the screen instead.
+            return self.child.place(x, (draw.roof + draw.height - box.h) / 2, width, height, draw)
         draw.covers = draw.covers or grown.y < box.y
         draw.kept = box if "kept" in self.edges else None
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
