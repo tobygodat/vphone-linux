@@ -26,7 +26,19 @@ public struct Picker<Selection: Hashable>: View {
     private let title: String
     private let selection: Binding<Selection>
     private let content: Group
+    /// Any views in place of the title, and of the chosen option.
+    private var label: (views: Group, maker: LabelMaker)?
+    private var current: Group?
 
+    init(_ label: Group, _ maker: LabelMaker, _ selection: Binding<Selection>, _ content: Group, current: Group? = nil) {
+        (title, self.selection, self.content, self.label, self.current) = ("", selection, content, (label, maker), current)
+    }
+    @_disfavoredOverload public init(
+        _ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder currentValueLabel: () -> Group
+    ) {
+        self.init(title, selection: selection, content: content)
+        current = currentValueLabel()
+    }
     @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
         self.title = String(title)
         self.selection = selection
@@ -34,9 +46,6 @@ public struct Picker<Selection: Hashable>: View {
     }
     public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
         self.init(label.title, selection: selection, content: content)
-    }
-    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
-        self.init(label().title, selection: selection, content: content)
     }
 
     /// Only a segment can be a symbol.
@@ -81,7 +90,7 @@ public struct Picker<Selection: Hashable>: View {
             return option
         }
         if look == "inline", let section = tree.section {
-            return section(tree.environment.hidesLabels ? nil : Node(kind: "text", title: title), buttons.map { button in
+            return section(tree.environment.hidesLabels ? nil : named(in: tree), buttons.map { button in
                 var row = button
                 row.picker = "row"
                 return row
@@ -101,8 +110,26 @@ public struct Picker<Selection: Hashable>: View {
             if ["segmented", "inline", "wheel"].contains(style) {
                 return tree.render(beside: Group([open(options, selected, as: style, in: tree)]))
             }
-            return tree.render(beside: closed(options, selected, style, hidesLabel: tree.environment.hidesLabels))
+            var label = named(in: tree)
+            label.value = options.first { $0.0 == selected }?.1.title
+            if let current {
+                label.value = tree.render(current, id: "current").flatMap { $0.leaves() }.compactMap(\.title).joined(separator: ", ")
+            }
+            return tree.render(beside: closed(options, selected, label, style, hidesLabel: tree.environment.hidesLabels))
         }
+    }
+
+    /// The label as one text. Texts after the first are smaller and paler.
+    private func named(in tree: ViewTree) -> Node {
+        guard let label else { return Node(kind: "text", title: title) }
+        var nodes = tree.render(label.views, id: "label")
+        if nodes.count > 1, nodes.allSatisfy({ $0.kind == "text" && !$0.isSymbol }) {
+            let first = Group([nodes[0]]), rest = Group(Array(nodes[1...])).font(.subheadline).foregroundStyle(.secondary)
+            nodes = tree.render(VStack(alignment: .leading, spacing: 4) { first; rest }.group, id: "titles")
+        }
+        guard var text = label.maker.make("text", nodes) else { return Node(kind: "text", title: "") }
+        if nodes.count == 1, nodes[0].kind == "text", !nodes[0].isSymbol, nodes[0].steps.isEmpty { text.content = nil }
+        return text
     }
 
     private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
@@ -115,10 +142,10 @@ public struct Picker<Selection: Hashable>: View {
         return [Node(kind: "divider")] + items + [Node(kind: "divider")]
     }
 
-    private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ style: String, hidesLabel: Bool) -> Group {
-        var label = Node(kind: "text", title: title, value: options.first { $0.0 == selected }?.1.title)
+    private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ label: Node, _ style: String, hidesLabel: Bool) -> Group {
+        var label = label
         label.picker = style == "navigationLink" ? "link" : "menu"
-        (label.ordered, label.hidesLabel) = (style == "menu", hidesLabel)
+        (label.ordered, label.hidesLabel) = (style == "menu" || label.content != nil, hidesLabel)
         guard style == "navigationLink" else {
             return Menu { Group { _ in menuItems(options) } } label: { Group([label]) }.group
         }
@@ -127,7 +154,7 @@ public struct Picker<Selection: Hashable>: View {
             return tree.link(Group([label]), opens: {
                 VStack {
                     choices(options, selected) { pop?() }
-                }.padding().navigationTitle(title).group
+                }.padding().navigationTitle(label.title ?? "").group
             })
         }
     }

@@ -502,8 +502,8 @@ private final class ChoiceBox: Sized {
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = value.size(nil, nil)
-        let wide = own.width + arrows + 2 * pad.0
-        return Size(width: title.map { max(wide + 8 + $0.size(nil, nil).width, width ?? 0) } ?? wide, height: own.height + 2 * pad.1)
+        let wide = own.width + arrows + 2 * pad.0, name = title?.size(nil, nil)
+        return Size(width: name.map { max(wide + 8 + $0.width, width ?? 0) } ?? wide, height: max(own.height + 2 * pad.1, name?.height ?? 0))
     }
 }
 
@@ -1253,12 +1253,13 @@ extension Alignment {
     }
 
     private func label(_ node: Node, _ face: Typeface) -> Sized {
-        if let content = node.content {
+        if let content = node.content, node.picker == nil {
             let view = joined(views(content, face, isRow: true))
             return node.isDisclosure && !face.isInRow ? PaddingBox(view, [4, 0, 4, 0]) : view
         }
         if node.picker == "menu" || node.picker == "link" {
-            let title = face.isInRow && !node.hidesLabel ? TextBox([(node.title ?? "", face)], face, limit: 1, in: self) : nil
+            let title = !face.isInRow || node.hidesLabel ? nil : node.content.map { joined(views($0, face, isRow: true)) }
+                ?? TextBox([(node.title ?? "", face)], face, limit: 1, in: self)
             return ChoiceBox(title, TextBox([(node.value ?? "", face)], face, limit: 1, in: self), isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
