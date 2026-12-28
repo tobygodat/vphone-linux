@@ -341,3 +341,85 @@ def valid_shape(shape):
     return isinstance(shape, dict) and "shape" in shape and shape.keys() <= DETAILS and all(
         valid_detail(key, value) for key, value in shape.items()) and (shape["shape"] != "uneven" or "corners" in shape) and (shape["shape"] != "path" or "path" in shape)
 
+
+
+RECOLORS = {"multiply", "saturation", "brightness", "contrast", "hue"}
+LIGHT = 0.213, 0.715, 0.072
+
+
+def recolor(kind, values):
+    """The SVG filter that changes the colors of a picture."""
+    scale, add, alpha = [[float(i == j) for j in range(3)] for i in range(3)], 0, 1
+    if kind == "multiply":
+        *scales, alpha = (value / 255 for value in values)
+        scale = [[scales[i] * (i == j) for j in range(3)] for i in range(3)]
+    elif kind == "brightness":
+        add = values[0]
+    elif kind == "contrast":
+        scale, add = [[values[0] * (i == j) for j in range(3)] for i in range(3)], (1 - values[0]) / 2
+    elif kind == "saturation":
+        scale = [[light * (1 - values[0]) + values[0] * (i == j) for j, light in enumerate(LIGHT)] for i in range(3)]
+    else:
+        cos, sin = math.cos(math.radians(values[0])), math.sin(math.radians(values[0]))
+        turn = (-0.213, -0.715, 0.928), (0.143, 0.140, -0.283), (-0.787, 0.715, 0.072)
+        scale = [[light + cos * ((i == j) - light) + sin * turn[i][j] for j, light in enumerate(LIGHT)] for i in range(3)]
+    rows = [f"{r:.6g} {g:.6g} {b:.6g} 0 {add:.6g}" for r, g, b in scale]
+    return f'<feColorMatrix values="{" ".join(rows)} 0 0 0 {alpha:.6g} 0"/>'
+
+
+def turn(values, box):
+    """The rows of the 3 by 3 matrix that shows a box turned about an axis. A side that comes closer looks larger."""
+    degrees, *axis, across, down, depth, perspective = values
+    length = math.hypot(*axis)
+    cos, sin = (math.cos(math.radians(degrees)), math.sin(math.radians(degrees))) if length else (1, 0)
+    x, y, z = (part / (length or 1) for part in axis)
+    turned = [
+        (cos + x * x * (1 - cos), x * y * (1 - cos) - z * sin, x * z * (1 - cos) + y * sin),
+        (y * x * (1 - cos) + z * sin, cos + y * y * (1 - cos), y * z * (1 - cos) - x * sin),
+        (z * x * (1 - cos) - y * sin, z * y * (1 - cos) + x * sin, cos + z * z * (1 - cos)),
+    ]
+    px, py = box.x + across * box.w, box.y + down * box.h
+    # From the anchor, with the view at -depth before it turns and the axis at 0.
+    across, down, (a, b, c) = [(a, b, -depth * c) for a, b, c in turned]
+    near = -perspective / max(box.w, box.h, 1e-6)
+    far = near * a, near * b, near * c + 1
+    rows = [[value + place * share for value, share in zip(row, far)] for row, place in ((across, px), (down, py))]
+    return [(a, b, c - a * px - b * py) for a, b, c in (*rows, far)]
+
+
+def flat(map, x, y):
+    """The affine map closest to a projective one around a point. They agree along the line where all is as far away as the point."""
+    (a, c, e), (b, d, f), (g, h, i) = map
+    far = g * x + h * y + i
+    far = far if abs(far) > 1e-3 else 1e-3
+    left, top = (a * x + c * y + e) / far, (b * x + d * y + f) / far
+    a, b, c, d = (a - left * g) / far, (b - top * g) / far, (c - left * h) / far, (d - top * h) / far
+    return a, b, c, d, left - a * x - c * y, top - b * x - d * y
+
+
+def strips(map, box):
+    """Cuts the plane into strips for `flat`: the outline of each and its matrix. None if one map is right for all of it.
+    What is behind the eye is left out."""
+    g, h, i = map[2]
+    slope = math.hypot(g, h)
+    x, y = box.x + box.w / 2, box.y + box.h / 2
+    big = 3000
+    if slope * max(box.w, box.h) < 1e-4:
+        return []
+    u, v = g / slope, h / slope
+    reach = abs(u) * box.w / 2 + abs(v) * box.h / 2
+    aside = abs(v) * box.w / 2 + abs(u) * box.h / 2
+    nearest = max(0.1, g * x + h * y + i - slope * reach)
+    # The map is off by most at the ends of a strip. This keeps that to about half a point.
+    count = min(100, max(8, math.ceil(3 * slope * reach * (reach / 8 + aside) / nearest ** 2)))
+    result = []
+    # A quarter more on each side, for what is drawn outside of the box.
+    for n in range(-(count // 4), count + count // 4):
+        start, end = (-reach + 2 * reach * (n + k) / count for k in (0, 1))
+        middle = (start + end) / 2
+        if g * (x + u * start) + h * (y + v * start) + i <= 0.05:
+            continue
+        end += 1.2 * (n < count + count // 4 - 1)
+        spots = [(x + u * s - v * t, y + v * s + u * t) for s, t in ((start, -big), (end, -big), (end, big), (start, big))]
+        result.append(("M" + "L".join(f"{a:.6g} {b:.6g}" for a, b in spots) + "z", flat(map, x + u * middle, y + v * middle)))
+    return result
