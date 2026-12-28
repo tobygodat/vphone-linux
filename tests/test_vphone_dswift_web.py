@@ -318,6 +318,24 @@ github "One/Six"
                 self.assertEqual(found, {})
                 self.assertIn(reason, problems[name])
 
+    def test_implicit_resources_follow_target_exclusions_and_invalidate_bundle_code(self):
+        target = {"name": "Prices", "type": "regular", "exclude": ["Preview.xcassets"]}
+        manifest = {"name": "Shop", "products": [], "targets": [target]}
+        folder = self.work / "Shop"
+        root = folder / "Sources/Prices"
+        root.mkdir(parents=True)
+        (root / "Plan.swift").write_text("import Foundation\n")
+        made = []
+        for name in ("Preview.xcassets", "Pictures.xcassets"):
+            (root / name).mkdir()
+            (root / name / "Contents.json").write_text("{}")
+            builder = packages.Builder({"shop": (folder, manifest)}, {}, self.work, [], [])
+            with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
+                result = builder.build(("shop", "Prices"))
+            path = f"{name}/Contents.json"
+            self.assertEqual(result.bundles, [] if name == "Preview.xcassets" else [(root, [(path, path)], "Shop_Prices.bundle")])
+        self.assertNotEqual(*made)
+
     def test_packages_are_built_again_for_other_modules(self):
         folder, made = self.work / "Small", []
         (folder / "Sources/Small").mkdir(parents=True)
@@ -1059,6 +1077,44 @@ struct Request: View {{
     def test_mixer_names_differ(self):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
+
+    def test_package_discovers_implicit_localizations_and_catalogs(self):
+        project = self.work / "Orders.xcodeproj"
+        project.mkdir()
+        (project / "project.pbxproj").write_bytes((FIXTURE / project.name / "project.pbxproj").read_bytes())
+        package = self.work / "Prices"
+        folder = package / "Sources/Prices"
+        (folder / "Resources/en.lproj").mkdir(parents=True)
+        (folder / "Resources/en.lproj/Localizable.strings").write_text('"item" = "Local price";')
+        (folder / "Resources/en.lproj/Draft.txt").write_text("Not a resource")
+        (folder / "Pictures.xcassets").mkdir()
+        (folder / "Pictures.xcassets/Contents.json").write_text("{}")
+        (package / "Package.swift").write_text("""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Prices", defaultLocalization: "en", targets: [
+    .target(name: "Prices", exclude: ["Resources/en.lproj/Draft.txt"])
+])
+""")
+        (folder / "Prices.swift").write_text("""import Foundation
+public func price() -> String {
+    let bundle = Bundle.module
+    guard bundle.url(forResource: "Pictures", withExtension: "xcassets") != nil else { return "No catalog" }
+    if FileManager.default.fileExists(atPath: bundle.bundleURL.appendingPathComponent("en.lproj/Draft.txt").path) {
+        return "Included draft"
+    }
+    return bundle.localizedString(forKey: "item", value: nil, table: nil)
+}
+""")
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/App.swift").write_text("""import SwiftUI
+import Prices
+@main struct Orders: App { var body: some Scene { WindowGroup { Text(price()) } } }
+""")
+        checks = self.work / "price.json"
+        checks.write_text(json.dumps({"test": [["expect", "Local price"]]}))
+        report = self.report(project, "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("Bundle.module: package asset catalogs are uncompiled", report["reached"])
 
     def test_project_with_a_package_model_and_strings(self):
         report = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")

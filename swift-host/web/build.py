@@ -316,11 +316,11 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
         problems = {**problems, **failed}
         objects, package_flags = product.objects, product.flags
         for root, paths, name in product.bundles:
-            for path in paths:
-                place = bundle / name
-                place.mkdir(parents=True, exist_ok=True)
+            for path, relative in paths:
+                place = bundle / name / relative
+                place.parent.mkdir(parents=True, exist_ok=True)
                 if (root / path).is_dir():
-                    shutil.copytree(root / path, place / Path(path).name, dirs_exist_ok=True)
+                    shutil.copytree(root / path, place, dirs_exist_ok=True)
                 elif (root / path).exists():
                     shutil.copy(root / path, place)
     command = ["swiftc", *options, *package_flags, *flags(), *copies, *objects, str(LIBRARY / "Locale.o"),
