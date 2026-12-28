@@ -141,7 +141,7 @@ extension Gesture {
     public func exclusively<Other: Gesture>(before other: Other) -> ExclusiveGesture<Self, Other> { ExclusiveGesture(self, other) }
 }
 
-/// A finger may stay for 0.6 seconds but not for 1.5. The limit of one second between them is a guess.
+/// A finger may stay for 0.6 seconds but not for 1. The limit of 0.8 between them is a guess.
 public struct TapGesture: Gesture {
     public typealias Body = Never
     public var count: Int
@@ -151,7 +151,7 @@ public struct TapGesture: Gesture {
         _Recognizer(steps: [count == 1 ? "tap" : "taps"]) { [count] play, start in
             guard count > 0, play.pair == nil else { return _Moments() }
             let touches = play.touches.filter { $0.down >= start }.prefix(count)
-            guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ !$0.cancelled && $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 1 }) else { return _Moments() }
+            guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ !$0.cancelled && $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 0.8 }) else { return _Moments() }
             return _Moments(moments: [.init(time: end, kind: .ended, value: ())], success: (end, end))
         }
     }

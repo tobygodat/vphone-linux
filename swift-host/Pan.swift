@@ -104,13 +104,29 @@ import Foundation
         return contact != nil && move(x, y, isTotal: true, on: root)
     }
 
+    /// Whether touches go through the view with this name.
+    private static func passes(_ name: String, in tree: [Node]) -> Bool {
+        let named = tree.flatMap { $0.leaves() }.filter { $0.identifier == name || $0.shows(name) }
+        return !named.isEmpty && named.allSatisfy { $0.marks.contains { $0.rank == .blocks } }
+    }
+
     func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String?? {
         contact = nil
         Self.look(tree) { spots, node in
             guard contact == nil, !spots.isEmpty, node.children == nil, node.identifier == step[1] || node.shows(step[1]) else { return }
             contact = Contact(number: "", spots: spots)
         }
+        let isFree = contact == nil && Self.passes(step[1], in: tree)
+        let place = isFree || root.focus != nil ? TouchSpot.find(nil, step[1], in: root).finger : nil
+        if isFree, let place {
+            // The view takes no touches, so the finger lands on what is behind it.
+            let under = Scenery(root.builtNodes, finding: nil).front.filter { scroll in
+                !scroll.spot.isFixed && scroll.box.x...(scroll.box.x + scroll.box.width) ~= place.x && scroll.box.y...(scroll.box.y + scroll.box.height) ~= place.y
+            }
+            if !under.isEmpty { contact = Contact(number: "", spots: under.reversed().map(\.spot)) }
+        }
         guard contact != nil else { return nil }
+        contact?.height = place?.y ?? 0
         let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
         guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
             contact = nil
@@ -122,7 +138,6 @@ import Foundation
             contact = nil
             return .some(nil)
         }
-        if root.focus != nil { contact?.height = TouchSpot.find(nil, step[1], in: root).finger?.y ?? 0 }
         for index in 1...9 {
             let part = -rest * Double(index) / 9
             guard Host.unsupported == nil else { break }
