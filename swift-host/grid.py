@@ -35,6 +35,7 @@ ASSETS = {
     "/grid.css": ("recorder/grid.css", "text/css"),
     "/grid.js": ("recorder/grid.js", "text/javascript"),
     "/screen.js": ("recorder/screen.js", "text/javascript"),
+    "/film.js": ("recorder/film.js", "text/javascript"),
     "/Inter.woff2": ("font/Inter.woff2", "font/woff2"),
 }
 
@@ -75,7 +76,7 @@ class App:
     def start(self, stack, timeout, count):
         self.assets = self.path.resolve().parent / "vphone-assets"
         self.typefaces = app_fonts(self.assets)
-        self.launch = stack.enter_context(compact_pool(self.path, timeout, count, log=True))
+        self.launch = stack.enter_context(compact_pool(self.path, timeout, count, log=True, VPHONE_FILM="ask"))
 
 
 class Session:
@@ -113,7 +114,7 @@ class Session:
                 self.fail(error)
 
     def exchange(self, pending):
-        """Send one step and wait for its screen. The caller holds the lock."""
+        """Send one step and wait for its screen. Return its movement, if it was asked for. The caller holds the lock."""
         limit = time.monotonic() + self.grid.timeout
         line = bytearray()
         while not line.endswith(b"\n"):
@@ -142,25 +143,26 @@ class Session:
             self.update("running")
         else:
             self.fail(f"Step {len(self.steps)}: {reply['error']}")
+        return trace["frames"][-1].get("film")
 
-    def step(self, revision, step):
-        """Run one step on the screen that the page showed. Return why it did not run, if so."""
+    def step(self, revision, step, film):
+        """Run one step on the screen that the page showed. Return why it did not run, if so, and its movement."""
         if self.grid.comparing:
-            return "All apps are running the same steps. Wait for the result or stop the run."
+            return "All apps are running the same steps. Wait for the result or stop the run.", None
         with self.lock:
             if self.state != "running":
-                return "This session is not running."
+                return "This session is not running.", None
             if revision != self.revision:
-                return "The screen changed. Check it and try again."
-            self.advance(step)
+                return "The screen changed. Check it and try again.", None
+            return None, self.advance(step, film)
 
-    def advance(self, step):
+    def advance(self, step, film=False):
         with self.lock:
             if self.state != "running":
                 return
             self.steps.append(step)
             try:
-                self.exchange(json.dumps(step, ensure_ascii=False).encode() + b"\n")
+                return self.exchange(json.dumps(["film", *step] if film else step, ensure_ascii=False).encode() + b"\n")
             except BAD_REPLY as error:
                 self.fail(error)
 
@@ -468,8 +470,14 @@ class Page(PREVIEW["Preview"]):
                 PREVIEW["validate"]([body.get("step")])
             except (ValueError, RecursionError) as error:
                 return self.refuse(400, str(error))
-            if problem := session.step(body.get("revision"), body["step"]):
+            problem, film = session.step(body.get("revision"), body["step"], body.get("film") is True)
+            if problem:
                 return self.refuse(409, problem)
+            if film:
+                import motion
+
+                film = json.dumps(motion.film(film, phone=True, typefaces=session.app.typefaces), separators=(",", ":"))
+                return self.send_json(b'%s,"film":%s}' % (grid.screens([number])[:-1], film.encode()))
         self.send_json(grid.screens([number]))
 
 

@@ -8,6 +8,7 @@ let current;
 let loading = false;
 let comparison;
 let listing = 0;
+let stopFilm = () => {};
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -228,7 +229,8 @@ async function run(session) {
         break;
       }
       say(session, "");
-      const response = await post("/step", {session: session.number, revision: session.revision, step});
+      const film = session === current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const response = await post("/step", {session: session.number, revision: session.revision, step, film});
       const result = await response.json();
       if (!response.ok) {
         session.queue.length = 0;
@@ -236,6 +238,8 @@ async function run(session) {
         break;
       }
       show(result);
+      // The screen and its controls are already those at the end, so the next step need not wait.
+      if (result.film && session === current) stopFilm = playFilm($("#picture"), result.film, $("#picture").firstElementChild);
     }
   } catch {
     session.queue.length = 0;
@@ -275,6 +279,7 @@ function showCurrent(picture, items) {
   const old = new Map([...controls.children].map(node => [node.dataset.key, node]));
   current.items = items;
   listSteps(current);
+  stopFilm();
   $("#picture").replaceChildren(picture);
   const nodes = [];
   if (labels.length === items.length) {
@@ -310,6 +315,7 @@ function route() {
   if (next === current) return;
   current = next;
   controls.replaceChildren();
+  stopFilm();
   $("#picture").replaceChildren();
   $("#message").textContent = "";
   if (!current) {
