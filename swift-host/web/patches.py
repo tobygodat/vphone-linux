@@ -455,6 +455,8 @@ import Foundation
     (f"{TEXT}/TextLayouter.swift", "half(raw(lo, end + 1)) <= maxWidth", "raw(lo, end + 1) <= maxWidth + VphoneText.slack"),
     (f"{TEXT}/TextLayouter.swift", "half(prefixWidth(k) + ellipsisWidth(run)) <= limit", "prefixWidth(k) + ellipsisWidth(run) <= limit + VphoneText.slack"),
     # How many lines fit a height, with heights rounded up to a pixel instead of half a point.
+    ("Sources/SwiftUIWebCore/API/ShapeStyle.swift",
+     "        list.append(.backdropBlur(path, bounds: bounds, radius: blurRadius))\n", ""),
     ("Sources/SwiftUIWebCore/API/Text.swift", ": font.sizeCategory != nil && metrics.unroundedLineHeight > 0 ?",
      ": (font.sizeCategory != nil || font.profile == \"iOS\") && metrics.unroundedLineHeight > 0 ?"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "((unrounded + CGFloat(count - 1) * pitch) * 2 - 1e-9).rounded(.up) / 2 }",
