@@ -273,7 +273,7 @@ class Input(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         if self.pad:
-            draw.rect(Rect(x, y, w, h), draw.shade("#ffffff"), 6)
+            draw.rect(Rect(x, y, w, h), "#000" if draw.dark else "#fff", 6)  # on a dark sheet too
             draw.outline(Rect(x, y, w, h), draw.shade("#cccccc"), 1 / 3, 6)
         room = max(1, w - 2 * self.pad)
         if self.form == "search":
