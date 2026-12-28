@@ -385,8 +385,45 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
     UIKitScene.shared._vphoneSafeArea(top: device.top, bottom: device.bottom)
 }
 
+private final class AppFont: VphoneFont {
+    struct Metrics: Decodable { let ascent, descent, gap: Double }
+    struct Index: Decodable { let choices: [String: [String]], metrics: [String: Metrics] }
+    let ascent, descent, gap: Double
+    private let font: OpaquePointer
+
+    init?(_ path: URL, _ metrics: Metrics) {
+        guard let font = vphone_open_font(path.path) else { return nil }
+        self.font = font
+        (ascent, descent, gap) = (metrics.ascent, metrics.descent, metrics.gap)
+    }
+
+    deinit { vphone_close_font(font) }
+
+    func contains(_ code: UInt32) -> Bool { vphone_has_glyph(font, code) != 0 }
+
+    func shape(_ text: String, size: Double, tabular: Bool, context: OpaquePointer?, x: Double, y: Double, spacing: Double) -> Double {
+        vphone_shape(font, text, size, tabular ? 1 : 0, context.map(UnsafeMutableRawPointer.init), x, y, spacing)
+    }
+
+    static func install() {
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets"),
+              let data = try? Data(contentsOf: folder.appendingPathComponent("web-fonts.json")),
+              let index = try? JSONDecoder().decode(Index.self, from: data) else { return }
+        var fonts: [String: AppFont] = [:]
+        for (file, metrics) in index.metrics {
+            fonts[file] = AppFont(folder.appendingPathComponent(file), metrics)
+        }
+        VphoneText.appFont = { name, weight, italic in
+            guard name != "system", let files = index.choices[name.lowercased()], files.count == 18 else { return nil }
+            let cut = (min(900, max(100, weight)) + 50) / 100 - 1
+            return fonts[files[cut + (italic ? 9 : 0)]]
+        }
+    }
+}
+
 @_cdecl("vphone_install") func install() {
     MainActor.assumeIsolated {
+        AppFont.install()
         prepare(UIKitScene.shared)
         configureScreen()
         _vphonePrepare = { runtime in

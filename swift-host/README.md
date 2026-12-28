@@ -357,7 +357,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
-| [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
+| [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and `UIHostingController` in a window. No UIKit views or representables. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -739,7 +739,7 @@ Pass `--dark` to start a run, `explore` or the preview in dark mode. A check can
 
 What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. The dark shades of sheets, alerts, text fields, materials and a switch that is off are estimates.
 
-`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` keeps the size and draws the system font. The rounded design is drawn only if your browser has a rounded system font.
+`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
 
 When two `.font` or `.foregroundColor` calls apply to the same view, the inner one wins, as on Apple platforms.
 
@@ -777,6 +777,8 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
+
+For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. An unknown name or a missing character falls back to the system font.
 
 ### Xcode projects
 

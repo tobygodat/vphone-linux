@@ -13,13 +13,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from layout import checked
-from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
+from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, app_fonts, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
+FONT_LIMIT = 32 * MIB
 PAGE_LIMIT = 16 * MIB
 ASSETS_LIMIT = 8 * MIB
 ASSET_LINK = re.compile(r'href="\.\./assets/([0-9a-f]{24}\.\w+)"')
-IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "otf": "font/otf"}
 TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3, "did": 3,
          "swipe": 3, "move": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "maestro": 3}
@@ -313,15 +314,16 @@ class Replay:
         self.input_left = 512 * MIB
         self.assets = {}
         self.assets_left = ASSETS_LIMIT
+        self.fonts = None
 
     def account(self, size):
         self.remaining -= size
         if self.remaining < 0:
             raise ValueError("Replay exceeds 16 MiB. Use a smaller suite.")
 
-    def image(self, tree, root, *, phone=False):
+    def image(self, tree, root, *, phone=False, typefaces=None):
         images = self.phone_images if phone else self.images
-        svg = render(tree, phone=phone).encode()
+        svg = render(tree, phone=phone, typefaces=typefaces).encode()
         if root is not None:
             self.collect_assets(root, svg)
         key = hashlib.sha256(svg).digest()
@@ -353,8 +355,27 @@ class Replay:
             self.account(len(name) + len(text) + 6)
             self.assets[name] = text
 
+    def typefaces(self, root):
+        def load(name):
+            with directory("assets", root) as folder:
+                return read(folder, name, FONT_LIMIT)
+
+        if self.fonts is None:
+            self.fonts = app_fonts(None, load)
+        return self.fonts
+
+    def collect_fonts(self, typefaces):
+        """Keep each font of the app's own that fits. Without its file, a text keeps its places but not its look."""
+        for name in sorted(typefaces.used - self.assets.keys()):
+            data = typefaces.load(name)
+            text = f"data:{IMAGE_TYPES[name[-3:]]};base64,{base64.b64encode(data).decode()}"
+            if len(name) + len(text) + 6 <= self.remaining // 2:
+                self.account(len(name) + len(text) + 6)
+                self.assets[name] = text
+
     def frames(self, case, data, root=None):
         trace = json.loads(data)
+        typefaces = self.typefaces(root) if root is not None and b'"fontName":"' in data else None
         if (
             type(trace["completed"]) is not int
             or trace["completed"] != case["completed"]
@@ -395,7 +416,7 @@ class Replay:
                                 node.pop(key, None)
                         for key in invalid_border_and_height(node):
                             node.pop(key, None)
-                frames.append({"step": frame["step"], "image": self.image(tree, root), "wait": waited})
+                frames.append({"step": frame["step"], "image": self.image(tree, root, typefaces=typefaces), "wait": waited})
             except TRACE_ERRORS:
                 phone = False
         if len(frames) != len(expected):
@@ -404,10 +425,12 @@ class Replay:
         if phone:
             try:
                 self.phone_frames[len(self.cases)] = [
-                    self.image(f["tree"], root, phone=True) for f in trace["frames"]
+                    self.image(f["tree"], root, phone=True, typefaces=typefaces) for f in trace["frames"]
                 ]
             except TRACE_ERRORS:
                 pass
+        if typefaces:
+            self.collect_fonts(typefaces)
         if (
             failed
             and frames

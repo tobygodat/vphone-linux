@@ -30,6 +30,20 @@ private func isDrawnByInter(_ code: UInt32) -> Bool {
 
 /// Draws text with an open font at the width it was measured at.
 @MainActor func showText(_ context: OpaquePointer, _ text: String, _ font: DisplayFont, _ origin: CGPoint) {
+    if let face = VphoneText.appFont?(font.family, font.weight, font.italic) {
+        var fallback = font, x = origin.x
+        fallback.family = "system"
+        for (part, own) in face.runs(text) {
+            if own {
+                x += face.shape(part, size: font.size, tabular: font.tabularDigits, context: context, x: x, y: origin.y, spacing: font.letterSpacing)
+            } else {
+                showText(context, part, fallback, CGPoint(x: x, y: origin.y))
+                x += VphoneText.width(part, family: fallback.family, size: font.size, weight: font.weight,
+                                      italic: font.italic, tabular: font.tabularDigits) + Double(part.count) * font.letterSpacing
+            }
+        }
+        return
+    }
     let family = switch font.family {
     case "system-serif": "serif"
     case "system-monospaced": "monospace"
