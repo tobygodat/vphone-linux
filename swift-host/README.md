@@ -379,6 +379,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
+| [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -786,6 +787,16 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 - There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Web pages
+
+An app that imports `WebKit` gets a `WKWebView` that shows the page's address on a gray area. It loads no page and runs no script. A check that reaches it prints a `Not real:` line. The delegate and observers hear what happened after the call returns, so wait for it with [`eventually`](#check-your-own-code).
+
+- **A page from the web fails** with "not connected to the internet", as on a phone without a network. The delegate can refuse it first.
+- **A page that the app has itself finishes**: `loadHTMLString`, a file or data. `title` comes from its `<title>`, and going back and forward works between such pages.
+- `evaluateJavaScript` always fails, and script message handlers are never called.
+- `observe` works for every property, and `addObserver(_:forKeyPath:)` for the usual ones.
+- There is no `WebView` or `WebPage` of SwiftUI, no cookies and no snapshots.
 
 ### Sounds, films and speech
 

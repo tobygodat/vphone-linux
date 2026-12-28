@@ -34,13 +34,15 @@ NEEDS = {
     "CoreMedia": re.compile(r"\bimport\s+(?:\w+\s+)?CoreMedia\b"),
     "AVFoundation": re.compile(r"\bimport\s+(?:\w+\s+)?AVFoundation\b"),
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
+    "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
+            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
@@ -48,7 +50,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MapKit": "frameworks/MapKit/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
-           "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift"}
+           "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
+           "WebKit": "frameworks/WebKit/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",

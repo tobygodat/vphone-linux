@@ -22,6 +22,9 @@
     @preconcurrency @MainActor open var canBecomeFirstResponder: Bool { false }
     @discardableResult @preconcurrency @MainActor open func becomeFirstResponder() -> Bool { false }
     @discardableResult @preconcurrency @MainActor open func resignFirstResponder() -> Bool { Launch.endEditing() }
+
+    /// Only for what the host lets an app observe by name, such as `WKWebView`.
+    open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
 }
 
 public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
