@@ -1,44 +1,77 @@
-/// Animations jump to their end: the host draws the final screen and nothing in between.
+import Glibc
+
+/// How a change moves from the old value to the new one. See Curves.swift for the numbers.
 public struct Animation: Hashable, Sendable {
-    public static let `default` = Animation()
-    public static let linear = Animation()
-    public static let easeIn = Animation()
-    public static let easeOut = Animation()
-    public static let easeInOut = Animation()
-    public static let spring = Animation()
-    public static let interactiveSpring = Animation()
-    public static let interpolatingSpring = Animation()
-    public static let smooth = Animation()
-    public static let snappy = Animation()
-    public static let bouncy = Animation()
+    let curve: Curve
+    init(_ curve: Curve) { self.curve = curve }
+    public init<Custom: CustomAnimation>(_ custom: Custom) { curve = .custom(AnyCustomAnimation(custom)) }
 
-    public static func linear(duration: Double) -> Animation { Animation() }
-    public static func easeIn(duration: Double) -> Animation { Animation() }
-    public static func easeOut(duration: Double) -> Animation { Animation() }
-    public static func easeInOut(duration: Double) -> Animation { Animation() }
-    public static func timingCurve(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, duration: Double = 0.35) -> Animation { Animation() }
-
-    public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: Double = 0) -> Animation { Animation() }
-    @_disfavoredOverload public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { Animation() }
-    public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: Double = 0.25) -> Animation {
-        Animation()
+    private static func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, _ duration: Double) -> Animation {
+        Animation(.bezier(x1, y1, x2, y2, duration: duration))
     }
-    @_disfavoredOverload public static func interactiveSpring(duration: Double = 0.15, extraBounce: Double = 0, blendDuration: Double = 0.25) -> Animation {
-        Animation()
+    private static func spring(_ duration: Double, _ bounce: Double) -> Animation {
+        Animation(.fluid(Spring(duration: duration, bounce: bounce)))
+    }
+
+    public static let `default` = spring(0.5, 0)
+    public static let linear = linear(duration: 0.35)
+    public static let easeIn = easeIn(duration: 0.35)
+    public static let easeOut = easeOut(duration: 0.35)
+    public static let easeInOut = easeInOut(duration: 0.35)
+    public static let spring = spring(0.5, 0)
+    public static let interactiveSpring = spring(0.15, 0.15)
+    public static let interpolatingSpring = interpolatingSpring(duration: 0.5)
+    public static let smooth = spring(0.5, 0)
+    public static let snappy = spring(0.5, 0.15)
+    public static let bouncy = spring(0.5, 0.3)
+
+    public static func linear(duration: Double) -> Animation { bezier(0, 0, 1, 1, duration) }
+    public static func easeIn(duration: Double) -> Animation { bezier(0.42, 0, 1, 1, duration) }
+    public static func easeOut(duration: Double) -> Animation { bezier(0, 0, 0.58, 1, duration) }
+    public static func easeInOut(duration: Double) -> Animation { bezier(0.42, 0, 0.58, 1, duration) }
+    public static func timingCurve(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, duration: Double = 0.35) -> Animation {
+        bezier(x1, y1, x2, y2, duration)
+    }
+
+    @_disfavoredOverload public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: Double = 0) -> Animation {
+        Animation(.fluid(Spring(response: response, dampingRatio: dampingFraction)))
+    }
+    public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation {
+        spring(duration, bounce)
+    }
+    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: Double = 0.25) -> Animation {
+        spring(response: response, dampingFraction: dampingFraction)
+    }
+    public static func interactiveSpring(duration: Double = 0.15, extraBounce: Double = 0, blendDuration: Double = 0.25) -> Animation {
+        spring(duration, 0.15 + extraBounce)
     }
     public static func interpolatingSpring(mass: Double = 1, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation {
-        Animation()
+        Animation(.spring(Spring(mass: mass, stiffness: stiffness, damping: damping), velocity: initialVelocity))
     }
-    public static func interpolatingSpring(duration: Double = 0.5, bounce: Double = 0, initialVelocity: Double = 0) -> Animation { Animation() }
-    public static func smooth(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { Animation() }
-    public static func snappy(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { Animation() }
-    public static func bouncy(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { Animation() }
+    public static func interpolatingSpring(duration: Double = 0.5, bounce: Double = 0, initialVelocity: Double = 0) -> Animation {
+        Animation(.spring(Spring(duration: duration, bounce: bounce), velocity: initialVelocity))
+    }
+    public static func smooth(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration, extraBounce) }
+    public static func snappy(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration, 0.15 + extraBounce) }
+    public static func bouncy(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration, 0.3 + extraBounce) }
 
-    public func delay(_ delay: Double) -> Animation { self }
-    public func speed(_ speed: Double) -> Animation { self }
-    public func repeatCount(_ count: Int, autoreverses: Bool = true) -> Animation { self }
-    /// An animation without an end is drawn in the state it moves to.
-    public func repeatForever(autoreverses: Bool = true) -> Animation { self }
+    public func delay(_ delay: Double) -> Animation { Animation(.delay(curve, delay)) }
+    public func speed(_ speed: Double) -> Animation { Animation(.speed(curve, speed)) }
+    public func repeatCount(_ count: Int, autoreverses: Bool = true) -> Animation { Animation(.repeats(curve, count, autoreverses)) }
+    /// A check that doesn't pump draws an animation without an end in the state it moves to.
+    public func repeatForever(autoreverses: Bool = true) -> Animation { Animation(.repeats(curve, nil, autoreverses)) }
+}
+
+extension Animation {
+    /// Runs a completion at the end of an animation.
+    static func finish(_ animation: Animation?, removed: Bool, _ action: @escaping () -> Void) {
+        if animation?.curve.isEndless == true { return }
+        #if VPHONE_EVENTUALLY
+        AnimationEnds.add(due: Motion.clock + (animation.map { removed ? $0.curve.length : $0.curve.logicalLength } ?? 0), action)
+        #else
+        AnimationEnds.add(action)
+        #endif
+    }
 }
 
 public struct AnimationCompletionCriteria: Hashable, Sendable {
@@ -58,60 +91,93 @@ public struct Transaction {
     public mutating func addAnimationCompletion(
         criteria: AnimationCompletionCriteria = .logicallyComplete, _ completion: @escaping () -> Void
     ) {
-        AnimationEnds.waiting.append(completion)
+        Animation.finish(animation, removed: criteria == .removed, completion)
     }
 }
 
-public func withAnimation<Result>(_ animation: Animation? = .default, _ body: () throws -> Result) rethrows -> Result { try body() }
+public func withAnimation<Result>(_ animation: Animation? = .default, _ body: () throws -> Result) rethrows -> Result {
+    try withTransaction(Transaction(animation: animation), body)
+}
 
 public func withAnimation<Result>(
     _ animation: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete,
     _ body: () throws -> Result, completion: @escaping () -> Void
 ) rethrows -> Result {
-    let result = try body()
-    AnimationEnds.waiting.append(completion)
+    let result = try withAnimation(animation, body)
+    Animation.finish(animation, removed: completionCriteria == .removed, completion)
     return result
 }
 
-public func withTransaction<Result>(_ transaction: Transaction, _ body: () throws -> Result) rethrows -> Result { try body() }
-
-extension Binding {
-    public func animation(_ animation: Animation? = .default) -> Binding { self }
-    public func transaction(_ transaction: Transaction) -> Binding { self }
+public func withTransaction<Result>(_ transaction: Transaction, _ body: () throws -> Result) rethrows -> Result {
+    #if VPHONE_EVENTUALLY
+    let outer = Motion.given
+    Motion.given = transaction
+    defer { Motion.given = outer }
+    #endif
+    return try body()
 }
 
-/// How a view comes and goes. It is there or not, with no steps in between.
-public struct AnyTransition: Sendable {
-    public static let identity = AnyTransition()
-    public static let opacity = AnyTransition()
-    public static let scale = AnyTransition()
-    public static let slide = AnyTransition()
-    public static let blurReplace = AnyTransition()
-
-    public static func scale(scale: Double, anchor: UnitPoint = .center) -> AnyTransition { AnyTransition() }
-    public static func move(edge: Edge) -> AnyTransition { AnyTransition() }
-    public static func push(from edge: Edge) -> AnyTransition { AnyTransition() }
-    public static func offset(x: Double = 0, y: Double = 0) -> AnyTransition { AnyTransition() }
-    @_alwaysEmitIntoClient public static func offset(_ offset: CGSize) -> AnyTransition { .offset(x: 0) }
-    public static func asymmetric(insertion: AnyTransition, removal: AnyTransition) -> AnyTransition { AnyTransition() }
-
-    public func combined(with other: AnyTransition) -> AnyTransition { self }
-    public func animation(_ animation: Animation?) -> AnyTransition { self }
+extension Binding {
+    public func animation(_ animation: Animation? = .default) -> Binding { transaction(Transaction(animation: animation)) }
+    public func transaction(_ transaction: Transaction) -> Binding {
+        #if VPHONE_EVENTUALLY
+        setting { set in withTransaction(transaction, set) }
+        #else
+        self
+        #endif
+    }
 }
 
 public struct ContentTransition: Hashable, Sendable {
-    public static let identity = Self()
-    public static let interpolate = Self()
-    public static let opacity = Self()
-    public static func numericText(countsDown: Bool = false) -> Self { Self() }
-    public static func numericText(value: Double) -> Self { Self() }
+    let name: String
+    public static let identity = Self(name: "identity")
+    public static let interpolate = Self(name: "interpolate")
+    public static let opacity = Self(name: "opacity")
+    public static func numericText(countsDown: Bool = false) -> Self { Self(name: "numeric") }
+    public static func numericText(value: Double) -> Self { Self(name: "numeric") }
 }
 
 extension View {
-    public func animation(_ animation: Animation?) -> some View { self }
-    public func animation(_ animation: Animation?, value: some Equatable) -> some View { self }
-    public func animation<V: View>(_ animation: Animation?, @ViewBuilder body: (Group) -> V) -> some View { body(group) }
-    public func transition(_ transition: AnyTransition) -> some View { self }
+    #if VPHONE_EVENTUALLY
+    /// The animations of `change` apply to this view and what is in it.
+    private func moving(_ change: @escaping (inout Transaction) -> Void) -> Group {
+        guard let motion = Motion.current else { return group }
+        return motion.scope(group, change)
+    }
+    #else
+    private func moving(_ change: @escaping (inout Transaction) -> Void) -> Group { group }
+    #endif
+
+    public func animation(_ animation: Animation?) -> some View {
+        moving { if !$0.disablesAnimations { $0.animation = animation } }
+    }
+    public func animation<Value: Equatable>(_ animation: Animation?, value: Value) -> some View {
+        #if VPHONE_EVENTUALLY
+        guard let motion = Motion.current else { return group }
+        return motion.scope(group, when: value) { if !$0.disablesAnimations { $0.animation = animation } }
+        #else
+        return group
+        #endif
+    }
+    public func animation<V: View>(_ animation: Animation?, @ViewBuilder body: (Group) -> V) -> some View {
+        body(group).animation(animation)
+    }
+    public func transition(_ transition: AnyTransition) -> some View {
+        #if VPHONE_EVENTUALLY
+        guard Motion.current != nil else { return group }
+        return transition.mark(group)
+        #else
+        return group
+        #endif
+    }
     public func contentTransition(_ transition: ContentTransition) -> some View { self }
-    public func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View { self }
+    public func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View { moving(transform) }
+    public func transaction<Value: Equatable>(value: Value, _ transform: @escaping (inout Transaction) -> Void) -> some View {
+        #if VPHONE_EVENTUALLY
+        guard let motion = Motion.current else { return group }
+        return motion.scope(group, when: value, transform)
+        #else
+        return group
+        #endif
+    }
 }
