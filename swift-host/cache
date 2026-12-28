@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -27,39 +28,37 @@ def digest(path):
     return h.hexdigest()
 
 
+@functools.cache
+def tool_digest(path, inode, changed):
+    return digest(path)
+
+
 def identity():
     compiler, clang = shutil.which("swiftc"), shutil.which("clang")
     if not compiler or not clang:
         raise ValueError("put the Swift toolchain's swiftc and clang on PATH")
     driver = Path(compiler).resolve()
+    tools = [driver, driver.with_name("swift-frontend"), Path(clang).resolve()]
     info = json.loads(subprocess.check_output([compiler, "-print-target-info"]))
     inputs = [*HERE.glob("*.swift"), HERE / "Combine/Core.swift", HERE / "Batch.c", HERE / "preview_macro.py", HERE / "run"]
     return {
         "format": 1,
         "target": info["target"]["triple"],
         "compiler": info["compilerVersion"],
-        "tools": [digest(path) for path in (driver, driver.with_name("swift-frontend"), Path(clang))],
+        "tools": [tool_digest(p, stat.st_ino, stat.st_ctime_ns) for p in tools for stat in [p.stat()]],
         "parallel": len(os.sched_getaffinity(0)) > 1,
         "inputs": {str(path.relative_to(HERE)): digest(path) for path in inputs},
     }
 
 
 def products(manifest):
-    files = ["Batch.o", "Combine.o", "include/Combine.swiftmodule", "include/SwiftUI.swiftmodule"]
-    if manifest["parallel"]:
-        files += [Path(name).with_suffix(".o").name for name in manifest["inputs"] if name.endswith(".swift") and "/" not in name]
-        files.append("SwiftUI.a")
-    else:
-        files.append("SwiftUI.o")
-    return files
+    host = "SwiftUI.a" if manifest["parallel"] else "SwiftUI.o"
+    return [host, "Batch.o", "Combine.o", "include/Combine.swiftmodule", "include/SwiftUI.swiftmodule"]
 
 
 def libraries(mode):
-    with tempfile.TemporaryDirectory() as temp:
-        source = Path(temp) / "Seed.swift"
-        source.write_text("import SwiftUI\n")
-        args = argparse.Namespace(sources=[source], view=None, swift_version="6", default_isolation="nonisolated")
-        return {name: BUILD(args, eventual=waits, host_only=mode) for name, waits in VARIANTS.items()}
+    args = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated")
+    return {name: BUILD(args, eventual=waits, host_only=mode) for name, waits in VARIANTS.items()}
 
 
 def export(path):
@@ -70,10 +69,13 @@ def export(path):
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         pending = Path(temp) / "hosts"
         with zipfile.ZipFile(pending, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
-            z.writestr("manifest.json", json.dumps(manifest))
+            checksums = {}
             for variant, folder in folders.items():
                 for name in products(manifest):
-                    z.write(folder / name, f"{variant}/{name}")
+                    member = f"{variant}/{name}"
+                    checksums[member] = digest(folder / name)
+                    z.write(folder / name, member)
+            z.writestr("manifest.json", json.dumps(dict(manifest, files=checksums)))
         if manifest != identity():
             raise ValueError("host or compiler changed during export")
         pending.chmod(0o600)
@@ -89,7 +91,9 @@ def restore(path):
             raise ValueError("unexpected or missing host files")
         if sum(i.file_size for i in z.infolist()) > 128 * 1024 * 1024:
             raise ValueError("host archive too large")
-        if json.loads(z.read("manifest.json")) != manifest:
+        details = json.loads(z.read("manifest.json"))
+        checksums = details.pop("files", None) if isinstance(details, dict) else None
+        if details != manifest or not isinstance(checksums, dict) or set(checksums) != names - {"manifest.json"}:
             raise ValueError("host sources, target, core mode or compiler do not match")
         folders = libraries("locate")
         cache = folders["plain"].parent
@@ -98,8 +102,11 @@ def restore(path):
                 work = Path(temp) / variant
                 (work / "include").mkdir(parents=True)
                 for name in files:
-                    with z.open(f"{variant}/{name}") as src, (work / name).open("xb") as dest:
+                    member = f"{variant}/{name}"
+                    with z.open(member) as src, (work / name).open("xb") as dest:
                         shutil.copyfileobj(src, dest)
+                    if digest(work / name) != checksums[member]:
+                        raise ValueError(f"damaged host file: {member}")
             with (cache / "lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 if manifest != identity():

@@ -188,7 +188,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     clang = shutil.which("clang")
     if not clang:
         raise ValueError("Put the Swift toolchain's clang on PATH")
-    if not args.sources:
+    if not args.sources and not host_only:
         raise ValueError("Provide one or more Swift source files")
     if args.view and not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
         raise ValueError("--view requires a type name, e.g. ContentView")

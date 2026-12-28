@@ -66,7 +66,7 @@ class HostTransfer(unittest.TestCase):
         self.assertEqual({p: p.stat().st_ino for p in cache.glob("*/Batch.o")}, before)
 
     def test_mismatch_and_incomplete_files_publish_nothing(self):
-        for problem in ("compiler", "target", "inputs", "missing", "extra"):
+        for problem in ("compiler", "target", "parallel", "inputs", "missing", "extra", "corrupt"):
             with self.subTest(problem=problem):
                 bad = self.folder / f"{problem}.zip"
                 with zipfile.ZipFile(self.file) as src, zipfile.ZipFile(bad, "w") as dest:
@@ -77,7 +77,8 @@ class HostTransfer(unittest.TestCase):
                     for name in src.namelist():
                         if name == "manifest.json" or (problem == "missing" and name == "waits/Batch.o"):
                             continue
-                        dest.writestr(name, src.read(name))
+                        data = src.read(name)
+                        dest.writestr(name, data[:-1] if problem == "corrupt" and name == "waits/Batch.o" else data)
                     if problem == "extra":
                         dest.writestr("../unexpected", "extra")
                 self.invoke("import", bad, False)
