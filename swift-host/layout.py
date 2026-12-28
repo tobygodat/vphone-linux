@@ -1172,9 +1172,9 @@ class TabBar(View):
 
     TAB, STEP, HIGH = 94, 86, 54
 
-    def __init__(self, tabs):
+    def __init__(self, tabs, tint):
         super().__init__()
-        self.tabs = tabs
+        self.tabs, self.tint = tabs, tint
 
     def step(self, width):
         return min(self.STEP, (width - 8 - self.TAB) / max(1, len(self.tabs) - 1))
@@ -1183,16 +1183,21 @@ class TabBar(View):
         return self.step(width) * (len(self.tabs) - 1) + self.TAB + 8, self.HIGH + 8
 
     def place(self, x, y, width, height, draw):
-        bar = Rect(x, y, *self.size(width, height))
-        chosen = draw.through("chosen", bar, draw.shade("#76768024"))
-        draw.glass(bar, 31, 8)
-        for index, (node, icon, name, badge) in enumerate(self.tabs):
+        places = [Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH) for index in range(len(self.tabs))]
+        chosen = next((box for (node, *_), box in zip(self.tabs, places) if node.get("selected")), None)
+        if chosen:
+            plate, back, ink = draw.through("chosen", chosen, draw.shade("#76768024")), draw.behind(chosen), self.tint
+            if back:
+                ink = shades.vivid(paint.channels(draw.color(ink))[:3], draw.dark, average([color for row in back for color in row]))
+        draw.glass(Rect(x, y, *self.size(width, height)), 31, 8)
+        for (node, icon, name, badge), box in zip(self.tabs, places):
             if node["kind"] != "button":
                 continue
-            box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 if node.get("selected"):
-                    draw.rect(box, chosen, 27)
+                    draw.rect(box, plate, 27)
+                    for part in filter(None, (icon, name)):
+                        part.env["foreground"] = ink
                 top = box.y + (box.h - (28 if icon else 0) - (name.line if name else 0)) / 2
                 if icon:
                     w, h = icon.size(None, None)
@@ -1660,7 +1665,7 @@ class Builder:
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
             badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
             tabs.append((node, icon, name, badge))
-        return TabBar(tabs)
+        return TabBar(tabs, env.get("tint", "accentColor"))
 
     def steps(self, view, steps, env):
         for step in steps:
@@ -1708,6 +1713,10 @@ class Builder:
             else:
                 view = Paint(view, step)
         return view
+
+
+def average(colors):
+    return [sum(part) / len(colors) for part in zip(*colors)]
 
 
 def alone(draw):
@@ -1863,15 +1872,32 @@ class Canvas:
             color = [a + (b - a) * alpha for a, b in zip(color, over)]
         return color
 
-    def through(self, name, box, unknown):
-        """The color of glass or a material in this box: that of what is behind it, changed as iOS does."""
+    def behind(self, box):
+        """The colors at 5 by 5 points of a box, in rows, or None where pictures hide too many of them."""
         box = self.seen(box)
-        spots = [self.seen_at(box.x + box.w * i / 6, box.y + box.h * j / 6) for i in (1, 3, 5) for j in (1, 3, 5)]
-        spots = [spot for spot in spots if spot]
-        if len(spots) < 5:
-            return unknown
-        back = [sum(part) / len(spots) for part in zip(*spots)]
-        return "#%02x%02x%02x" % tuple(map(round, shades.through(name, self.dark, back)))
+        spots = [[self.seen_at(box.x + box.w * i / 10, box.y + box.h * j / 10) for i in range(1, 10, 2)] for j in range(1, 10, 2)]
+        known = [color for row in spots for color in row if color]
+        return [[color or average(known) for color in row] for row in spots] if len(known) > 12 else None
+
+    def through(self, name, box, unknown, opacity=1):
+        """What glass or a material shows in this box: what is behind it, blurred and changed as iOS does. A color, or a gradient."""
+        def changed(back):
+            return paint.fade("#%02x%02x%02x" % tuple(map(round, shades.through(name, self.dark, back))), opacity)
+
+        spots = self.behind(box)
+        if spots is None:
+            return paint.fade(unknown, opacity)
+        lines = [[average(line) for line in spots], [average(line) for line in zip(*spots)]]
+        middle = average(lines[0])
+        down, across = (max(math.dist(color, middle) for color in line) for line in lines)
+        if max(down, across) < 4:
+            return changed(middle)
+        style = {"kind": "linear", **({"from": [0.5, 0], "to": [0.5, 1]} if down > across else {"from": [0, 0.5], "to": [1, 0.5]})}
+        stops = [((2 * index + 1) / 10, changed(color)) for index, color in enumerate(lines[across >= down])]
+        url = self.name()
+        self.lines.append(f"<defs>{paint.gradient(style, stops, url, box)}</defs>")
+        self.gradients[f"url(#{url})"] = style, stops, box
+        return f"url(#{url})"
 
     def shade(self, light):
         """A color of the host's own drawing, or what takes its place in dark mode."""
@@ -1891,7 +1917,7 @@ class Canvas:
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
         solid = self.solid(style, env)
         if style["kind"] == "material":
-            return paint.fade(self.through(style["material"], box, self.color(style["color"])), style.get("opacity", 1))
+            return self.through(style["material"], box, self.color(style["color"]), style.get("opacity", 1))
         if "stops" not in style and style["kind"] != "soft":
             return solid
         style, opacity = {"from": [0.5, 0], "to": [0.5, 1], **style}, style.get("opacity", 1)
