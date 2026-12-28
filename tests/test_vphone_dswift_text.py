@@ -119,6 +119,24 @@ class SwiftText(unittest.TestCase):
             for span in spans:
                 self.assertAlmostEqual(float(span.get("textLength")), text.width(span.text, BODY), 2)
 
+    def test_a_secure_field_draws_its_dots_as_large_and_far_apart_as_iphones_do(self):
+        """The dots of the SecureDots recording: 7 points wide and 10 apart in body text, 14 and 20 at 34 points."""
+        for size, wide, apart in ((17, 7, 10.2), (34, 14, 20.4)):
+            with self.subTest(size):
+                field = {"kind": "field", "ordered": True, "fieldForm": "secure", "title": "Code", "value": "abcd", "fontSize": size}
+                svg = render([field], phone=True)
+                dots = [list(map(float, found)) for found in re.findall(r'<circle cx="([^"]*)" cy="([^"]*)" r="([^"]*)"', svg)]
+                self.assertEqual(len(dots), 4)
+                self.assertNotIn("abcd", svg)
+                for (x, _, radius), (after, *_) in zip(dots, dots[1:]):
+                    self.assertAlmostEqual(after - x, apart, delta=0.1)
+                    self.assertAlmostEqual(2 * radius, wide, delta=0.2)
+
+    def test_a_long_secret_shows_only_the_dots_that_fit(self):
+        field = {"kind": "field", "ordered": True, "fieldForm": "secure", "title": "Code", "value": "a" * 40, "steps": [["frame", 100, None, ["center", "center"]]]}
+        self.assertEqual(render([field], phone=True).count("<circle"), 9)
+        self.assertNotIn("<circle", render([{**field, "redacted": True}], phone=True))
+
     def test_text_that_the_serif_font_lacks(self):
         serif = text.Font(17, design="serif")
         for string in ("Привет", "Ελλάδα", "早上好", "A🎉"):

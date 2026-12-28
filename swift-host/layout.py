@@ -138,14 +138,17 @@ class Fill(View):
 class Label(View):
     """A text or symbol, or the text of a control."""
 
+    DOT = 0.6  # how far apart the dots of a secure field are, as a share of the font size
+
     def __init__(self, node, env, draw, *, color=None, lines=None):
         super().__init__()
         self.node, self.env, self.color, self.limit = node, env, color, lines
         self.type = draw.type(env)
         self.font, self.weight, self.line = self.type.size, self.type.weight, fonts.height(1, self.type)
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
-        if node.get("fieldForm") == "secure" and node.get("value"):
-            self.title = "•" * len(node["value"])
+        self.dots = len(node.get("value") or "") if node.get("fieldForm") == "secure" else 0
+        if self.dots:
+            self.title = "•" * self.dots
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
         if end == TEXT and self.type.face:
@@ -164,6 +167,9 @@ class Label(View):
     def measure(self, width, height):
         if self.icon:
             return self.icon
+        if self.dots:
+            wide = self.dots * self.DOT * self.font
+            return wide if width is None else min(wide, width), self.line
         return self.setting.size(width, height)
 
     def baseline(self, width, height, last):
@@ -2184,6 +2190,9 @@ class Canvas:
         node, env, (text, lines) = view.node, view.env, placed
         self.texts.append(box.x)
         self.mark(node, box)
+        if view.dots and not env.get("redacted"):
+            self.bullets(view, box)
+            return
         if env.get("redacted"):
             for index, line in enumerate(lines):
                 wide = min(box.w, text.width(line))
@@ -2216,6 +2225,14 @@ class Canvas:
                 x += width
         self.lines.append(f'<text fill="{looks[0][0]}" {looks[0][1]} xml:space="preserve">{"".join(spans)}</text>')
         self.lines += marks
+
+    def bullets(self, view, box):
+        """The dots of a secure field as in the SecureDots recording. As many as fit show, and the last ones do."""
+        size, color = view.font, self.ink(view.env, box)
+        step, radius, middle = view.DOT * size, 0.206 * size, box.y + box.h / 2 + 0.026 * size
+        shown = max(1, min(view.dots, int(box.w / step + 0.01)))
+        self.lines.append(f'<text x="{box.x:g}" y="{middle:g}" fill="none">{"•" * shown}</text>')
+        self.lines += [f'<circle cx="{box.x + (index + 0.5) * step:g}" cy="{middle:g}" r="{radius:g}" fill="{color}"/>' for index in range(shown)]
 
     def family(self, run):
         """The font of a run. A file of the app's own is drawn as it is, because iOS makes no bold or italic from it."""
