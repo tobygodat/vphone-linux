@@ -83,7 +83,7 @@ extension String {
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {
                 self += ",\"presentation\":\"\(presentation.style.rawValue)\""
-                if let scheme = presentation.scheme { self += ",\"dark\":\(scheme == .dark)" }
+                if let scheme = presentation.scheme { self += ",\"scheme\":\"\(scheme == .dark ? "dark" : "light")\"" }
                 self += ",\"backdrop\":"
                 try appendOrdered(presentation.backdrop)
                 if let options = node.sheetOptions {
