@@ -527,6 +527,10 @@ class RealEngine(WebEngine):
         self.assertNotIn("lenient_steps", report)
         self.assertEqual(sorted(line.split(":")[0] for line in report["reached"]), ["AVSpeechSynthesizer", "LPLinkView"])
 
+    def test_predicate_format_arguments_and_blocks_without_core_data(self):
+        report = self.report(FIXTURE / "Validation.swift", "--checks", FIXTURE / "validation.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_fetch_requests_follow_only_their_own_results(self):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
