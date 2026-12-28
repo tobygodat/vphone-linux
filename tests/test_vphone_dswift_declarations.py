@@ -76,6 +76,32 @@ class SwiftDeclarations(unittest.TestCase):
         self.assertEqual(failed["first_failure"]["failed_step"], 3)
         self.assertIn("Page 2", failed["first_failure"]["error"])
 
+    def test_a_preview_may_have_state(self):
+        source = SCREEN + """
+#Preview("State") {
+    @Previewable @State var name = "Ada"
+    @Previewable @State var isOn: Bool = false
+    @Previewable @FocusState var isFocused: Bool
+    @Previewable let size: CGFloat = 20
+    let range = 0.0...2
+    VStack(spacing: size) {
+        TextField("Name", text: $name).focused($isFocused)
+        Toggle("On", isOn: $isOn)
+        Button("Turn") { isOn.toggle() }
+        Text("\\(range.upperBound)")
+    }
+}
+#Preview {
+    @Previewable @State var name = previewOnly()
+    return name
+}
+"""
+        self.compile_screen(source, [["expect", "Page 0"]])
+        for wrong, message in ((source.replace("Bool = false", "Bool = 3"), "cannot convert value of type 'Int' to specified type 'Bool'"),
+                               (source.replace("$isOn", "$isOff"), "cannot find '$isOff' in scope")):
+            with self.subTest(message=message):
+                self.assertIn(message, self.compile_screen(wrong, [["expect", "Page 0"]], status=2)["error"])
+
     def test_plugin_change_invalidates_cache(self):
         steps = [["expect", "Page 0"]]
         self.assertEqual(self.compile_screen(SCREEN, steps)["build"], "built")
@@ -132,6 +158,35 @@ struct Screen: View {
         self.assertEqual(field["autocapitalization"], "none")
         self.assertEqual([step[3] for step in field["steps"] if step[0] == "limits"], [240])
         self.assertEqual([step[3] for step in button["steps"] if step[0] == "limits"], ["infinity"])
+
+    def test_only_the_rounded_text_field_style_draws_a_border(self):
+        source = """import SwiftUI
+struct Screen: View {
+    @State private var text = ""
+    var body: some View {
+        NavigationStack {
+            VStack {
+                TextField("Rounded", text: $text).textFieldStyle(.roundedBorder)
+                TextField("Plain", text: $text).textFieldStyle(.plain)
+                TextField("Automatic", text: $text).textFieldStyle(.automatic)
+                TextField("Named", text: $text).textFieldStyle(PlainTextFieldStyle())
+            }
+            .toolbar { ToolbarItem(placement: .topBarPinnedTrailing) { Button("Pinned") {} }.sharedBackgroundVisibility(.hidden) }
+        }
+    }
+}
+@main struct FormApp: App { var body: some Scene { WindowGroup { Screen() } } }
+"""
+        summary = self.compile_screen(source, [["expect", "Plain"], ["tap", "Pinned"]], view=None)
+        trace = json.loads((Path(summary["output"]) / "0001/trace.json").read_text())
+        def fields(nodes):
+            for node in nodes:
+                if node["kind"] == "field":
+                    yield node["title"], node.get("textFieldStyle")
+                yield from fields(node.get("children", ()))
+        self.assertEqual(dict(fields(trace["frames"][-1]["tree"])), {
+            "Rounded": "roundedBorder", "Plain": None, "Automatic": None, "Named": None,
+        })
 
 
 if __name__ == "__main__":

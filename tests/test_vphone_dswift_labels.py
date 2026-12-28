@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,6 +194,134 @@ class Labels(unittest.TestCase):
         found = self.named(trees[0])
         self.assertEqual([found[title].get("style") for title in ("One", "Six", "Eight")], ["plain", "plain", "bordered"])
         self.assertTrue(dict((node["title"], blocked) for node, blocked in leaves(trees[2]))["Two"])
+
+    def test_disabled_controls_change_only_what_apple_changes(self):
+        """The colors that swiftui-reference recorded for DisabledStyles."""
+        _, trees = self.exercise("""
+            struct Filled: ButtonStyle {
+                func makeBody(configuration: Configuration) -> some View { configuration.label.background(Color.yellow).foregroundStyle(.white) }
+            }
+            struct Own: PrimitiveButtonStyle {
+                func makeBody(configuration: Configuration) -> some View { configuration.label.foregroundStyle(.white) }
+            }
+            struct Root: View {
+                @State private var on = true
+                @State private var note = "Field"
+                var body: some View {
+                    VStack {
+                        Button("Custom") {}.buttonStyle(Filled())
+                        Button("Own") {}.buttonStyle(Own())
+                        Button {} label: { Text("Colored").foregroundStyle(.white) }
+                        Button("Default") {}
+                        Button("Borderless") {}.buttonStyle(.borderless)
+                        Button("Delete", role: .destructive) {}
+                        Button("Plain") {}.buttonStyle(.plain)
+                        Text("Tapped").onTapGesture {}
+                        Text("Text")
+                        TextField("Name", text: $note)
+                        Toggle("Switch", isOn: $on)
+                        DatePicker("Day", selection: .constant(Date(timeIntervalSince1970: 1_790_000_000)), displayedComponents: .date)
+                    }
+                    .disabled(true)
+                }
+            }
+        """, [["expect", "Text"]])
+        tree = trees[0]
+        self.named(tree)
+
+        def drawn():
+            """The color of each text and switch, and how much the groups around it fade it."""
+            found, knobs = {}, []
+            def look(node, opacity):
+                opacity *= float(node.get("opacity", 1))
+                if node.tag.endswith("}text") and "".join(node.itertext()).strip():
+                    found["".join(node.itertext()).strip()] = node.get("fill"), opacity
+                if node.tag.endswith("}rect") and node.get("width") == "36":
+                    knobs.append((node.get("fill"), opacity))
+                for child in node:
+                    look(child, opacity)
+            look(ET.fromstring(render(tree, phone=True)), 1)
+            return found, knobs
+
+        for dark, gray, ink in ((False, "#3c3c434d", "#000"), (True, "#ebebf54d", "#fff")):
+            if dark:
+                tree[0]["dark"] = True
+            found, knobs = drawn()
+            whole = {name: found[name] for name in ("Custom", "Own", "Colored")}
+            self.assertEqual({(color[:4], opacity) for color, opacity in whole.values()}, {("#fff", 1)}, whole)
+            self.assertEqual({found[name] for name in ("Default", "Borderless", "Delete")}, {(gray, 1)})
+            self.assertEqual({opacity for name, (_, opacity) in found.items() if name in ("Tapped", "Text", "Field", "Switch")}, {1})
+            pill, = [opacity for name, (_, opacity) in found.items() if name.startswith("Sep ")]
+            self.assertEqual((pill, found["Plain"][1]), (0.5, 0.5))
+            self.assertTrue(found["Plain"][0].startswith(ink), found["Plain"])
+            self.assertEqual(knobs, [("#fff", 0.5)])
+
+    def test_disabled_titles_have_the_recorded_colors(self):
+        """The `ink` colors that swiftui-reference recorded for DisabledMore and DisabledRows, each over the color behind the title."""
+        lines = """
+            Button("Bordered") {}.buttonStyle(.bordered)
+            Button("Red") {}.buttonStyle(.bordered).tint(.red)
+            Button("Filled") {}.buttonStyle(.borderedProminent)
+            Button("Remove", role: .destructive) {}.buttonStyle(.bordered)
+            Menu("Menu") { Button("Hidden") {} }
+            Link("Link", destination: URL(string: "https://example.com")!)
+            Button("Teal") {}.foregroundStyle(.teal)
+            Button {} label: { Text("Faint").foregroundStyle(.secondary) }
+            Picker("Pick", selection: .constant(1)) { Text("Small").tag(1) }.pickerStyle(.menu)
+            Stepper("Step", value: .constant(1))
+        """
+        rows = """
+            Button("Row") {}
+            Button("Erase", role: .destructive) {}
+            Button {} label: { Text("Black").foregroundStyle(Color.primary) }
+            Text("Words")
+            NavigationLink("Next") { Text("There") }
+            Link("Site", destination: URL(string: "https://example.com")!)
+            Button("Plain") {}.buttonStyle(.plain)
+            Picker("Pick", selection: .constant(1)) { Text("Small").tag(1) }
+        """
+        bar = """.toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Bar") {}.disabled(true) } }"""
+        _, trees = self.exercise(f"""
+            struct Root: View {{
+                @State private var isList = false
+                var body: some View {{
+                    if isList {{ NavigationStack {{ List {{ Section {{ {rows} }}.disabled(true) }}{bar} }} }}
+                    else {{ VStack {{ Button("Rows") {{ isList = true }}; VStack {{ {lines} }}.disabled(true) }} }}
+                }}
+            }}
+        """, [["tap", "Rows"], ["expect", "Words"]])
+        signs = [node for node, _ in leaves(trees[0]) if node.get("label", "").startswith("Step, ")]
+        self.assertEqual([node["fades"] for node in signs], [False, False], "Apple's signs stay black and white")
+        gray, plain, alone = dict.fromkeys(("Bordered", "Red", "Filled", "Remove"), ("c2c2c5", "525257")), ("000000", "ffffff"), ("c5c5c7", "464649")
+        views = {**gray, "Menu": alone, "Link": alone, "Small": alone, "Step": plain, "Teal": ("00c3d0", "00d2e0"), "Faint": ("8a8a8e", "8d8d93")}
+        cells = {"Row": ("bfbfbf", "555556"), "Erase": ("bfbfbf", "555556"), "Black": plain, "Words": plain,
+                 "Site": ("bfbfbf", "555556"), "Next": ("7f7f7f", "8e8e8f"), "Plain": ("7f7f7f", "8e8e8f"), "Pick": plain, "Bar": ("a8a8ac", "535353")}
+        behind = {**dict.fromkeys(gray, ("e9e9eb", "262629")), **dict.fromkeys(cells, ("ffffff", "1c1c1e")), "Bar": ("fdfdfd", "202020")}
+
+        def channels(color):
+            color = color.lstrip("#")
+            color = "".join(c * 2 for c in color) if len(color) in (3, 4) else color
+            return bytes.fromhex(color)
+
+        for tree, wanted in ((trees[0], views), (trees[1], cells)):
+            for dark in (0, 1):
+                tree[0]["dark"] = bool(dark)
+                found = {}
+                def look(node, opacity, fill):
+                    opacity, fill = opacity * float(node.get("opacity", 1)), node.get("fill", fill)
+                    if node.tag.endswith("}text"):
+                        found["".join(node.itertext()).strip()] = fill, opacity
+                    for child in node:
+                        look(child, opacity, fill)
+                look(ET.fromstring(render(tree, phone=True)), 1, "#000")
+                for name, recorded in wanted.items():
+                    fill, opacity = found[name]
+                    red, green, blue, *alpha = channels(fill)
+                    share = opacity * (alpha[0] / 255 if alpha else 1)
+                    under = channels(behind.get(name, ("ffffff", "000000"))[dark])
+                    drawn = [over * share + below * (1 - share) for over, below in zip((red, green, blue), under)]
+                    off = max(abs(a - b) for a, b in zip(drawn, channels(recorded[dark])))
+                    self.assertLess(off, 2, (name, "dark" if dark else "light", fill, opacity, drawn, recorded[dark]))
 
 
 if __name__ == "__main__":

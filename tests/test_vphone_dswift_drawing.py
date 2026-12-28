@@ -451,6 +451,12 @@ struct Demo: View {
         self.assertFalse(layout.valid_step(["blend", "none"]))
         self.assertFalse(layout.valid_step(["blend"]))
 
+    def test_the_chosen_tab_does_not_cover_the_names_beside_it(self):
+        tabs = [{"kind": "button", "title": f"Long name {n}", "value": "star", "selected": n == 5} for n in range(1, 6)]
+        svg = render([{"kind": "column", "ordered": True, "tabs": True, "children": [
+            {"kind": "text", "title": "Page"}, {"kind": "row", "children": tabs}]}], phone=True)
+        self.assertLess(svg.index('rx="27"'), svg.index("Long name 1"))
+
     def test_bordered_buttons_take_a_shape(self):
         (tree,) = self.exercise("""
             VStack {
@@ -466,6 +472,16 @@ struct Demo: View {
         self.assertAlmostEqual(plain[2], plain[1] / 2, 3)
         self.assertEqual((rounded[:2], rounded[2]), (plain[:2], 5))
         self.assertEqual(circle[0], circle[1])
+
+    def test_wrapped_lines_in_a_plain_button_start_at_the_left(self):
+        """Apple's recording ButtonLines: the default style centers them, and the plain style leaves them where they are."""
+        title = {"kind": "text", "title": "A wrapped title long enough for three lines of this label"}
+        for style, extra, centered in (({}, {}, True), ({"style": "plain"}, {}, False), ({"style": "plain"}, {"textAlignment": "center"}, True)):
+            with self.subTest(style=style, extra=extra):
+                button = {"kind": "button", "title": "x", "content": [{**title, **extra}], "steps": [["frame", 220, None, ["center", "center"]]], **style}
+                drawing = render([{"kind": "column", "ordered": True, "children": [button]}], phone=True)
+                starts = {float(x) for x in re.findall(r'<tspan x="([\d.]+)"', drawing)}
+                self.assertEqual(len(starts) > 1, centered, starts)
 
     def test_a_turn_in_space_follows_its_perspective(self):
         box = layout.Rect(100, 200, 120, 80)
@@ -490,6 +506,19 @@ struct Demo: View {
             left, top, far = (a * x + b * y + c for a, b, c in rows)
             self.assertTrue(across[0] < left / far < across[1], left / far)
             self.assertTrue(down[0] < top / far < down[1], top / far)
+
+    def test_a_projection_counts_from_the_views_corner(self):
+        box = layout.Rect(100, 200, 120, 80)
+        rows = paint.mapped([2, 0, 5, 0, 3, 6, 0, 0, 1], box)
+        self.assertEqual(paint.strips(rows, box), [])
+        a, b, c, d, e, f = paint.flat(rows, 160, 240)
+        self.assertEqual((a * 100 + c * 200 + e, b * 100 + d * 200 + f), (105, 206))
+        self.assertEqual((a * 220 + c * 280 + e, b * 220 + d * 280 + f), (345, 446))
+        # The far side of the box shows at half the size, so its width ends at 60.
+        rows = paint.mapped([1, 0, 0, 0, 1, 0, 1 / 120, 0, 1], box)
+        left, top, far = (a * 220 + b * 280 + c for a, b, c in rows)
+        self.assertAlmostEqual(left / far, 160)
+        self.assertAlmostEqual(top / far, 240)
 
     def test_a_card_that_is_turned_over_is_mirrored_and_works(self):
         trees = self.exercise("""

@@ -59,7 +59,8 @@ struct Root: View {
 class Choice(unittest.TestCase):
     def test_only_apps_that_name_them_get_them(self):
         for line, module in (("import CryptoKit", "CryptoKit"), ("// CryptoKit", None), ("CFAbsoluteTimeGetCurrent()", "VPhoneNames"),
-                             ("ListFormatter()", "VPhoneNames"), ("let list = 1", None)):
+                             ("ListFormatter()", "VPhoneNames"), ('store.value(forKey: "a")', "VPhoneNames"),
+                             ("store.setValue(1, forKey: key)", "VPhoneNames"), ("picker.value(for: key)", None), ("let list = 1", None)):
             self.assertEqual([name for name in needed(line) if name in ("CryptoKit", "VPhoneNames")], [module] if module else [], line)
 
 

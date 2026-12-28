@@ -17,3 +17,9 @@ extension Image {
     /// Edges are always drawn smooth.
     public func antialiased(_ isAntialiased: Bool) -> Image { self }
 }
+
+extension Image {
+    public enum Orientation: UInt8, CaseIterable, Hashable, Sendable {
+        case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored
+    }
+}

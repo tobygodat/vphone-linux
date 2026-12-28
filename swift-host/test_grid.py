@@ -409,6 +409,21 @@ class GridTests(unittest.TestCase):
         self.assertEqual(self.server.wait(10), 0)
         self.assertNotIn("shared library", self.server.stderr.read())
 
+    def test_an_app_can_show_a_picture_that_it_draws_itself(self):
+        source = self.root / "Drawn.swift"
+        source.write_text("""import SwiftUI
+import UIKit
+@main struct Drawn: App { var body: some Scene { WindowGroup { VStack { Text("Drawn"); Image(uiImage: square) } } } }
+@MainActor let square = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+    UIColor.red.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+}
+""")
+        self.serve(source, self.source, "--sessions", "2")
+        self.assertEqual([row["state"] for row in self.settled()], ["running", "running"])
+        self.assertEqual(self.titles(self.request("/screens/1"))[0], "Drawn")
+        self.finish()
+
     def test_a_new_launcher_takes_over(self):
         self.serve(self.source, self.folder, "--sessions", "3")
         self.settled()

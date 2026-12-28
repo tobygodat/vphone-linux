@@ -7,7 +7,10 @@ extension String {
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
             self += "{\"kind\":\"\(node.kind)\""
-            if isRoot { self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true" }
+            if isRoot {
+                self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true"
+                if let accent = Appearance.accent { self += ",\"accent\":\"\(accent)\"" }
+            }
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
@@ -30,6 +33,7 @@ extension String {
             }
             if node.isSpaced, let gap = node.gap { try appendNumber("gap", gap) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
+            if let fades = node.fades { self += ",\"fades\":\(fades)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let alignment = node.layerAlignment { try appendObject("alignment", alignment.names) }
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.line.told]) }

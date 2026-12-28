@@ -153,7 +153,7 @@ class Appearances(unittest.TestCase):
             self.assertAlmostEqual(got, recorded, delta=1)
 
     def test_what_shows_nothing_is_listed(self):
-        for setting in ("UINavigationBar.appearance().barTintColor (iOS ignores it in SwiftUI too)",
+        for setting in ("UINavigationBar.appearance().barTintColor (iOS shows it only while content is scrolled under a bar that isn't translucent)",
                         "UINavigationBar.appearance().standardAppearance.backgroundColor (iOS shows it only while content is scrolled under the bar)",
                         "UITabBar.appearance().standardAppearance.backgroundColor (iOS ignores it in SwiftUI too)",
                         "UIView.appearance(whenContainedInInstancesOf:).tintColor",
