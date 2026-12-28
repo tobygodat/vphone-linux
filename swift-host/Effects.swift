@@ -22,7 +22,7 @@ public struct Angle: Hashable, Comparable, Sendable {
 }
 
 extension View {
-    private func effect(_ name: String, _ values: [Double], _ more: String = "") -> Group {
+    func effect(_ name: String, _ values: [Double], _ more: String = "") -> Group {
         guard values.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }) else {
             Host.unsupported = "Use finite numbers up to 1000000 in \(name)."
             return group
@@ -67,7 +67,7 @@ extension View {
     public func clipShape(_ shape: some Shape, style: FillStyle = FillStyle()) -> some View {
         let outline = shape.outline
         let radius = outline.radius > 0 ? ",\"radius\":\(outline.radius)" : ""
-        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)}")
+        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)\(style.detail)}")
     }
     public func clipped(antialiased: Bool = false) -> some View { effect("clip", [], ",{\"shape\":\"rectangle\"}") }
 
