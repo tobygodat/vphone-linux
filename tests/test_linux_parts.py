@@ -24,7 +24,7 @@ class LinuxParts(unittest.TestCase):
         self.assertLessEqual(len(plan), parts.MACHINES)
 
     def test_long_files_are_spread_out(self):
-        plan = parts.split({"a", "b", "c", "d"}, {"a": {"A": 600}, "b": {"B": 500}, "c": {"C": 60, "D": 40}})
+        plan = parts.split({"a", "b", "c", "d"}, {"a": {"A": 1200}, "b": {"B": 1000}, "c": {"C": 60, "D": 40}})
         self.assertEqual([part["files"] for part in plan], [["a"], ["b"], ["c", "d"]])
 
     def test_only_files_of_the_suite(self):

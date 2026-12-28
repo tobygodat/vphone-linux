@@ -17,9 +17,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DOCKER = ("tests/test_vphone_dswift.py", "tests/test_vphone_dswift_declarations.py", "tests/test_vphone_dswift_pack.py",
           "tests/test_vphone_dswift_project.py")
-MACHINES = 5
-SECONDS = 500  # recorded test time that is worth one machine
-UNKNOWN = 30  # for a file without a recorded time
+MACHINES = 8
+SECONDS = 900  # recorded test time that is worth one machine
+UNKNOWN = 60  # for a file without a recorded time
+JOBS = 2  # GitHub's machines have four CPUs; with four classes at a time, tests ran past their own time limits
 GOOD = ("ok", "skipped", "expected failure")
 
 
@@ -81,9 +82,11 @@ def run(repo, out, warm, files):
         return count(results, seconds)
 
     module.summary = summary
-    options = ["--log", str(out / "tests.log")]
+    options = ["--log", str(out / "tests.log"), "--jobs", str(JOBS)]
     if warm == "yes":  # tests/run prepares the shared hosts only when no file is named
         module.FILES = tuple(files)
+        prepare = module.warm
+        module.warm = lambda env, jobs: prepare(env, 2 * jobs)  # it compiles half as many hosts at a time
     else:
         options += files
     sys.argv = [str(Path(repo).resolve() / "tests/run"), *options]
