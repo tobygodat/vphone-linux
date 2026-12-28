@@ -41,6 +41,28 @@ class SwiftLists(unittest.TestCase):
         self.assertEqual(len({r["pid"] for r in results}), len(cases))
         return results
 
+    def test_guides_move_the_separators(self):
+        result, = self.check({"start": [["expect", "Usual"]]}, """
+struct Desk: View {
+    var body: some View {
+        List {
+            HStack { Color.red.frame(width: 40, height: 20); Text("Usual") }
+            HStack { Color.red.frame(width: 40, height: 20); Text("Leading") }.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            HStack { Color.red.frame(width: 40, height: 20); Text("Inside").alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 10 } }
+            Text("Ends").frame(width: 200, alignment: .leading).alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+            Text("Last")
+        }
+        .listStyle(.plain)
+    }
+}
+""")
+        picture = ET.parse(self.host / result["directory"] / "000.svg")
+        lines = [(float(rect.get("x")), float(rect.get("x")) + float(rect.get("width"))) for rect in picture.iter("{http://www.w3.org/2000/svg}rect")
+                 if abs(float(rect.get("height") or 0) - 1 / 3) < 0.01]
+        starts = [round(start, 1) for start, _ in lines]
+        self.assertEqual((starts[-4] - starts[-5], starts[-3] - starts[-5]), (-48, 10))
+        self.assertEqual(round(lines[-2][1] - lines[-2][0], 1), 200)
+
     def test_reorder_and_reverse_tap(self):
         result, = self.check(json.loads((EXAMPLES / "mixer.json").read_text()))
         path = self.host / result["directory"]

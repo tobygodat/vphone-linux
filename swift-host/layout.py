@@ -1470,7 +1470,7 @@ class Scroll(View):
 
     def __init__(self, node, children, draw):
         super().__init__()
-        self.axes, self.offset = node["axes"], node.get("offset", (0, 0))
+        self.node, self.axes, self.offset = node, node["axes"], node.get("offset", (0, 0))
         self.skips = lists.skips([node])
         self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
         self.above, self.before, self.below, self.after = (margin or 0 for margin in node.get("margins", (0,) * 4))
@@ -1491,6 +1491,8 @@ class Scroll(View):
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
+        if "pan" in self.node:
+            draw.scroller(self.node, box, [size + spare for size, spare in zip(self.child.size(*self.inner(box.w, box.h)), self.spare)])
         with draw.clip(draw.bleed(box), 0):
             self.child.place(x + self.before - self.offset[0], y + self.above - self.offset[1], *self.inner(width, height), draw)
 
@@ -1640,6 +1642,17 @@ class Pointer(Wrapper):
         w, h = self.size(width, height)
         draw.lines.append(f'<rect data-pointer="{self.number}" data-space="{self.space}" data-waits="{self.waits}" x="{x:g}" y="{y:g}" '
                           f'width="{w:g}" height="{h:g}" fill="none" pointer-events="none"/>')
+        super().place(x, y, width, height, draw)
+
+
+class Pinched(Wrapper):
+    def __init__(self, child, number):
+        super().__init__(child)
+        self.number = number
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        draw.lines.append(f'<rect data-pinch="{self.number}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" fill="none" pointer-events="none"/>')
         super().place(x, y, width, height, draw)
 
 
@@ -2008,6 +2021,8 @@ class Builder:
                 view = Fixed(view, *values)
             elif kind == "pointer":
                 view = Pointer(view, *values)
+            elif kind == "pinch":
+                view = Pinched(view, *values)
             elif kind == "guide":
                 view = Guide(view, *values)
             elif kind == "own":
@@ -2173,6 +2188,16 @@ class Canvas:
     @property
     def safe(self):
         return Rect(0, self.top, self.width, self.height - self.top - self.bottom)
+
+    def scroller(self, node, box, content):
+        """Tells the page which scroll view is here, and how far it can go to the left, up, right and down on the phone."""
+        number, pulls = node["pan"]
+        x, y = node.get("offset", (0, 0))
+        across, down = node.get("axes", (False, True))
+        height = box.h - (self.height - self.screen if self.ends(box) else 0)
+        room = x, 1 if pulls and down else y, (content[0] - box.w - x) * across, (content[1] - height - y) * down
+        self.lines.append(f'<rect data-scroll="{number}" data-room="{" ".join(f"{max(0, way):g}" for way in room)}" x="{box.x:g}" y="{box.y:g}" '
+                          f'width="{box.w:g}" height="{box.h:g}" fill="none" pointer-events="all"/>')
 
     def ends(self, box):
         return abs(box.y + box.h - (self.height - self.bottom)) < 1
@@ -2970,23 +2995,33 @@ def over(canvas, top, style, covered):
 
 
 def pop(canvas, top, anchor):
-    """Draws a popover by the view it points at, above it if there is room. `pop` in Measure.swift places it the same way."""
+    """Draws a popover above the view it points at, or else below or beside it, as recorded in PopoverPlaces. It is at
+    least 68 high. How far its arrow stays from a corner is a guess. `pop` in Measure.swift places it the same way."""
     builder, safe = canvas.builder(), canvas.safe
     views = builder.views(top["children"], {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
     anchor = anchor or Rect(safe.w / 2, safe.y, 0, 0)
     above, below = anchor.y - 13 - safe.y, safe.y + safe.h - anchor.y - anchor.h - 13
     w, h = root.size(None, None)
-    if w > safe.w - 16:
-        w, h = root.size(safe.w - 16, None)
-    up = above >= h or above >= below
-    h = min(h, max(above if up else below, 0))
-    x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
-    box = Rect(x, anchor.y - 13 - h if up else anchor.y + anchor.h + 13, w, h)
+    if w > safe.w - 20:
+        w, h = root.size(safe.w - 20, None)
+    own, h = h, max(h, 68)
+    middle = anchor.x + anchor.w / 2
+    x = max(10, min(middle - w / 2, safe.w - w - 10))
+    right, left = anchor.x + anchor.w + 13, anchor.x - 13 - w
+    points = min(middle - x, x + w - middle) >= min(34, w / 2) - 0.01
+    if not (points and max(above, below) >= h) and h <= safe.h and (right + w <= safe.w - 10 or left >= 10):
+        y = max(safe.y, min(anchor.y + (anchor.h - h) / 2, safe.y + safe.h - h))
+        box = Rect(right if right + w <= safe.w - 10 else left, y, w, h)
+    else:
+        up = above >= h or above >= below
+        h = min(h, max(above if up else below, 0))
+        box = Rect(x, anchor.y - 13 - h if up else anchor.y + anchor.h + 13, w, h)
     radius = min(top.get("radius", 34), h / 2)
     canvas.rect(box, canvas.color(top["background"]) if "background" in top else canvas.shade("#fdfeff"), radius, 16)
     with canvas.clip(box, radius):
-        root.place(*box, canvas)
+        high = min(own, h)
+        root.place(box.x, box.y + (h - high) / 2, box.w, high, canvas)
 
 
 def content(canvas, nodes):
@@ -3025,28 +3060,29 @@ def positions(tree, typefaces=None):
     """The named elements of an ordered screen in an iPhone 17 Pro's window, each with its `rect`. Nothing scrolls."""
     found = []
 
-    def number(nodes, disabled=False):
+    def number(nodes, disabled=False, unspoken=False):
         result = []
         for node in nodes:
             blocked = disabled or node.get("disabled", False)
+            quiet = unspoken or node.get("unspoken", False)
             node = dict(node)
             if node.get("hidden") or node.get("redacted"):
                 result.append(node)
                 continue
-            node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
+            node["steps"] = [[*s[:2], number(s[2], blocked, quiet)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
             if "children" in node:
-                node["children"] = number(node["children"], blocked)
+                node["children"] = number(node["children"], blocked, quiet)
                 if node.get("picker") == "wheel":
                     for child in node["children"]:
                         found[child["place"]]["kind"] = "text"
             if node["kind"] == "slider" and "parts" in node:
-                node["parts"] = [number(part, blocked) for part in node["parts"]]
+                node["parts"] = [number(part, blocked, quiet) for part in node["parts"]]
             if "background" in node.get("row", {}):
-                node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
+                node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked, quiet)}
             if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
-                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm", "picker", "selected") if key in node},
-                              "disabled": blocked, **({"kind": "text"} if node.get("gesture") else {})})
+                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm", "picker", "selected", "unlabeled") if key in node},
+                              "disabled": blocked, **({"unspoken": True} if quiet else {}), **({"kind": "text"} if node.get("gesture") else {})})
             result.append(node)
         return result
 
@@ -3059,7 +3095,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 # A line of the app's own: its number, then widths and heights of views with its place in them.
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
          "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
@@ -3081,7 +3117,7 @@ def real(value, low=0, high=100_000):
 
 
 def valid_touch(names):
-    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag") for name in names)
+    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag", "pinch", "rotate") for name in names)
 
 
 def valid_symbol(box):
@@ -3110,6 +3146,8 @@ def valid_step(step):
     if kind == "pointer":
         return (len(values) == 3 and all(type(v) is int and v > 0 for v in values[:2]) and isinstance(values[2], list)
                 and all(type(ms) is int and 0 < ms <= 3_600_000 for ms in values[2]))
+    if kind == "pinch":
+        return len(values) == 1 and type(values[0]) is int and values[0] > 0
     if kind == "padding":
         return len(values) == 4 and all(real(v, -100_000) for v in values)
     if kind == "frame":
@@ -3223,6 +3261,8 @@ def valid_node(node):
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
         elif key == "length":
             good = node["kind"] == "skip" and real(value, high=1e9)
+        elif key == "pan":
+            good = isinstance(value, list) and len(value) == 2 and type(value[0]) is int and value[0] > 0 and type(value[1]) is bool
         elif key == "offset":
             good = isinstance(value, list) and len(value) == 2 and all(real(v, -100_000 if "axes" in node else 0, 1e9) for v in value)
         elif key == "tracks":

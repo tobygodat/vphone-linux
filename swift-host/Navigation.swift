@@ -77,8 +77,11 @@ extension ViewTree {
         _ label: Group, _ views: LabelMaker? = nil, opens destination: (() -> Group)? = nil, _ isOpen: Binding<Bool>? = nil, value: AnyHashable? = nil
     ) -> [Node] {
         guard let screen else {
-            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
-            return []
+            // Without a stack around it, iOS draws the link and doesn't let it open.
+            if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
+            var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: {}))
+            for index in nodes.indices { nodes[index].disabled = true }
+            return nodes
         }
         let tap: () -> Void
         if let destination, let isOpen {
@@ -386,6 +389,19 @@ public struct NavigationLink: View, Primitive {
 
     /// Only matters where a split view shows two columns.
     public func isDetailLink(_ isDetailLink: Bool) -> some View { self }
+}
+
+/// For a destination given as a function. The builder below can't take one, because it asks for its own type of view.
+extension View {
+    @_disfavoredOverload public func navigationDestination<D: Hashable>(for data: D.Type, destination: @escaping (D) -> some View) -> some View {
+        navigationDestination(for: data) { (value: D) -> Group in destination(value).group }
+    }
+    @_disfavoredOverload public func navigationDestination(isPresented: Binding<Bool>, destination: @escaping () -> some View) -> some View {
+        navigationDestination(isPresented: isPresented) { () -> Group in destination().group }
+    }
+    @_disfavoredOverload public func navigationDestination<D: Hashable>(item: Binding<D?>, destination: @escaping (D) -> some View) -> some View {
+        navigationDestination(item: item) { (value: D) -> Group in destination(value).group }
+    }
 }
 
 extension View {
