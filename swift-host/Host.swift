@@ -142,6 +142,13 @@ extension Node {
             || content?.contains { $0.leaves().contains { $0.shows(text) } } == true
     }
 
+    /// What turns the innermost page that shows this text.
+    func page(showing text: String) -> ((Int) -> Void)? {
+        guard !isHidden else { return nil }
+        return children?.lazy.compactMap { $0.page(showing: text) }.first
+            ?? (turnPage != nil && leaves().contains { $0.shows(text) } ? turnPage : nil)
+    }
+
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
         if isHidden { return [] }
         let disabled = parent || self.disabled == true
@@ -306,8 +313,11 @@ extension Node {
                     ? root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
                     : root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
                 if let failure {
-                    trace.failure = failure
-                    break
+                    guard op == "swipe", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first else {
+                        trace.failure = failure
+                        break
+                    }
+                    turn(step[2] == "left" ? 1 : -1)
                 }
                 tree = settled(root)
                 trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
@@ -329,7 +339,7 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || ["progress", "dots"].contains($0.kind) && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 if op == "value", matches.isEmpty, let found = root.adjusting?.value(of: target, in: tree) {
@@ -346,8 +356,9 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    guard let value = control.value, value == step[2] else {
-                        trace.failure = "Expected \(step[2].debugDescription), got \(control.value?.debugDescription ?? "no value")"
+                    let value = control.value ?? (control.isSelected ? "selected" : nil)
+                    guard value == step[2] else {
+                        trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break
                     }
                 } else {

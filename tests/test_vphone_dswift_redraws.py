@@ -184,7 +184,7 @@ class Redraws(unittest.TestCase):
 
     def test_apps_link_only_the_state_files_they_use(self):
         """A type that shared host code names belongs in Shared.swift. Otherwise every app links all of the file it is in."""
-        names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored", b"Adjuster": "Adjust"}
+        names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored", b"Adjuster": "Adjust", b"PageTabViewStyle": "Pages", b"WheelPickerStyle": "Pickers"}
         with tempfile.TemporaryDirectory() as temp:
             uses = Path(temp) / "Uses.swift"
             uses.write_text("""import SwiftUI
@@ -192,7 +192,11 @@ class Redraws(unittest.TestCase):
                 struct Root: View {
                     @Environment(\\.openURL) private var open
                     @AppStorage("n") private var n = 0
-                    var body: some View { Slider(value: .constant(0.5)); Text("a").task {}.onPreferenceChange(Sum.self) { _ in } }
+                    var body: some View {
+                        Slider(value: .constant(0.5))
+                        TabView { Picker("p", selection: $n) { Text("b").tag(0) }.pickerStyle(.wheel) }.tabViewStyle(.page)
+                            .task {}.onPreferenceChange(Sum.self) { _ in }
+                    }
                 }
                 @main struct Uses: App { var body: some Scene { WindowGroup { Root() } } }
             """)
