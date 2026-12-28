@@ -6,8 +6,11 @@ enum AnimationEnds {
     }
     nonisolated(unsafe) private static var waiting: [End] = []
 
-    /// `due` is in the virtual clock of Motion.swift. Core files name this type, so it names no animation.
-    static func add(due: Double = 0, _ action: @escaping () -> Void) { waiting.append(End(action: action, due: due)) }
+    /// `due` is in the virtual clock of Motion.swift, where there is one. The end that comes first runs first, also when nothing
+    /// pumps. Core files name this type, so it names no animation.
+    static func add(due: Double = 0, _ action: @escaping () -> Void) {
+        waiting.insert(End(action: action, due: due), at: waiting.firstIndex { $0.due > due } ?? waiting.endIndex)
+    }
 
     #if VPHONE_EVENTUALLY
     /// The time of the next end, if it comes before `limit`.
