@@ -152,21 +152,21 @@ extension StateProperty {
 }
 
 /// The parent view owns the model. This view reads the one it was given and redraws with it.
-@preconcurrency @MainActor @propertyWrapper public struct ObservedObject<Object: ObservableObject>: StateProperty {
+@preconcurrency @MainActor @propertyWrapper public struct ObservedObject<ObjectType: ObservableObject>: StateProperty {
     /// `$model.name` is a binding to `model.name`.
     @preconcurrency @MainActor @dynamicMemberLookup public struct Wrapper {
-        let object: Object
+        let object: ObjectType
 
-        public subscript<Value>(dynamicMember path: ReferenceWritableKeyPath<Object, Value>) -> Binding<Value> {
+        public subscript<Value>(dynamicMember path: ReferenceWritableKeyPath<ObjectType, Value>) -> Binding<Value> {
             Binding(get: { object[keyPath: path] }, set: { object[keyPath: path] = $0 },
                     source: object, path: path, seen: object[keyPath: path])
         }
     }
 
-    public var wrappedValue: Object
+    public var wrappedValue: ObjectType
 
-    public init(wrappedValue: Object) { self.wrappedValue = wrappedValue }
-    public init(initialValue: Object) { self.init(wrappedValue: initialValue) }
+    public init(wrappedValue: ObjectType) { self.wrappedValue = wrappedValue }
+    public init(initialValue: ObjectType) { self.init(wrappedValue: initialValue) }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         if let watch = previous as? Watch, watch.object === wrappedValue { return watch }

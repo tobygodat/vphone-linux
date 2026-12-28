@@ -510,6 +510,126 @@ public func word(_ n: Int) -> String {
         built = self.run_app(plan, "reports")
         self.assertTrue(built["ok"], built)
 
+    def in_swift_6(self, plan, *settings):
+        data = json.loads(plan.read_text())
+        manifest = data["packages"]["greetings"][1]
+        manifest["toolsVersion"] = {"_version": "6.0.0"}
+        manifest["targets"][1]["settings"] = [{"tool": "swift", "kind": {"enableUpcomingFeature": {"_0": name}}} for name in settings]
+        plan.write_text(json.dumps(data))
+        return plan
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_adds_to_what_apps_seldom_name(self):
+        """PerceptionCore, Dependencies, Sharing and SwiftNavigation do this."""
+        plan = self.in_swift_6(self.package(**{"Sources/Words/Words.swift": """import SwiftUI
+import UIKit
+@freestanding(declaration) public macro Check(_: () -> Void) = #externalMacro(module: "None", type: "One")
+@freestanding(declaration) public macro Check(_: @MainActor () -> Void) = #externalMacro(module: "None", type: "Two")
+
+struct Perceiving<Content> { let content: Content }
+extension Perceiving: AccessibilityRotorContent where Content: AccessibilityRotorContent {
+    init(@AccessibilityRotorContentBuilder content: () -> Content) { self.content = content() }
+    var body: some AccessibilityRotorContent { content }
+}
+extension Perceiving: CustomizableToolbarContent, ToolbarContent where Content: CustomizableToolbarContent {
+    var body: some ToolbarContent { content }
+}
+extension Perceiving: Scene where Content: Scene { var body: some Scene { content } }
+extension Perceiving: TableRowContent where Content: TableRowContent {
+    typealias TableRowValue = Content.TableRowValue
+    init<Value>(@TableRowBuilder<Value> content: () -> Content) where Value == Content.TableRowValue { self.content = content() }
+    var tableRowBody: some TableRowContent<Content.TableRowValue> { content }
+}
+struct Prepared: PreviewModifier { func body(content: Content, context: Void) -> some View { content } }
+extension PreviewTrait where T == Preview.ViewTraits { static var prepared: Self { .modifier(Prepared()) } }
+extension ObservedObject.Wrapper { func holds(_ type: ObjectType.Type) -> Bool { true } }
+extension Environment {
+    init(mine path: KeyPath<EnvironmentValues, Value>) { self.init(path) }
+}
+@MainActor func closes(_ controller: UISplitViewController) -> Bool { controller.view == nil }
+
+@MainActor func sets() -> String {
+    var heard = ""
+    let binding = Binding(get: { heard }, set: { value, transaction in heard = value + (transaction.disablesAnimations ? "!" : "") })
+    binding.wrappedValue = "set"
+    var resource = LocalizedStringResource("title")
+    resource.locale = .current
+    return heard
+}
+public func word(_ n: Int) -> String {
+    let set = MainActor.assumeIsolated { sets() }
+    return set == "set" && NSEC_PER_SEC == 1_000 * NSEC_PER_MSEC ? "Hello \\(n)" : set
+}
+"""}))
+        built = self.run_app(plan, "seldom")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_hears_of_changes_to_settings_and_files(self):
+        """As Sharing does, which imports what it uses only for itself."""
+        plan = self.in_swift_6(self.package(**{"Sources/Words/Words.swift": """import Combine
+import Dispatch
+public import Foundation
+
+final class Heard: @unchecked Sendable {
+    private let lock = NSLock(), any = DispatchSemaphore(value: 0)
+    private var all: [String] = []
+    func add(_ text: String) { lock.withLock { all.append(text) }; any.signal() }
+    func waited() -> Bool { any.wait(timeout: .now() + 5) == .success }
+    var text: String { lock.withLock { all.joined(separator: ",") } }
+}
+final class Observer: NSObject {
+    let heard: Heard
+    init(_ heard: Heard) { self.heard = heard }
+    override func observeValue(forKeyPath path: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        heard.add(path ?? "none")
+    }
+}
+extension UserDefaults { @objc dynamic var level: Int { integer(forKey: "level") } }
+extension DispatchQueue { public static var words: some Scheduler { main } }
+
+nonisolated(unsafe) private let store = UserDefaults(suiteName: "words")!
+nonisolated(unsafe) private var watch: NSKeyValueObservation?
+private let changes = Heard(), observer = Observer(changes)
+func settings(_ n: Int) {
+    if n == 0 {
+        store.removeObject(forKey: "level")
+        store.addObserver(observer, forKeyPath: "level", options: .new, context: nil)
+        watch = store.observe(\\.level, options: [.old, .new]) { _, change in changes.add("\\(change.oldValue ?? -1)-\\(change.newValue ?? -1)") }
+        store.set(1, forKey: "other")
+        store.set(2, forKey: "level")
+    } else {
+        store.removeObserver(observer, forKeyPath: "level")
+        watch?.invalidate()
+        store.set(3, forKey: "level")
+    }
+}
+func files() -> String {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), heard = Heard()
+    try! Data("a".utf8).write(to: file)
+    let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(file.path, O_EVTONLY), eventMask: [.write, .delete], queue: DispatchQueue(label: "files"))
+    source.setEventHandler { heard.add(source.data.contains(.delete) ? "deleted" : "written") }
+    source.setCancelHandler { close(source.handle); heard.add("closed") }
+    source.resume()
+    let handle = try! FileHandle(forWritingTo: file)
+    handle.write(Data("b".utf8))
+    guard heard.waited() else { return "nothing" }
+    try! FileManager.default.removeItem(at: file)
+    guard heard.waited() else { return heard.text }
+    source.cancel()
+    return heard.waited() ? heard.text : "open"
+}
+private let heard = files()
+public func word(_ n: Int) -> String {
+    let told = changes.text
+    settings(n)
+    return "Hello \\(n) \\(told) \\(heard)"
+}
+"""}), "InternalImportsByDefault")
+        texts = [f"Hello {n} {told} written,deleted,closed" for n, told in enumerate(("", "level,0-2", "level,0-2"))]
+        built = self.run_app(plan, "hears", steps=(["expect", texts[0]], ["tap", texts[0]], ["expect", texts[1]], ["tap", texts[1]], ["expect", texts[2]]))
+        self.assertTrue(built["ok"], built)
+
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_may_have_objective_c_that_is_only_for_apple(self):
         shim = "#if __has_include(<UIKit/UIKit.h>)\n@import UIKit;\n@implementation Shim\n@end\n#endif\n"

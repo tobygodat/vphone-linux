@@ -18,6 +18,11 @@ NEEDS = {
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
                               r"|\.value\(\s*forKey\s*:|\.setValue\("),
+    "VPhoneRareViews": re.compile(r"\bPreview(?:Trait|Modifier)\b|\bCustomizableToolbarContent\b|\bAccessibilityRotorContent\b|\bTable(?:Column|Row)Content\b"),
+    "VPhoneSplitViewController": re.compile(r"\bUISplitViewController\b"),
+    "VPhoneKeyPaths": re.compile(r"\b_KeyPathObserver\b"),
+    "VPhoneFileEvents": re.compile(r"\bmakeFileSystemObjectSource\b"),
+    "VPhoneClockNames": re.compile(r"\b(?:[NU]SEC_PER_M?U?SEC|MSEC_PER_SEC)\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
@@ -88,7 +93,7 @@ PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "Foun
 BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
             "VPhoneRemoteImages": PICTURES[1:], "SDWebImageSwiftUI": PICTURES,
             "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"), "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
-            "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "ImageIO": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneSplitViewController": ("UIKit", "CoreGraphics", "VPhoneAssets"), "VPhoneKeyPaths": ("UIKit", "CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "ImageIO": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
             "Photos": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "EventKit": ("CoreLocation", "CoreGraphics", "VPhoneAssets"),
@@ -112,10 +117,11 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift", "VPhoneXML": "support/XML.swift",
+           "VPhoneRareViews": "support/RareViews.swift", "VPhoneFileEvents": "support/FileEvents.swift", "VPhoneClockNames": "support/ClockNames.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
-           "Lottie": "frameworks/Lottie/*.swift", "PhotosUI": "frameworks/PhotosUI/*.swift",
+           "Lottie": "frameworks/Lottie/*.swift", "PhotosUI": "frameworks/PhotosUI/*.swift", "VPhoneSplitViewController": "support/SplitViewController.swift", "VPhoneKeyPaths": "support/KeyPathObserving.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
            "MapKit": "frameworks/MapKit/*.swift", "Charts": "frameworks/Charts/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
@@ -305,8 +311,8 @@ class Support:
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old, phone=True)) != old}
-        self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
+        self.rewritten_digests = {str(path): hashlib.sha256(new.encode()).hexdigest() for path, new in self.rewritten.items()}
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:

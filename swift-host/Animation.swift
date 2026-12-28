@@ -128,6 +128,14 @@ public func withTransaction<Value, Result>(
 }
 
 extension Binding {
+    /// The setter also gets the animation of the change, as far as the build knows of any.
+    public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) {
+        #if VPHONE_EVENTUALLY
+        self.init(get: get, set: { set($0, Motion.given ?? Transaction()) })
+        #else
+        self.init(get: get, set: { set($0, Transaction()) })
+        #endif
+    }
     public func animation(_ animation: Animation? = .default) -> Binding { transaction(Transaction(animation: animation)) }
     public func transaction(_ transaction: Transaction) -> Binding {
         #if VPHONE_EVENTUALLY

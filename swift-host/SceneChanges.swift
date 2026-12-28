@@ -1,8 +1,8 @@
 /// The windows of a scene with a modifier on them.
-private struct ChangedScene: Scene { let content: Group }
+private struct ChangedScene: Scene { let _window: Group }
 
 extension Scene {
-    @MainActor private func changed(_ change: (Group) -> some View) -> some Scene { ChangedScene(content: change(content).group) }
+    @MainActor private func changed(_ change: (Group) -> some View) -> some Scene { ChangedScene(_window: change(_window).group) }
 
     public func onChange<Value: Equatable>(
         of value: Value, initial: Bool = false, _ action: @escaping (_ oldValue: Value, _ newValue: Value) -> Void

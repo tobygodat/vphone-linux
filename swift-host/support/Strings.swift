@@ -121,6 +121,12 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
 
     var text: String { LocalizedStringKey(key).resolved(table: table, fallback: value) }
     @MainActor var shown: Text { LocalizedStringKey(key).text(table: table, fallback: value) }
+
+    /// The host has the texts of one language only.
+    public var locale: Locale {
+        get { .current }
+        set { if newValue != .current { DispatchQueue.main.async { SideEffects.ignore("LocalizedStringResource.locale") } } }
+    }
 }
 
 extension String {

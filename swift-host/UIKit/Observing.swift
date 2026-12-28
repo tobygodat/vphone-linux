@@ -21,12 +21,16 @@ public struct NSKeyValueObservedChange<Value> {
     public let newValue: Value?
     public let oldValue: Value?
     public let isPrior: Bool
+
+    @_spi(Resources) public init(kind: Kind, newValue: Value?, oldValue: Value?, isPrior: Bool) {
+        (self.kind, self.newValue, self.oldValue, self.isPrior) = (kind, newValue, oldValue, isPrior)
+    }
 }
 
 /// Ends when it is invalidated or let go.
 public final class NSKeyValueObservation: NSObject, @unchecked Sendable {
     private var stop: (@Sendable () -> Void)?
-    init(_ stop: @escaping @Sendable () -> Void) { self.stop = stop }
+    @_spi(Resources) public init(_ stop: @escaping @Sendable () -> Void) { self.stop = stop }
     public func invalidate() {
         stop?()
         stop = nil
@@ -68,7 +72,7 @@ public final class NSKeyValueObservation: NSObject, @unchecked Sendable {
         for number in all.keys.sorted() { all[number]?() }
     }
 
-    private static func isSame<Value>(_ a: Value, _ b: Value) -> Bool {
+    public nonisolated static func isSame<Value>(_ a: Value, _ b: Value) -> Bool {
         guard let a = a as? any Equatable else { return !(b is any Equatable) }
         func open<A: Equatable>(_ a: A) -> Bool { (b as? A).map { $0 == a } ?? false }
         return open(a)
