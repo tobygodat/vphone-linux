@@ -24,7 +24,7 @@
             appear(state.shown + step)
         }
         let look: String = tree.environment[.pageDots, default: "automatic"]
-        if look != "never", count > 1 || look == "always" {
+        if look != "never", count > 1 || look == "always" && count > 0 {
             var dots = Node(kind: "dots", value: "\(shown + 1) of \(count)", label: "page dots")
             dots.isProminent = tree.environment[.pageBackground, default: false]
             dots.isSymbol = hasSymbols

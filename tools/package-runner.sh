@@ -15,6 +15,8 @@ if [[ $linux_only == 1 ]]; then
         swift-host/GRID.md
         swift-host/LivePool.c
         swift-host/MAESTRO.md
+        swift-host/OneLauncher.c
+        swift-host/OneLibrary.c
         swift-host/PREVIEW.md
         swift-host/README.md
         swift-host/RESOURCES.md
@@ -51,6 +53,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/notices/Foundation.txt
         swift-host/notices/ICU.txt
         swift-host/notices/SwiftUIWeb.txt
+        swift-host/one_library.py
         swift-host/pack.py
         swift-host/paint.py
         swift-host/prebuilt.json
