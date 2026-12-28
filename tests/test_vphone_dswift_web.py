@@ -41,6 +41,13 @@ class WebEngine(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return result, output / "swift-host"
 
+    def test_web_location_requires_valid_coordinates(self):
+        with mock.patch.dict(os.environ):
+            for invalid in ["", "-90", "nan,1", "0,inf", "-91,1", "0,180.1", "1,2,3"]:
+                os.environ["VPHONE_WEB_LOCATION"] = invalid
+                with self.assertRaisesRegex(ValueError, "VPHONE_WEB_LOCATION"):
+                    engine.container()
+
     def test_first_build_limits_swift_jobs_by_memory_and_available_cpus(self):
         pages = {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": 1 << 24}
         with mock.patch.object(os, "sched_getaffinity", return_value=set(range(8)), create=True), \
@@ -666,6 +673,20 @@ class RealEngine(WebEngine):
         self.assertIn("Plain left Plain right", rects)
         self.assertIn("Out left Out right", rects)
         self.assertEqual(rects["In left"][1], rects["In right"][1])
+
+    def test_fixed_location_requires_opt_in_and_is_reported(self):
+        checks = self.work / "location.json"
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VPHONE_WEB_LOCATION", None)
+            checks.write_text(json.dumps({"location": [["tap", "Locate"], ["expect", "No location"]]}))
+            offline = self.report(FIXTURE / "Location.swift", "--checks", checks)
+            self.assertIn("CLLocationManager: there is no location", offline["reached"])
+            os.environ["VPHONE_WEB_LOCATION"] = "48.5,-2.25"
+            checks.write_text(json.dumps({"location": [["tap", "Locate"], ["eventually", "Two fixes", "1000"]]}))
+            fixed = self.report(FIXTURE / "Location.swift", "--checks", checks)
+            for call in ("CLLocationManager", "CLLocationManager.requestLocation", "CLLocationManager.startUpdatingLocation"):
+                self.assertIn(f"{call}: one simulated test location", fixed["reached"])
+            self.assertNotIn("48.5", str(fixed["reached"]))
 
     def test_stand_ins_say_when_they_are_used(self):
         report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")

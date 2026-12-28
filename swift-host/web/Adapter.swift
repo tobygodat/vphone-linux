@@ -7,6 +7,7 @@ import WebGraphicsCairo
 import UIKit
 import UIKitWebCore
 import WebCombine
+import CoreLocation
 
 private struct Leaf {
     enum Source { case semantics, segment, paint }
@@ -511,6 +512,12 @@ private final class AppFont: VphoneFont {
     if hasAnswers { start() }
     MainActor.assumeIsolated {
         AppFont.install()
+        if let point = ProcessInfo.processInfo.environment["VPHONE_WEB_LOCATION"] {
+            let coordinates = point.split(separator: ",")
+            if coordinates.count == 2, let latitude = Double(coordinates[0]), let longitude = Double(coordinates[1]) {
+                CLLocationManager._vphoneSetLocation(latitude: latitude, longitude: longitude)
+            }
+        }
         prepare(UIKitScene.shared)
         configureScreen()
         _vphonePrepare = { runtime in

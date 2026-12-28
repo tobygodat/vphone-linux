@@ -1010,6 +1010,8 @@ If the app changes `@State` on a background thread, the web engine stores the va
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
 
+`CLLocationManager` normally reports no location. To test a screen with a fixed position, set `VPHONE_WEB_LOCATION=48.5,-2.25` (latitude,longitude in decimal degrees). The web engine simulates when-in-use authorization, caches that position and sends it once per request or watch. The report marks the simulated location. Use test coordinates: the app can read them. There is no device location, route or geocoding service.
+
 SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appearance()` and `UITabBar.appearance()`. A background set by the active tab with `toolbarBackground` takes precedence. Only the standard appearance and explicit colors are read, not a separate scroll-edge appearance, a transparent-background preset or settings limited to a particular container.
 
 | | Default host | `--engine web` |
