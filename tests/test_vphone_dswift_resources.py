@@ -74,6 +74,13 @@ class Case(unittest.TestCase):
 
 @unittest.skipUnless(HAS_SWIFT, "needs Swift on PATH")
 class SwiftResources(Case):
+    def test_local_names_do_not_hide_asset_colors_but_static_colors_do(self):
+        (self.root / "palette.json").write_text(json.dumps({"check": [["expect", "Marsh"], ["expect", "Paper"]]}))
+        report = self.swift("CatalogNames.swift", "--view", "CatalogNames", "--resources", CATALOG, checks="palette.json")
+        first = self.trace(report)["frames"][0]["tree"]
+        colors = {node["title"]: node["foreground"] for node in titles(first)}
+        self.assertEqual(colors, {"Marsh": "#2f6b4f|#9ae0b8", "Paper": "#f4efe1", "Reed": "orange", "Signal": "purple"})
+
     def test_every_file_kind_in_an_unedited_project(self):
         summary = self.swift(PROJECT, "--repeat", "3")
         self.assertEqual(summary["resources"], {"files": 2, "images": 3, "colors": 5, "strings": 5, "skipped": []})
@@ -188,6 +195,12 @@ class SwiftResources(Case):
                 self.assertIn("4 birds", many.stdout.readline())
             output, _ = many.communicate("".join(f'[{i},1,["expect","4 birds"]]\n' for i in (1, 2)), timeout=60)
             self.assertEqual(many.returncode, 0, output)
+
+    def test_uikit_has_the_names_of_the_assets(self):
+        summary = self.view('Image(uiImage: bird).accessibilityLabel("Bird"); Text("Paper").foregroundStyle(Color(UIColor.fieldPaper))',
+                            [["expect", "Bird"], ["expect", "Paper"]], files=self.root / CATALOG, state="var bird: UIImage = .heron")
+        nodes = {node["title"]: node for node in titles(self.trace(summary)["frames"][0]["tree"])}
+        self.assertIn("HeronImage", nodes)
 
     def test_missing_names_fail_with_the_name(self):
         for body, message in [

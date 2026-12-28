@@ -1,0 +1,1 @@
+{"route": [["tap", "East"], ["expect", "Selected: East"], ["tap", "West"], ["expect", "Selected: West"]]}

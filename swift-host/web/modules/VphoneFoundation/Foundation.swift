@@ -78,10 +78,41 @@ open class _VphoneMeasurementFormatter: Formatter, @unchecked Sendable {
     open override func string(for obj: Any?) -> String? { nil }
 }
 
+extension Measurement {
+    public func formatted() -> String { _VphoneMeasurementFormatter().string(from: self) }
+}
+
 extension URL {
+    public static var applicationSupportDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
     public func startAccessingSecurityScopedResource() -> Bool { true }
     public func stopAccessingSecurityScopedResource() {}
 }
+
+public final class NSFileCoordinator {
+    public struct ReadingOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let withoutChanges = Self(rawValue: 1)
+        public static let forUploading = Self(rawValue: 8)
+    }
+
+    public init() {}
+
+    public func coordinate(readingItemAt url: URL, options: ReadingOptions = [],
+                           error outError: UnsafeMutablePointer<NSError?>?, byAccessor reader: (URL) -> Void) {
+        reportCoordination("NSFileCoordinator", "local reads only, no upload archives")
+        if !url.isFileURL || !options.subtracting(.withoutChanges).isEmpty {
+            outError?.pointee = NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError)
+            return
+        }
+        reader(url)
+    }
+}
+
+@_silgen_name("vphone_report") private func reportCoordination(_ call: String, _ note: String)
 
 extension UserDefaults {
     public func value(forKey key: String) -> Any? { object(forKey: key) }

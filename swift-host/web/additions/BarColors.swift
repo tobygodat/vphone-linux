@@ -36,6 +36,18 @@ enum BarColors {
     }
 
     static var tint: Color? { color(optional(\UINavigationBar.tintColor)) }
-    static var selected: Color? { color(optional(\UITabBar.tintColor)) }
-    static var unselected: Color? { color(optional(\UITabBar.unselectedItemTintColor)) }
+
+    static var transparentTabBackground: Bool {
+        guard let color = value(\UITabBar.standardAppearance)?.backgroundColor else { return false }
+        return color.light.alpha == 0 && color.dark.alpha == 0
+    }
+
+    static func tab(selected: Bool, tint: Color?) -> (icon: Color, title: Color) {
+        let style = value(\UITabBar.standardAppearance)?.stackedLayoutAppearance
+        let state = selected ? style?.selected : style?.normal
+        let fallback = selected ? (tint ?? color(optional(\UITabBar.tintColor)) ?? .accentColor)
+                                : (color(optional(\UITabBar.unselectedItemTintColor)) ?? .primary)
+        return (color(state?.iconColor) ?? fallback,
+                color(state?.titleTextAttributes[.foregroundColor] as? UIColor) ?? fallback)
+    }
 }

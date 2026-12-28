@@ -121,7 +121,7 @@ These edits rebuild: a stored property or its initial value, a type, a signature
 
 After a patch, every body runs once, also those whose inputs did not change. So a patch can refresh text that [stays old in a normal run](#what-redraws), for example from a model that the view does not observe.
 
-Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
+Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. They share one library with Swift and the host, which takes about 90 MB in the cache and is built once. If that fails, or an app can't use it, the app gets its own copy and rebuilds take longer. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
 
 ### JSON lines protocol
 
@@ -386,6 +386,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 ## Compatibility
 
+For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
+
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
@@ -413,6 +415,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
+| [`import Charts`](#charts) | Bars, lines, areas, points, rules, rectangles and pies with axes, legends, annotations and selection. No 3D, scrolling or function plots. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
@@ -871,6 +874,22 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 
+### Charts
+
+An app that imports `Charts` gets a module of its own that draws with the host's shapes. Other apps don't compile or link any of it. Try it with the [Orchard example](examples/Orchard.swift):
+
+```sh
+./vphone swift swift-host/examples/Orchard.swift --checks swift-host/examples/orchard.json
+```
+
+- **Checks find a mark** that has an `accessibilityIdentifier`, `accessibilityLabel` or `accessibilityValue` of its own. As on iOS, the texts of axes and legends are not part of the screen's elements. Unlike iOS, a mark without a name isn't one either.
+- **Selection** (`chartXSelection`, `chartAngleSelection`, `chartGesture`) lasts as long as the touch. Give the chart an `accessibilityLabel` and use `["press", "Sales", "1"]` for its middle or `["drag", "Sales", "60 0"]`.
+- Every value of `foregroundStyle(by:)`, `symbol(by:)` and `lineStyle(by:)` gets its own look, numbers too. iOS blends colors between numbers.
+- **Axis numbers, dates, plot sizes and default colors** follow recordings of iOS. The others, such as bar widths and grid colors, are numbers that [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) measured on macOS.
+- Names on the y axis take no room beside the plot. As on iOS, they stand inside it at the left, on the line above their band. `AxisValueLabel(centered: true)` puts them in the middle of the band.
+- A short tap selects nothing on iOS. Here it does.
+- `chartScrollableAxes` and the other scrolling modifiers, `Chart3D`, `LinePlot` and the other plots of functions or whole collections don't compile.
+
 ### Web pages
 
 An app that imports `WebKit` gets a `WKWebView` that shows the page's address on a gray area. It loads no page and runs no script. A check that reaches it prints a `Not real:` line. The delegate and observers hear what happened after the call returns, so wait for it with [`eventually`](#check-your-own-code).
@@ -1100,7 +1119,15 @@ Who hears a touch follows [Apple's recordings](conformance/README.md):
 - `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
 - A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
 
-A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
+A written `drag` moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
+
+In the [preview](PREVIEW.md) and an open [grid](GRID.md) app you can hold and drag with the mouse. The browser sends one `pointer` step at a time. For example:
+
+```json
+[["pointer", "1", "begin 12 7 0"], ["pointer", "1", "move 65 19 45"], ["pointer", "1", "end 65 19 80"]]
+```
+
+The number identifies the gesture area in the starting picture, not a label that might change as you move. The last argument gives the phase, x and y in points from that area's original top left, and milliseconds since the press. A move at the same position lets Swift recognize a hold. `cancel` ends the contact without a drop, as does starting another action. Use named `press` and `drag` steps for checks that should survive changes to the order of views.
 
 ### Preview declarations
 
@@ -1123,7 +1150,7 @@ After that, a changed app of a few files takes about two seconds. You get the sa
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
-For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. An unknown name or a missing character falls back to the system font.
+For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. It reports missing named fonts under `reached`. When the app doesn't supply Futura or Futura-CondensedExtraBold, it measures and draws with the open fonts Jost or Barlow Condensed ExtraBold respectively. Other unknown names and missing characters fall back to the system font.
 
 ### Xcode projects
 
@@ -1141,7 +1168,9 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 **Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. `reached` lists the calls a check actually made to them and what the app got instead, such as `NWPathMonitor: the network always reads as offline`. If the app stops, the same lines are in its `app.log`. Mail and message composers report that they can't send, and stop the app if it opens one anyway.
 
-Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data. A local answer doesn't make a network reachability check report that the device is online.
+Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data.
+
+By default, reachability checks still report offline. If the app checks for a connection before requesting data, set `VPHONE_WEB_REACHABILITY=local` alongside `--responses`. `NWPathMonitor` and `SCNetworkReachability` then report a simulated path for all targets. This opens no network connections. Only matching requests get answers, and the report marks the simulated path under `reached`.
 
 For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"GET https://gallery.example/photo": {"file": "photo.png"}`. The web engine also draws PNG data passed to `UIImage`. Both paths accept up to 16,777,216 pixels. Without `--responses`, `AsyncImage` stays in its loading phase.
 
@@ -1163,6 +1192,8 @@ If the app changes `@State` on a background thread, the web engine stores the va
 ### Differences between the engines
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
+
+`CLLocationManager` normally reports no location. To test a screen with a fixed position, set `VPHONE_WEB_LOCATION=48.5,-2.25` (latitude,longitude in decimal degrees). The web engine simulates when-in-use authorization, caches that position and sends it once per request or watch. The report marks the simulated location. Use test coordinates: the app can read them. There is no device location, route or geocoding service.
 
 SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appearance()` and `UITabBar.appearance()`. A background set by the active tab with `toolbarBackground` takes precedence. Only the standard appearance and explicit colors are read, not a separate scroll-edge appearance, a transparent-background preset or settings limited to a particular container.
 

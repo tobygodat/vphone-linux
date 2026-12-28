@@ -80,6 +80,7 @@ class Rewrite(unittest.TestCase):
     @objc(cc:) func c() {}
     let d = "@UIApplicationMain #selector(UIResponder.resignFirstResponder)"
     let e = #selector(UIResponder.resignFirstResponder), f = #selector(b)
+    let g = #selector(self.b), h = #selector(A.b(_:)), i = #selector(getter: j)
 }
 """
         new = rewrite(text)
@@ -91,8 +92,61 @@ class Rewrite(unittest.TestCase):
         self.assertNotIn("@objc", new)
         self.assertEqual(lines[5], text.split("\n")[5])
         self.assertIn('e = "resignFirstResponder"', lines[6])
-        self.assertIn("f = #selector(b)", lines[6])
+        self.assertIn("f =   _S(Self.b)", lines[6])
+        self.assertIn("g =        _S(Self.b), h = _S(       A.b(_:)), i = #selector(getter: j)", lines[7])
         self.assertEqual(rewrite("struct A {}"), "struct A {}")
+
+
+SELECTORS = """import SwiftUI
+extension Notification.Name { static let ping = Notification.Name("ping"), pong = Notification.Name("pong") }
+class Base: NSObject {
+    let name: String
+    init(_ name: String) {
+        self.name = name
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(heard), name: .ping, object: nil)
+        center.addObserver(self, selector: #selector(self.old(_:)), name: .ping, object: nil)
+        center.addObserver(self, selector: #selector(Base.bare), name: .pong, object: nil)
+    }
+    @objc private func heard(_ note: Notification) { print(name, "heard", note.name.rawValue, note.object ?? "nothing") }
+    @objc func old(_ note: NSNotification) { print(name, "old", note.name.rawValue) }
+    @objc func bare() { print(name, "bare") }
+    deinit { print(name, "gone") }
+}
+final class Special: Base { override func bare() { print(name, "special") } }
+@MainActor final class Model: ObservableObject {
+    @Published var count = 0
+    lazy var button: UIButton = {
+        let button = UIButton(type: .system)
+        button.addTarget(self, action: #selector(pressed(_:)), for: .touchUpInside)
+        return button
+    }()
+    @objc func pressed(_ sender: UIButton) { count += sender === button ? 1 : 100 }
+    @objc func ticked(_ timer: Timer) { count += 10; timer.invalidate() }
+    func tick() { Timer(timeInterval: 1, target: self, selector: #selector(ticked), userInfo: nil, repeats: true).fire() }
+}
+@main struct Shown: App { var body: some Scene { WindowGroup { Screen() } } }
+struct Screen: View {
+    @StateObject private var model = Model()
+    @State private var kept: Base? = Special("kept")
+    var body: some View {
+        VStack {
+            Text("Count \\(model.count)")
+            Button("Ping") {
+                _ = Base("short")
+                NotificationCenter.default.post(name: .ping, object: "me")
+                NotificationCenter.default.post(name: .pong, object: nil)
+            }
+            Button("Press") { model.button.sendActions(for: .touchUpInside) }
+            Button("Tick") { model.tick() }
+            Button("Stop") { NotificationCenter.default.removeObserver(kept!, name: .ping, object: nil) }
+            Button("Stop all") { NotificationCenter.default.removeObserver(kept!) }
+            Button("Wrong") { UIApplication.shared.sendAction(Selector("save"), to: model, from: nil, for: nil) }
+        }
+    }
+}
+"""
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
@@ -114,6 +168,43 @@ class Start(unittest.TestCase):
         self.assertEqual((work / "App.swift").read_text(), source)
         report = json.loads((work / "out/swift-host/report.json").read_text())["results"][0]
         return (work / "out/swift-host/0001/app.log").read_text().splitlines(), report.get("error")
+
+    def test_selectors_call_the_methods_they_name(self):
+        log, error = self.run_app(SELECTORS, [
+            ["tap", "Ping"], ["tap", "Press"], ["expect", "Count 1"], ["tap", "Tick"], ["expect", "Count 11"],
+            ["tap", "Stop"], ["tap", "Ping"], ["tap", "Stop all"], ["tap", "Ping"], ["expect", "Count 11"]])
+        self.assertIsNone(error)
+        lines = [line for line in log if line.startswith(("kept", "short"))]
+        lines[1:3] = sorted(lines[1:3])  # A notification reaches its observers in no fixed order.
+        self.assertEqual(lines, [
+            "short gone", "kept heard ping me", "kept old ping", "kept special", "short gone", "kept special", "short gone"])
+        _, error = self.run_app(SELECTORS, [["tap", "Wrong"], ["expect", "Count 0"]], status=1)
+        self.assertIn("Model can't run the selector save", error)
+
+    def test_an_app_with_menus_and_key_commands_starts(self):
+        printed, _ = self.run_app("""import SwiftUI
+import UIKit
+final class Delegate: UIResponder, UIApplicationDelegate {
+    @objc func new(_ sender: AnyObject?) {}
+    override var keyCommands: [UIKeyCommand]? { [UIKeyCommand(title: "Up", action: #selector(new(_:)), input: UIKeyCommand.inputUpArrow)] }
+    override func buildMenu(with builder: UIMenuBuilder) {
+        print("built")
+        builder.remove(menu: .edit)
+        builder.replaceChildren(ofMenu: .file) { old in
+            var children = old
+            let item = UIKeyCommand(input: "N", modifierFlags: .command, action: #selector(new(_:)))
+            item.title = "New"
+            children.insert(item, at: 0)
+            return children
+        }
+    }
+}
+@main struct Shown: App {
+    @UIApplicationDelegateAdaptor(Delegate.self) var delegate
+    var body: some Scene { WindowGroup { Text(delegate.keyCommands!.map(\\.title).joined()) } }
+}
+""", [["expect", "Up"]])
+        self.assertEqual(printed, [])
 
     def test_a_scene_delegate_starts_in_apples_order(self):
         """The order is the one in the SceneStart recording, the answers the ones in KeyboardDismissal."""

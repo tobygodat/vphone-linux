@@ -55,7 +55,7 @@ struct Frame {
 
     @MainActor init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
         self.step = step
-        treeJSON = try Node.json(of: tree)
+        treeJSON = try Node.json(of: Host.last?.touching?.picture(tree) ?? tree)
         self.waitedMS = waitedMS
         #if VPHONE_EVENTUALLY
         if !Motion.films { motionJSON = Motion.current?.moment(tree) }
@@ -216,7 +216,7 @@ extension Node {
     }
 
     /// Keeps the views until the process ends, so that nothing is released after the last step.
-    private static var last: ViewTree?
+    fileprivate static var last: ViewTree?
 
     /// Rebuilds the screen until the app is idle and has every answer that --responses owes it now.
     static func settled(_ root: ViewTree) -> [Node] {
@@ -363,6 +363,7 @@ extension Node {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
+            if op != "pointer", root.touching?.cancel(on: root) == true { tree = settled(root) }
             #if VPHONE_EVENTUALLY
             if let motion = Motion.current {
                 if op == "pump" {
@@ -373,7 +374,7 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
-                if Motion.films, op == "eventually" {
+                if Motion.films, op == "eventually" || op == "pointer" && !step[2].hasPrefix("end ") && !step[2].hasPrefix("cancel ") {
                     motion.hold(false)
                     motion.finish()
                 } else if !looksOnly.contains(op) { holdIfPumped(steps[(index + 1)...]) }
@@ -415,12 +416,12 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pointer"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure: String? = switch op {
                 case "scroll": root.windowing.map { $0.perform(step, on: root) } ?? "Nothing to scroll: this screen has no list"
                 case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
-                case "taps", "press", "drag":
+                case "taps", "press", "drag", "pointer":
                     root.touching.map { $0.perform(step, in: tree, on: root) ?? "No view named \(target.debugDescription)" }
                         ?? "Nothing to \(op): this screen has no view with a gesture"
                 default: root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
@@ -575,7 +576,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pointer"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
