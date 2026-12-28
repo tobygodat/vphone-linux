@@ -81,6 +81,9 @@ struct Order: View {
             Picker("Way", selection: $way) { Text("Hot").tag("Hot"); Text("Iced").tag("Iced") }.pickerStyle(.segmented)
             Slider(value: $warmth) { Text("Warmth") }
             Text("\(way), \(Int(warmth * 100))").accessibilityIdentifier("summary")
+            Menu("Sugar") { Button("One") {}; Button("Two") {} }
+            ProgressView(value: 0.5)
+            Text("Draft").accessibilityHidden(true)
         }
     }
 }
