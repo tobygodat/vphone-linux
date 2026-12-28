@@ -69,10 +69,10 @@ class Controls(unittest.TestCase):
             Slider(value: $plain).disabled(true)
         """, [
             ["value", "Volume", "25%"], ["slide", "Volume", "0.5"], ["value", "Volume", "50%"], ["slide", "Heat", "0.4125"],
-            ["expect", "Ranged 33.0"], ["value", "Heat", "33"], ["value", "Speed", "3.4"], ["slide", "Speed", "0.7"], ["value", "Speed", "6"],
+            ["expect", "Ranged 33.000000"], ["value", "Heat", "33"], ["value", "Speed", "3.4"], ["slide", "Speed", "0.7"], ["value", "Speed", "6"],
             ["slide", "Speed", "0.95"], ["value", "Speed", "10"], ["adjust", "Speed", "down"], ["value", "Speed", "8"], ["value", "Tens", "5"],
             ["slide", "Tens", "0.4889"], ["value", "Tens", "25"], ["slide", "Tens", "1"], ["value", "Tens", "45"], ["value", "Far", "10"],
-            ["expect", "Outside 12.0"], ["slide", "Far", "0.3"], ["expect", "Outside 3.0"], ["slide", "float", "0.3"], ["value", "float", "30%"],
+            ["expect", "Outside 12.000000"], ["slide", "Far", "0.3"], ["expect", "Outside 3.000000"], ["slide", "float", "0.3"], ["value", "float", "30%"],
             ["value", "Slider", "50%"],
         ])
         self.assertEqual(log, ["editing true at 0.25", "editing false at 0.5", "plain 0.25 to 0.5"])
@@ -102,7 +102,7 @@ class Controls(unittest.TestCase):
             ["adjust", "Plain", "up"], ["adjust", "Ranged", "up"], ["adjust", "Ranged", "up"], ["adjust", "Stepped", "up"],
             ["adjust", "Stepped", "up"], ["value", "Stepped", "10"], ["adjust", "Stepped", "down"], ["adjust", "Amount", "down"],
             ["adjust", "Amount", "down"], ["adjust", "Amount", "down"], ["adjust", "Own", "up"], ["adjust", "Own", "down"],
-            ["adjust", "Only up", "down"], ["expect", "2 10 6 0.0 4"], ["tap", "Plain, Increment"], ["absent", "Hidden"], ["value", "Hidden", "3"],
+            ["adjust", "Only up", "down"], ["expect", "2 10 6 0.000000 4"], ["tap", "Plain, Increment"], ["absent", "Hidden"], ["value", "Hidden", "3"],
         ])
         self.assertEqual(log, ["editing true", "up", "editing false", "editing true", "down", "editing false"])
         found = self.places(trees[0])
@@ -166,8 +166,8 @@ class Controls(unittest.TestCase):
             DatePicker("Calendar", selection: $date, displayedComponents: .date).datePickerStyle(.graphical).frame(width: 370).tint(.green)
         """, [
             ["value", "Both", "Sep 21, 2026 2:13\u202fPM"], ["value", "Limited", "Sep 22, 2026"], ["pick", "Day", "1790300000"],
-            ["value", "Both", "Sep 25, 2026 1:33\u202fAM"], ["pick", "Limited", "2026-09-02"], ["expect", "1790050000.0"],
-            ["pick", "Both", "2026-09-21 14:13:20"], ["expect", "1790000000.0"], ["pick", "Day", "2026-09-10"], ["value", "Both", "Sep 10, 2026 2:13\u202fPM"],
+            ["value", "Both", "Sep 25, 2026 1:33\u202fAM"], ["pick", "Limited", "2026-09-02"], ["expect", "1,790,050,000.000000"],
+            ["pick", "Both", "2026-09-21 14:13:20"], ["expect", "1,790,000,000.000000"], ["pick", "Day", "2026-09-10"], ["value", "Both", "Sep 10, 2026 2:13\u202fPM"],
             ["tap", "Friday, September 25"], ["value", "Day", "Sep 25, 2026"], ["tap", "Next Month"], ["expect", "October 2026"],
             ["tap", "Saturday, October 31"], ["value", "Both", "Oct 31, 2026 2:13\u202fPM"],
             ["value", "Color", "red"], ["pick", "Color", "#00c853"], ["value", "Color", "#00c853"],

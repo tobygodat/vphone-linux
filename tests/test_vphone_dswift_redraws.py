@@ -361,7 +361,7 @@ class Redraws(unittest.TestCase):
                 self.assertEqual(log, first + bodies)
 
     def test_changes_on_other_threads_reach_the_screen(self):
-        check = [["tap", "Start"], ["eventually", "Model 3000", "20000"], ["eventually", "Store 3000", "20000"]]
+        check = [["tap", "Start"], ["eventually", "Model 3,000", "20000"], ["eventually", "Store 3,000", "20000"]]
         self.run_app(THREADS, "Threads", {str(i): check for i in range(10)})
 
     def test_another_thread_that_never_pauses_is_no_endless_loop(self):

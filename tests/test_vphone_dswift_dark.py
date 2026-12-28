@@ -80,6 +80,28 @@ class Dark(unittest.TestCase):
         self.assertEqual(light, screens[16])
         self.assertEqual(dark, screens[13])
 
+    def test_a_sheet_with_its_own_scheme_leaves_the_screen_behind_as_it_is(self):
+        source = """
+            struct Root: View {
+                @State private var sheet = false
+                @State private var cover = false
+                var body: some View {
+                    VStack { Reads(name: "root"); Button("Sheet") { sheet = true }; Button("Cover") { cover = true } }
+                        .sheet(isPresented: $sheet) { Reads(name: "own").preferredColorScheme(%s) }
+                        .fullScreenCover(isPresented: $cover) { Reads(name: "own").preferredColorScheme(%s) }
+                }
+            }
+        """
+        page = '<rect x="0" y="0" width="402" height="874" rx="0" fill="{}"/>'
+        for window, own, behind, over, sheet in (("light", "dark", "#fff", "#000", "#1c1c1e"), ("dark", "light", "#000", "#fff", "#fff(fff)?")):
+            steps = [["appearance", window], ["tap", "Sheet"], ["expect", f"own {own}"], ["tap", "vphone.dismiss"], ["expect", f"root {window}"],
+                     ["tap", "Cover"], ["expect", f"own {own}"]]
+            _, screens = self.swift(source % (f".{own}", f".{own}"), steps)
+            with self.subTest(window=window):
+                self.assertIn(page.format(behind), screens[2])
+                self.assertRegex(screens[2], f'<rect x="0" y="62" width="402" height="812" rx="0" fill="{sheet}"/>')
+                self.assertIn(page.format(over), screens[6])
+
     def test_the_innermost_scheme_and_the_first_wish_win(self):
         self.swift("""
             struct Root: View {

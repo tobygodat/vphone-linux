@@ -52,7 +52,9 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": (
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
-SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
+           "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
+           "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "Kingfisher": "frameworks/Kingfisher/*.swift",
@@ -72,6 +74,8 @@ RELATED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|dynamic)\s+)*)
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
+# A value in a string literal. Texts and titles write its numbers in another way than a String does.
+INTERPOLATION = re.compile(r"\\#*\(")
 # What a view may read as Markdown in a string literal. A match too many only makes the app larger.
 MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
@@ -145,7 +149,13 @@ def needed(text):
         literals = (m[0].strip('"#') for m in re.finditer(COMMENT_OR_STRING, text, flags=re.S) if m[0][0] != "/")
         if any(map(MARKDOWN.search, literals)):
             names.append("VPhoneStrings")
+    if "VPhoneStrings" not in names and INTERPOLATION.search(text):
+        names.append("VPhoneNumbers")
     return names
+
+
+def module_files(name):
+    return sorted(path for part in SOURCES[name].split() for path in HERE.glob(part))
 
 
 class Support:
@@ -157,11 +167,14 @@ class Support:
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
         self.compiled = compiled
         self.modules = needed(text)
+        self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
             for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json"),
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
@@ -185,7 +198,7 @@ class Support:
 
     def built(self):
         """The modules to compile and their files, each after what it is built on."""
-        return [(name, sorted(HERE.glob(pattern))) for name, pattern in SOURCES.items() if name in self.modules]
+        return [(name, module_files(name)) for name in SOURCES if name in self.modules]
 
     def inputs(self):
         return [path for _, files in self.built() for path in files]
@@ -240,6 +253,8 @@ class Support:
                 continue
             options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
                        "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+            if name == "VPhoneNumbers" and self.view_locale:
+                options.extend(["-D", "VPHONE_VIEW_LOCALE"])
             if len(files) == 1:
                 run([*options, "-o", work / f"{name}.o"])
                 continue

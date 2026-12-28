@@ -10,7 +10,7 @@ from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOST))
-from support import NEEDS  # noqa: E402
+from support import NEEDS, module_files  # noqa: E402
 
 FLAGS = ["-swift-version", "6", "-parse-as-library", "-load-plugin-executable", f"{HOST / 'preview_macro.py'}#VPhonePreviews"]
 
@@ -20,7 +20,7 @@ def main(folder):
     module.mkdir()
     for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))), \
             ("VPhoneStorage", [HOST / "support/Storage.swift"]), ("CoreGraphics", sorted(HOST.glob("CoreGraphics/*.swift"))), \
-            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("VPhoneStrings", sorted(HOST.glob("support/*Strings.swift"))), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))), \
+            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("VPhoneStrings", module_files("VPhoneStrings")), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))), \
             ("VPhoneAsyncImage", [HOST / "support/AsyncImage.swift"]):
         subprocess.run(
             ["swiftc", *FLAGS, "-D", "VPHONE_COMBINE", "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",

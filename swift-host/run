@@ -301,7 +301,10 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     else:
         app_flags.append("-wmo")
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
-    if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
+    icu_inputs = [path for name, files in support.built() if name != "VPhoneNumbers" for path in files]
+    if len(combine) > 1:
+        icu_inputs.extend(combine)
+    if any(map(needs_icu, texts)) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
         app_flags.extend(LINK_ICU)
     else:
         for name in ASKS_ICU:
@@ -323,6 +326,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         host_flags.extend(["-D", "VPHONE_COMBINE"])
     if any(map(observes, texts)):
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
+    if support.view_locale:
+        host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
