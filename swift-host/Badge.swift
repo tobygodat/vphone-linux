@@ -1,10 +1,10 @@
 extension View {
     /// A count or a short text on the view's tab, or at the end of its row in a list. Elsewhere, and for 0 or nothing, it shows nothing.
-    public func badge(_ count: Int) -> some View { badged(count == 0 ? nil : String(count)) }
-    public func badge(_ label: Text?) -> some View { badged(label?.title) }
-    @_disfavoredOverload public func badge(_ label: (some StringProtocol)?) -> some View { badged(label.map { String($0) }) }
+    public func badge(_ count: Int) -> some View { badged(count == 0 ? nil : Badge(text: String(count), count: count)) }
+    public func badge(_ label: Text?) -> some View { badged(label.map { Badge(text: $0.title) }) }
+    @_disfavoredOverload public func badge(_ label: (some StringProtocol)?) -> some View { badged(label.map { Badge(text: String($0)) }) }
 
-    private func badged(_ badge: String?) -> Group {
+    private func badged(_ badge: Badge?) -> Group {
         let inner = group
         var result = Group { tree in
             // Between a `TabView` and its tab the badge belongs to the tab, which reads it when it is added.

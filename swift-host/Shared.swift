@@ -137,6 +137,18 @@ extension Group {
     }
 }
 
+/// What `.badge` puts on a tab or at the end of a row.
+struct Badge {
+    let text: String
+    var count: Int?
+    /// The accessibility value on a tab, which reads a count as "3 items".
+    var onTab: Badge { Badge(text: text, spoken: count.map { "\($0) item" + ($0 == 1 ? "" : "s") }) }
+    private(set) var spoken: String?
+
+    init(text: String, count: Int? = nil) { (self.text, self.count) = (text, count) }
+    private init(text: String, spoken: String?) { (self.text, self.spoken) = (text, spoken) }
+}
+
 public protocol PreferenceKey {
     associatedtype Value
     static var defaultValue: Value { get }

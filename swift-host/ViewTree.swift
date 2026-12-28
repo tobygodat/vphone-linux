@@ -339,7 +339,7 @@ private final class ViewRecord<V: View>: Record {
     var tabs: Source?
     var tag: AnyHashable?
     /// The badge of the tab being built.
-    var badge: String?
+    var badge: Badge?
     /// Whether a `ForEach` gives its rows their IDs as tags, for a `Picker`.
     var namesRows = false
     /// Makes a section from a title and rows, while the views of a list are built.

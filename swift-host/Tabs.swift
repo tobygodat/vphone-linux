@@ -17,7 +17,7 @@
     var pages: Pages?
 
     /// Adds a tab. Its content is built from its first visit on, and seen only while it is selected.
-    fileprivate func add(_ tag: AnyHashable?, _ badge: String?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
+    fileprivate func add(_ tag: AnyHashable?, _ badge: Badge?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
         let index = tabs.count
         let select = select
         var nodes = tree.render(item, id: index)
@@ -37,7 +37,8 @@
             shown = index
             visited.insert(index)
         }
-        for i in nodes.indices { (nodes[i].isSelected, nodes[i].badge) = (isSelected, badge) }
+        // The symbol in a tab is not its value, as it is for other buttons.
+        for i in nodes.indices { (nodes[i].isSelected, nodes[i].badge, nodes[i].value) = (isSelected, badge?.onTab, nil) }
         tabs.append(Tab(tag: tag, button: nodes))
         guard visited.contains(index) else { return [] }
         let outer = (tree.tabs, tree.tag, tree.badge)

@@ -244,6 +244,7 @@ class Bars(unittest.TestCase):
                                 Button("Clear") { count = 0 }
                                 Text("Inbox").badge(count)
                                 Text("Drafts").badge("New")
+                                Label("Junk", systemImage: "trash").badge("Few")
                                 Text("Sent").badge(none)
                                 NavigationLink("Trash") { Text("Trash page") }.badge(Text("Old"))
                             }
@@ -253,17 +254,18 @@ class Bars(unittest.TestCase):
                     }
                 }
             }
-        """, [["tap", "Clear"], ["tap", "News"], ["expect", "Second page"]])
+        """, [["value", "Inbox", "3"], ["value", "Trash", "Old"], ["value", "Mail", "3 items"], ["value", "News", "Hot"], ["value", "Junk", "Few"],
+              ["tap", "Clear"], ["value", "Mail", "selected"], ["tap", "News"], ["expect", "Second page"]])
 
         def badges(nodes):
             for node in nodes:
                 if "badge" in node:
-                    yield node["title"], node["badge"]
+                    yield node.get("title"), node["badge"]
                 yield from badges(node.get("children", ()))
 
-        self.assertEqual(dict(badges(trees[0])), {"Inbox": "3", "Drafts": "New", "Trash": "Old", "Mail": "3", "News": "Hot"})
-        self.assertEqual(dict(badges(trees[1])), {"Drafts": "New", "Trash": "Old", "News": "Hot"})
-        self.assertEqual(dict(badges(trees[2]))["News"], "Hot")
+        self.assertEqual(dict(badges(trees[0])), {None: "Few", "Inbox": "3", "Drafts": "New", "Trash": "Old", "Mail": "3", "News": "Hot"})
+        self.assertEqual(dict(badges(trees[6])), {None: "Few", "Drafts": "New", "Trash": "Old", "News": "Hot"})
+        self.assertEqual(dict(badges(trees[8]))["News"], "Hot")
         # A row is as high with a badge as without, and its badge is no element of its own.
         found = self.places(trees[0])
         self.assertEqual({found[title][3] for title in ("Clear", "Inbox", "Sent", "Trash")}, {52})

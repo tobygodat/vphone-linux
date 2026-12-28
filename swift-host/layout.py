@@ -992,7 +992,7 @@ class TabBar(View):
                     with draw.aside():
                         w, h = badge.size(None, None)
                         wide = max(18, w + 10)
-                        at = Rect(box.x + box.w / 2 + 6, box.y + 4, wide, 18)
+                        at = Rect(box.x + box.w / 2 + 11, box.y + 1, wide, 18)
                         draw.rect(at, draw.color("red"), 9)
                         draw.label(badge, badge.setting.set(None, None), Rect(at.x + (wide - w) / 2, at.y + (18 - h) / 2, w, h))
 
