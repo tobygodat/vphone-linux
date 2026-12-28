@@ -124,3 +124,14 @@ extension View {
         return group.environment { $0[.pageBackground, default: isShown] = isShown }
     }
 }
+
+extension View {
+    /// The pages of a `TabView`, turned by UIKit instead.
+    @_spi(Resources) public func turned(dots: (count: Int, index: Int)?, by turn: @escaping (Int) -> Void) -> some View {
+        tabViewStyle(.page(indexDisplayMode: .never)).modify { node in
+            node.turnPage = turn
+            guard let dots else { return }
+            node.children?.append(Node(kind: "dots", value: "\(dots.index + 1) of \(dots.count)", label: "page dots"))
+        }
+    }
+}
