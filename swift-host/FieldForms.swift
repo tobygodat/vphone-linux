@@ -1,7 +1,25 @@
 import Foundation
 
+/// `onEditingChanged` runs only around a new value. `onCommit` never runs: a check types text but does not press Return.
 extension TextField {
-    /// Text that the formatter can't read leaves the value as it was. `onEditingChanged` runs only around a new value. `onCommit` never runs: a check types text but does not press Return.
+    @_disfavoredOverload public init(
+        _ title: some StringProtocol, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
+    ) {
+        self.init(String(title), shown: { text.wrappedValue }) { input in
+            guard input != text.wrappedValue else { return }
+            onEditingChanged(true)
+            text.wrappedValue = input
+            onEditingChanged(false)
+        }
+    }
+    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
+        self.init(title, text: text, onEditingChanged: onEditingChanged, onCommit: {})
+    }
+    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, onCommit: @escaping () -> Void) {
+        self.init(title, text: text)
+    }
+
+    /// Text that the formatter can't read leaves the value as it was.
     @_disfavoredOverload public init<Value>(
         _ title: some StringProtocol, value: Binding<Value>, formatter: Formatter,
         onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void = {}

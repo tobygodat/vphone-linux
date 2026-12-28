@@ -110,6 +110,22 @@ struct Root: View {
             ["expect", "2000.25 7 0.5 1"],
         ])
 
+    def test_field_actions(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var name = ""
+    @State private var log = ""
+    var body: some View {
+        TextField("Both", text: $name, onEditingChanged: { log += $0 ? "(" : ")" }, onCommit: { log += "!" })
+        TextField("Editing", text: $name, onEditingChanged: { log += $0 ? "<" : ">" })
+        TextField("Commit", text: $name, onCommit: { log += "!" })
+        TextField("Trailing", text: $name) { log += "!" }
+        Text(verbatim: "Name \(name) \(log)")
+    }
+}
+""", [["enter", "Both", "a"], ["expect", "Name a ()"], ["enter", "Editing", "b"], ["enter", "Commit", "c"],
+              ["enter", "Trailing", "d"], ["expect", "Name d ()<>"]])
+
     def test_dates(self):
         self.run_form(r"""
 struct Root: View {
