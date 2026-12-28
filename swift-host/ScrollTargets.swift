@@ -51,7 +51,8 @@ extension ScrollTargetBehavior {
     }
 }
 
-/// As recorded, a swipe much shorter than the view turns the page, and never more than one.
+/// As recorded, a swipe much shorter than the view turns the page, and never more than one. A finger that rests before it lifts would
+/// leave the page unless it is past the middle. A check's `scroll` stands for the swipe.
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}
     public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
@@ -66,7 +67,7 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
     public struct LimitBehavior: Sendable {
         fileprivate let isLimited: Bool?
-        /// A vertical view goes on, as recorded. That a horizontal one on an iPhone doesn't is from the documentation.
+        /// On an iPhone, a vertical view goes on, and a horizontal one stops at the next view. Both are recorded.
         public static let automatic = Self(isLimited: nil)
         public static let always = Self(isLimited: true), never = Self(isLimited: false), alwaysByOne = Self(isLimited: true)
     }
@@ -98,13 +99,19 @@ private struct Stop {
 }
 
 /// What the modifiers around a scroll view ask of it.
-@MainActor private final class ScrollRules: ScrollRuling {
-    var outer: ScrollRules?
+@MainActor final class ScrollRules: ScrollRuling {
+    fileprivate(set) var outer: ScrollRules?
     var behavior: (any ScrollTargetBehavior)?
     var position: (anchor: UnitPoint?, set: (AnyHashable) -> Void)?
     var known: AnyHashable?
+    /// The last request of a `ScrollPosition` that was carried out, and for which scroll view.
+    var sent: (turn: Int, spot: ScrollSpot)?
+    /// Hears of a scroll by hand, before `position` does.
+    var moved: (() -> Void)?
+    /// Hears of each phase of a scroll by hand.
+    var phased: ((ScrollPhase) -> Void)?
     /// The outermost scroll view inside, which the position belongs to.
-    private(set) weak var spot: ScrollSpot?
+    fileprivate(set) weak var spot: ScrollSpot?
     fileprivate var stops: [Stop] = []
     fileprivate var stacks: [(holder: ObjectIdentifier, start: Double)] = []
 
@@ -114,19 +121,26 @@ private struct Stop {
     }
 
     private var asked: (any ScrollTargetBehavior)? { behavior ?? outer?.asked }
-    private func positions(of spot: ScrollSpot) -> [ScrollRules] { (position != nil && self.spot === spot ? [self] : []) + (outer?.positions(of: spot) ?? []) }
+    private func all(of spot: ScrollSpot) -> [ScrollRules] { (self.spot === spot ? [self] : []) + (outer?.all(of: spot) ?? []) }
 
     func move(_ scroll: ScrollBox, by points: Double, in tree: ViewTree) {
+        let all = all(of: scroll.spot)
+        func tell(_ phase: ScrollPhase) { for rules in all { rules.phased?(phase) } }
+        tell(.interacting)
+        defer { tell(.idle) }
         let (from, before) = (scroll.place, scroll.spot.x)
         let stops = find(scroll, in: tree)
         scroll.scroll(by: points)
         if let asked, points != 0 { rest(scroll, asked, from: from, scroll.isVertical ? before : scroll.spot.y, stops) }
+        tell(.decelerating)
+        for rules in all { rules.moved?() }
         let (first, last) = scroll.isVertical ? (scroll.margins[0], scroll.margins[2]) : (scroll.margins[1], scroll.margins[3])
         let start = scroll.place + first, room = (scroll.isVertical ? scroll.box.height : scroll.box.width) - first - last
-        for rules in positions(of: scroll.spot) {
-            let part = rules.position!.anchor.map { scroll.isVertical ? $0.y : $0.x }
-            let line = start + (part ?? 0) * room
-            guard let id = (stops.first { $0.end > line + 0.5 } ?? stops.last)?.id, id != rules.known else { continue }
+        for rules in all where rules.position != nil {
+            // The position is the nearest view, also when more of another one shows.
+            let part = rules.position!.anchor.map { scroll.isVertical ? $0.y : $0.x } ?? 0, line = start + part * room
+            func distance(_ stop: Stop) -> Double { abs(stop.start + part * (stop.end - stop.start) - line) }
+            guard let id = stops.min(by: { distance($0) < distance($1) })?.id, id != rules.known else { continue }
             rules.known = id
             rules.position!.set(id)
         }
@@ -175,7 +189,7 @@ private final class StopMark: Placing {
 }
 
 extension View {
-    private func ruled(_ change: @escaping (ScrollRules, ViewTree) -> Void, after: @escaping (ScrollRules, ViewTree) -> Void = { _, _ in }) -> Group {
+    func ruled(_ change: @escaping (ScrollRules, ViewTree) -> Void, after: @escaping (ScrollRules, ViewTree) -> Void = { _, _ in }) -> Group {
         let group = group
         return Group { tree in
             tree.keep({ $0 ?? ScrollRules() }) { (rules: ScrollRules) in
@@ -186,6 +200,7 @@ extension View {
                 var environment = tree.environment
                 environment[.scrollRules, default: ScrollRuling?.none] = rules
                 let nodes = tree.with(environment) { tree.render(group) }
+                if let found = nodes.lazy.compactMap(\.outerSpot).first { rules.spot = found }
                 after(rules, tree)
                 return nodes
             }
@@ -226,4 +241,14 @@ extension View {
             }
         }
     }
+}
+
+private extension Node {
+    /// The scroll view in this one, which may be another than before.
+    var outerSpot: ScrollSpot? { spot ?? children?.lazy.compactMap(\.outerSpot).first }
+}
+
+public enum ScrollPhase: Hashable, Sendable {
+    case idle, tracking, interacting, decelerating, animating
+    public var isScrolling: Bool { self != .idle }
 }

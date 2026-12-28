@@ -290,6 +290,8 @@ protocol RowPlacement {}
 @MainActor final class Scenery {
     /// The screen of an iPhone 17 Pro, and what its bars leave.
     static let screen = Box(x: 0, y: 0, width: 402, height: 874)
+    /// The top of the keyboard, as recorded in KeyboardScrolls. A bar above it takes 14 points more.
+    static let keyboard = 546.0
     /// The size offered to a view that is drawn outside the screen, while it is.
     static var offer: (width: Double?, height: Double?)?
     fileprivate(set) var safe = Box(x: 0, y: 62, width: 402, height: 778)
@@ -304,6 +306,10 @@ protocol RowPlacement {}
     /// The length of the scroll view around, by which a lazy stack builds more on each side.
     fileprivate(set) var length = (width: screen.width, height: screen.height)
     var scrolls: [ScrollBox] = []
+    /// The view beside a bar of `safeAreaInset`, and the same with what a scroll view shows under the bar.
+    fileprivate var under: (view: Box, all: Box)?
+    /// What the bars of the screen or the margins of the scroll view around leave.
+    var container = (width: screen.width, height: 778.0)
     var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
     /// The only scroll view to look for it in.
@@ -312,6 +318,8 @@ protocol RowPlacement {}
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
     private(set) var roof = 0.0
+    /// The top of the keyboard, if a field has it.
+    private(set) var keyboard: Double?
     /// Where the view is that a popover points at.
     fileprivate var anchor: Box?
 
@@ -335,13 +343,19 @@ protocol RowPlacement {}
             return
         }
         if presentation == nil || presentation!.style == .sheet || presentation!.style == .cover {
-            let root = Measurer(isInSheet: presentation?.style == .sheet).stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
+            let measurer = Measurer(isInSheet: presentation?.style == .sheet)
+            let root = measurer.stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
             if presentation?.style == .sheet {
                 let below = presentation!.backdrop.first
                 let isOverSheet = below?.presentation?.style == .sheet && (below?.sheetOptions?.detent?.height ?? 812) >= 812
                 roof = Self.screen.height - min(isOverSheet ? 802 : 812, nodes[0].sheetOptions?.detent?.height ?? 812)
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
+            keyboard = nil
+            if measurer.isTyping {
+                keyboard = Self.keyboard
+                safe.height = Self.keyboard - (measurer.hasKeyboardBar ? 14 : 0) - safe.y
+            }
             (room, spaces) = (safe, [])
             let offer = Self.offer ?? (safe.width, safe.height), size = root.size(offer.width, offer.height)
             if Self.offer != nil {
@@ -570,14 +584,14 @@ private final class PairBox: Sized {
 
 /// A closed picker: the chosen value, and in a row the title before it.
 private final class ChoiceBox: Sized {
-    let title: Sized?, value: Sized, arrows: Double, pad: (Double, Double)
-    init(_ title: Sized?, _ value: Sized, isMenu: Bool) {
-        (self.title, self.value, arrows) = (title, value, isMenu ? 49.0 / 3 : 0)
+    let title: Sized?, value: Sized, icon: Sized?, isIconOnly: Bool, arrows: Double, pad: (Double, Double)
+    init(_ title: Sized?, _ value: Sized, icon: Sized?, isIconOnly: Bool, isMenu: Bool) {
+        (self.title, self.value, self.icon, self.isIconOnly, arrows) = (title, value, icon, isIconOnly, isMenu ? 49.0 / 3 : 0)
         pad = title == nil && isMenu ? (12, 7) : (0, 0)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
-        let own = value.size(nil, nil)
-        let wide = own.width + arrows + 2 * pad.0, name = title?.size(nil, nil)
+        let own = value.size(nil, nil), text = isIconOnly ? 0 : own.width
+        let wide = text + (icon.map { $0.size(nil, nil).width + 7 } ?? 0) + arrows + 2 * pad.0, name = title?.size(nil, nil)
         return Size(width: name.map { max(wide + 8 + $0.width, width ?? 0) } ?? wide, height: max(own.height + 2 * pad.1, name?.height ?? 0))
     }
 }
@@ -1100,8 +1114,13 @@ private final class InsetBox: Around {
         }
         cut(&scene.safe)
         cut(&scene.room)
+        let before = scene.under, view = Box(x: x, y: y, width: 0, height: end - y)
+        // One bar can stand inside another.
+        let all = before.map { $0.view.y == y - (isTop ? taken : 0) || $0.view.y + $0.view.height == end + (isTop ? 0 : taken) ? $0.all : view } ?? view
+        let top = isTop ? min(all.y, y - taken) : all.y, bottom = isTop ? all.y + all.height : max(all.y + all.height, end + taken)
+        scene.under = (view, Box(x: x, y: top, width: 0, height: bottom - top))
         child.put(x, y, width, height, in: scene)
-        (scene.safe, scene.room) = outer
+        (scene.safe, scene.room, scene.under) = (outer.0, outer.1, before)
     }
 }
 
@@ -1113,7 +1132,7 @@ private final class DockBox: Sized {
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
-        let room = !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? hasAccessory ? 105 : 49 : 52
+        let room = scene.keyboard != nil && !isSearch ? 0 : !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? hasAccessory ? 105 : 49 : 52
         scene.safe.height -= room
         center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, .center, scene)
         scene.safe.height += room
@@ -1127,6 +1146,8 @@ private final class DockBox: Sized {
     var isBelowTitle = false
     private(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     private(set) var isPlacing = false
+    /// How far it shows its content under bars above and below it.
+    private(set) var bars = (top: 0.0, bottom: 0.0)
 
     init(_ spot: ScrollSpot) { self.spot = spot }
 
@@ -1141,15 +1162,24 @@ private final class DockBox: Sized {
         let own = size(width, height)
         box = Box(x: x, y: y, width: own.width, height: own.height)
         scene.scrolls.append(self)
-        let outer = (scene.clip, scene.length)
+        let shown = scene.bleed(box)
+        bars = (max(0, box.y - shown.y), max(0, shown.y + shown.height - box.y - box.height))
+        if let under = scene.under {
+            if abs(under.view.y - box.y) < 0.5 { bars.top = max(bars.top, box.y - under.all.y) }
+            if abs(under.view.y + under.view.height - box.y - box.height) < 0.5 {
+                bars.bottom = max(bars.bottom, under.all.y + under.all.height - box.y - box.height)
+            }
+        }
+        let outer = (scene.clip, scene.length, scene.container), edges = margins
         scene.clip = scene.clip.intersection(scene.bleed(box))
         scene.length = (own.width, own.height)
+        scene.container = (max(0, own.width - edges[1] - edges[3]), max(0, own.height - edges[0] - edges[2]))
         isPlacing = true
         scene.spaces.append((AnyHashable(ScrollSpace(axis: isVertical ? .vertical : .horizontal)), box))
         defer { scene.spaces.removeLast() }
         placeContent(x - spot.x, y - spot.y, in: scene)
         isPlacing = false
-        (scene.clip, scene.length) = outer
+        (scene.clip, scene.length, scene.container) = outer
     }
 
     var isVertical: Bool { axes.contains(.vertical) }
@@ -1241,6 +1271,8 @@ extension Alignment {
 @MainActor final class Measurer {
     private var rulers: [String: Ruler] = [:]
     private let isInSheet: Bool
+    /// Whether a field here has the keyboard, and whether that has a bar above it.
+    private(set) var isTyping = false, hasKeyboardBar = false
 
     init(isInSheet: Bool) { self.isInSheet = isInSheet }
 
@@ -1283,10 +1315,15 @@ extension Alignment {
         let isBordered = !node.isGesture && node.picker == nil && (face.style == .bordered || face.style == .borderedProminent)
         let control: Sized = switch node.kind {
         case "toggle": ToggleBox(label, isUnlabeled: node.hidesLabel, isInRow: face.isInRow)
-        case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
+        case "field": field(label, node)
         default: ButtonBox(label, isBordered: isBordered, isCircle: face.name("buttonShape") == "circle", isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
         }
         return steps(control, node.steps[count...], face)
+    }
+
+    private func field(_ label: Sized, _ node: Node) -> Sized {
+        if node.text.contains(where: { $0.key == "keyboard" }) { isTyping = true }
+        return FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
     }
 
     private func image(_ node: Node, _ face: Typeface) -> Sized {
@@ -1357,7 +1394,9 @@ extension Alignment {
         if node.picker == "menu" || node.picker == "link" {
             let title = !face.isInRow || node.hidesLabel ? nil : node.content.map { joined(views($0, face, isRow: true)) }
                 ?? TextBox([(node.title ?? "", face, nil)], face, limit: 1, in: self)
-            return ChoiceBox(title, TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self), isMenu: node.picker == "menu")
+            let text = TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self)
+            let icon = node.parts?.first?.first
+            return ChoiceBox(title, text, icon: icon.map { image($0, face) }, isIconOnly: icon != nil && icon?.title == node.value, isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"
@@ -1410,6 +1449,7 @@ extension Alignment {
         if node.kind == "scroll" { return ScrollViewBox(node, stack(children, face)) }
         if node.kind == "skip" { return Sized() }
         if node.isTabs || node.isDocked {
+            if children.last?.children?.contains(where: { $0.slot == ToolbarItemPlacement.Slot.keyboard.rawValue }) == true { hasKeyboardBar = true }
             let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true
             return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree, isSearch: isSearch, hasAccessory: children.last?.children?.last?.slot == "accessory")
         }

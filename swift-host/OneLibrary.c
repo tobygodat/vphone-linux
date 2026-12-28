@@ -37,8 +37,9 @@ static void find(void *app) {
     app_note = (const char *(*)(int))dlsym(app, "swift_host_note");
 }
 
-/* An app that is a program of its own is there before this library starts. */
-__attribute__((constructor)) static void find_program(void) { find(RTLD_DEFAULT); }
+/* An app that is a program of its own is there before this library starts. RTLD_DEFAULT would find this library's own
+   functions first, because it is linked with -Bsymbolic. */
+__attribute__((constructor)) static void find_program(void) { find(dlopen(NULL, RTLD_LAZY)); }
 
 /* Batch.c says why Swift's id changes and Dispatch's stays. */
 void swift_host_forked(pid_t parent) {

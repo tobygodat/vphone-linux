@@ -116,6 +116,16 @@ class Gestures(unittest.TestCase):
             ["spread", "1", "begin 50 25 0"], ["tap", "Turn"], ["expect", "Turn"]]}) / "0001"
         self.assertEqual((out / "app.log").read_text().splitlines(), ["old 1.7", "size 1.5 at 0.25,0.25 50,25", "tap"])
 
+    def test_two_fingers_have_a_speed_while_they_move(self):
+        """iOS gives none in the first change, then the change per second."""
+        lines, _ = self.printed("", r"""
+            Text("Size").frame(width: 100, height: 100)
+                .gesture(MagnifyGesture().onChanged { print(Int(($0.velocity * 100).rounded())) }.onEnded { print("end \(Int($0.velocity))") })
+            Text("Turn").frame(width: 100, height: 100)
+                .gesture(RotateGesture().onChanged { print(Int($0.velocity.degrees.rounded())) }.onEnded { print("end \(Int($0.velocity.degrees))") })
+        """, [["pinch", "Size", "1.9"], ["rotate", "Turn", "-45"]])
+        self.assertEqual(lines, [["0"] + ["500"] * 8 + ["end 0"], ["0"] + ["-250"] * 8 + ["end 0"]])
+
     def test_rejects_invalid_two_finger_steps(self):
         begin = ["spread", "1", "begin 5 5 0"]
         invalid = {"scale": [["pinch", "Hold", "0"]], "words": [["rotate", "Hold", "a lot"]], "target": [["spread", "2", "begin 5 5 0"]],

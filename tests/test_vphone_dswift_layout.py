@@ -96,6 +96,21 @@ class SwiftLayout(unittest.TestCase):
         self.compare("FrameAlignment")
         self.compare("FrameFill")
 
+    def test_no_font_is_the_standard_one(self):
+        """`nil` also replaces the font of the views outside, and an app may choose between a font and `nil`."""
+        tree = self.exercise("""
+            VStack {
+                HStack { Text("Plain") }.font(nil)
+                HStack { Text("Small") }.font(count == 0 ? .footnote : nil)
+                HStack { Text("Usual") }.font(count == 1 ? .footnote : nil)
+            }
+            .font(.largeTitle)
+        """, [["expect", "Plain"]])[0]
+        heights = {name: box[3] for name, box in placed(tree)}
+        self.assertAlmostEqual(heights["Plain"], 20.33, delta=0.1)
+        self.assertAlmostEqual(heights["Usual"], 20.33, delta=0.1)
+        self.assertLess(heights["Small"], 19)
+
     def test_aspect_ratios_match_apple(self):
         self.compare("AspectRatios")
 
