@@ -151,7 +151,7 @@ extension Node {
     }
 
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
-        if isHidden { return [] }
+        if isHidden || isRedacted == true { return [] }
         let disabled = parent || self.disabled == true
         let tap = isControl ? nil : self.tap ?? outer
         // What was added after the tap gesture is not part of it.
@@ -342,7 +342,7 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.badge != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || $0.badge != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {

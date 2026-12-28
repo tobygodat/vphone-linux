@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker, redaction, search, searchBar, hidesLabels
         case pickerStyle, tabViewStyle, pageDots, pageBackground
     }
 
@@ -79,9 +79,29 @@ public struct EnvironmentValues {
         get { self[.presentation, default: nil] }
         set { self[.presentation, default: nil] = newValue }
     }
+    var toggleMaker: ToggleMaker? {
+        get { self[.toggleMaker, default: nil] }
+        set { self[.toggleMaker, default: nil] = newValue }
+    }
     var buttonMaker: ButtonMaker? {
         get { self[.buttonMaker, default: nil] }
         set { self[.buttonMaker, default: nil] = newValue }
+    }
+    var hidesLabels: Bool {
+        get { self[.hidesLabels, default: false] }
+        set { self[.hidesLabels, default: false] = newValue }
+    }
+    var search: (isActive: Bool, close: () -> Void)? {
+        get { self[.search, default: nil] }
+        set { self[.search, default: nil] = newValue }
+    }
+    var searchBar: SearchBar? {
+        get { self[.searchBar, default: nil] }
+        set { self[.searchBar, default: nil] = newValue }
+    }
+    public var redactionReasons: RedactionReasons {
+        get { self[.redaction, default: []] }
+        set { self[.redaction, default: []] = newValue }
     }
     /// The menu whose items are being built.
     var menu: OpenMenu? {
@@ -152,6 +172,12 @@ struct Badge {
 
     init(text: String, count: Int? = nil) { (self.text, self.count) = (text, count) }
     private init(text: String, spoken: String?) { (self.text, self.spoken) = (text, spoken) }
+}
+
+/// Builds the toggles below a `.toggleStyle`.
+@MainActor final class ToggleMaker {
+    let make: (Group, Binding<Bool>) -> Group
+    init(_ make: @escaping (Group, Binding<Bool>) -> Group) { self.make = make }
 }
 
 public protocol PreferenceKey {
