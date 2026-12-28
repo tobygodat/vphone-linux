@@ -4,7 +4,7 @@ import func Glibc.getenv
 
 // Apps without these texts and fields do not link this file, nor the ICU data that it needs.
 
-private extension Locale {
+extension Locale {
     func resolved(for category: String) -> Locale {
         guard self == .autoupdatingCurrent else { return self }
         for key in ["LC_ALL", category, "LANG"] {
