@@ -593,6 +593,18 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `Label` takes any views as its title and icon. `.labelStyle` sets `.titleAndIcon`, `.titleOnly`, `.iconOnly` or a `LabelStyle` of the app for all labels inside. With `.iconOnly`, checks find the label by its title and by its symbol name. As the label of a button, a `Label` still needs one text and at most one image.
 
+`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` never runs, because a check types text but does not press Return. When iOS writes the value of a field with a formatter isn't recorded yet.
+
+`Text(date, style: .date)` and `.time` follow the locale. `.relative`, `.offset` and `.timer` count from the moment the view is built and stand still afterwards. Their English words follow Apple's documentation, not a recording.
+
+`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
+
+`.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
+
+`.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
+
+`.textContentType`, `.help`, `.persistentSystemOverlays` and `.drawingGroup` compile and change nothing that a check sees.
+
 `TextField(text: $name) { Text("Rider") }` uses the same string selector and binding as `TextField("Rider", text: $name)`. The label closure accepts one plain `Text`. A `Binding.constant` always reads back its original value, including after an edit.
 
 ### Child state
