@@ -19,8 +19,8 @@
 
     private func fixing(_ change: @escaping (inout Node) -> Void) -> Image {
         var image = self
-        let before = fix
-        image.fix = { node in
+        let before = own?.fix
+        image.own = Own(own?.picture) { node in
             before?(&node)
             change(&node)
         }

@@ -475,17 +475,21 @@ public enum AccessibilityChildBehavior: Hashable, Sendable { case ignore, contai
 public struct Image: View, Primitive {
     public enum TemplateRenderingMode: Sendable { case template, original }
 
+    /// What an image has beyond its name. Most have nothing, and stay small.
+    final class Own {
+        let picture: SymbolBox?
+        /// What the app fixed in the image itself, whatever the modifiers around it say. See PictureLook.swift.
+        let fix: ((inout Node) -> Void)?
+        init(_ picture: SymbolBox?, _ fix: ((inout Node) -> Void)?) { (self.picture, self.fix) = (picture, fix) }
+    }
     fileprivate let name: String
-    fileprivate var picture: SymbolBox?
-    fileprivate var look: SymbolLook?
+    var own: Own?
     private var isResizable = false
-    /// What UIKit fixed in the picture. See PictureLook.swift.
-    var fix: ((inout Node) -> Void)?
     public init(systemName: String) { name = systemName }
 
     @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
         self.name = name
-        picture = SymbolBox(width: width, height: height, file: file, template: template ? true : nil)
+        own = Own(SymbolBox(width: width, height: height, file: file, template: template ? true : nil), nil)
     }
 
     public func resizable() -> Image {
@@ -494,22 +498,26 @@ public struct Image: View, Primitive {
         return image
     }
     public func renderingMode(_ mode: TemplateRenderingMode?) -> Image {
+        guard let mode else { return self }
         var image = self
-        if let mode {
-            if picture == nil { image.look = SymbolLook(mode: mode == .template ? .monochrome : .multicolor) }
-            else { image.picture?.template = mode == .template ? true : nil }
+        if var picture = own?.picture {
+            picture.template = mode == .template ? true : nil
+            image.own = Own(picture, own?.fix)
+        } else {
+            image.own = Own(nil) { $0.look = SymbolLook(mode: mode == .template ? .monochrome : .multicolor) }
         }
         return image
     }
     public var body: Group {
         if name.isEmpty { return Group([Node.noImage([isResizable ? .limits([nil, 0, nil, nil, 0, nil], .center) : .frame(0, 0, .center)])]) }
-        var node = Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)
+        let picture = own?.picture
+        var node = Node(kind: "text", title: name, isSymbol: true, symbol: picture, ordered: picture == nil)
         if isResizable {
             node.symbol?.fit = .stretch
             node.stretch = picture.map { ($0.width, $0.height) } ?? (0, 0)
             node.sizePicture(nil, nil)
         }
-        fix?(&node)
+        own?.fix?(&node)
         return Group([node])
     }
 }
