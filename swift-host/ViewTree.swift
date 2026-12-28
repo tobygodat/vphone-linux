@@ -347,6 +347,9 @@ private final class ViewRecord<V: View>: Record {
     var rowActions: RowActing?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
+    /// Set once a view reads the scene phase before the first screen settles. See Environment.swift.
+    static var wake: (@MainActor (ViewTree) -> Void)?
+    nonisolated(unsafe) private(set) static var isAwake = false
     /// Set whenever the app says where the focus goes, also if it stays.
     var choseFocus = false
     weak var focus: FieldFocus? {
@@ -428,7 +431,14 @@ private final class ViewRecord<V: View>: Record {
                 cause = "A task changes the views each time they are built"
             }
             mark()
-            guard root.isMarked || rebuildsAll && again else { return root.nodes }
+            if let wake = Self.wake, !root.isMarked, !again {
+                Self.wake = nil
+                wake(self)
+            }
+            guard root.isMarked || rebuildsAll && again else {
+                Self.isAwake = true
+                return root.nodes
+            }
         }
         Host.unsupported = cause + ", so the view never settles."
         return root.nodes
@@ -521,6 +531,11 @@ private final class ViewRecord<V: View>: Record {
         self.environment = environment
         defer { self.environment = outer }
         return content()
+    }
+
+    func changeEnvironment(_ change: (inout EnvironmentValues) -> Void) {
+        change(&environment)
+        root?.mark(.result)
     }
 
     /// Light or dark for every view that does not choose for itself.

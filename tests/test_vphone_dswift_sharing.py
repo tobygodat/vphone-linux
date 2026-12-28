@@ -108,7 +108,7 @@ struct Root: View {
         WindowGroup { Screen() }
             .onChange(of: store.count) { old, new in store.seen += new * 10 + old }
             .onChange(of: store.count, initial: true) { store.seen += 1000 }
-            .onChange(of: phase) { _, _ in store.seen = -1 }
+            .onChange(of: phase) { _, new in store.seen += new == .active ? 10000 : 50000 }
             .environment(store)
             .environment(\.lineLimit, 7)
     }
@@ -124,7 +124,7 @@ struct Screen: View {
         ContentUnavailableView("Nothing for \(name)", systemImage: "tray")
     }
 }
-""", [["expect", "Seen 1000, limit 7"], ["tap", "Add"], ["expect", "Seen 2021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
+""", [["expect", "Seen 11000, limit 7"], ["tap", "Add"], ["expect", "Seen 12021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
 
     def test_values_that_apple_converts(self):

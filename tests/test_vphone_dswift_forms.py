@@ -177,6 +177,40 @@ struct Root: View {
               ["value", "Fourth", "on"], ["expect", "false false true"]])
         self.assertIn('"tint": "orange"', json.dumps(frames[0]["tree"]))
 
+    def test_the_scene_becomes_active_after_the_first_screen(self):
+        """As recorded in LaunchPhase."""
+        self.run_form(r"""
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var log: [String] = []
+    var body: some View {
+        Text(log.joined(separator: " "))
+            .onAppear { log.append("appear \(phase)") }
+            .onChange(of: phase, initial: true) { old, new in log.append("\(old)>\(new)") }
+        Button("Next") { log.append("tap \(phase)") }
+    }
+}
+""", [["expect", "appear inactive inactive>inactive inactive>active"], ["tap", "Next"],
+      ["expect", "appear inactive inactive>inactive inactive>active tap active"]])
+
+    def test_a_value_is_not_drawn_as_a_symbol(self):
+        frames = self.run_form(r"""
+struct Root: View {
+    @State private var on = true
+    var body: some View {
+        VStack {
+            Button("Rate") {}.accessibilityValue("3 of 5")
+            Button("Star", systemImage: "star") {}.accessibilityValue("4 of 5")
+            Toggle("Bold", systemImage: "bold", isOn: $on).toggleStyle(.button)
+        }
+    }
+}
+""", [["value", "Rate", "3 of 5"], ["value", "Star", "4 of 5"], ["value", "Bold", "on"], ["tap", "Bold"], ["value", "Bold", "off"]])
+        rate, star, bold = [button["content"] for button in frames[0]["tree"][0]["children"]]
+        self.assertEqual([view["title"] for view in rate], ["Rate"])
+        for content, names in ((star, ["star", "Star"]), (bold, ["bold", "Bold"])):
+            self.assertEqual([view["title"] for view in content[0]["children"]], names)
+
     def test_accessibility_values(self):
         self.run_form(r"""
 struct Root: View {
