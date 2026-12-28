@@ -79,6 +79,8 @@ class Tests:
                  "-emit-module", "-emit-module-path", folder / "XCUIAutomation.swiftmodule", "-emit-object", "-o", folder / "automation.o"])
 
         ours = digests([Path(__file__), RUNNER, NAMES, PREDICATES])
+        # The module names the folder that it was built in, which is another one each time.
+        declared = hashlib.sha256(app.read_bytes().replace(str(tmp).encode(), b"")).hexdigest()
         beside = keep("automation", digests(AUTOMATION), automation)
         seen = [*includes, "-I", beside, "-I", app.parent]
         made, listed, listings = [], [], []
@@ -97,7 +99,7 @@ class Tests:
 
             record = {"name": target.name, "ui": target.ui, "module": target.module, "files": len(target.sources), "tests": []}
             listed.append(record)
-            parts = [ours, hashlib.sha256(app.read_bytes()).hexdigest(), digests(target.sources), beside.name, target.module, target.conditions, target.language, names, target.support.flags,
+            parts = [ours, declared, digests(target.sources), beside.name, target.module, target.conditions, target.language, names, target.support.flags,
                      target.support.identity(), target.support.chosen, [[str(path), text] for path, text in target.support.rewritten.items()]]
             try:
                 folder = keep(f"target-{number}", parts, build)
