@@ -56,8 +56,7 @@ extension View {
     @_spi(Resources) public func ownSize(
         grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool), isElement: Bool
     ) -> Group {
-        let step = LayoutStep.effect("[\"own\",\(grows.width),\(grows.height),\(shrinks.width),\(shrinks.height),\(isElement)]")
-        return modify { $0.order(step) }
+        modify { $0.order(.own(grows: grows, shrinks: shrinks, isElement: isElement)) }
     }
 
     /// Lets a check type into a text that is not a `TextField`.
