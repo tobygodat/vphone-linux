@@ -32,7 +32,8 @@ struct Shelf: View {
             let ready = DispatchSemaphore(value: 0)
             Thread.detachNewThread { ready.signal(); _ = Catalog.name }
             ready.wait()
-            name = Catalog.name
+            let found = Catalog.name
+            DispatchQueue.main.async { name = found }
         }
     }
 }
@@ -87,11 +88,11 @@ class SwiftSuites(unittest.TestCase):
 
     def write_shop(self):
         self.source.write_text(SHOP)
-        steps = [["tap", "Open"], ["expect", "Pears"]]
+        steps = [["tap", "Open"], ["eventually", "Pears", "2000"]]
         self.checks.write_text(json.dumps({"open": steps, "again": steps}))
 
     def check_shared_value(self, *command, folder):
-        """Swift's lock for a static let must know the thread that holds it, also in a forked app."""
+        """A forked app must be able to wait for Swift's locks and to use the main queue."""
         process = subprocess.run(
             [*command, "--repeat", "20", "--jobs", "4", "--timeout", "5", "--output", self.output],
             capture_output=True, text=True, check=False, cwd=folder,
