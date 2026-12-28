@@ -11,6 +11,7 @@ full) warm=yes ;;
 docker) settings=(-e VPHONE_TEST_SWIFT_DOCKER=1) ;;
 files) ;;
 arm-guest)
+    # shellcheck disable=SC2016
     command=(sh -c 'cd experiments/arm-restore && ./run-swift ../../swift-host/examples/Market.swift --checks ../../swift-host/examples/market.json --jobs 2 --output "$0/arm-guest.json" > /dev/null' "$out") ;;
 *) echo "Unknown: $what"; exit 2 ;;
 esac
