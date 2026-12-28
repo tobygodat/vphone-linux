@@ -118,9 +118,3 @@ extension NavigationLink {
         self.init(label(), .anyViews, Self.isOn(tag, selection), opens: { destination.group })
     }
 }
-
-extension View {
-    public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.tapped(action)
-    }
-}

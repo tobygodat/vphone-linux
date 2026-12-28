@@ -255,6 +255,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `["scroll", "Row 90"]` scrolls a list or lazy stack until a text shows, and `["scroll", "300"]` by that many points. Rows out of view can't be tapped or checked. See [Scrolling and appearing](#scrolling-and-appearing).
 - `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
+- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 0.5"]` holds it for half a second first. See [Gestures](#gestures).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
@@ -394,9 +395,13 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
+| [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations compile, but no step plays them. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
+| [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
+| `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
+| [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -809,6 +814,31 @@ These differ from iOS:
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
 
+### Locations and maps
+
+An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their values and stand-ins for the rest. Other apps don't compile or link any of it. A check that reaches a stand-in prints a `Not real:` line that says what the app got.
+
+- **The location is always refused.** `requestWhenInUseAuthorization` changes the status to denied, and `requestLocation` and `startUpdatingLocation` end in `CLError.denied`. Wait for the delegate with [`eventually`](#check-your-own-code).
+- **A map is a plain ground** that shows the whole region. `Marker`, `Annotation`, `MapCircle` and the older `MapMarker`, `MapPin` and `MapAnnotation` stand at their places. A tap on one with a `tag` sets the map's selection. `MKMapView` shows its annotations and asks its delegate for their views.
+- Lines, polygons, overlays, map controls and styles are left out of the drawing. The camera never moves by itself, so `onMapCameraChange` never runs.
+- `CLGeocoder` and `MKGeocodingRequest` fail as they do without a network. `openInMaps` records the web link, which `["did", "open", url]` checks.
+- Distances and map points follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/LocationValues.main.json). `MKMapPoint.distance(to:)` gives the distance on the ground, 0.2% more than iOS between Paris and London.
+- There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
+
+The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Sounds, films and speech
+
+An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox` or `CoreMedia` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
+
+- **`AVAudioPlayer` ends when the sound would.** The length comes from WAV and M4A files; any other sound counts as one second. A missing file throws, as on iOS.
+- **`AVPlayer` runs its time** for local WAV, MP4 and M4A files, and posts `AVPlayerItemDidPlayToEndTime`. A film from the web never starts, like on a phone without a network. `VideoPlayer` and `AVPlayerLayer` are black, without controls.
+- `AVSpeechSynthesizer` calls its delegate for the start and the end of each utterance. The time in between is a guess from the number of letters.
+- `AVAudioSession` keeps what you set. The microphone is refused, and there are no inputs or voices.
+- There is no `AVAudioEngine`, `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
+
+`AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
@@ -965,6 +995,26 @@ These controls follow [Apple's recordings](conformance/README.md) in values, ord
 - **`DatePicker`** takes a day, a time, both, or seconds since 1970. What you leave out stays as it was. A date outside the range becomes the nearest one inside. In the graphical style you can also tap `Friday, September 25`, `Next Month` and `Previous Month`. **A compact picker does not open its calendar.** Dates are written in English, whatever the language.
 - **`ColorPicker`** takes `#rrggbb` or `#rrggbbaa`. Its panel does not open.
 - `.labelsHidden()` leaves out the label. Checks still find the control by it.
+
+### Gestures
+
+```json
+[["tap", "Card"], ["taps", "Photo", "2"], ["press", "Photo", "0.8"], ["drag", "Card", "60 20"]]
+```
+
+Name any text, symbol or control inside the view with the gesture, or give the view an accessibility label or identifier. A gesture without a name inside, such as one on a `Circle`, goes by its number: `Gesture 1`. The finger touches the middle of what you name.
+
+Who hears a touch follows [Apple's recordings](conformance/README.md):
+
+- The innermost gesture or button wins. `.highPriorityGesture` comes before those inside, and `.simultaneousGesture` runs beside them, first.
+- With `.onTapGesture` and `.onTapGesture(count: 2)` on a view, in either order, one tap goes to the first and two go to the second only.
+- A finger held for 0.8 seconds is a long press if a gesture around it wants one, and otherwise still a tap.
+- `@GestureState` changes before `onChanged` runs, and has its first value again when `onEnded` runs.
+- A drag after a long press starts from where the finger first moves to, so it is a little shorter than the finger's way.
+- `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
+- A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
+
+A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
 
 ### Preview declarations
 
