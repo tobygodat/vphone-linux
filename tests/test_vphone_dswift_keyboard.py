@@ -116,7 +116,7 @@ struct Plain: View {
     var body: some View {
         VStack(spacing: 0) {
             if shows { TextField("Name", text: $name) }
-            TextField("Amount", value: $amount, format: .number.precision(.fractionLength(2)))
+            TextField("Amount", value: $amount, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))
             SecureField("Secret", text: $secret)
             TextEditor(text: $notes).frame(height: 40).accessibilityLabel("Notes")
             TextField("Named", text: $reply).focused($focused)
@@ -247,8 +247,8 @@ class Keyboard(unittest.TestCase):
 
     def test_a_plain_field_shows_what_is_typed_until_it_is_left(self):
         """Recorded in FieldFormats."""
-        self.run_view("Plain", ["value", "Amount", "9.90"], ["tap", "Amount"], ["enter", "Amount", "50"], ["value", "Amount", "50"],
-                      ["tap", "Name"], ["value", "Amount", "50.00"], ["enter", "Amount", "7"], ["value", "Amount", "7.00"])
+        self.run_view("Plain", ["value", "Amount", "$9.90"], ["tap", "Amount"], ["enter", "Amount", "50"], ["value", "Amount", "50"],
+                      ["tap", "Name"], ["value", "Amount", "$50.00"], ["enter", "Amount", "7"], ["value", "Amount", "$7.00"])
 
     def test_selectable_text_takes_a_long_press_and_passes_a_tap(self):
         names = ["Plain words", "Chosen words", "Inner words", "Button words"]
