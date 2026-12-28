@@ -21,6 +21,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/RESOURCES.md
         swift-host/UIKIT.md
         swift-host/UIKit
+        swift-host/adapted.py
         swift-host/appfont.py
         swift-host/cache
         swift-host/coverage/sample.py
@@ -53,6 +54,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/notices/ICU.txt
         swift-host/notices/SwiftUIWeb.txt
         swift-host/pack.py
+        swift-host/packages
         swift-host/paint.py
         swift-host/preview
         swift-host/preview_macro.py

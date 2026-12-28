@@ -25,13 +25,16 @@ NEEDS = {
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
+    "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
+BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "ImageIO": ("UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
-           "SafariServices": "frameworks/SafariServices/*.swift", "Security": "frameworks/Security/*.swift"}
+           "SafariServices": "frameworks/SafariServices/*.swift", "ImageIO": "frameworks/ImageIO/*.swift",
+           "Security": "frameworks/Security/*.swift"}
 
 # The frameworks that come with iOS.
 APPLE = set("""

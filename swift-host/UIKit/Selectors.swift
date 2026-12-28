@@ -56,6 +56,44 @@ public func _S<Target: AnyObject, Result>(
     }
 }
 
+// Packages keep the names of their methods. The build lists what a package's #selector expressions name, as
+// swift-host/web/source.py does for the web engine.
+
+public typealias _VphoneMethod = @MainActor (AnyObject, [Any]) -> Bool
+nonisolated(unsafe) private var methods: [String: [_VphoneMethod]] = [:]
+private let methodLock = NSLock()
+
+public func _vphoneAddMethod(_ name: String, _ method: @escaping _VphoneMethod) {
+    methodLock.withLock { methods[name, default: []].append(method) }
+}
+
+/// A selector, once the module that names it has listed its methods.
+public func _vphoneSelector(_ name: String, _ module: Void = ()) -> Selector {
+    Selector(name) { target, argument in
+        nonisolated(unsafe) let (target, arguments) = (target, argument.map { [$0] } ?? [])
+        let known = methodLock.withLock { methods[name] ?? [] }
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { for method in known where method(target, arguments) { return } }
+            return !known.isEmpty
+        }
+        return MainActor.assumeIsolated { known.contains { $0(target, arguments) } }
+    }
+}
+
+public func _vphoneArgument<Value>(_ arguments: [Any], _ index: Int, _ type: Value.Type = Value.self) -> Value {
+    guard index < arguments.count, let value = arguments[index] as? Value else {
+        fatalError("vphone: a selector's method takes \(type), which was not sent")
+    }
+    return value
+}
+
+extension NotificationCenter {
+    public func _vphoneRemoveObserver(_ observer: Any) { removeObserver(observer as AnyObject) }
+    public func _vphoneRemoveObserver(_ observer: Any, name: Notification.Name?, object: Any?) {
+        removeObserver(observer as AnyObject, name: name, object: object)
+    }
+}
+
 /// What objects observe with a selector.
 private final class Observations: @unchecked Sendable {
     final class Observer: @unchecked Sendable {
