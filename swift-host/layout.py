@@ -2143,6 +2143,10 @@ class Canvas:
         self.under = None
         self.anchor = None
 
+    def root(self, builder, nodes):
+        views = builder.views(nodes, {}, 1)
+        return builder.haunted(views[0] if len(views) == 1 else Stack(1, views, None, 0.5), nodes)
+
     @contextmanager
     def sheet(self, node, covered=False):
         """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges.
@@ -3026,10 +3030,7 @@ def pop(canvas, top, anchor):
 
 def content(canvas, nodes):
     canvas.open()
-    builder = canvas.builder()
-    views = builder.views(nodes, {}, 1)
-    root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
-    root = builder.haunted(root, nodes)
+    root = canvas.root(canvas.builder(), nodes)
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)

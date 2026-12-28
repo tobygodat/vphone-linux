@@ -490,22 +490,31 @@ class Between(Still):
     def __init__(self, phone, updates, dark, typefaces=None, accent="accentColor"):
         super().__init__(phone, dark, typefaces, accent)
         self.updates = updates
+        self.known, self.roots = {}, {}
         for index, update in enumerate(updates):
             update.stops = {later.build: later.earlier[update.build] for later in updates[index + 1:] if update.build in later.earlier}
 
     def changes(self, place, name):
         """What each change did to a value, and how much of that is still to come."""
-        ends, moves = [], []
-        for update in self.updates:
-            before, after = getattr(update.before, name).get(place), getattr(update.after, name).get(place)
-            if before is None or after is None or before == after:
-                continue
-            move = update.left(place)
-            if move is None:
-                continue  # Without an animation, the ones that run go on around the new place.
-            ends.append((before, after))
-            moves.append(move)
-        return [(*end, share) for end, share in zip(ends, shares(moves))]
+        known = self.known.get((place, name))
+        if known is None:
+            known = self.known[place, name] = []
+            for update in self.updates:
+                before, after = getattr(update.before, name).get(place), getattr(update.after, name).get(place)
+                if before is None or after is None or before == after:
+                    continue
+                animation = update.animation(place)
+                if animation is not None:  # Without one, the ones that run go on around the new place.
+                    known.append((before, after, update, animation))
+        if not known:
+            return []
+        return [(before, after, share) for (before, after, *_), share in zip(known, shares([update.rest(animation) for *_, update, animation in known]))]
+
+    def root(self, builder, nodes):
+        """The views of a tree stay the same while the changes around it move on."""
+        if id(nodes) not in self.roots:
+            self.roots[id(nodes)] = super().root(builder, nodes)
+        return self.roots[id(nodes)]
 
     def moved(self, place, animation, box):
         box = Rect(*way(tuple(box), list(self.changes(place, "spots"))))
@@ -637,18 +646,20 @@ class Between(Still):
     def rolling(self, place, node):
         """The text that this one takes the place of, the seconds since then and which way it goes. None if its digits don't
         roll, and nothing if they are done."""
-        for update in reversed(self.updates):
-            before, after = (screen.seen_values.get((*place, "text")) for screen in (update.before, update.after))
-            if not before or not after or before[0].title == after[0].title:
-                continue
-            start, end = before[0].node.get("roll"), after[0].node.get("roll")
-            if end is None or "parts" in node or update.left(place) is None:
-                return None
-            if update.time >= 0.9:
-                return ()
-            both = type(start) in (int, float) and type(end) in (int, float)
-            return before[0], update.time, -1 if end == "down" or both and end < start else 1
-        return None
+        if (place, "rolling") not in self.known:
+            ends = ((update, *(screen.seen_values.get((*place, "text")) for screen in (update.before, update.after))) for update in reversed(self.updates))
+            self.known[place, "rolling"] = next(((update, before[0], after[0]) for update, before, after in ends
+                                                 if before and after and before[0].title != after[0].title), None)
+        if self.known[place, "rolling"] is None:
+            return None
+        update, before, after = self.known[place, "rolling"]
+        start, end = before.node.get("roll"), after.node.get("roll")
+        if end is None or "parts" in node or update.left(place) is None:
+            return None
+        if update.time >= 0.9:
+            return ()
+        both = type(start) in (int, float) and type(end) in (int, float)
+        return before, update.time, -1 if end == "down" or both and end < start else 1
 
     def roll(self, view, placed, box, before, time, way):
         """Digits as filmed on iOS 27.2 with one digit of 60 points. The old one leaves while the new one comes from the other side,
@@ -775,6 +786,7 @@ class Update:
         self.parts, self.springs, self.time = parts, change["springs"], change.get("time", 0)
         self.outside, self.build = change["outside"], change["build"]
         self.earlier, self.stops = dict(change.get("earlier", ())), {}
+        self.moves = {}
         self.before = Screen(change["before"], phone, self.outside, change["build"], typefaces)
         self.after = Screen(change["after"], phone, self.outside, change["build"], typefaces)
         self.animations = {}
@@ -784,14 +796,23 @@ class Update:
         """The move of an animation of this change. None if nothing moves."""
         if animation is None:
             return None
-        spring = self.springs[animation]
-        stops = {build: 1 - parts[animation] for build, parts in self.stops.items()}
-        return Move(1 - self.parts[animation], spring and (*spring, self.time), self.build, stops)
+        if animation not in self.moves:
+            spring = self.springs[animation]
+            stops = {build: 1 - parts[animation] for build, parts in self.stops.items()}
+            self.moves[animation] = Move(1 - self.parts[animation], spring and (*spring, self.time), self.build, stops)
+        return self.moves[animation]
 
-    def left(self, place):
+    def go(self, parts, time):
+        """Moves on to another moment of the same change."""
+        self.parts, self.time, self.moves = parts, time, {}
+
+    def animation(self, place):
         while place and place not in self.animations:
             place = place[:-1]
-        return self.rest(self.animations.get(place, self.outside))
+        return self.animations.get(place, self.outside)
+
+    def left(self, place):
+        return self.rest(self.animation(place))
 
     def passing(self, place, arrives):
         """The same for a view that comes or goes. Its transition may bring an animation."""
@@ -876,16 +897,26 @@ def film(data, *, phone=False, typefaces=None):
     """A movement for the live preview: the lines of its first picture, and for each later one the lines that differ."""
     changes = [Update(change, phone, (), typefaces) for change in data["changes"]]
     watched = prepare(changes)
-    shots, lines, tree, members = [], None, None, {}
+    shots, lines, tree, members, moves, drawn = [], None, None, {}, True, None
     for shot in data["shots"]:
+        if shot["now"] is None and not shot["updates"] and not moves:
+            shots.append({})
+            continue
+        moves = bool(shot["updates"])
         if shot["now"] is not None:
             members = {}
             tree = annotate(shot["now"], (), None, None, members)
         updates = []
         for index, parts, time in shot["updates"]:
-            changes[index].parts, changes[index].time = parts, time
+            changes[index].go(parts, time)
             updates.append(changes[index])
-        new = moment(tree, members, updates, watched, phone, typefaces=typefaces).svg().split("\n")
+        if drawn and shot["now"] is None and updates == drawn.updates:
+            faces = drawn.faces
+            show(drawn, tree, watched)
+            drawn.faces |= faces
+        else:
+            drawn = moment(tree, members, updates, watched, phone, typefaces=typefaces)
+        new = drawn.svg().split("\n")
         if lines is None or len(lines) != len(new):
             shots.append(new)
         else:
