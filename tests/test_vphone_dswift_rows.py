@@ -218,6 +218,18 @@ struct Root: View {
         for phone in (False, True):
             layout.draw(tree, phone=phone)
 
+    def test_segments_do_not_move_the_line_below_them(self):
+        text = {"kind": "text", "title": "Above"}
+        for option in ({"kind": "button", "title": "One"}, {"kind": "button", "title": "star", "isSymbol": True}):
+            picker = {"kind": "row", "picker": "segmented", "children": [{**option, "selected": True}, option]}
+            beside = {"kind": "row", "children": [{"kind": "divider"}, text, picker]}
+            tree = [{"kind": "column", "ordered": True, "list": True, "listStyle": "insetGrouped", "children": [text, picker, beside, text]}]
+            starts = [float(x) for x in re.findall(r'<rect x="([\d.]+)"[^>]*height="0\.333333"', render.render(tree, phone=True))]
+            with self.subTest(option=option["title"]):
+                self.assertEqual(len(starts), 3)
+                self.assertAlmostEqual(starts[1], starts[0], places=3)
+                self.assertGreater(starts[2], starts[0])
+
     def test_unsafe_saved_lists_are_refused(self):
         row = {"kind": "text", "title": "A", "row": {"insets": [None, 1, 2, 3], "top": True, "topTint": "red"}}
         good = {"kind": "column", "list": True, "listStyle": "plain", "rowSpacing": 4, "children": [row]}
