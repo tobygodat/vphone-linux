@@ -353,6 +353,10 @@ class Screen:
             for child in (deep for one in content for deep in one.walk()):
                 child.enabled = child.enabled and not node.get("disabled")
             more = {}
+            if node.get("menu") and title and not content and not node.get("isSymbol"):
+                content = [Element("staticText", node, label=title)]
+            if node.get("label") in ("Date Picker", "Time Picker"):
+                more["value"] = title
             if node.get("picker") in ("menu", "link", "row") and value:
                 more["label"] = f"{node.get('label') or title}, {value}"
             if node.get("isSymbol"):
@@ -381,7 +385,9 @@ class Screen:
             return [self.leaf("slider", node, group, value=value)]
         if kind == "progress":
             type = "progressIndicator" if "fraction" in node else "activityIndicator"
-            return [Element(type, node, identifier=node.get("identifier") or group, label=node.get("label") or title, value=value)]
+            # XCUITest lists each of these twice, one in the other.
+            values = {"identifier": node.get("identifier") or group, "label": node.get("label") or title, "value": value}
+            return [Element(type, node, [Element(type, node, value=value)], **values)]
         if kind == "dots":
             return [Element("pageIndicator", node, value=f"page {value}")]
         if "identifier" in node or "label" in node:

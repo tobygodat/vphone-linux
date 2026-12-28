@@ -33,6 +33,11 @@ import XCTest
         XCTAssertTrue(app.segmentedControls.buttons["Iced"].isSelected)
         app.sliders["Warmth"].adjust(toNormalizedSliderPosition: 1)
         XCTAssertEqual(app.staticTexts["summary"].label, "Iced, 100")
+        XCTAssertTrue(app.buttons["Sugar"].exists)
+        XCTAssertTrue(app.staticTexts["Sugar"].exists)
+        XCTAssertEqual(app.progressIndicators.count, 2)
+        XCTAssertEqual(app.progressIndicators.firstMatch.value as? String, "50%")
+        XCTAssertTrue(app.staticTexts["Draft"].exists)
     }
 
     func testDelete() {
