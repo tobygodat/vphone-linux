@@ -14,7 +14,7 @@ extension Layout {
     public static var layoutProperties: LayoutProperties { LayoutProperties() }
     public func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = makeCache(subviews: subviews) }
     public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing {
-        subviews.reduce(into: ViewSpacing(([], []))) { $0.formUnion($1.spacing) }
+        subviews.reduce(into: ViewSpacing.zero) { $0.formUnion($1.spacing) }
     }
     @MainActor @preconcurrency public func callAsFunction(@ViewBuilder _ content: () -> Group) -> some View {
         if let own = self as? any StackLayout { return own.around(content()) }
@@ -57,7 +57,7 @@ public struct ViewSpacing: Sendable {
     var ends: (EdgeKind, EdgeKind)
     init(_ ends: (EdgeKind, EdgeKind)) { self.ends = ends }
     public init() { ends = (.box, .box) }
-    public static let zero = Self(([], []))
+    public static let zero = Self((.nothing, .nothing))
     public mutating func formUnion(_ other: Self, edges: Edge.Set = .all) {
         if edges.contains(.top) { ends.0.formUnion(other.ends.0) }
         if edges.contains(.bottom) { ends.1.formUnion(other.ends.1) }

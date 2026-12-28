@@ -318,6 +318,14 @@ def tall(font):
     return font.size * (font.face.ascent + font.face.descent if font.face else RATIO)
 
 
+def beside(font):
+    """The default gaps above and below a text beside something else, as recorded in FontGaps and StyleGaps: from its letters to the end
+    of its line, and a tenth of a line in whole pixels."""
+    above, below = (font.face.descent, font.face.ascent + font.face.descent - font.face.cap) if font.face else (0.2412, 0.48875)
+    more = up(tall(font) / 10)
+    return above * font.size + more, below * font.size + more
+
+
 def height(count, font):
     return up(tall(font) + (count - 1) * pitch(font))
 

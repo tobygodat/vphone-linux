@@ -51,23 +51,21 @@ def joined(inner, outer):
     return inner if inner == "none" else ".".join(dict.fromkeys(f"{outer}.{inner}".split(".")))
 
 
-BOX, TEXT, SYMBOL = (frozenset([kind]) for kind in ("box", "text", "symbol"))
-# The default gaps of a column that iOS 27.2 gives with the body font, by what is above and below. Other pairs with a symbol have none.
-GAPS = {("text", "text"): 2, ("text", "box"): 10.66, ("box", "text"): 6.43, ("symbol", "box"): 3, ("box", "symbol"): 2}
+BOX, SYMBOL = (frozenset([kind]) for kind in ("box", "symbol"))
+# The default gaps of a column that iOS 27.2 gives, by what is above and below. A symbol beside a text has none.
+GAPS = {("symbol", "box"): 3, ("box", "symbol"): 2}
 
 
 def edge_gap(above, below):
-    """FontGaps: the lower text supplies the leading. Beside a box an app font adds 0.13 or 0.40 em to its descent."""
-    if isinstance(below, fonts.Font):
-        if below.face:
-            return below.size * (below.face.descent + 0.13) if above == "box" else 0
-        if isinstance(above, fonts.Font):
-            return fonts.up(max(0, fonts.pitch(below) - fonts.tall(below)))
-        below = "text"
-    if isinstance(above, fonts.Font):
-        if below == "box":
-            return above.size * (above.face.descent + 0.40)
-        above = "text"
+    """As recorded in FontGaps and StyleGaps. Between two texts, the style of the lower one decides, and a font without a style has no
+    gap. Beside a box, only the font's own measures count."""
+    upper, lower = isinstance(above, fonts.Font), isinstance(below, fonts.Font)
+    if upper and lower:
+        return 0 if below.face else fonts.up(max(0, fonts.pitch(below) - fonts.tall(below)))
+    if upper:
+        return fonts.beside(above)[1] if below == "box" else 0
+    if lower:
+        return fonts.beside(below)[0] if above == "box" else 0
     return GAPS.get((above, below), 0)
 
 
@@ -213,13 +211,8 @@ class Label(View):
         if self.dots:
             self.title = "•" * self.dots
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
-        end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
-        if end == TEXT and self.type.face:
-            self.ends = (frozenset([self.type]),) * 2
-        elif end == TEXT and draw.phone and draw.typefaces:
-            self.ends = frozenset([self.type]), TEXT
-        else:
-            self.ends = end, end
+        end = frozenset([self.type]) if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
+        self.ends = end, end
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]
@@ -277,10 +270,9 @@ class Picture(View):
 class Pair(View):
     """The symbol and title of a `Label` in a button."""
 
-    ends = TEXT, TEXT
-
     def __init__(self, label, node, env):
         super().__init__()
+        self.ends = label.ends
         self.label, self.node, self.env = label, node, env
         self.icon = symbol_size({**node, "title": node["value"]}, env, label.type)
 
@@ -836,8 +828,12 @@ class Inset(Wrapper):
 
 
 def together(children):
-    """The top and bottom of views that stand side by side or on each other."""
-    return tuple(frozenset().union(*(child.ends[i] for child in children)) for i in (0, 1))
+    """The top and bottom of views that stand side by side or on each other. Of several texts, the largest counts."""
+    def end(i):
+        kinds = frozenset().union(*(child.ends[i] for child in children))
+        texts = [kind for kind in kinds if isinstance(kind, fonts.Font)]
+        return kinds.difference(texts) | {max(texts, key=lambda font: (font.size, fonts.pitch(font), repr(font)))} if len(texts) > 1 else kinds
+    return end(0), end(1)
 
 
 class Stack(View):

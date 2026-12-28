@@ -123,20 +123,20 @@ class Faces(unittest.TestCase):
         self.assertEqual([round(b[1] - a[1] - a[3]) for a, b in zip(boxes, boxes[1:])], [2, 0, 0])
 
     def test_font_gaps_beside_a_box(self):
-        """FontGaps: column spacing beside Lato and Instrument Serif, within one display pixel."""
+        """FontGaps: column spacing beside Lato and Instrument Serif."""
         folder, _ = compiled(self.work)
         fonts = appfont.Typefaces(folder)
         face = fonts.find("Boxes", 400, False)
         canvas = layout.Canvas(True, typefaces=fonts)
         box = layout.View()
-        for descent, size, above, below in ((0.213, 17, 5.95, 10.55), (0.213, 24, 8.11, 14.60),
-                                            (0.31, 17, 7.60, 12.19), (0.31, 24, 10.77, 17.25)):
-            face.descent = descent
+        lato, serif = (0.987, 0.213, 0.7165), (0.99, 0.31, 0.72)
+        for measures, size, above, below in ((lato, 17, 5.95, 10.55), (lato, 24, 8.11, 14.60), (serif, 17, 7.60, 12.19), (serif, 24, 10.77, 17.25)):
+            face.ascent, face.descent, face.cap = measures
             env = {"fontName": "Boxes", "fontSize": size}
             label = layout.Label({"kind": "text", "title": "Word"}, env, canvas)
             top, bottom = layout.Stack(1, [box, label, box], None, 0.5).gaps
-            self.assertAlmostEqual(top, above, delta=1 / 3)
-            self.assertAlmostEqual(bottom, below, delta=1 / 3)
+            self.assertAlmostEqual(top, above, delta=0.01)
+            self.assertAlmostEqual(bottom, below, delta=0.01)
 
     def test_gap_from_app_font_to_a_text_style_or_fixed_size(self):
         """FontGaps: the lower text sets the gap, even when the upper text uses an app font."""
