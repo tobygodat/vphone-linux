@@ -141,17 +141,6 @@ struct Spot {
     }
 }
 
-extension Optional where Wrapped == Cell {
-    func has(_ id: AnyHashable) -> Bool {
-        var cell = self
-        while let found = cell {
-            if found.id == id { return true }
-            cell = found.outer
-        }
-        return false
-    }
-}
-
 /// One row of one `ForEach`.
 struct Mark: Hashable {
     let rows: ObjectIdentifier, id: AnyHashable
@@ -178,7 +167,7 @@ extension Spot {
 }
 
 /// The rows of a list or lazy stack and the part of its content to build them for.
-struct Holding {
+struct Holding: RowPlacement {
     let key: ObjectIdentifier
     let spots: [Spot]
     let start, end: Double
@@ -280,7 +269,7 @@ private extension Node {
         var hiding: [ObjectIdentifier: Holding] = [:]
         var found: [ObjectIdentifier: (rows: Rows, wanted: Set<AnyHashable>, extents: [AnyHashable: Extent])] = [:]
         var isMissing = false
-        for holding in scenery.holdings {
+        for case let holding as Holding in scenery.holdings {
             hiding[holding.key] = holding
             var (isFirst, room, starts) = (true, 0.0, [Mark: Double]())
             if let scroll = holding.scroll, let (mark, start) = marks[holding.key],

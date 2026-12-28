@@ -41,7 +41,8 @@ public struct GeometryProxy: Sendable {
 
     public var size: CGSize { frame(.local).size }
     public var safeAreaInsets: EdgeInsets {
-        MainActor.assumeIsolated {
+        MainThread.require(for: "Geometry was read")
+        return MainActor.assumeIsolated {
             spot.moves.read()
             return EdgeInsets(top: spot.insets.top, leading: 0, bottom: spot.insets.bottom, trailing: 0)
         }
@@ -50,6 +51,7 @@ public struct GeometryProxy: Sendable {
     @_disfavoredOverload public func frame(in space: CoordinateSpace) -> CGRect { frame(space) }
 
     private func frame(_ space: CoordinateSpace) -> CGRect {
+        MainThread.require(for: "Geometry was read")
         nonisolated(unsafe) let space = space
         let box = MainActor.assumeIsolated {
             spot.read()

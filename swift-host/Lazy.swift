@@ -1,10 +1,13 @@
 import CoreFoundation
 
 /// A lazy stack or grid: how it places its views.
-final class LazyNote: Note {
+final class LazyNote: Note, RowMeasuring {
     let tracks: [GridItem]?
     let key: ScrollSpot
     init(_ tracks: [GridItem]?, key: ScrollSpot) { (self.tracks, self.key) = (tracks, key) }
+    @MainActor func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized {
+        LazyBox(node, self, face, in: measurer)
+    }
     override func json() -> String {
         guard let tracks else { return ",\"lazy\":true" }
         return ",\"lazy\":true,\"tracks\":[" + tracks.map(\.json).joined(separator: ",") + "]"
