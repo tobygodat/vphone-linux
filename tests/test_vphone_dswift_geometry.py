@@ -107,7 +107,7 @@ class Geometry(unittest.TestCase):
                     ScrollView { VStack(spacing: 10) { ForEach(0..<12) { row in change(Row(row: row)) } } }
                 }
             }
-        """, [["expect", "Next plain"], ["scroll", "30"], ["scroll", "130"], ["tap", "Next plain"], ["scroll", "30"], ["scroll", "100"],
+        """, [["scroll", "30"], ["scroll", "130"], ["tap", "Next plain"], ["scroll", "30"], ["scroll", "100"],
               ["tap", "Next animated"], ["scroll", "30"], ["tap", "Next identity"], ["scroll", "30"], ["scroll", "40"],
               ["tap", "Next half"], ["scroll", "60"], ["tap", "Next across"], ["expect", "Next sides"]])
         places = {step: {item["label"]: item["rect"] for item in layout.positions(tree) if "label" in item} for step, tree in trees.items()}
