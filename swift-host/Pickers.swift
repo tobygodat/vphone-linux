@@ -95,6 +95,7 @@ public struct Picker<Selection: Hashable>: View {
 
     public var body: Group {
         return Group { tree in
+            guard tree.environment.menu == nil else { return menuItems(options(in: tree, symbols: false)) }
             let style: String = tree.environment[.pickerStyle, default: "automatic"]
             let options = options(in: tree, symbols: style == "segmented")
             let selected = selection.wrappedValue
@@ -103,6 +104,16 @@ public struct Picker<Selection: Hashable>: View {
             }
             return tree.render(beside: closed(options, selected, style))
         }
+    }
+
+    private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
+        let selected = selection.wrappedValue
+        let items = options.map { id, label in
+            var item = label
+            (item.kind, item.isSelected, item.tap) = ("button", id == selected, { selection.wrappedValue = id })
+            return item
+        }
+        return [Node(kind: "divider")] + items + [Node(kind: "divider")]
     }
 
     private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ style: String) -> Group {
