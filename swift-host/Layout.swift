@@ -3,26 +3,40 @@ import FoundationEssentials
 /// Where a view lines up with others. AlignmentGuides.swift adds the app's own.
 public struct HorizontalAlignment: Hashable, Sendable {
     let line: Line
-    public static let leading = Self(line: Line("leading"))
-    public static let center = Self(line: Line("center"))
-    public static let trailing = Self(line: Line("trailing"))
+    public static var leading: Self { Self(line: Line(number: 0)) }
+    public static var center: Self { Self(line: Line(number: 1)) }
+    public static var trailing: Self { Self(line: Line(number: 2)) }
 }
 public struct VerticalAlignment: Hashable, Sendable {
     let line: Line
-    public static let top = Self(line: Line("top"))
-    public static let center = Self(line: Line("center"))
-    public static let bottom = Self(line: Line("bottom"))
-    public static let firstTextBaseline = Self(line: Line("firstTextBaseline"))
-    public static let lastTextBaseline = Self(line: Line("lastTextBaseline"))
+    public static var top: Self { Self(line: Line(number: 3)) }
+    public static var center: Self { Self(line: Line(number: 1)) }
+    public static var bottom: Self { Self(line: Line(number: 4)) }
+    public static var firstTextBaseline: Self { Self(line: Line(number: 5)) }
+    public static var lastTextBaseline: Self { Self(line: Line(number: 6)) }
 }
 
 struct Line: Hashable, Sendable {
-    let name: String
-    /// Says where the line is in a view without a guide for it, if the app defined the line.
-    let own: (any OwnLine)?
-    init(_ name: String, own: (any OwnLine)? = nil) { (self.name, self.own) = (name, own) }
-    static func == (a: Self, b: Self) -> Bool { a.name == b.name }
-    func hash(into hasher: inout Hasher) { hasher.combine(name) }
+    let number: UInt16
+    /// The lines of the app, which say where they are in a view without a guide for them. Their numbers follow the usual ones.
+    nonisolated(unsafe) static var owners: [any OwnLine] = []
+    static let usual = 7
+
+    var own: (any OwnLine)? { number < Self.usual ? nil : Self.owners[Int(number) - Self.usual] }
+    var name: String {
+        switch number {
+        case 0: "leading"
+        case 1: "center"
+        case 2: "trailing"
+        case 3: "top"
+        case 4: "bottom"
+        case 5: "firstTextBaseline"
+        case 6: "lastTextBaseline"
+        default: "@\(Int(number) - Self.usual)"
+        }
+    }
+    static var first: Self { Self(number: 5) }
+    static var last: Self { Self(number: 6) }
     /// The name for `layout.py`. A line of the app comes with the places it had.
     var told: String { own.map { own in MainActor.assumeIsolated { own.told } } ?? name }
 }

@@ -239,11 +239,11 @@ protocol RowPlacement {}
         if isGuided, let place = guide(line, isAcross, width, height) { return place }
         if let own = line.own { return own.place(in: self, width, height) }
         let size = size(width, height), long = isAcross ? size.width : size.height
-        return switch line.name {
-        case "leading", "top": 0
-        case "center": long / 2
-        case "firstTextBaseline": baseline(width, height, last: false) ?? long
-        case "lastTextBaseline": baseline(width, height, last: true) ?? long
+        return switch line.number {
+        case 0, 3: 0
+        case 1: long / 2
+        case Line.first.number: baseline(width, height, last: false) ?? long
+        case Line.last.number: baseline(width, height, last: true) ?? long
         default: long
         }
     }
@@ -832,7 +832,7 @@ final class StackBox: Sized {
 
     init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil, line: Line? = nil) {
         hasGuides = children.contains(where: \.isGuided)
-        self.line = last.map { Line($0 ? "lastTextBaseline" : "firstTextBaseline") } ?? (hasGuides || line?.own != nil ? line : nil)
+        self.line = last.map { $0 ? .last : .first } ?? (hasGuides || line?.own != nil ? line : nil)
         (self.isRow, self.children, self.alignment, self.last) = (isRow, children, alignment, last)
         gaps = zip(children, children.dropFirst()).map { first, second in
             gap ?? (!isRow ? EdgeKind.gap(first.ends.1, second.ends.0) : first.ends.1.isEmpty || second.ends.0.isEmpty ? 0 : 8)
@@ -1129,8 +1129,8 @@ extension Line {
     /// Where a container has the line, by the guides in it. The middle of several is a guess.
     fileprivate func together(_ places: [Double]) -> Double? {
         if places.isEmpty { return nil }
-        if name == "firstTextBaseline" { return places.min() }
-        return name == "lastTextBaseline" ? places.max() : places.reduce(0, +) / Double(places.count)
+        if self == .first { return places.min() }
+        return self == .last ? places.max() : places.reduce(0, +) / Double(places.count)
     }
 }
 
