@@ -476,6 +476,14 @@ private final class ViewRecord<V: View>: Record {
         return changes.isOwn
     }
 
+    /// The views of a tree that is drawn once, without the actions of the views in it.
+    var still: [Node] {
+        let isInBody = Host.buildingBody
+        defer { Host.buildingBody = isInBody }
+        build()
+        return screenNodes
+    }
+
     /// The screen with the rows that are built but out of view.
     var builtNodes: [Node] { root.nodes }
 

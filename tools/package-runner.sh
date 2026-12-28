@@ -67,6 +67,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/recorder/preview.js
         swift-host/recorder/screen.js
         swift-host/render.py
+        swift-host/rendered.py
         swift-host/replay
         swift-host/replay.html
         swift-host/resources.py

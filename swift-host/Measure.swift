@@ -261,6 +261,8 @@ protocol RowPlacement {}
 @MainActor final class Scenery {
     /// The screen of an iPhone 17 Pro, and what its bars leave.
     static let screen = Box(x: 0, y: 0, width: 402, height: 874)
+    /// The size offered to a view that is drawn outside the screen, while it is.
+    static var offer: (width: Double?, height: Double?)?
     fileprivate(set) var safe = Box(x: 0, y: 62, width: 402, height: 778)
     /// The safe area without the bars of the screen.
     fileprivate(set) var room = Box(x: 0, y: 62, width: 402, height: 778)
@@ -300,8 +302,12 @@ protocol RowPlacement {}
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
             (room, spaces) = (safe, [])
-            let size = root.size(safe.width, safe.height)
-            root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, safe.width, safe.height, in: self)
+            let offer = Self.offer ?? (safe.width, safe.height), size = root.size(offer.width, offer.height)
+            if Self.offer != nil {
+                safe = Box(x: 0, y: 0, width: size.width, height: size.height)
+                room = safe
+            }
+            root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, offer.width, offer.height, in: self)
         }
         if isFront { front = scrolls }
         if let presentation { show(presentation.backdrop, isFront: false) }
