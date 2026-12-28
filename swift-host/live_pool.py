@@ -13,7 +13,8 @@ MAX_REPLY = 1024 * 1024
 
 @contextmanager
 def compact_pool(app, timeout, count, *, log=False, **settings):
-    """Yield a launcher of sessions. With log, what an app writes to stderr goes to app.log in its folder. The settings are
+    """Yield a launcher of sessions. With log, what an app writes to stderr goes to app.log in its folder.
+    OneLauncher.c is a launcher without an app of its own, so each of its sessions names one. The settings are
     variables of the app's environment."""
     import resource
     import socket
@@ -52,13 +53,15 @@ def compact_pool(app, timeout, count, *, log=False, **settings):
             return self.returncode
 
     @contextmanager
-    def launch(index):
+    def launch(index, app=None):
         with ExitStack() as stack:
             def pipe():
                 read, write = os.pipe()
                 return stack.enter_context(os.fdopen(read, "rb")), stack.enter_context(os.fdopen(write, "wb"))
 
             folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="swift-explore-"))
+            if app:
+                os.symlink(app, f"{folder}/app")
             requests, send = pipe()
             receive, replies = pipe()
             directory = os.open(folder, os.O_DIRECTORY)
@@ -85,6 +88,7 @@ def compact_pool(app, timeout, count, *, log=False, **settings):
         control.settimeout(timeout)
         try:
             launch.pid = launcher.pid
+            launch.alive = lambda: launcher.poll() is None and control.fileno() >= 0
             yield launch
             control.close()
             if launcher.wait(timeout=timeout):

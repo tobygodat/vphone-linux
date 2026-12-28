@@ -23,6 +23,9 @@
     @discardableResult @preconcurrency @MainActor open func becomeFirstResponder() -> Bool { false }
     @discardableResult @preconcurrency @MainActor open func resignFirstResponder() -> Bool { Launch.endEditing() }
 
+    @preconcurrency @MainActor open var keyCommands: [UIKeyCommand]? { nil }
+    @preconcurrency @MainActor open func buildMenu(with builder: any UIMenuBuilder) {}
+
     /// Only for what the host lets an app observe by name, such as `WKWebView`.
     open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
 }

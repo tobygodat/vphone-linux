@@ -119,12 +119,11 @@ open class UIProgressView: UIView {
 
 // MARK: - Controls
 
-@preconcurrency @MainActor public final class UIAction: NSObject {
-    public let title: String
-    public let image: UIImage?
+@preconcurrency @MainActor public final class UIAction: UIMenuElement {
     let handler: (UIAction) -> Void
     public init(title: String = "", image: UIImage? = nil, handler: @escaping (UIAction) -> Void) {
-        (self.title, self.image, self.handler) = (title, image, handler)
+        self.handler = handler
+        super.init(title, image)
     }
 }
 

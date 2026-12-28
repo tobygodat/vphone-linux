@@ -124,6 +124,8 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - Two `#selector` of the same method aren't equal. `removeTarget` needs the one that was added, or `nil`.
 - `#selector(getter: name)` does not compile, nor does `#selector` in the initial value of a property that isn't `lazy`.
 
+`UIKeyCommand`, `UICommand`, `UIMenu` and `buildMenu(with:)` compile but do nothing: the host has no hardware keyboard and no menu bar, so it never calls `buildMenu`, reads `keyCommands` or shows a `UIMenu`.
+
 - The app stays in front, so `applicationDidEnterBackground` and the like never run.
 - A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
 - `present` and `dismiss` on a view controller stop the app with a message. So does `presentedViewController` while SwiftUI shows a sheet or dialog.
