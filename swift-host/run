@@ -330,6 +330,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
     if pooled:
         support.view_locale = True
+    if wanted := getattr(args, "modules", None):
+        support.modules = [*dict.fromkeys(name for module in wanted for name in (module, *BUILT_ON.get(module, ())))]
     hot_host = getattr(args, "hot_host", False)
     app_flags = ["-swift-version", args.swift_version]
     if portable or pooled or hot_host or getattr(args, "prepare", None):
@@ -447,8 +449,17 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             raise ValueError("Host changed during compilation; rerun")
         return staging
 
+    def module_folder(host, name, files, others, plugin_flags=()):
+        names = [others[other].name for other in BUILT_ON.get(name, ())]
+        return cache / ("support-" + key(fingerprints(files), [name, *names, *map(str, plugin_flags)], host.name))
+
     if host_only == "locate":
         return entries()[0]
+    if host_only == "locate modules":
+        host, places = entries()[0], {}
+        for name, module_files in support.built():
+            places[name] = module_folder(host, name, module_files, places)
+        return host, places
     with (cache / "lock").open("a") as lock:
         # Apps of a grid compile side by side. What they have in common is locked piece by piece.
         fcntl.flock(lock, fcntl.LOCK_SH if pooled and not host_only and not hot_host else fcntl.LOCK_EX)
@@ -494,11 +505,11 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             supports, macros = {}, support.macros(compile_source, make_once, compiler, lambda: toolchain(compiler, clang), cache, tmp)
             for name, module_files in support.built():
-                names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
-                place = cache / ("support-" + key(fingerprints(module_files), [name, *names, *map(str, plugin_flags)], library.name))
-                supports[name] = make_once(place, lambda: support.build(
+                supports[name] = make_once(module_folder(library, name, module_files, supports, plugin_flags), lambda: support.build(
                     name, module_files, compile_source, flags + plugin_flags, clang, library, tmp / f"support-{name}", supports))
+            if host_only == "prepare modules":
+                return library, supports
             shared = [*supports.values()]
             modules = support.link(supports, whole=bool(hot))
             built = []
