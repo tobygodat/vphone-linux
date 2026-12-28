@@ -88,6 +88,9 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `CAEmitterLayer`, `CAEmitterCell` | They keep what an app puts in, but no particles are shown. `import QuartzCore` gives the layers and `CACurrentMediaTime()`. |
 | `additionalSafeAreaInsets` | A controller keeps them, but they move nothing. |
 | `preferredStatusBarStyle`, `prefersStatusBarHidden` | An app can override them. The host draws no status bar. |
+| `UIAccessibility` | A phone on which no one changed a setting: no VoiceOver, no Reduce Motion. `post` tells no one. Views keep their traits, custom actions and elements, and `accessibilityElementsHidden` hides them from VoiceOver. |
+| `UIApplicationShortcutItem`, `shortcutItems` | An app can set its quick actions. There is no Home Screen, so no one picks one and the app never starts from one. |
+| `isBeingPresented`, `isBeingDismissed`, `presentingViewController` | Always `false` and `nil`, because SwiftUI shows every controller here. |
 | `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.

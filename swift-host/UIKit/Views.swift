@@ -154,6 +154,13 @@
     open var accessibilityLabel: String? { didSet { changed() } }
     open var accessibilityValue: String?
     open var accessibilityHint: String?
+    open var accessibilityTraits = UIAccessibilityTraits.none
+    open var accessibilityCustomActions: [UIAccessibilityCustomAction]?
+    open var accessibilityElements: [Any]?
+    open var accessibilityElementsHidden = false { didSet { changed() } }
+    open var accessibilityViewIsModal = false
+    open func accessibilityActivate() -> Bool { false }
+    open var isMultipleTouchEnabled = false
     open var accessibilityIdentifier: String? { didSet { changed() } }
 
     // MARK: Drawing
@@ -215,6 +222,7 @@
         if let recognizers { shown = recognizers.attached(to: shown) }
         if let accessibilityLabel { shown = Group(any: shown.accessibilityLabel(accessibilityLabel)) }
         if let accessibilityIdentifier { shown = Group(any: shown.accessibilityIdentifier(accessibilityIdentifier)) }
+        if accessibilityElementsHidden { shown = Group(any: shown.accessibilityHidden(true)) }
         if isHidden || layer.isHidden { shown = Group(any: shown.hidden()) } else if alpha < 1 || fades { shown = Group(any: shown.opacity(Double(alpha))) }
         return isUserInteractionEnabled ? shown : Group(any: shown.disabled(true))
     }
@@ -257,6 +265,10 @@
         if Launch.showsSheet { Launch.fail("UIViewController.presentedViewController: the host has no controller for SwiftUI's own sheets and dialogs.") }
         return nil
     }
+    /// SwiftUI shows every controller here, so none of them is presented by another, or on its way in or out by itself.
+    open var presentingViewController: UIViewController? { nil }
+    open var isBeingPresented: Bool { false }
+    open var isBeingDismissed: Bool { false }
     public private(set) weak var parent: UIViewController?
     public private(set) var children: [UIViewController] = []
     open var navigationController: UINavigationController? { parent as? UINavigationController ?? parent?.navigationController }

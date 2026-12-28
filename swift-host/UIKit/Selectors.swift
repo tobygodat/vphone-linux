@@ -22,6 +22,8 @@ public struct Selector: Hashable, Sendable, ExpressibleByStringLiteral {
     }
 }
 
+public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
+
 public func _S<Target: AnyObject, Argument, Result>(
     _ method: @escaping (Target) -> @MainActor (Argument) -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column
 ) -> Selector {

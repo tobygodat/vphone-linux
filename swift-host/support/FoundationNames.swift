@@ -8,6 +8,9 @@ public func CFAbsoluteTimeGetCurrent() -> CFAbsoluteTime { Date.timeIntervalSinc
 /// Seconds since the computer started.
 public func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.systemUptime }
 
+/// Linux has no pool: an object goes when nothing holds it any more.
+public func autoreleasepool<Result, Failure: Error>(invoking body: () throws(Failure) -> Result) throws(Failure) -> Result { try body() }
+
 extension URL {
     /// Every file that the app can name is its own, so access is always given.
     public func startAccessingSecurityScopedResource() -> Bool { isFileURL }
