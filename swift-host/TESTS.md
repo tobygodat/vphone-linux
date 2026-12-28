@@ -68,6 +68,8 @@ Attachments lie in `swift-host/attachments` of the results directory. A screensh
 - **A tap on a toggle by its label changes nothing**, as on iOS 27.2: it touches the middle of the row, not the switch. `app.switches["Gift"].switches.firstMatch.tap()` flips it.
 - **An alert, a sheet, a full-screen cover, a menu or a confirmation dialog leaves the elements below it findable**, as on iOS: `exists` is true for them and `isHittable` false.
 - **An alert closes when a test touches an element below it**, as on iOS: with its only button, or with Cancel. If it has several buttons and no Cancel, the test fails, because what iOS taps then is not recorded. A handler from `addUIInterruptionMonitor` is never called.
+- **Sheets and other screens open at once, without an animation**, so a test looks at them sooner than on iOS. What the app does half a second later may not be there yet.
+- `hasFocus` is false for every element, as on an iPhone without a hardware keyboard. The field with the keyboard has `value(forKey: "hasKeyboardFocus")`.
 - How far a swipe scrolls is recorded for a swipe up over a whole screen at 500, 1000 and 2000 points a second. Other swipes use the same shares.
 - An SF Symbol without a label goes by the name that iOS 27.2 speaks, recorded for 1,421 symbols: `plus` is "Add". Any other goes by its symbol's name.
 - A launch takes milliseconds here, so a launch time can't be compared with one from a device.
