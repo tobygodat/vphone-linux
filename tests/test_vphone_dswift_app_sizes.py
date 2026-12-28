@@ -58,18 +58,26 @@ def build(name, folder, *, mapped=False):
 
 
 def read_map(text):
-    """How many bytes each object file adds, and which file and name brought it in, from the map of GNU ld."""
+    """How many bytes each object file adds, and, on GNU ld, which file and name brought it in."""
     def short(path):
         return re.sub(r".*[/(]([^/()]+)\)?$", r"\1", path)
 
-    brought = {short(file): (short(by), name) for file, by, name in
-               re.findall(r"^(\S+\))\s+(\S+) \((.*)\)$", text.partition("Discarded input sections")[0], re.MULTILINE)}
+    header, _, memory = text.partition("Memory map")
+    if memory:
+        brought = {short(file): (short(by), name) for file, by, name in
+                   re.findall(r"^(\S+\))\s+(\S+) \((.*)\)$", header.partition("Discarded input sections")[0], re.MULTILINE)}
+        sections = re.findall(r"^ \S+\s+0x([0-9a-f]+)\s+0x([0-9a-f]+) (\S+\.o\)?)$",
+                              memory.partition("Cross Reference")[0], re.MULTILINE)
+    else:
+        brought = {}
+        sections = re.findall(r"^ *([0-9a-f]+) +[0-9a-f]+ +([0-9a-f]+) +\d+ +(\S.*?\.o\)?):\(", text, re.MULTILINE)
     sizes = Counter()
-    for section, address, size, file in re.findall(
-            r"^ (\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+) (\S+)$", text.partition("Memory map")[2].partition("Cross Reference")[0], re.MULTILINE):
+    for address, size, file in sections:
         # Sections without an address are not loaded, and strip removes them.
         if int(address, 16) and int(size, 16):
             sizes[re.sub(r"^app-\d+\.o$", "the app itself", short(file))] += int(size, 16)
+    if not sizes:
+        raise ValueError("linker map contains no object files with loaded sections")
     return sizes, brought
 
 
@@ -121,6 +129,25 @@ Memory map
 """)
         self.assertEqual(growth({"ViewTree.o": 200, "the app itself": 16, "Gone.o": 5}, sizes, brought),
                          "  Navigation.o: +1,024 bytes, new, because ViewTree.o uses NavigationScreen\n  ViewTree.o: +56 bytes")
+
+    def test_lld_reports_growth_by_object_not_by_symbol(self):
+        sizes, brought = read_map("""             VMA              LMA     Size Align Out     In      Symbol
+           16e60            16e60       24     4 .text
+           16e60            16e60       1a     4         /cache/SwiftUI.a(ViewTree.o):(.text)
+           16e60            16e60       1a     1                 draw
+           16e7a            16e7a        6     2         /cache/SwiftUI.a(ViewTree.o):(swift5_types)
+           16e80            16e80        4     4         /tmp/app-1.o:(.rodata)
+           16e84            16e84       18     8         <internal>:(.dynamic)
+           16e84            16e84        0     8         /lib/crtendS.o:(.tm_clone_table)
+               0                0       80     1         /tmp/app-1.o:(.debug_info)
+""")
+        self.assertEqual(sizes, {"ViewTree.o": 32, "the app itself": 4})
+        self.assertEqual(growth({"ViewTree.o": 12}, sizes, brought), "  ViewTree.o: +20 bytes\n  the app itself: +4 bytes, new")
+
+    def test_empty_or_unrecognized_maps_cannot_record_an_empty_baseline(self):
+        for text in ("", "unknown format", "VMA LMA Size Align Out In Symbol\n  ab ab 1c 1 <internal>:(.interp)\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "no object files"):
+                read_map(text)
 
     @unittest.skipUnless(shutil.which("swiftc") and shutil.which("strip"), "needs Swift and strip on PATH")
     def test_apps_stay_within_their_limits(self):
