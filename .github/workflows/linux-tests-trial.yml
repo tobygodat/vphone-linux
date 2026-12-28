@@ -5,9 +5,18 @@ on:
 permissions:
   contents: read
 jobs:
-  small:
+  full:
     uses: ./.github/workflows/linux-tests.yml
     with:
       commit: 5b30aa4f1391c270c9256d40be2de3694a091ed5
-      what: files
-      files: tests/test_usbmux_connect.py tests/test_parallel_run.py
+      what: full
+  docker:
+    uses: ./.github/workflows/linux-tests.yml
+    with:
+      commit: 5b30aa4f1391c270c9256d40be2de3694a091ed5
+      what: docker
+  arm-guest:
+    uses: ./.github/workflows/linux-tests.yml
+    with:
+      commit: 5b30aa4f1391c270c9256d40be2de3694a091ed5
+      what: arm-guest
