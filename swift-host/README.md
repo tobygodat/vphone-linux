@@ -177,7 +177,7 @@ PY
 
 For a newly packed Market worker, use `["./vphone-check/run", "explore", "--live", "--sessions", "2", "--record", "buyers.json"]` and verify with `./vphone-check/run --checks buyers.json`.
 
-To save memory on a newly packed x86-64 Linux worker, add `--compact`. For example:
+To save memory on a newly packed Linux worker, add `--compact`. For example:
 
 ```sh
 ./vphone-check/run explore --live --sessions 128 --compact --record orders.json
