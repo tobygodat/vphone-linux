@@ -2,17 +2,17 @@
  "swift": "6.4.4",
  "apps": {
   "Market": {
-   "limit": 693000,
-   "size": 682160,
+   "limit": 710000,
+   "size": 699280,
    "files": {
     "AnimationEnds.o": 1044,
     "Appearance.o": 2934,
     "Batch.o": 3724,
     "ButtonStyles.o": 8887,
-    "Colors.o": 12997,
+    "Colors.o": 12842,
     "Combine.o": 35782,
     "Comparison.o": 11004,
-    "ControlLabels.o": 7851,
+    "ControlLabels.o": 7815,
     "Focus.o": 8585,
     "Fonts.o": 11963,
     "Host.o": 34749,
@@ -20,6 +20,7 @@
     "Layout.o": 28823,
     "NavigationWays.o": 2576,
     "NodeExtras.o": 17789,
+    "NumberDisplay.o": 8341,
     "Ordered.o": 24602,
     "Paint.o": 2770,
     "Redaction.o": 6471,
@@ -30,15 +31,17 @@
     "State.o": 15509,
     "Symbols.o": 8659,
     "Text.o": 19383,
+    "TextControls.o": 219,
+    "TitleField.o": 170,
     "Tracking.o": 8601,
     "ViewTree.o": 60442,
-    "Views.o": 110501,
+    "Views.o": 110689,
     "crtbeginS.o": 210,
     "crtendS.o": 4,
     "crti.o": 30,
     "crtn.o": 10,
     "swiftrt.o": 817,
-    "the app itself": 17990
+    "the app itself": 18054
    }
   },
   "Plain text": {
