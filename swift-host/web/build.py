@@ -81,7 +81,8 @@ def engine():
     symbols.install(SOURCE)
     jobs = str(engine_jobs(CGROUP))
     for product in ("VphoneFrameworks", "CoreDataModelGen"):
-        execute(["swift", "build", "-j", jobs, "--package-path", str(SOURCE), "-c", "release", "--disable-automatic-resolution",
+        execute(["swift", "build", "-j", jobs, "-debug-info-format", "none", "--package-path", str(SOURCE),
+                 "-c", "release", "--disable-automatic-resolution",
                  "--scratch-path", str(ENGINE / "build"), "--product", product], "Engine build")
     LIBRARY.mkdir(exist_ok=True)
     shutil.copy("/host/icons/LICENSE.txt", LIBRARY / "Phosphor.txt")
