@@ -805,6 +805,38 @@ struct Request: View {{
         checks.write_text(json.dumps({"log": steps}))
         self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
 
+    def test_literal_markdown_entities_are_not_applied_to_string_values(self):
+        app = self.work / "Entities.swift"
+        app.write_text(r'''
+import SwiftUI
+
+struct Entities: View {
+    let value = "55&deg;"
+    let name = "a*b*"
+    var body: some View {
+        VStack {
+            Text("55&deg;")
+            Text("**H:57&#176;  L:45&#xB0;**")
+            Text("A &amp; B &unknown; &amp;deg;")
+            Text("`code &deg;`")
+            Text("escaped \\&deg;")
+            Text(value)
+            Text(verbatim: "55&deg;")
+            Text("**\(value)** &deg;")
+            Text("**\(name)** &deg;")
+        }
+    }
+}
+''')
+        checks = self.work / "entities.json"
+        checks.write_text(json.dumps({"labels": [["expect", "55°"]]}))
+        report = self.report(app, "--view", "Entities", "--checks", checks)
+        tree = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
+        self.assertEqual([item["title"] for item in tree], [
+            "55°", "H:57°  L:45°", "A & B &unknown; &deg;", "code &deg;", "escaped &deg;", "55&deg;", "55&deg;",
+            "55&deg; °", "a*b* °",
+        ])
+
     def test_app_fonts_choose_a_file_for_both_measurement_and_drawing(self):
         app = self.work / "Fonts.swift"
         app.write_text("""
