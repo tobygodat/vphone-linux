@@ -6,6 +6,7 @@ public struct Map: View {
     private let position: MapCameraPosition
     private let content: _MapItems
     private var select: ((AnyHashable) -> Void)?
+    @Environment(\.readMap) private var read
 
     public init(
         initialPosition: MapCameraPosition = .automatic, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all,
@@ -54,7 +55,9 @@ public struct Map: View {
 
     public var body: some View {
         let _ = SideEffects.reached("Map", "a plain ground with the app's markers, without a map")
-        MapDrawing(region: position.shown ?? MapDrawing.region(around: content._items), items: content._items, select: select)
+        let region = position.shown ?? MapDrawing.region(around: content._items)
+        let drawing = MapDrawing(region: region, items: content._items, select: select)
+        if let read { read(MapDrawing.area(region), Group { drawing }) } else { drawing }
     }
 }
 

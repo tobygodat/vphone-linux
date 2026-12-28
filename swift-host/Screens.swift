@@ -3,7 +3,7 @@
 
 /// A screen shown over another one. The host keeps what is behind it only for the drawing.
 final class Presentation {
-    enum Style: String { case sheet, cover, alert, dialog, menu }
+    enum Style: String { case sheet, cover, alert, dialog, menu, popover }
 
     let style: Style
     /// Screens that views of this one show in turn.
@@ -36,6 +36,8 @@ struct SheetOptions {
     var showsIndicator: Bool?
     var isResizable = false
     var staysOpen = false
+    /// What a popover becomes on an iPhone, if its content says so.
+    var adaptation: Presentation.Style?
     /// What the Cancel button of a dialog does. iOS doesn't show that button and runs it for a tap outside.
     var cancel: (() -> Void)?
 }
@@ -80,6 +82,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let navigation = Self(slot: .leading, name: "navigation")
     public static let topBarLeading = Self(slot: .leading, name: "topBarLeading")
     public static let topBarTrailing = Self(slot: .trailing, name: "topBarTrailing")
+    public static let topBarPinnedTrailing = Self(slot: .trailing, name: "topBarPinnedTrailing")
     public static let navigationBarLeading = topBarLeading
     public static let navigationBarTrailing = topBarTrailing
     public static let primaryAction = Self(slot: .trailing, name: "primaryAction")
@@ -111,6 +114,8 @@ struct BarItem {
     let nodes: [Node]
     /// Whether no bar shows it. A failing check then says why.
     var isLost = false
+    /// Whether it comes from a stack inside the one with the bar. Those stand after the others.
+    var isInner = false
     /// Lays out a screen with a search field, with the other items and the usual layout given to it. So other apps don't link the code.
     var search: (@MainActor ([Node], [BarItem], ([BarItem]) -> Node) -> Node)?
     /// The background of a bar, instead of nodes. BarFills.swift sets it, so that only apps with one link that file.
@@ -138,9 +143,10 @@ extension Node {
         var result: [Node] = []
         for slot in slots {
             // Items without a placement stand left of the other trailing ones.
-            let here = items.filter { $0.placement.slot == slot }
+            let all = items.filter { $0.placement.slot == slot }
+            let here = all.filter { !$0.isInner } + all.filter(\.isInner)
             let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where !group.isEmpty {
+            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where group.contains(where: { !$0.nodes.isEmpty }) {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
                     guard item.isDone else { return item }
                     var item = item

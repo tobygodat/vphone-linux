@@ -163,6 +163,37 @@ struct Root: View {
         self.assertIn("Not real: Map: a plain ground with the app's markers, without a map", self.output)
         self.assertIn("Not real: MapPolyline: the map is drawn without it", self.output)
 
+    def test_a_reader_finds_places(self):
+        self.run_app("""import SwiftUI
+import MapKit
+struct Root: View {
+    private let paris = CLLocationCoordinate2D(latitude: 48.8566, longitude: 2.3522)
+    @State private var shown = "nowhere"
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(shown).frame(height: 100)
+            MapReader { map in
+                VStack(spacing: 0) {
+                    Map(initialPosition: .region(MKCoordinateRegion(center: paris, latitudinalMeters: 2000, longitudinalMeters: 2000)))
+                        .frame(width: 300, height: 200)
+                    Button("Find") { find(map) }
+                }
+            }
+        }
+    }
+    private func find(_ map: MapProxy) {
+        guard let here = map.convert(paris, to: .local), let there = map.convert(paris, to: .global),
+              let back = map.convert(CGPoint(x: here.x, y: here.y - 50), from: .local), let side = map.convert(CGPoint(x: there.x + 50, y: there.y), from: .global)
+        else { return shown = "lost" }
+        // 200 points show 2000 meters, so 50 points are 500.
+        let up = CLLocation(latitude: back.latitude, longitude: back.longitude).distance(from: CLLocation(latitude: paris.latitude, longitude: paris.longitude))
+        let right = CLLocation(latitude: side.latitude, longitude: side.longitude).distance(from: CLLocation(latitude: paris.latitude, longitude: paris.longitude))
+        let outside = map.convert(CGPoint(x: here.x, y: 500), from: .local) == nil, named = map.convert(here, from: .named("other")) == nil
+        shown = "\\(Int(here.x)) \\(Int(here.y)) \\(there.y - here.y >= 100) \\(abs(up - 500) < 5) \\(abs(right - 500) < 5) \\(back.latitude > paris.latitude) \\(outside) \\(named)"
+    }
+}
+""", [["tap", "Find"], ["expect", "150 100 true true true true true true"]])
+
     def test_a_map_view_asks_its_delegate(self):
         _, log = self.run_app("""import SwiftUI
 import MapKit

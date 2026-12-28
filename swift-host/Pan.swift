@@ -120,7 +120,7 @@ import Foundation
             // A wheel that arrives at the top stops there. It pulls only if it began there.
             contact.over = spot.refresh != nil && (isTotal || contact.start.y == 0) ? max(0, -spot.y) : 0
         }
-        _ = box.clampSpot()
+        _ = box.clampSpot(byHand: true)
         windows.look()
         if contact.over >= Self.pull, !contact.hasRefreshed {
             contact.hasRefreshed = true

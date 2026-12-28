@@ -251,6 +251,79 @@ class SwiftState(unittest.TestCase):
         """, [["tap", "On"], ["tap", "Add a"], ["tap", "Add b"], ["tap", "Add b"], ["tap", "Render"],
               ["expect", "a 1"], ["expect", "b 2"], ["value", "On", "on"], ["expect", "x"]])
 
+    def test_views_show_without_their_metal_shaders(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text("""import SwiftUI
+            struct Uniforms { var count: Int32 = 1 }
+            extension Shader.Argument {
+                static func uniforms(_ value: Uniforms) -> Shader.Argument {
+                    var copy = value
+                    return .data(Data(bytes: &copy, count: MemoryLayout<Uniforms>.stride))
+                }
+            }
+            struct Root: View {
+                var body: some View {
+                    VStack {
+                        Text("Wave").distortionEffect(ShaderLibrary.wave(.float(1.5), .float2(CGPoint(x: 1, y: 2))), maxSampleOffset: CGSize(width: 9, height: 9))
+                        Text("Tint").colorEffect(ShaderLibrary.default.tint(.boundingRect, .uniforms(Uniforms()), .color(.red)))
+                        Text("Off").layerEffect(ShaderLibrary.bundle(.main).off(.floatArray([1, 2])), maxSampleOffset: .zero, isEnabled: false)
+                    }
+                }
+            }
+        """)
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "Wave"], ["expect", "Tint"], ["expect", "Off"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        reached = json.loads((work / "out/swift-host/report.json").read_text())["reached"]
+        self.assertEqual(sorted(line.split(":")[0] for line in reached), ["ShaderLibrary.tint", "ShaderLibrary.wave"])
+
+    def test_property_wrappers_of_the_app_keep_state_and_update_before_the_body(self):
+        log = self.exercise("""
+            final class Defaults: ObservableObject {
+                @MainActor static let shared = Defaults()
+                @Published var name = "one"
+            }
+            @propertyWrapper struct Default<T>: DynamicProperty {
+                @ObservedObject private var defaults: Defaults
+                private let path: ReferenceWritableKeyPath<Defaults, T>
+                init(_ path: ReferenceWritableKeyPath<Defaults, T>, defaults: Defaults = .shared) { (self.path, self.defaults) = (path, defaults) }
+                var wrappedValue: T {
+                    get { defaults[keyPath: path] }
+                    nonmutating set { defaults[keyPath: path] = newValue }
+                }
+                var projectedValue: Binding<T> { Binding(get: { defaults[keyPath: path] }, set: { defaults[keyPath: path] = $0 }) }
+            }
+            @propertyWrapper struct Doubled: DynamicProperty {
+                @State private var count = 1
+                private var twice = 0
+                private let label: String
+                init(_ label: String) { self.label = label }
+                var wrappedValue: Int { get { twice } nonmutating set { count = newValue } }
+                mutating func update() { twice = count * 2; print("update \\(label) \\(twice)") }
+            }
+            struct Child: View {
+                @Doubled("first") private var first
+                @Doubled("second") private var second
+                @Default(\\.name) private var name
+                var body: some View {
+                    let _ = print("body \\(first) \\(second)")
+                    Text("Sum \\(first + second) \\(name)")
+                    Button("Raise") { first = 5 }
+                    TextField("Name", text: $name)
+                }
+            }
+            struct Root: View {
+                @Default(\\.name) private var name
+                var body: some View {
+                    VStack { Child(); Button("Rename") { name = "two" }; Color.red.frame(width: 40, height: 40).clipShape(ContainerRelativeShape()) }
+                }
+            }
+        """, [["expect", "Sum 4 one"], ["tap", "Raise"], ["expect", "Sum 12 one"], ["tap", "Rename"], ["expect", "Sum 12 two"],
+              ["enter", "Name", "three"], ["expect", "Sum 12 three"]])
+        # Entering text sets the binding twice, also with a plain `@ObservedObject`.
+        self.assertEqual(log, [line for first in (2, 10, 10, 10, 10) for line in (f"update first {first}", "update second 2", f"body {first} 2")])
+
     def test_bindings_reach_members_elements_and_optionals(self):
         self.exercise("""
             struct Row: Identifiable { let id: String; var done = false }

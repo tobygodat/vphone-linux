@@ -61,8 +61,8 @@ extension Group {
                 }
             }
             return nodes.map { node in
-                // A button takes the touch from a gesture on it, as recorded.
-                if node.kind == "button" { return node }
+                // A button takes the touch from a gesture on it, as recorded. A field shares it.
+                if ["button", "field"].contains(node.kind) { return node }
                 guard !node.isControl else {
                     Host.unsupported = "Two actions on one \(node.kind) are unsupported. Keep one, or put onTapGesture on a view in its label."
                     return node
@@ -94,8 +94,9 @@ extension Toggle {
 }
 
 extension NavigationLink {
-    public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        self.init(label(), .anyViews, opens: destination)
+    public init(@ViewBuilder destination: () -> Group, @ViewBuilder label: () -> Group) {
+        let screen = destination()
+        self.init(label(), .anyViews, opens: { screen })
     }
     public init(destination: some View, @ViewBuilder label: () -> Group) {
         self.init(label(), .anyViews, opens: { destination.group })
@@ -103,16 +104,18 @@ extension NavigationLink {
     public init<P: Hashable>(value: P?, @ViewBuilder label: () -> Group) {
         self.init(label(), .anyViews, value: value.map { AnyHashable($0) })
     }
-    public init(isActive: Binding<Bool>, @ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        self.init(label(), .anyViews, isActive, opens: destination)
+    public init(isActive: Binding<Bool>, @ViewBuilder destination: () -> Group, @ViewBuilder label: () -> Group) {
+        let screen = destination()
+        self.init(label(), .anyViews, isActive, opens: { screen })
     }
     public init(destination: some View, isActive: Binding<Bool>, @ViewBuilder label: () -> Group) {
         self.init(label(), .anyViews, isActive, opens: { destination.group })
     }
     public init<V: Hashable>(
-        tag: V, selection: Binding<V?>, @ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group
+        tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Group, @ViewBuilder label: () -> Group
     ) {
-        self.init(label(), .anyViews, Self.isOn(tag, selection), opens: destination)
+        let screen = destination()
+        self.init(label(), .anyViews, Self.isOn(tag, selection), opens: { screen })
     }
     public init<V: Hashable>(destination: some View, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Group) {
         self.init(label(), .anyViews, Self.isOn(tag, selection), opens: { destination.group })

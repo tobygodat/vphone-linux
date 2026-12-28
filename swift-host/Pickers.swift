@@ -49,15 +49,16 @@ public struct Picker<Selection: Hashable>: View {
         self.init(label.title, selection: selection, content: content)
     }
 
-    /// Only a segment can be a symbol.
+    /// An option is a text or a label. Only a segment can be a symbol alone, and it shows just the title of a label.
     private func options(in tree: ViewTree, symbols: Bool) -> [(Selection, Node)] {
         tree.namesRows = true
         defer { tree.namesRows = false }
         return tree.render(content, id: "options").compactMap { node in
-            guard let label = node.controlLabel(for: symbols ? "button" : "picker") else {
-                Host.unsupported = "Picker needs one Text per ForEach option."
+            guard var label = node.controlLabel(for: symbols || node.kind == "row" ? "button" : "picker") else {
+                Host.unsupported = "Picker needs one Text or Label per ForEach option."
                 return nil
             }
+            if symbols, label.value != nil { (label.value, label.symbol) = (nil, nil) }
             guard let tag = node.tag, let id = tag.base as? Selection else {
                 Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
                 return nil

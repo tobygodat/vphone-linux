@@ -121,23 +121,23 @@ final class Ruler {
         }
     }
 
-    /// The width of the longest line and the number of lines of texts that follow each other.
+    /// The width of the longest line and the number of lines of texts that follow each other. Spaces at the end of a line count,
+    /// but never cause a new one, so a line can be wider than the room.
     static func lines(_ texts: [(title: String, ruler: Ruler, spacing: Double)], room: Double) -> (Double, Int) {
         var (widest, count) = (0.0, 0)
         let all = texts.flatMap { text in text.title.unicodeScalars.map { ($0, text.ruler.width($0) + text.spacing) } }
         for paragraph in all.split(omittingEmptySubsequences: false, whereSeparator: { $0.0 == "\n" }) {
             let characters = paragraph.map(\.0), widths = paragraph.map(\.1)
             // The line so far, up to the last place where it may break, and the word after that.
-            var (line, ink, word, gap) = (0.0, 0.0, 0.0, 0.0)
+            var (line, word, gap) = (0.0, 0.0, 0.0)
             count += 1
             func endWord() {
                 if word > 0 {
                     if line > 0, line + word > room + 0.01 {
-                        widest = max(widest, ink)
+                        widest = max(widest, line)
                         (line, count) = (0, count + 1)
                     }
                     line += word
-                    ink = line
                 }
                 line += gap
                 (word, gap) = (0, 0)
@@ -152,13 +152,13 @@ final class Ruler {
                 if word + wide > room + 0.01, word > 0 {
                     // A word longer than the room breaks anywhere.
                     endWord()
-                    widest = max(widest, ink)
+                    widest = max(widest, line)
                     (line, count) = (0, count + 1)
                 }
                 word += wide
             }
             endWord()
-            widest = max(widest, ink)
+            widest = max(widest, line)
         }
         return (roundedUp(widest), count)
     }
@@ -290,6 +290,8 @@ protocol RowPlacement {}
 @MainActor final class Scenery {
     /// The screen of an iPhone 17 Pro, and what its bars leave.
     static let screen = Box(x: 0, y: 0, width: 402, height: 874)
+    /// The size offered to a view that is drawn outside the screen, while it is.
+    static var offer: (width: Double?, height: Double?)?
     fileprivate(set) var safe = Box(x: 0, y: 62, width: 402, height: 778)
     /// The safe area without the bars of the screen.
     fileprivate(set) var room = Box(x: 0, y: 62, width: 402, height: 778)
@@ -310,6 +312,8 @@ protocol RowPlacement {}
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
     private(set) var roof = 0.0
+    /// Where the view is that a popover points at.
+    fileprivate var anchor: Box?
 
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
     let tells: Bool
@@ -322,6 +326,14 @@ protocol RowPlacement {}
     /// Places a screen, and those behind it.
     private func show(_ nodes: [Node], isFront: Bool = true) {
         let presentation = nodes.first?.presentation
+        if let presentation, presentation.style == .popover {
+            anchor = nil
+            show(presentation.backdrop, isFront: false)
+            let count = scrolls.count
+            pop(nodes[0].children ?? [])
+            if isFront { front = Array(scrolls[count...]) }
+            return
+        }
         if presentation == nil || presentation!.style == .sheet || presentation!.style == .cover {
             let root = Measurer(isInSheet: presentation?.style == .sheet).stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
             if presentation?.style == .sheet {
@@ -331,8 +343,12 @@ protocol RowPlacement {}
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
             (room, spaces) = (safe, [])
-            let size = root.size(safe.width, safe.height)
-            root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, safe.width, safe.height, in: self)
+            let offer = Self.offer ?? (safe.width, safe.height), size = root.size(offer.width, offer.height)
+            if Self.offer != nil {
+                safe = Box(x: 0, y: 0, width: size.width, height: size.height)
+                room = safe
+            }
+            root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, offer.width, offer.height, in: self)
         }
         if isFront { front = scrolls }
         if let presentation { show(presentation.backdrop, isFront: false) }
@@ -340,6 +356,21 @@ protocol RowPlacement {}
 
     /// The scroll view being placed, if it is one to look in.
     var seeker: ScrollBox? { scrolls.last { $0.isPlacing }.flatMap { within == nil || $0.spot === within ? $0 : nil } }
+
+    /// Places a popover by the view it points at, above it if there is room. `layout.py` does the same.
+    private func pop(_ nodes: [Node]) {
+        let root = Measurer(isInSheet: false).stack(nodes, Typeface()), screen = Box(x: 0, y: 62, width: 402, height: 778)
+        let anchor = anchor ?? Box(x: screen.width / 2, y: screen.y, width: 0, height: 0)
+        let above = anchor.y - 13 - screen.y, below = screen.y + screen.height - anchor.y - anchor.height - 13
+        var size = root.size(nil, nil)
+        if size.width > screen.width - 16 { size = root.size(screen.width - 16, nil) }
+        let isAbove = above >= size.height || above >= below
+        size.height = min(size.height, max(isAbove ? above : below, 0))
+        let x = max(8, min(anchor.x + (anchor.width - size.width) / 2, screen.width - size.width - 8))
+        safe = Box(x: x, y: isAbove ? anchor.y - 13 - size.height : anchor.y + anchor.height + 13, width: size.width, height: size.height)
+        (roof, room, spaces, clip, length) = (safe.y, safe, [], Self.screen, (Self.screen.width, Self.screen.height))
+        root.put(safe.x, safe.y, size.width, size.height, in: self)
+    }
 
     /// The box, continued to the edge of the screen where it touches the safe area.
     func bleed(_ box: Box) -> Box {
@@ -408,13 +439,35 @@ private final class ImageBox: Sized {
 }
 
 final class TextBox: Sized {
-    private let runs: [(title: String, face: Typeface)], limits: (Int?, Int?), least: Double
+    typealias Run = (title: String, face: Typeface, icon: Icon?)
+    private let runs: [Run], limits: (Int?, Int?), least: Double
     /// The face with the largest font, which decides the height of the lines.
     private let face: Typeface
     private let (lift, drop): (Double, Double)
     private let measurer: Measurer
 
-    init(_ runs: [(title: String, face: Typeface)], _ face: Typeface, limit: Int?, in measurer: Measurer) {
+    /// A symbol or picture in a line, and what of it is above the letters' line and below.
+    struct Icon {
+        static let mark = "\u{FFFC}"
+        let width, up, down: Double
+        init(_ size: Size, isFile: Bool, _ font: Double) {
+            width = size.width
+            up = isFile ? size.height : size.height / 2 + 0.352 * font
+            // SymbolRows has a line that is a point higher than its text and its star need at 17 points.
+            down = size.height - up + (isFile ? 0 : font / 17)
+        }
+    }
+
+    /// How much higher the icons make a line, above and below.
+    private func more(_ face: Typeface) -> (Double, Double) {
+        let up = face.size * 0.951, down = face.height(1) - up
+        return runs.reduce((0.0, 0.0)) { more, run in
+            guard let icon = run.icon else { return more }
+            return (max(more.0, icon.up * face.scale - up), max(more.1, icon.down * face.scale - down))
+        }
+    }
+
+    init(_ runs: [Run], _ face: Typeface, limit: Int?, in measurer: Measurer) {
         (self.runs, self.measurer) = (runs, measurer)
         limits = limit == nil ? face.limits : (nil, limit)
         least = face.number("minimumScale") ?? 1
@@ -427,7 +480,11 @@ final class TextBox: Sized {
         ends = (.text, .text)
     }
 
-    private func height(_ lines: Int, _ face: Typeface) -> Double { face.height(lines) + lift + drop }
+    private func height(_ lines: Int, _ face: Typeface) -> Double {
+        guard runs.contains(where: { $0.icon != nil }) else { return face.height(lines) + lift + drop }
+        let more = more(face)
+        return ((face.height(lines) + more.0 + more.1) * 3 - 1e-6).rounded(.up) / 3 + lift + drop
+    }
 
     /// The size at one scale, the number of lines, and whether some had to be left out.
     private func attempt(_ scale: Double, _ room: Double, _ height: Double?) -> (width: Double, lines: Int, face: Typeface, isCut: Bool) {
@@ -436,6 +493,7 @@ final class TextBox: Sized {
         let (wide, count) = Ruler.lines(runs.map { run in
             var face = run.face
             face.scale = scale
+            if let icon = run.icon { return (Icon.mark, measurer.ruler(face), icon.width * scale - measurer.ruler(face).width("\u{FFFC}")) }
             return (run.title, measurer.ruler(face), face.number("tracking") ?? face.number("kerning") ?? 0)
         }, room: room)
         var most = limits.1 ?? .max
@@ -465,7 +523,7 @@ final class TextBox: Sized {
 
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
         let best = fit(width, height)
-        return best.face.size * 0.951 + lift + (last ? Double(best.lines - 1) * best.face.pitch : 0)
+        return best.face.size * 0.951 + lift + more(best.face).0 + (last ? Double(best.lines - 1) * best.face.pitch : 0)
     }
 }
 
@@ -713,6 +771,15 @@ private final class MarkBox: Around {
         mark.place(Box(x: x, y: y, width: own.width, height: own.height), in: scene)
         child.put(x, y, width, height, in: scene)
         scene.spaces.removeLast(scene.spaces.count - count)
+    }
+}
+
+/// The view that a popover points at.
+private final class AnchorBox: Around {
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height)
+        scene.anchor = Box(x: x, y: y, width: own.width, height: own.height)
+        child.put(x, y, width, height, in: scene)
     }
 }
 
@@ -1078,15 +1145,19 @@ private final class DockBox: Sized {
 
     func scroll(by points: Double) {
         if isVertical { spot.y += points } else { spot.x += points }
-        _ = clampSpot()
+        _ = clampSpot(byHand: true)
     }
 
     /// Follows its content, whose start changed its length.
     func shift(by points: Double) { if isVertical { spot.y += points } else { spot.x += points } }
 
     /// Keeps to the content. Returns whether the place changed.
-    func clampSpot() -> Bool {
+    func clampSpot(byHand: Bool = false) -> Bool {
         let (before, size) = ((spot.x, spot.y), content())
+        if let pull = spot.pull {
+            pull.place(spot, spare: (size.width - box.width, size.height - box.height), axes: axes, byHand: byHand, aligns: self is ScrollViewBox)
+            return before != (spot.x, spot.y)
+        }
         spot.x = axes.contains(.horizontal) ? max(0, min(spot.x, size.width - box.width)) : 0
         spot.y = axes.contains(.vertical) ? max(0, min(spot.y, size.height - box.height)) : 0
         return before != (spot.x, spot.y)
@@ -1101,7 +1172,7 @@ private final class DockBox: Sized {
         let edges = margins
         if axes.contains(.horizontal) { move(&spot.x, target.x - box.x - edges[1], target.width, box.width - edges[1] - edges[3], anchor?.x) }
         if axes.contains(.vertical) { move(&spot.y, target.y - box.y - edges[0], target.height, box.height - edges[0] - edges[2], anchor?.y) }
-        _ = clampSpot()
+        _ = clampSpot(byHand: true)
     }
 }
 
@@ -1172,7 +1243,8 @@ extension Alignment {
     }
 
     func view(_ node: Node, _ outer: Typeface, isRow: Bool? = nil) -> Sized {
-        let view = unnamed(node, outer, isRow: isRow)
+        var view = unnamed(node, outer, isRow: isRow)
+        if node.isAnchor { view = AnchorBox(view) }
         view.cell = node.cell
         return view
     }
@@ -1182,7 +1254,7 @@ extension Alignment {
         face.take(node)
         var badge: Size?
         if let text = node.badge?.text, face.isInRow {
-            badge = TextBox([(text, face)], face, limit: 1, in: self).size(nil, nil)
+            badge = TextBox([(text, face, nil)], face, limit: 1, in: self).size(nil, nil)
             if !node.isNavigationLink {
                 var node = node
                 node.badge = nil
@@ -1216,13 +1288,13 @@ extension Alignment {
     }
 
     /// The texts that `+` joined, or the only one.
-    private func runs(_ title: String?, _ parts: [[Node]]?, _ face: Typeface) -> [(String, Typeface)] {
+    private func runs(_ title: String?, _ parts: [[Node]]?, _ face: Typeface) -> [TextBox.Run] {
         let joined = parts?.first?.filter { $0.title?.isEmpty == false }.map { run in
             var inner = face
             inner.take(run)
-            return (run.title!, inner)
+            return (run.title!, inner, run.isSymbol ? TextBox.Icon(icon(run, run.title, inner), isFile: run.symbol?.file != nil, inner.size) : nil)
         }
-        return joined?.isEmpty == false ? joined! : [(title ?? "", face)]
+        return joined?.isEmpty == false ? joined! : [(title ?? "", face, nil)]
     }
 
     /// The label of a bar is above it and its value below. A spinner has both below it.
@@ -1269,8 +1341,8 @@ extension Alignment {
         }
         if node.picker == "menu" || node.picker == "link" {
             let title = !face.isInRow || node.hidesLabel ? nil : node.content.map { joined(views($0, face, isRow: true)) }
-                ?? TextBox([(node.title ?? "", face)], face, limit: 1, in: self)
-            return ChoiceBox(title, TextBox([(node.value ?? "", face)], face, limit: 1, in: self), isMenu: node.picker == "menu")
+                ?? TextBox([(node.title ?? "", face, nil)], face, limit: 1, in: self)
+            return ChoiceBox(title, TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self), isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"

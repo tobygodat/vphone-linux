@@ -96,6 +96,18 @@ class Rewrite(unittest.TestCase):
         self.assertIn("g =        _S(Self.b), h = _S(       A.b(_:)), i = #selector(getter: j)", lines[7])
         self.assertEqual(rewrite("struct A {}"), "struct A {}")
 
+    def test_an_app_sees_an_iphone_simulator(self):
+        text = """#if os(iOS) || os(macOS) // os(iOS)
+let a = "#if os(iOS)", b = os(iOS)
+  #elseif !targetEnvironment( simulator ) && os(Linux)
+#endif
+"""
+        new = rewrite(text, phone=True)
+        self.assertEqual([len(line) for line in new.split("\n")], [len(line) for line in text.split("\n")])
+        self.assertEqual([line.split() for line in new.split("\n")[:3]], [
+            ["#if", "true", "||", "os(macOS)", "//", "os(iOS)"], text.split("\n")[1].split(), ["#elseif", "!true", "&&", "false"]])
+        self.assertEqual(rewrite(text), text)
+
 
 SELECTORS = """import SwiftUI
 extension Notification.Name { static let ping = Notification.Name("ping"), pong = Notification.Name("pong") }

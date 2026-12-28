@@ -140,6 +140,7 @@ struct Reports {
         bars.replaceSubrange(start.bars..., with: items.filter(\.isLost))
         return items.filter { !$0.isLost }
     }
+    mutating func setInnerBars(since start: Mark) { for index in start.bars..<bars.count { bars[index].isInner = true } }
     mutating func removePresented(since start: Mark) -> [Node] {
         defer { presented.removeSubrange(start.presented...) }
         return Array(presented[start.presented...])
@@ -310,7 +311,7 @@ private final class ViewRecord<V: View>: Record {
     #endif
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
-        self.view = view
+        self.view = tree.isStill ? Inputs.fresh(view) : Inputs.unshared(view)
         environment = tree.environment
         super.init(key: key, depth: depth, parent: parent)
         attach(in: tree)
@@ -326,7 +327,7 @@ private final class ViewRecord<V: View>: Record {
         #if VPHONE_EVENTUALLY
         Motion.current?.retarget(&mover, from: view, to: new, for: self)
         #endif
-        view = new
+        view = tree.isStill ? Inputs.fresh(new) : Inputs.unshared(new)
         attach(in: tree)
         (bodyChanged, isNew) = (true, true)
     }
@@ -367,7 +368,7 @@ private final class ViewRecord<V: View>: Record {
         #else
         let view = view
         #endif
-        result = Reading.track { view.body.group }
+        result = Reading.track { Inputs.updated(view).body.group }
     }
 }
 
@@ -414,15 +415,15 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
+    /// The places of tabs and navigation screens that are built but not on show, and of those that came back since the
+    /// last actions.
+    private var hiddenPlaces: Set<[Identity]> = [], returnedPlaces: Set<[Identity]> = []
     /// Places in navigation stacks where another screen took over since the last actions ran.
     var replacedScreens: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
     var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
-    /// Set once a view reads the scene phase before the first screen settles. See Environment.swift.
-    static var wake: (@MainActor (ViewTree) -> Void)?
-    nonisolated(unsafe) private(set) static var isAwake = false
     /// Set whenever the app says where the focus goes, also if it stays.
     var choseFocus = false
     weak var focus: FieldFocus? {
@@ -442,8 +443,13 @@ private final class ViewRecord<V: View>: Record {
     var isRedrawing = false
     #endif
 
-    init(_ root: any View) {
-        if Appearance.scheme == .dark { Appearance.apply(to: self) }
+    /// Whether it is drawn once for a picture. Its views may be on the screen too, and leave the state and environment of
+    /// those alone.
+    let isStill: Bool
+
+    init(_ root: any View, isStill: Bool = false) {
+        self.isStill = isStill
+        if !isStill, Appearance.scheme == .dark { Appearance.apply(to: self) }
         func record<V: View>(_ view: V) -> Record { ViewRecord(view, key: [], depth: 0, parent: nil, in: self) }
         self.root = record(root)
     }
@@ -481,6 +487,14 @@ private final class ViewRecord<V: View>: Record {
         let changes = Changes.shared.take()
         for reader in changes.readers { reader.record?.mark(reader.part) }
         return changes.isOwn
+    }
+
+    /// The views of a still tree, without the actions of the views in it.
+    var still: [Node] {
+        let isInBody = Host.buildingBody
+        defer { Host.buildingBody = isInBody }
+        build()
+        return screenNodes
     }
 
     /// The screen with the rows that are built but out of view.
@@ -532,14 +546,7 @@ private final class ViewRecord<V: View>: Record {
             }
             let isOwn = mark()
             let isDue = windowing?.isDue == true
-            if let wake = Self.wake, !root.isMarked, !again, !isDue {
-                Self.wake = nil
-                wake(self)
-            }
-            guard root.isMarked || rebuildsAll && again || isDue else {
-                Self.isAwake = true
-                return screenNodes
-            }
+            guard root.isMarked || rebuildsAll && again || isDue else { return screenNodes }
             // Another thread may go on for as long as it likes. The next build shows what it does after this one.
             if again || isOwn || isDue { own += 1 } else { others += 1 }
             if others == 100 { return screenNodes }
@@ -570,23 +577,28 @@ private final class ViewRecord<V: View>: Record {
             }
         }
         var changes: [(view: Reporter, action: () -> Void)] = []
-        var actions: [() -> Void] = []
+        var actions: [() -> Void] = [], returning: [Reporter] = []
+        let back = returnedPlaces
+        returnedPlaces = []
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
             } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
             } else if let action = view.report.appear, !isReplaced(view) {
-                actions.append(action)
+                if Self.isInside(back, view) { returning.append(view) } else { actions.append(action) }
             }
         }
+        actions += Self.innerFirst(returning).compactMap(\.report.appear)
         if changes.count > 1 {
             // Preferences come before anything else.
             changes = [true, false].flatMap { first in
                 changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
             }
         }
-        let gone = shown.filter { !now.contains($0.place) && !isReplaced($0) }.compactMap(\.report.disappear)
+        let left = shown.filter { !now.contains($0.place) && !isReplaced($0) }
+        let gone = (left.filter { !Self.isInside(hiddenPlaces, $0) }
+            + Self.innerFirst(left.reversed().filter { Self.isInside(hiddenPlaces, $0) })).compactMap(\.report.disappear)
         let changing = changes.map(\.action)
         actions = isGoingBack ? actions + changing : changing + actions
         #if VPHONE_EVENTUALLY
@@ -597,6 +609,15 @@ private final class ViewRecord<V: View>: Record {
         (shown, isGoingBack) = (appearing, false)
         for action in actions { action() }
         return !actions.isEmpty
+    }
+
+    private static func isInside(_ places: Set<[Identity]>, _ view: Reporter) -> Bool { places.contains { view.place.starts(with: $0) } }
+
+    /// Puts each view after all that it holds, as iOS does when a tab or screen is hidden or comes back.
+    private static func innerFirst(_ views: [Reporter]) -> [Reporter] {
+        var result: [Reporter] = []
+        for view in views { result.insert(view, at: result.firstIndex { view.place.starts(with: $0.place) } ?? result.count) }
+        return result
     }
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
@@ -644,6 +665,9 @@ private final class ViewRecord<V: View>: Record {
         let (start, preferences) = (reports.end, reports.preferences)
         let nodes = content()
         let isShown = isShown()
+        if hasAppeared == nil {
+            keeps(path, isShown: isShown)
+        }
         if !(hasAppeared?() ?? isShown) { reports.removeAppearing(since: start) }
         if isShown { return nodes }
         _ = reports.removePresented(since: start)
@@ -652,16 +676,17 @@ private final class ViewRecord<V: View>: Record {
         return []
     }
 
+    /// Notes whether a tab or navigation screen that is built is also on show.
+    func keeps(_ place: [Identity], isShown: Bool) {
+        if !isShown { hiddenPlaces.insert(place) } else if hiddenPlaces.remove(place) != nil { returnedPlaces.insert(place) }
+    }
+    func forgets(_ place: [Identity]) { hiddenPlaces.remove(place) }
+
     func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
         let outer = self.environment
         self.environment = environment
         defer { self.environment = outer }
         return content()
-    }
-
-    func changeEnvironment(_ change: (inout EnvironmentValues) -> Void) {
-        change(&environment)
-        root?.mark(.result)
     }
 
     func render(_ group: Group, id: some Hashable) -> [Node] {
@@ -672,8 +697,12 @@ private final class ViewRecord<V: View>: Record {
 
     /// Light or dark for every view that does not choose for itself.
     func use(_ scheme: ColorScheme) {
-        guard environment.colorScheme != scheme else { return }
-        environment.colorScheme = scheme
+        if environment.colorScheme != scheme { pass { $0.colorScheme = scheme } }
+    }
+
+    /// Changes what every view on screen finds in the environment.
+    func pass(_ change: (inout EnvironmentValues) -> Void) {
+        change(&environment)
         root?.mark(.result)
     }
 

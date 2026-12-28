@@ -42,11 +42,11 @@ def archives(run, compiler, folder):
     run([change, "--wildcard", "--weaken-symbol=curl_*", swift / name, folder / name])
 
 
-def build(run, compiler, clang, staging, objects, reload=None):
-    """Make libvphone.so and its launcher from the host's objects, which are not needed after that. With --hot, the
-    library also has the object that loads patches."""
+def build(run, compiler, clang, staging, objects, names, reload=None):
+    """Make libvphone.so and its launcher from the host's objects, which are not needed after that. The names are linker
+    flags that put functions of the host in place of Foundation's. With --hot, the library also has the object that loads patches."""
     try:
-        make(run, compiler, clang, staging, objects, ["-Wl,--wrap=getline", reload] if reload else [])
+        make(run, compiler, clang, staging, objects, [*(f"-Wl,{name}" for name in names), *(["-Wl,--wrap=getline", reload] if reload else [])])
         run([staging / "launcher"])
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise Unavailable(str(error)) from None
