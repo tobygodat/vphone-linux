@@ -119,6 +119,14 @@ class Runs(TestedApp):
             self.replace("Tea Shop/TeaShop.swift", "    func add() {", "    func empty() { cups = 0 }\n    func add() {")
             self.assertEqual(compiled(1), ({"Tea_ShopTests", "Tea_ShopUITests", "VPhoneTestRunner"}, "passed"))
 
+    def test_a_view_edits_a_model_of_another_file(self):
+        (self.root / "Tea Shop/ATeaView.swift").write_text(
+            "import SwiftData\nimport SwiftUI\n\nstruct TeaView: View {\n    @Bindable var tea: Tea\n    var body: some View { TextField(\"Name\", text: $tea.name) }\n}\n")
+        (self.root / "Tea Shop/Tea.swift").write_text(
+            "import SwiftData\n\n@Model final class Tea {\n    var name = \"\"\n    init(name: String) { self.name = name }\n}\n")
+        report, _ = self.run_tests("--tests", "Tea ShopTests", status=0)
+        self.assertEqual(report["failed"], 0)
+
     def test_failures_name_their_line_and_change_the_exit_code(self):
         self.replace("Tea Shop/TeaShop.swift", "cups += 1", "cups += 2")
         self.replace("Tea ShopTests/CartTests.swift", "testWaitsWithoutALimit() async {", "testWaitsWithoutALimit() async throws {\n        throw CancellationError()")
