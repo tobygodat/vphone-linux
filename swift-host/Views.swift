@@ -605,8 +605,8 @@ public struct Toggle: View, Primitive {
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
             if let maker = tree.environment.toggleMaker { return tree.render(maker.make(label, isOn)) }
-            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
-                .map { $0.showingWrites() }
+            let set = Reading.again(after: { isOn.wrappedValue = $0 })
+            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { set(!isOn.wrappedValue) })
             guard tree.environment.hidesLabels else { return toggle }
             return toggle.map { node in
                 var node = node
@@ -625,34 +625,12 @@ public struct TextField: View, Primitive {
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
         let title = String(title)
-        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
+        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 })) }
     }
     init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter, extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
+        node = { Node(kind: "field", title: title, value: shown(), enter: Reading.again(after: enter), extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
     }
-    public var body: Group { return Group { _ in [node().showingWrites()] } }
-}
-
-extension Node {
-    /// This field or toggle, which reads its value again after a check changed it. The value may be a property that tells
-    /// nobody of its changes, such as one of a model without `@Published`. The rest of the view stays as it was, as on iOS.
-    @MainActor func showingWrites() -> Node {
-        guard let reader = Reading.record?.reader(for: Reading.part) else { return self }
-        var node = self
-        if let tap {
-            node.tap = {
-                tap()
-                Changes.shared.add(reader)
-            }
-        }
-        if let enter {
-            node.enter = {
-                enter($0)
-                Changes.shared.add(reader)
-            }
-        }
-        return node
-    }
+    public var body: Group { return Group { _ in [node()] } }
 }
 
 public struct VStack: View, Primitive {
