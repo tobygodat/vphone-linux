@@ -793,7 +793,7 @@ def leaves(tree, disabled=False, taps=False, touch=()):
             continue
         blocked = disabled or node.get("disabled", False)
         steps, own = node.get("steps", []), taps or node.get("taps", False)
-        heard = tuple(dict.fromkeys((*node.get("touch", ()), *touch)))
+        heard = tuple(dict.fromkeys((*node["touch"], *touch))) if "touch" in node else touch
         count = node.get("labelSteps", 0) if node.get("taps") else len(steps)
         for index, step in reversed([*enumerate(steps)]):
             if step[0] == "behind":

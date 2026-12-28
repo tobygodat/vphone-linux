@@ -409,7 +409,7 @@ final class TouchMark: PlaceMark {
 
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?? {
         let found = targets(step[1], in: tree)
-        if found.isEmpty, step[0] == "tap" { return nil }
+        if step[0] == "tap", found.allSatisfy({ $0.node.marks.isEmpty }) { return nil }
         guard found.count == 1 else { return "Expected one view with a gesture named \(step[1].debugDescription), found \(found.count)" }
         let (play, failure) = play(step)
         guard let play else { return .some(failure) }
@@ -513,6 +513,7 @@ extension View {
             tree.touching = Toucher.shared
             let mark = TouchMark(rank, recognizer(), isEnabled: tree.environment.isEnabled, coversInside: coversInside)
             return tree.render(group).map { node in
+                if tree.windows, node.isGesture, node.disabled == true { return node }
                 var node = node
                 node.steps.append(.place(mark))
                 return node

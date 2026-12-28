@@ -802,7 +802,7 @@ Who hears a touch follows [Apple's recordings](conformance/README.md):
 - A finger held for 0.8 seconds is a long press if a gesture around it wants one, and otherwise still a tap.
 - `@GestureState` changes before `onChanged` runs, and has its first value again when `onEnded` runs.
 - A drag after a long press starts from where the finger first moves to, so it is a little shorter than the finger's way.
-- `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled.
+- `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
 - A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
 
 A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
