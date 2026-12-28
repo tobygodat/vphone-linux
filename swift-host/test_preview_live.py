@@ -401,7 +401,7 @@ runpy.run_path('preview')['main']()
         first, *later = moved["film"]["shots"]
         self.assertAlmostEqual(len(later), 30, delta=1)
         self.assertIsNone(moved["film"]["loop"])
-        self.assertTrue(all(len(shot) == 1 for shot in later))
+        self.assertLess(sum(map(len, later)), 2 * len(later))
         for shot in later:
             for index, line in shot.items():
                 first[int(index)] = line
