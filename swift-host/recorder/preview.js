@@ -116,8 +116,10 @@ function stopFilm() {
   playing = null;
 }
 
-function drawScreen({svg, phone: light, items, failed}) {
+function drawScreen({svg, phone: light, items, scrolls, failed}) {
   stopFilm();
+  $("#down").hidden = $("#up").hidden = !scrolls;
+  $("#down").disabled = $("#up").disabled = !!failed;
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = parsePicture(phone.checked ? light : svg);
@@ -346,7 +348,7 @@ function idle() {
 }
 
 function stillAvailable(before, after, [op, target]) {
-  if (isCheck(op)) return true;
+  if (isCheck(op) || op === "scroll") return true;
   const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
   const previous = matches(before);
   const current = matches(after);
@@ -634,6 +636,8 @@ async function start() {
   }
 }
 
+$("#down").onclick = () => record(["scroll", "600"]);
+$("#up").onclick = () => record(["scroll", "-600"]);
 $("#undo").onclick = () => run(steps.slice(0, -1));
 $("#reset").onclick = () => run([]);
 $("#replay").onclick = () => run(steps, true);
