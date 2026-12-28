@@ -32,7 +32,10 @@ open class LPLinkMetadata: NSObject, NSSecureCoding, @unchecked Sendable {
 
     public static var supportsSecureCoding: Bool { true }
     public required init?(coder: NSCoder) {
-        func text(_ key: String) -> String? { coder.decodeObject(of: NSString.self, forKey: key)?._bridgeToSwift() }
+        func text(_ key: String) -> String? {
+            // On Linux a missing value is an error for the whole archive.
+            coder.containsValue(forKey: key) ? coder.decodeObject(of: NSString.self, forKey: key)?._bridgeToSwift() : nil
+        }
         title = text("title")
         (originalURL, url, remoteVideoURL) = (text("originalURL").flatMap(URL.init), text("url").flatMap(URL.init), text("remoteVideoURL").flatMap(URL.init))
         super.init()
