@@ -336,8 +336,10 @@
     open func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         Launch.fail("UIViewController.present: the host can't show \(type(of: controller)).")
     }
+    /// Closes the SwiftUI screen that shows this controller, as on iOS. A controller that no such screen shows stays.
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
-        Launch.fail("UIViewController.dismiss: the host can't close anything from UIKit. Use SwiftUI's dismiss.")
+        closeScreen()
+        if let completion { Task { @MainActor in completion() } }
     }
 }
 
