@@ -40,8 +40,8 @@ sys.path.insert(0, str(host))
 """
 MACHINES = {"x86_64-unknown-linux-gnu": "x86-64", "aarch64-unknown-linux-gnu": "Arm64"}
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
-    "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "recorder/screen.js", "replay", "replay.html",
+    "run", "live_pool.py", "render.py", "layout.py", "motion.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
+    "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/film.js", "recorder/preview.js", "recorder/screen.js", "replay", "replay.html",
 )
 README = """Private Swift checks for {machine} Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
@@ -98,7 +98,7 @@ def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", "icons.py", "icons/icons.json", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
-            *(f"{name}/{path.name}" for name in ("CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
+            *(f"{name}/{path.name}" for name in ("CoreData", "CoreData/ModelGen", "CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
     if folder := args.resources:
         resources["resources"] = {str(p.relative_to(folder)): digest(p) for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -168,6 +168,8 @@ def write_bundle(app, args, inputs):
         if chosen:
             files["swift-host/icons/icons.json"] = chosen.encode()
             files["notices/Phosphor.txt"] = HERE / "icons/LICENSE.txt"
+        if "CoreData" in Support(args.sources).modules:
+            files["notices/SwiftUIWeb.txt"] = HERE / "notices/SwiftUIWeb.txt"
         folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/swift-host/font",
                    "vphone-check/notices", *(["vphone-check/swift-host/icons"] if chosen else [])]
         if app.is_symlink() or "UIKit" in Support(args.sources).modules:
