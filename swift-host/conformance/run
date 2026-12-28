@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 HOST = HERE.parent
 ROOT = HOST.parent
 URL = "https://github.com/tobygodat/swiftui-reference.git"
-COMMIT = "8ad9227afa756f80522155d9cbd26253e090e7e0"
+COMMIT = "39326a5ae4730d8a005785c501b99ed643e95b19"
 TOLERANCE = 1.0
 MATCH, DIFFERS, MISSING, CRASHED, TIMED_OUT, UNKNOWN = (
     "match", "differs", "does not compile", "crashed", "timed out", "not comparable")

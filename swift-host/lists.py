@@ -4,6 +4,7 @@ from collections import namedtuple
 from itertools import islice
 
 import paint
+import text as fonts
 from layout import MAX_HEIGHT, Rect, View, real, valid_color
 from render import leaves
 
@@ -29,6 +30,9 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
+        # The larger sizes for accessibility need more than the least height anyway.
+        size = env.get("typeSize", "large")
+        self.least = ROW if size.startswith("accessibility") else ROW + fonts.scaled("body", size)[1] - fonts.PITCH["body"]
         self.spots = {}
         builder.draw.lists.append(self)
 
@@ -111,11 +115,11 @@ class Rows(View):
             for index, row in enumerate(map(self.row, section.rows)):
                 if y > MAX_HEIGHT:
                     break
-                high = tall(row, ROW)
+                high = tall(row, self.least)
                 yield Spot(row, y, high, (index == 0, index == len(section.rows) - 1))
                 y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1)
             for row in [self.title(node, False) for node in section.footer]:
-                high = tall(row, 0 if style.notes else ROW)
+                high = tall(row, 0 if style.notes else self.least)
                 yield Spot(row, y, high, None)
                 y += high
             footed = bool(section.footer)
