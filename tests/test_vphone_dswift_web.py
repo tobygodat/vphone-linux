@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 FIXTURE = ROOT / "tests/fixtures/web"
 sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host"), str(ROOT / "tests")]
+import build  # noqa: E402
 import engine  # noqa: E402
 import fetch  # noqa: E402
 import packages  # noqa: E402
@@ -39,6 +40,41 @@ class WebEngine(unittest.TestCase):
                                 capture_output=True, text=True, env=env, check=False)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return result, output / "swift-host"
+
+    def test_first_build_limits_swift_jobs_by_memory_and_available_cpus(self):
+        pages = {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": 1 << 24}
+        with mock.patch.object(os, "sched_getaffinity", return_value=set(range(8)), create=True), \
+                mock.patch.object(os, "sysconf", side_effect=pages.get):
+            limit = self.work / "memory.max"
+            for memory, jobs in [(2, 1), (4, 1), (8, 2), (64, 8)]:
+                limit.write_text(str(memory << 30))
+                self.assertEqual(build.engine_jobs(self.work), jobs)
+            limit.write_text("max")
+            self.assertEqual(build.engine_jobs(self.work), 8)
+            limit.unlink()
+            self.assertEqual(build.engine_jobs(self.work), 8)
+            (self.work / "memory").mkdir()
+            (self.work / "memory/memory.limit_in_bytes").write_text(str(4 << 30))
+            self.assertEqual(build.engine_jobs(self.work), 1)
+            pages["SC_PHYS_PAGES"] = 1 << 20
+            (self.work / "memory/memory.limit_in_bytes").unlink()
+            self.assertEqual(build.engine_jobs(self.work), 1)
+
+    def test_first_build_explains_an_oom_without_hiding_other_compiler_errors(self):
+        events = self.work / "memory.events"
+        with mock.patch.object(build, "CGROUP", self.work), mock.patch.object(build.subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 1, "bad source line")
+            events.write_text("oom 0\noom_kill 0\n")
+            with self.assertRaisesRegex(ValueError, "bad source line"):
+                build.execute(["swift", "build"], "Engine build")
+            events.write_text("oom 1\noom_kill 1\n")
+            with self.assertRaisesRegex(ValueError, "out of memory.*Docker"):
+                build.execute(["swift", "build"], "Engine build")
+            with self.assertRaisesRegex(ValueError, "bad source line"):
+                build.execute(["swiftc"], "App build")
+            run.return_value = subprocess.CompletedProcess([], 137, "")
+            with self.assertRaisesRegex(ValueError, "137.*memory"):
+                engine.step("Engine build", ["docker", "run"])
 
     def test_needs_its_own_container(self):
         result = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", "--demo", "--engine", "web", "--docker"],
@@ -343,6 +379,23 @@ class RealEngine(WebEngine):
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
 
+    def test_navigation_search_drawer_stays_above_the_results(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "SearchDrawer.swift", "--checks", FIXTURE / "search-drawer.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            trace = Path(report["output"], result["directory"], "trace.json")
+            for frame in json.loads(trace.read_text())["frames"][-3:]:
+                with self.subTest(name=result["name"], step=frame["step"]):
+                    items = frame["tree"]
+                    field, = [item["rect"] for item in items if item["kind"] == "field"]
+                    row = next(item["rect"] for item in items if item["title"] in ("All books", "Matches"))
+                    if result["name"] == "drawer":
+                        self.assertLess(field[1] + field[3], row[1])
+                        self.assertGreaterEqual(field[1], 62)
+                    else:
+                        self.assertGreater(field[1], 600)
+
     def test_bar_colors_follow_appearance_unless_the_active_tab_overrides_it(self):
         report = self.report(FIXTURE / "BarColors.swift", "--checks", FIXTURE / "bar-colors.json")
         folder = Path(report["output"], "0001")
@@ -359,6 +412,17 @@ class RealEngine(WebEngine):
         self.assertIn("rgb(40%, 20%, 0%)", archive)
         self.assertNotIn("rgb(0%, 20%, 40%)", archive)
         self.assertNotIn("rgb(40%, 0%, 20%)", archive)
+
+    def test_alert_appearance_and_default_action(self):
+        report = self.report(FIXTURE / "AlertPanel.swift", "--checks", FIXTURE / "alert-panel.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            dark = result["name"] == "dark"
+            svg = Path(report["output"], result["directory"], "002.svg" if dark else "001.svg").read_text()
+            panel = "10.980392%, 10.980392%, 11.764706%" if dark else "92.941176%, 92.941176%, 92.941176%"
+            message = "92.156863%, 92.156863%, 96.078431%" if dark else "23.529412%, 23.529412%, 26.27451%"
+            self.assertIn(f'fill="rgb({panel})"', svg)
+            self.assertIn(f'fill="rgb({message})"', svg)
 
     def test_symbols_use_open_icons_and_report_missing_names(self):
         report = self.report(FIXTURE / "Symbols.swift", "--checks", FIXTURE / "symbols.json")
@@ -378,6 +442,20 @@ class RealEngine(WebEngine):
         self.assertIn("<linearGradient", svg)
         self.assertEqual(svg.count('fill="rgb(92.941176%, 94.509804%, 93.72549%)"'), 2)
 
+    def test_open_symbol_lines_and_marks_inside_filled_circles(self):
+        checks = self.work / "symbols.json"
+        checks.write_text(json.dumps({"symbols": [["expect", "Symbols"]]}))
+        report = self.report(FIXTURE / "SymbolMarks.swift", "--checks", checks)
+        svg = Path(report["output"], "0001/000.svg").read_text()
+        red = "100%, 21.960784%, 23.529412%"
+        green = "20.392157%, 78.039216%, 34.901961%"
+        self.assertEqual(svg.count(f'fill="rgb({red})"'), 1)
+        self.assertEqual(svg.count(f'stroke="rgb({red})"'), 4)
+        self.assertEqual(svg.count(f'fill="rgb({green})"'), 2)
+        self.assertEqual(svg.count('stroke="rgb(100%, 100%, 100%)"'), 5)
+        self.assertGreaterEqual(svg.count('clip-rule="evenodd"'), 4)
+        self.assertNotIn('<feComposite in="source" in2="destination" operator="out"', svg)
+
     def test_screens_of_several_views_and_tasks(self):
         report = self.report(FIXTURE / "Screens.swift", "--checks", FIXTURE / "screens.json")
         self.assertNotIn("lenient_steps", report)
@@ -386,9 +464,25 @@ class RealEngine(WebEngine):
             tops = [next(item["rect"][1] for item in frame["tree"] if item["title"] == name) for name in names]
             self.assertEqual(tops, sorted(set(tops)), names)
 
+    def test_compact_navigation_view_starts_in_the_first_column(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "Columns.swift", "--checks", FIXTURE / "columns.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_covered_screens_disappear(self):
         report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_material_tints_the_backdrop_once_in_each_appearance(self):
+        report = self.report(FIXTURE / "MaterialPanel.swift", "--checks", FIXTURE / "material-panel.json")
+        self.assertNotIn("lenient_steps", report)
+        light, dark = sorted(Path(report["output"], "0001").glob("*.svg"))
+        for frame, tint in [(light, "100%"), (dark, "12%")]:
+            with self.subTest(frame.name):
+                svg = frame.read_text()
+                self.assertIn('fill="rgb(0%, 20%, 40%)"', svg)
+                self.assertEqual(svg.count(f'fill="rgb({tint}, {tint}, {tint})" fill-opacity="0.55"'), 1)
+                self.assertNotIn('fill="rgb(100%, 100%, 100%)" fill-opacity="0.6"', svg)
 
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
@@ -406,6 +500,15 @@ class RealEngine(WebEngine):
     def test_calls_that_outside_apps_need(self):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_unavailable_map_keeps_its_annotations(self):
+        report = self.report(FIXTURE / "OfflineMap.swift", "--checks", FIXTURE / "offline-map.json")
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        labels = [[item for item in frame["tree"] if item["title"] == "Map unavailable offline"] for frame in frames]
+        self.assertEqual([len(items) for items in labels], [1, 1])
+        marker = next(item for item in frames[-1]["tree"] if item["title"] == "Trailhead")
+        self.assertGreater(marker["rect"][1] - labels[-1][0]["rect"][1], 40)
 
     def test_layers_draw_themselves_and_animate_their_own_properties(self):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
@@ -494,6 +597,36 @@ class RealEngine(WebEngine):
                 orders = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
                 tree = json.loads(Path(orders["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
                 self.assertEqual(next(item["rect"] for item in tree if item["title"] == "Orders, About"), rect)
+
+    def test_search_bars_and_message_fields_keep_their_size(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "FieldSizes.swift", "--checks", FIXTURE / "field-sizes.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            folder = Path(report["output"], result["directory"])
+            for frame in json.loads((folder / "trace.json").read_text())["frames"]:
+                rects = {item["title"]: item["rect"] for item in frame["tree"]}
+                svg = (folder / "{:03}.svg".format(frame["step"])).read_text()
+                points = re.findall(r'<use [^>]* x="([\d.]+)" y="([\d.]+)"', svg)
+                with self.subTest(name=result["name"], step=frame["step"]):
+                    _, y, _, height = rects["Folders"]
+                    self.assertAlmostEqual(rects["Messages"][1] - (y + height), 10, delta=1)
+                with self.subTest(name=result["name"], step=frame["step"], field="message"):
+                    self.assertAlmostEqual(rects[""][0], 18, delta=1)
+                    self.assertGreater(rects[""][2], 300)
+                    self.assertLess(rects[""][0] + rects[""][2], rects["Send"][0])
+                with self.subTest(name=result["name"], step=frame["step"], field="search"):
+                    prompts = [title for title in rects if title.startswith("Search messages")]
+                    self.assertEqual(prompts, ["Search messages, senders, dates and attachments"])
+                    x, y, width, height = rects[prompts[0]]
+                    origins = [float(px) for px, py in points if y < float(py) < y + height]
+                    self.assertTrue(origins)
+                    self.assertLess(max(origins), x + width)
+                with self.subTest(name=result["name"], step=frame["step"], field="trailing"):
+                    x, y, width, height = rects["User name"]
+                    origins = [float(px) for px, py in points if y < float(py) < y + height]
+                    self.assertEqual(len(origins), len("User name"))
+                    self.assertGreater(min(origins), x + width / 2)
 
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
@@ -633,6 +766,19 @@ struct Request: View {{
                 self.assertNotIn("sample", file.read_text())
                 self.assertNotIn("abcdef1234567890abcd", file.read_text())
 
+    def test_market_draws_every_half_point_divider(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json")
+        for result in report["results"]:
+            folder = Path(report["output"], result["directory"])
+            for frame in json.loads((folder / "trace.json").read_text())["frames"]:
+                svg = (folder / f"{frame['step']:03}.svg").read_text()
+                lines = re.findall(r'fill-opacity="0\.290196" d="M [\d.]+ ([\d.]+) L [\d.]+ [\d.]+ L [\d.]+ ([\d.]+)', svg)
+                with self.subTest(result["name"], step=frame["step"]):
+                    self.assertEqual(len(lines), 3 if any(item["title"] == "Boxes" for item in frame["tree"]) else 2)
+                    for top, bottom in lines:
+                        self.assertEqual(float(bottom) - float(top), 0.5)
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),
@@ -644,6 +790,15 @@ struct Request: View {{
         for name, (arguments, lenient) in cases.items():
             with self.subTest(name):
                 self.assertEqual(self.report(*arguments).get("lenient_steps"), lenient)
+
+    def test_hidden_tab_bar_releases_its_space_and_restores_its_controls(self):
+        report = self.report(FIXTURE / "HiddenTabs.swift", "--checks", FIXTURE / "hidden-tabs.json")
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        positions = [item["rect"][1] for frame in frames for item in frame["tree"] if item["title"] == "Show bar"]
+        self.assertGreater(positions[0], positions[1] + 50)
+        self.assertEqual(positions[0], positions[-2])
+        self.assertEqual(positions[1], positions[-1])
 
     def test_mixer_names_differ(self):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
@@ -657,6 +812,39 @@ struct Request: View {{
         checks.write_text(json.dumps({"a": [["expect", "Pedidos: 0"], ["tap", "About"], ["expect", "Te damos la bienvenida"]]}))
         self.report(FIXTURE / "Orders.xcodeproj", "--language", "es", "--checks", checks)
 
+    def test_image_set_template_and_clipped_fill_beside_a_wide_caption(self):
+        catalog = self.work / "Cards.xcassets"
+        for name, file in (("wide", "wide.svg"), ("badge", "badge.pdf"), ("damaged", "bad.pdf")):
+            folder = catalog / f"{name}.imageset"
+            folder.mkdir(parents=True)
+            properties = {"template-rendering-intent": "template"} if name == "badge" else {}
+            (folder / "Contents.json").write_text(json.dumps({"images": [{"filename": file}], "properties": properties}))
+        (catalog / "wide.imageset/wide.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60"/></svg>')
+        (catalog / "damaged.imageset/bad.pdf").write_bytes(b"%PDF-1.4\n")
+        (catalog / "badge.imageset/badge.pdf").write_bytes(
+            b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n"
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 24 12] /Resources << >> /Contents 4 0 R >>\nendobj\n"
+            b"4 0 obj\n<< /Length 14 >>\nstream\n6 3 12 6 re f\nendstream\nendobj\n"
+            b"xref\n0 5\n0000000000 65535 f\r\n0000000009 00000 n\r\n0000000058 00000 n\r\n"
+            b"0000000115 00000 n\r\n0000000217 00000 n\r\ntrailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n280\n%%EOF\n")
+        checks = self.work / "cards.json"
+        checks.write_text(json.dumps({"cards": [["expect", "Cards"]]}))
+        report = self.report(FIXTURE / "ImageCards.swift", "--view", "ImageCards", "--resources", catalog, "--checks", checks)
+        folder = Path(report["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        rects = {item["title"]: item["rect"] for item in tree}
+        with self.subTest("clipped fill"):
+            self.assertEqual([item["rect"][2:] for item in tree if item["title"] == "wide"], [[90, 45], [180, 90]])
+            self.assertLess(rects["R"][0] - rects["L"][0], 90)
+        with self.subTest("template"):
+            self.assertEqual(rects.get("badge", [])[2:], [24, 12])
+            self.assertEqual(rects["damaged"][2:], [0, 0])
+            svg = (folder / "000.svg").read_text()
+            self.assertIn('fill="rgb(100%, 21.960784%, 23.529412%)"', svg)
+            self.assertIn("<mask", svg)
+
     def test_resources_of_the_default_host(self):
         folder = ROOT / "tests/fixtures/ResourceApp"
         steps = json.loads((folder / "checks.json").read_text())["log"]
@@ -665,6 +853,38 @@ struct Request: View {{
         checks = self.work / "birds.json"
         checks.write_text(json.dumps({"log": steps}))
         self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
+
+    def test_literal_markdown_entities_are_not_applied_to_string_values(self):
+        app = self.work / "Entities.swift"
+        app.write_text(r'''
+import SwiftUI
+
+struct Entities: View {
+    let value = "55&deg;"
+    let name = "a*b*"
+    var body: some View {
+        VStack {
+            Text("55&deg;")
+            Text("**H:57&#176;  L:45&#xB0;**")
+            Text("A &amp; B &unknown; &amp;deg;")
+            Text("`code &deg;`")
+            Text("escaped \\&deg;")
+            Text(value)
+            Text(verbatim: "55&deg;")
+            Text("**\(value)** &deg;")
+            Text("**\(name)** &deg;")
+        }
+    }
+}
+''')
+        checks = self.work / "entities.json"
+        checks.write_text(json.dumps({"labels": [["expect", "55°"]]}))
+        report = self.report(app, "--view", "Entities", "--checks", checks)
+        tree = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
+        self.assertEqual([item["title"] for item in tree], [
+            "55°", "H:57°  L:45°", "A & B &unknown; &deg;", "code &deg;", "escaped &deg;", "55&deg;", "55&deg;",
+            "55&deg; °", "a*b* °",
+        ])
 
     def test_app_fonts_choose_a_file_for_both_measurement_and_drawing(self):
         app = self.work / "Fonts.swift"
