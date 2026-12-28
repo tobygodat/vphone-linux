@@ -1,17 +1,29 @@
 import json
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import chdir, nullcontext, redirect_stderr
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import swift_guest
 import swift_lab
+import vm
 from test_market import reply
 
 
 class RecordingTests(unittest.TestCase):
+    def test_oversized_executable_fails_before_boot(self):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            folder = Path(tmp)
+            with (folder / "aarch64").open("wb") as app:
+                app.truncate((64 << 20) + 1)
+            with patch.object(swift_guest, "HERE", folder):
+                with self.assertRaisesRegex(ValueError, "Arm executable.*67108865 bytes.*64 MiB"):
+                    swift_guest.build(False)
+            self.assertFalse(Path("app").exists())
+
     def test_same_validator_as_native(self):
         self.assertEqual(
             swift_lab.recording('{"a":[["enterEnabled","x","y"],["value","x","y"]]}'),
@@ -59,6 +71,16 @@ class ReplayTests(unittest.TestCase):
     def setUp(self):
         self.steps = [["tap", "Go"], ["expect", "Ready"]]
         self.trace = {"completed": 2, "frames": [{"step": 0, "tree": []}, {"step": 1, "tree": []}]}
+
+    def test_disconnected_guest_reports_its_last_console_lines(self):
+        errors = StringIO()
+        with redirect_stderr(errors), self.assertRaisesRegex(RuntimeError, "expected TRACE"):
+            with vm.guest_console() as log:
+                Path(log).write_text("early boot\n" + "." * 8192 + "\nsteps: No space left on device\n")
+                swift_guest.replay(reply(b""), 1, self.steps, self.trace)
+        self.assertIn("steps: No space left on device", errors.getvalue())
+        self.assertNotIn("early boot", errors.getvalue())
+        self.assertFalse(Path(log).exists())
 
     def test_exit_and_skipped_main_cannot_pass(self):
         for code in (0, 37, -6):
