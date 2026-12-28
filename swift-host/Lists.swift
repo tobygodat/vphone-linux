@@ -326,7 +326,7 @@ public struct List: View, Primitive {
             let isEditing = EditState.mode(in: tree).wrappedValue.isEditing
             if let clear = picks?.clear { EditState.of(tree).clear = clear }
             if isEditing || picks != nil { rows = rows.map { $0.edited(isEditing, picks) } }
-            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, spot: spot)
+            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, extras: NodeExtrasBox(NodeExtras(spot: spot)))
             let (minRow, minHeader) = (tree.environment[MinRowKey.self], tree.environment[MinHeaderKey.self])
             list.changeLists { ($0.isForm, $0.minRow, $0.minHeader) = (isForm, minRow, minHeader) }
             return [list]
