@@ -39,6 +39,7 @@ extension View {
             return content.control("button", .anyViews, navigationLink: isLink, tap: action).modify {
                 $0.role = role
                 $0.style = .plain
+                $0.isStyled = true
                 $0.ordered = true
             }
         }
@@ -56,7 +57,7 @@ extension View {
                     // Accessibility sees one button, whatever else the style puts next to it.
                     let taps = nodes.flatMap { $0.taps }
                     guard taps.count == 1, var button = Node.control("button", holding: nodes, isWhole: true) else { return nodes }
-                    (button.tap, button.role, button.style, button.labelSteps) = (taps[0], role, .plain, 0)
+                    (button.tap, button.role, button.style, button.isStyled, button.labelSteps) = (taps[0], role, .plain, true, 0)
                     return [button]
                 }
         }

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,6 +194,65 @@ class Labels(unittest.TestCase):
         found = self.named(trees[0])
         self.assertEqual([found[title].get("style") for title in ("One", "Six", "Eight")], ["plain", "plain", "bordered"])
         self.assertTrue(dict((node["title"], blocked) for node, blocked in leaves(trees[2]))["Two"])
+
+    def test_disabled_controls_change_only_what_apple_changes(self):
+        """The colors that swiftui-reference recorded for DisabledStyles."""
+        _, trees = self.exercise("""
+            struct Filled: ButtonStyle {
+                func makeBody(configuration: Configuration) -> some View { configuration.label.background(Color.yellow).foregroundStyle(.white) }
+            }
+            struct Own: PrimitiveButtonStyle {
+                func makeBody(configuration: Configuration) -> some View { configuration.label.foregroundStyle(.white) }
+            }
+            struct Root: View {
+                @State private var on = true
+                @State private var note = "Field"
+                var body: some View {
+                    VStack {
+                        Button("Custom") {}.buttonStyle(Filled())
+                        Button("Own") {}.buttonStyle(Own())
+                        Button {} label: { Text("Colored").foregroundStyle(.white) }
+                        Button("Default") {}
+                        Button("Borderless") {}.buttonStyle(.borderless)
+                        Button("Delete", role: .destructive) {}
+                        Button("Plain") {}.buttonStyle(.plain)
+                        Text("Tapped").onTapGesture {}
+                        Text("Text")
+                        TextField("Name", text: $note)
+                        Toggle("Switch", isOn: $on)
+                    }
+                    .disabled(true)
+                }
+            }
+        """, [["expect", "Text"]])
+        tree = trees[0]
+        self.named(tree)
+
+        def drawn():
+            """The color of each text and switch, and how much the groups around it fade it."""
+            found, knobs = {}, []
+            def look(node, opacity):
+                opacity *= float(node.get("opacity", 1))
+                if node.tag.endswith("}text") and "".join(node.itertext()).strip():
+                    found["".join(node.itertext()).strip()] = node.get("fill"), opacity
+                if node.tag.endswith("}rect") and node.get("width") == "36":
+                    knobs.append((node.get("fill"), opacity))
+                for child in node:
+                    look(child, opacity)
+            look(ET.fromstring(render(tree, phone=True)), 1)
+            return found, knobs
+
+        for dark, gray, ink in ((False, "#3c3c434d", "#000"), (True, "#ebebf54d", "#fff")):
+            if dark:
+                tree[0]["dark"] = True
+            found, knobs = drawn()
+            whole = {name: found[name] for name in ("Custom", "Own", "Colored")}
+            self.assertEqual({(color[:4], opacity) for color, opacity in whole.values()}, {("#fff", 1)}, whole)
+            self.assertEqual({found[name] for name in ("Default", "Borderless", "Delete")}, {(gray, 1)})
+            self.assertEqual({opacity for name, (_, opacity) in found.items() if name in ("Tapped", "Text", "Field", "Switch")}, {1})
+            self.assertEqual(found["Plain"][1], 0.5)
+            self.assertTrue(found["Plain"][0].startswith(ink), found["Plain"])
+            self.assertEqual(knobs, [("#fff", 0.5)])
 
 
 if __name__ == "__main__":
