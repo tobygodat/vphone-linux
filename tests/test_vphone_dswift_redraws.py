@@ -226,6 +226,30 @@ struct Gap: View {
 }
 """
 
+# From PlainFields in swiftui-reference.
+PLAIN = """import SwiftUI
+
+final class Plain: ObservableObject {
+    var name = "one"
+    var note = ""
+    var secret = ""
+    var on = true
+    @Published var turns = 0
+}
+struct Fields: View {
+    @StateObject private var model = Plain()
+    var body: some View {
+        let _ = print("Fields")
+        TextField("Name", text: $model.name)
+        TextField("Tall", text: $model.note, axis: .vertical)
+        SecureField("Secret", text: $model.secret)
+        Toggle("Switch", isOn: $model.on)
+        Text("Reads \\(model.name) \\(model.on ? "on" : "off")")
+        Button("Turn") { model.turns += 1 }
+    }
+}
+"""
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Redraws(unittest.TestCase):
