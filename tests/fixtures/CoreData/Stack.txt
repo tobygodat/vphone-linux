@@ -1,0 +1,85 @@
+import SwiftUI
+import CoreData
+@MainActor func play() throws {
+
+func attribute(_ name: String, _ type: NSAttributeDescription.AttributeType, _ value: Any? = nil) -> NSAttributeDescription {
+    let attribute = NSAttributeDescription()
+    attribute.name = name
+    attribute.type = type
+    attribute.defaultValue = value
+    attribute.isOptional = value == nil
+    return attribute
+}
+
+let folder = NSEntityDescription(), note = NSEntityDescription()
+folder.name = "Folder"
+note.name = "Note"
+let notes = NSRelationshipDescription(), parent = NSRelationshipDescription()
+notes.name = "notes"; notes.destinationEntity = note; notes.deleteRule = .cascadeDeleteRule; notes.inverseRelationship = parent
+parent.name = "folder"; parent.destinationEntity = folder; parent.maxCount = 1; parent.deleteRule = .nullifyDeleteRule
+parent.inverseRelationship = notes
+folder.properties = [attribute("name", .string), notes]
+note.properties = [attribute("text", .string), attribute("stars", .integer64, 3), parent]
+let model = NSManagedObjectModel()
+model.entities = [folder, note]
+
+let container = NSPersistentContainer(name: "Notes", managedObjectModel: model)
+container.persistentStoreDescriptions[0].url = URL(filePath: "/dev/null")
+container.loadPersistentStores { _, error in print("loaded, error \(error as Any)") }
+let context = container.viewContext
+
+let names: [(Notification.Name, String)] = [
+    (.NSManagedObjectContextObjectsDidChange, "did change"), (.NSManagedObjectContextWillSave, "will save"),
+    (.NSManagedObjectContextDidSave, "did save")]
+let tokens = names.map { name, label in
+    NotificationCenter.default.addObserver(forName: name, object: context, queue: nil) { event in
+        let counts = [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey].map {
+            (event.userInfo?[$0] as? Set<NSManagedObject>)?.count ?? 0
+        }
+        print("  \(label): inserted, updated, deleted \(counts)")
+    }
+}
+func texts(_ format: String? = nil) throws -> [String] {
+    let request = NSFetchRequest<NSManagedObject>(entityName: "Note")
+    request.predicate = format.map { NSPredicate(format: $0) }
+    request.sortDescriptors = [NSSortDescriptor(key: "text", ascending: true)]
+    return try context.fetch(request).map { $0.value(forKey: "text") as? String ?? "nil" }
+}
+
+print("# insert")
+let home = NSManagedObject(entity: folder, insertInto: context)
+home.setValue("home", forKey: "name")
+for text in ["b", "a", "C"] {
+    let item = NSManagedObject(entity: note, insertInto: context)
+    item.setValue(text, forKey: "text")
+    item.setValue(home, forKey: "folder")
+}
+print("inverse \((home.value(forKey: "notes") as! Set<NSManagedObject>).count), temporary ID \(home.objectID.isTemporaryID)")
+print("fetched \(try texts())")
+print("save")
+try context.save()
+print("temporary ID \(home.objectID.isTemporaryID), changes \(context.hasChanges)")
+
+print("# predicates")
+for format in ["text == 'A'", "text ==[c] 'A'", "stars == 3", "folder.name BEGINSWITH 'h'", "text IN {'a', 'C'}"] {
+    print("\(format): \(try texts(format))")
+}
+
+print("# update")
+home.setValue("home", forKey: "name")
+print("same value: changes \(context.hasChanges), changed \(home.changedValues().keys.sorted())")
+home.setValue("work", forKey: "name")
+print("changed \(home.changedValues()), committed \(home.committedValues(forKeys: ["name"]))")
+context.rollback()
+print("after rollback \(home.value(forKey: "name") ?? "nil"), fault \(home.isFault)")
+context.refresh(home, mergeChanges: false)
+print("refreshed, fault \(home.isFault), name \(home.value(forKey: "name") ?? "nil"), fault \(home.isFault)")
+
+print("# delete")
+context.delete(home)
+print("deleted \(home.isDeleted), fetched \(try texts())")
+print("save")
+try context.save()
+print("context gone \(home.managedObjectContext == nil), fetched \(try texts())")
+}
+struct Stack: View { var body: some View { Text("ran").onAppear { try! play() } } }
