@@ -93,6 +93,7 @@ void swift_host_pool(char **argv) {
             *child = fork();
             if (*child < 0) _exit(2);
             if (!*child) {
+                swift_host_forked(parent);
                 follow(parent);
                 close(control);
                 prepare(fds, parent, argv);
