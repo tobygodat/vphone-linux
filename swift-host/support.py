@@ -37,6 +37,11 @@ NEEDS = {
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
     "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
     "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
+    "AVFAudio": re.compile(r"\bimport\s+(?:\w+\s+)?AVFAudio\b"),
+    "AudioToolbox": re.compile(r"\bimport\s+(?:\w+\s+)?AudioToolbox\b"),
+    "CoreMedia": re.compile(r"\bimport\s+(?:\w+\s+)?CoreMedia\b"),
+    "AVFoundation": re.compile(r"\bimport\s+(?:\w+\s+)?AVFoundation\b"),
+    "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
@@ -51,7 +56,10 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",),
     "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
     "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"),
     "CoreLocationUI": ("CoreLocation",),
-    "OSLog": ("os",)}
+    "OSLog": ("os",),
+    "AudioToolbox": ("AVFAudio",),
+    "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+    "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift",
     "VPhoneStrings": "support/*Strings.swift",
     "VPhoneStorage": "support/Storage.swift",
@@ -72,7 +80,12 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift",
     "MapKit": "frameworks/MapKit/*.swift",
     "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
     "os": "frameworks/os/*.swift",
-    "OSLog": "frameworks/OSLog/*.swift"}
+    "OSLog": "frameworks/OSLog/*.swift",
+    "AVFAudio": "frameworks/AVFAudio/*.swift",
+    "AudioToolbox": "frameworks/AudioToolbox/*.swift",
+    "CoreMedia": "frameworks/CoreMedia/*.swift",
+    "AVFoundation": "frameworks/AVFoundation/*.swift",
+    "AVKit": "frameworks/AVKit/*.swift"}
 
 # The frameworks that come with iOS.
 APPLE = set("""

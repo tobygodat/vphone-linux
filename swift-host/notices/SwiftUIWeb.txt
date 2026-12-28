@@ -21,6 +21,9 @@ Changed here:
 - Distances, spans in metres and map points per metre follow the WGS 84 ellipsoid.
 - Search, directions, snapshots and distance formatting are left out.
 
+swift-host/frameworks/AVFAudio/AVAudioSession.swift is adapted from Sources/AVFAudio/AVAudio.swift of the same commit.
+Changed here: it does not ask a browser for the microphone, which is always refused, and it has one output and no inputs.
+
 The project's NOTICE file:
 
 SwiftUIWeb
