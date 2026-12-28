@@ -158,6 +158,8 @@ struct Node {
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
+    /// Runs what the app does when Return is pressed in this field.
+    var submit: (() -> Void)?
     var number: (() -> Double)?
     var focus: FieldFocus?
     var shape: Outline?

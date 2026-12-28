@@ -359,6 +359,11 @@ extension Node {
                     SideEffects.begin(step: trace.completed + 1)
                     if op == "tap", let tap = control.tap {
                         tap()
+                    } else if op == "submit", control.submits {
+                        control.pressReturn(in: root)
+                    } else if op == "submit", control.enter != nil {
+                        trace.failure = "Return adds a line to \(target) instead of submitting it. Enter the text with its line breaks"
+                        break
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
                         // Leaving the field writes its text once more, as on Apple. A focused field is not left.
@@ -415,7 +420,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

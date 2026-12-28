@@ -347,8 +347,11 @@ private final class ViewRecord<V: View>: Record {
     var rowActions: RowActing?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
+    /// Set whenever the app says where the focus goes, also if it stays.
+    var choseFocus = false
     weak var focus: FieldFocus? {
         didSet {
+            choseFocus = true
             guard oldValue !== focus else { return }
             oldValue?.draft = nil
             oldValue?.state.changed()

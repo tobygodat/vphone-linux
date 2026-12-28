@@ -34,7 +34,7 @@ class SwiftForms(unittest.TestCase):
             self.assertEqual(trace["completed"], len(steps))
             frames = trace["frames"]
             self.assertEqual([f["step"] for f in frames], [
-                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter")],
+                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit")],
             ])
             for frame in frames:
                 svg = ET.parse(run / f"{frame['step']:03}.svg")
@@ -195,6 +195,56 @@ struct Root: View {
             ["tap", "Add"], ["expect", "In extra, -1, moved 6"], ["tap", "Remove"], ["expect", "In none, -1, moved 7"],
             ["tap", "Name"], ["tap", "Done"], ["expect", "In none, -1, moved 9"], ["value", "Note", "a"], ["value", "Number 0", "7"],
         ])
+
+    def test_return_submits_the_field(self):
+        self.run_form(r"""
+enum Entry { case name, code }
+struct Root: View {
+    @State private var name = ""
+    @State private var code = ""
+    @State private var chat = ""
+    @State private var plain = ""
+    @State private var cost = 1.0
+    @State private var log = ""
+    @FocusState private var focus: Entry?
+    @FocusState private var chatting: Bool
+    @FocusState private var pricing: Bool
+    var body: some View {
+        VStack {
+            VStack {
+                TextField("Name", text: $name).focused($focus, equals: .name).submitLabel(.next)
+                SecureField("Code", text: $code).focused($focus, equals: .code)
+            }.onSubmit {
+                log += focus == .name ? "n" : "c"
+                focus = focus == .name && !name.isEmpty ? .code : nil
+            }
+            TextField("Chat", text: $chat).focused($chatting).onSubmit { log += "<\(chat)>"; chat = ""; chatting = true }
+            TextField("Plain", text: $plain).onSubmit { log += "i" }.onSubmit(of: .search) { log += "s" }.onSubmit { log += "o" }
+            TextField("Cost", value: $cost, format: .currency(code: "USD")).focused($pricing).onSubmit { log += "$" }
+            TextField("Grows", text: $plain, axis: .vertical).onSubmit { log += "never" }
+            TextField("Off", text: $plain).onSubmit { log += "never" }.disabled(true)
+            Text("Log \(log)")
+            Text("Focus \(focus.map { "\($0)" } ?? "none") \(chatting) \(pricing)")
+        }
+    }
+}
+""", [
+            ["submit", "Name"], ["expect", "Log n"], ["expect", "Focus none false false"],
+            ["enter", "Name", "Mara"], ["submit", "Name"], ["expect", "Log nn"], ["expect", "Focus code false false"],
+            ["submit", "Code"], ["expect", "Log nnc"], ["expect", "Focus none false false"],
+            ["enter", "Chat", "hi"], ["submit", "Chat"], ["expect", "Log nnc<hi>"], ["value", "Chat", ""], ["expect", "Focus none true false"],
+            ["submit", "Plain"], ["expect", "Log nnc<hi>io"],
+            ["enter", "Cost", "2.5"], ["value", "Cost", "2.5"], ["submit", "Cost"], ["value", "Cost", "$2.50"], ["expect", "Log nnc<hi>io$"],
+            ["expect", "Focus none false false"],
+        ])
+        for step, reason in (["submit", "Go"], "does not support submit"), (["submit", "Notes"], "Return adds a line to Notes"):
+            with self.subTest(step=step):
+                self.run_form("""
+struct Root: View {
+    @State private var notes = ""
+    var body: some View { VStack { Button("Go") {}; TextField("Notes", text: $notes, axis: .vertical) } }
+}
+""", [step, ["expect", "Go"]], failure=reason)
 
     def test_picker_ids_and_navigation(self):
         frames = self.run_form(r"""

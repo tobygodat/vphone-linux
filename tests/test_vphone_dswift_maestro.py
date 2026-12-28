@@ -228,6 +228,41 @@ class RunTests(unittest.TestCase):
         self.assertIn("Optional", notes['tapOn "Nope"'])
         self.assertIn("does nothing", notes["back"])
 
+    def test_enter_submits_the_field(self):
+        app = self.dir / "Submit.swift"
+        app.write_text("""import SwiftUI
+
+@main struct SubmitApp: App { var body: some Scene { WindowGroup { Search() } } }
+
+struct Search: View {
+    @State private var term = ""
+    @State private var notes = ""
+    @State private var found = "Nothing"
+    var body: some View {
+        VStack {
+            TextField("Term", text: $term).onSubmit { found = "Found \\(term)" }
+            TextField("Notes", text: $notes, axis: .vertical).onSubmit { found = "Never" }
+            Text(found)
+            Text("\\(notes.count) letters")
+        }
+    }
+}
+""")
+        result = self.run_flow("""- launchApp
+- pressKey: Enter
+- assertVisible: Nothing
+- tapOn: Term
+- inputText: tea
+- pressKey: Enter
+- assertVisible: Found tea
+- tapOn: Notes
+- inputText: a
+- pressKey: Enter
+- inputText: b
+- assertVisible: 3 letters
+- assertVisible: Found tea""", app=app)
+        self.assertTrue(result["ok"])
+
     def test_wrong_flows_fail_at_their_line(self):
         for command, error in {
             "inputText: a": "tap a text field first",
