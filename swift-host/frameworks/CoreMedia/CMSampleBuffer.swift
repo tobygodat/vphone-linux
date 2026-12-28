@@ -15,6 +15,7 @@ public final class CMSampleBuffer: @unchecked Sendable {
     public var duration: CMTime { timing.duration }
     public var isValid: Bool { true }
 }
+public typealias CMItemCount = Int
 public struct CMSampleTimingInfo: Sendable {
     public var duration: CMTime, presentationTimeStamp: CMTime, decodeTimeStamp: CMTime
     public init() { self.init(duration: .invalid, presentationTimeStamp: .invalid, decodeTimeStamp: .invalid) }

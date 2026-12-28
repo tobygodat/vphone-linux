@@ -135,7 +135,7 @@ extension CIFilter {
     public class func pinLightBlendMode() -> any CIFilter & CICompositeOperation { Builtin("CIPinLightBlendMode") }
 }
 
-private final class Builtin: CIFilter,
+private final class Builtin: CIFilter, @unchecked Sendable,
     CIAreaReductionFilter, CIBlendWithMask, CIBloom, CIBoxBlur, CICheckerboardGenerator, CICode128BarcodeGenerator, CIColorClamp, CIColorControls,
     CIColorCube, CIColorInvert, CIColorMatrix, CIColorMonochrome, CIColorPosterize, CIComicEffect, CICompositeOperation, CICrystallize, CIDiscBlur,
     CIDither, CIEdges, CIExposureAdjust, CIFalseColor, CIGammaAdjust, CIGaussianBlur, CIGloom, CIHighlightShadowAdjust, CIHueAdjust,
