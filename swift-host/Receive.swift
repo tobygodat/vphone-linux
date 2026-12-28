@@ -32,8 +32,11 @@ final class Receivers: @unchecked Sendable {
     private let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private var sent: [() -> Void] = []
     fileprivate private(set) var subscribing = false
-    typealias Built = (place: Place, receiver: any Subscribing)
-    private var shown: String?
+    typealias Built = (place: [Identity], receiver: any Subscribing)
+    private var shown: String?, screen: String?
+    private var started: [Built] = []
+    /// Whether an action ran since the last screen.
+    var hasReceived = false
 
     init() { pthread_mutex_init(lock, nil) }
     deinit {
@@ -55,32 +58,35 @@ final class Receivers: @unchecked Sendable {
             count += 1
             action()
         }
+        if count > 0 { hasReceived = true }
         if count == 10_000 { Host.unsupported = "onReceive actions keep sending more values, so they never end." }
         return count > 0
     }
 
-    /// Subscribes the views that were just built, in Apple's order. A publisher that has finished,
-    /// such as Just, is subscribed again whenever the screen changes. Returns whether an action ran.
-    @MainActor func subscribe(_ built: [Built], showing nodes: [Node]) -> Bool {
-        var waiting = built.enumerated().sorted { a, b in
-            a.offset < b.offset ? a.element.place.runsBefore(later: b.element.place)
-                : a.offset > b.offset && !b.element.place.runsBefore(later: a.element.place)
-        }.map(\.element.receiver)
-        var screen: String?
-        if waiting.contains(where: \.isFinished) {
-            screen = Node.text(of: nodes)
-            if screen == shown { waiting.removeAll(where: \.isFinished) }
-        }
+    /// The views to subscribe. A publisher that has finished, such as Just, is subscribed again whenever the screen changes.
+    @MainActor func waiting(_ built: [Built], showing nodes: [Node]) -> [Built] {
+        guard built.contains(where: { $0.receiver.isNew || $0.receiver.isFinished }) else { return [] }
+        screen = nil
+        if built.contains(where: \.receiver.isFinished) { screen = Node.text(of: nodes) }
+        started = built.filter { $0.receiver.isNew || $0.receiver.isFinished && screen != shown }
+        return started
+    }
+
+    /// Subscribes a view. Values that arrive at once run its action now.
+    @MainActor func start(_ receiver: any Subscribing) {
         subscribing = true
-        var ran = false
-        for receiver in waiting where receiver.subscribe() { ran = true }
+        if receiver.subscribe() { hasReceived = true }
         subscribing = false
-        if waiting.contains(where: \.isFinished) { shown = screen ?? Node.text(of: nodes) }
-        return deliver() || ran
+    }
+
+    @MainActor func finish(showing nodes: [Node]) {
+        if started.contains(where: \.receiver.isFinished) { shown = screen ?? Node.text(of: nodes) }
+        started = []
     }
 }
 
 protocol Subscribing: AnyObject {
+    var isNew: Bool { get }
     var isFinished: Bool { get }
     /// Subscribes unless a subscription is still running. Returns whether a value arrived.
     func subscribe() -> Bool
@@ -106,6 +112,7 @@ private final class Receiver<P: Publisher>: Subscribing where P.Failure == Never
         }
     }
 
+    var isNew: Bool { listener.state == .new }
     var isFinished: Bool { listener.state == .finished }
 
     func subscribe() -> Bool {
