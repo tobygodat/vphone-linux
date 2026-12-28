@@ -32,7 +32,7 @@ public func CFNotificationCenterRemoveEveryObserver(_ center: CFNotificationCent
 public func CFNotificationCenterPostNotification(
     _ center: CFNotificationCenter!, _ name: CFNotificationName!, _ object: UnsafeRawPointer!, _ userInfo: CFDictionary!, _ deliverImmediately: Bool
 ) {
-    nonisolated(unsafe) let center = center!, name = name!
+    let center = center!, name = name!
     DispatchQueue.main.async {
         SideEffects.reached("CFNotificationCenterPostNotification", "no other app or extension runs that could hear it")
         for observer in center.lock.withLock({ center.observers }) where observer.name == name.rawValue {
