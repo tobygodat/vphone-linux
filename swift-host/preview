@@ -87,7 +87,7 @@ def collect_images(folder):
 
 def frame(app, steps, timeout):
     with tempfile.TemporaryDirectory(prefix="swift-preview-") as temp:
-        env = dict(os.environ, HOME=temp, TMPDIR=temp, XDG_CACHE_HOME=temp)
+        env = dict(os.environ, HOME=temp, TMPDIR=temp, XDG_CACHE_HOME=temp, VPHONE_PREVIEW="1")
         with subprocess.Popen(
             [app],
             cwd=temp,

@@ -1,6 +1,9 @@
 import FoundationEssentials
 import Glibc
-#if VPHONE_COMBINE
+#if VPHONE_TIMERS
+@_spi(Checks) import Combine
+@_silgen_name("swift_host_rest") private func drainTasks() -> Int32
+#elseif VPHONE_COMBINE
 import Combine
 #endif
 
@@ -277,6 +280,35 @@ extension Node {
         }
     }
 
+    #if VPHONE_TIMERS
+    private static func jump(_ milliseconds: Int, on root: ViewTree, tree: inout [Node],
+                             until done: ([Node]) -> Bool) -> (Bool, Int)? {
+        guard CheckClock.enabled else { return nil }
+        if done(tree) { return (true, 0) }
+        let clock = CombineClock.shared
+        let start = CheckClock.elapsed
+        let end = start + milliseconds * 1_000_000
+        let moment = Motion.clock
+        var now = start
+        while true {
+            turnMainLoop(0)
+            _ = drainTasks()
+            tree = AnimationEnds.nodes(of: root)
+            if unsupported != nil || done(tree) { return (true, (now - start) / 1_000_000) }
+            guard let due = clock.next(before: .max) else {
+                if now == start { return nil }
+                clock.stop(at: end)
+                return (false, milliseconds)
+            }
+            now = min(end, due)
+            Motion.clock = moment + Double(now - start) / 1e9
+            clock.stop(at: now)
+            guard due <= end else { return (false, milliseconds) }
+            _ = clock.fire {}
+        }
+    }
+    #endif
+
     private static func waitForText(_ step: [String], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
         guard let milliseconds = Int(step[2]), (1...60_000).contains(milliseconds) else {
             trace.failure = "Invalid eventually timeout"
@@ -286,11 +318,18 @@ extension Node {
         func leaves(_ tree: [Node]) -> [Node] { tree.flatMap { $0.leaves() } }
         let clock = ProcessInfo.processInfo
         let start = clock.systemUptime
-        if !wait(milliseconds, on: root, tree: &tree, until: { leaves($0).contains { $0.shows(target) } }) {
+        func matches(_ nodes: [Node]) -> Bool { leaves(nodes).contains { $0.shows(target) } }
+        let result: (Bool, Int)?
+        #if VPHONE_TIMERS
+        result = jump(milliseconds, on: root, tree: &tree, until: matches)
+        #else
+        result = nil
+        #endif
+        let (found, elapsed) = result ?? (wait(milliseconds, on: root, tree: &tree, until: matches), Int((clock.systemUptime - start) * 1000))
+        if !found {
             trace.failure = "eventually \(target.debugDescription) timed out after \(milliseconds) ms; visible: \(leaves(tree).compactMap { $0.visibleText ?? $0.label })"
                 + root.lostItems
         }
-        let elapsed = Int((clock.systemUptime - start) * 1000)
         trace.frames.append(try Frame(step: trace.completed + 1, tree: tree, waitedMS: elapsed))
     }
     #endif
