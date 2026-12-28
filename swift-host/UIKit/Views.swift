@@ -237,13 +237,7 @@
     }
 }
 
-public enum UIModalPresentationStyle: Int, Sendable {
-    case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover
-}
-
 @preconcurrency @MainActor open class UIViewController: UIResponder {
-    /// Only for reading back: SwiftUI's own sheets and covers show every controller here.
-    open var modalPresentationStyle = UIModalPresentationStyle.automatic
     public var title: String? { didSet { viewIfLoaded?.changed() } }
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
         didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }
@@ -287,6 +281,12 @@ public enum UIModalPresentationStyle: Int, Sendable {
     open var shouldAutorotate: Bool { true }
     open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
 
+    open var isEditing = false
+    open func setEditing(_ editing: Bool, animated: Bool) { isEditing = editing }
+
+    open var additionalSafeAreaInsets = UIEdgeInsets.zero {
+        didSet { if additionalSafeAreaInsets != .zero { SideEffects.ignore("\(type(of: self)).additionalSafeAreaInsets") } }
+    }
     open var modalPresentationStyle = UIModalPresentationStyle.automatic
     open var modalTransitionStyle = UIModalTransitionStyle.coverVertical
     open var isModalInPresentation = false
@@ -336,8 +336,10 @@ public enum UIModalPresentationStyle: Int, Sendable {
     open func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         Launch.fail("UIViewController.present: the host can't show \(type(of: controller)).")
     }
+    /// Closes the SwiftUI screen that shows this controller, as on iOS. A controller that no such screen shows stays.
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
-        Launch.fail("UIViewController.dismiss: the host can't close anything from UIKit. Use SwiftUI's dismiss.")
+        closeScreen()
+        if let completion { Task { @MainActor in completion() } }
     }
 }
 

@@ -28,6 +28,25 @@ open class CALayer: NSObject, @unchecked Sendable {
         get { CGRect(origin: .zero, size: view.map { view in MainActor.assumeIsolated { view.bounds.size } } ?? frame.size) }
         set { frame.size = newValue.size }
     }
+    /// The part of the layer that is at `position`.
+    open var anchorPoint = CGPoint(x: 0.5, y: 0.5) {
+        didSet {
+            frame.origin.x += (oldValue.x - anchorPoint.x) * frame.width
+            frame.origin.y += (oldValue.y - anchorPoint.y) * frame.height
+        }
+    }
+    open var position: CGPoint {
+        get {
+            if let view { return MainActor.assumeIsolated { view.center } }
+            return CGPoint(x: frame.minX + anchorPoint.x * frame.width, y: frame.minY + anchorPoint.y * frame.height)
+        }
+        set {
+            if let view { return MainActor.assumeIsolated { view.center = newValue } }
+            frame.origin = CGPoint(x: newValue.x - anchorPoint.x * frame.width, y: newValue.y - anchorPoint.y * frame.height)
+        }
+    }
+    /// The host always draws again.
+    open var needsDisplayOnBoundsChange = false
     open var name: String?
     /// How fast time runs in the layer. The host does not follow it.
     open var speed: Float = 1
