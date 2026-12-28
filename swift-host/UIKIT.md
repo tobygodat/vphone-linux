@@ -74,6 +74,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
 | `UIPasteboard.general` | Text, URLs and pictures. Empty when a run starts. |
 | Haptic generators | Recorded. |
+| `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, `SecItemDelete` | Generic and internet passwords, kept in memory. The keychain is empty when a run starts, and keys and certificates return `errSecUnimplemented`. |
 | `CALayer` | What [views](#show-uikit-views-in-swiftui) need |
 | `UIEdgeInsets`, `UITraitCollection` | Values only. |
 
