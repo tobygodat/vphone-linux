@@ -460,6 +460,78 @@ class UnusedCode(unittest.TestCase):
                 self.assertNotIn(name, app.read_bytes())
 
 
+ROLL = """
+import SwiftUI
+struct Root: View {
+    @State private var count = 1
+    var body: some View {
+        VStack {
+            Button("Go") { withAnimation(.linear(duration: 0.1)) { count = 7 } }
+            Button("Jump") { count = 7 }
+            Text("\\(count)").contentTransition(.numericText()).font(.system(size: 60, weight: .bold))
+            Text("a\\(count)").contentTransition(.numericText(countsDown: true))
+            Text("b\\(120 + count)").contentTransition(.numericText(value: Double(-count)))
+            VStack { Text("c\\(count)").contentTransition(.opacity) }.contentTransition(.numericText())
+        }
+    }
+}
+"""
+
+
+class Digits(unittest.TestCase):
+    def test_which_characters_change(self):
+        self.assertEqual(motion.pairs("1", "7"), [(0, "7", "1")])
+        self.assertEqual(motion.pairs("$199", "$200"), [(0, "$", None), (1, "2", "1"), (2, "0", "9"), (3, "0", "9")])
+        self.assertEqual(motion.pairs("99", "100"), [(0, "1", " "), (1, "0", "9"), (2, "0", "9")])
+        self.assertEqual(motion.pairs("100", "99"), [(0, "", "1"), (0, "9", "0"), (1, "9", "0")])
+
+    def test_the_spring_swings_past_its_place_as_filmed(self):
+        # The film: about 15 points of 36 left after 125 ms, past the end at 300 ms, back at 400 ms, still after 0.8 s.
+        for time, low, high in ((0, 1, 1), (0.1, 0.3, 0.5), (0.27, -0.12, -0.04), (0.8, -0.01, 0.01)):
+            self.assertTrue(low <= motion.recoil(time, 0.4, 0.6) <= high, time)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_digits_roll_whatever_the_animation_is(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            (base / "Root.swift").write_text(ROLL)
+            (base / "checks.json").write_text(json.dumps({
+                "roll": [["tap", "Go"], ["pump", 125], ["expect", "7"], ["pump", 800]], "jump": [["tap", "Jump"], ["pump", 125]],
+                "rest": [["tap", "Go"], ["expect", "7"]]}))
+            result = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                                    cwd=base, env=dict(os.environ, XDG_CACHE_HOME=temp), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads((base / "out/swift-host/report.json").read_text())
+            frames = {}
+            for saved in report["results"]:
+                trace = json.loads((base / "out/swift-host" / saved["directory"] / "trace.json").read_text())
+                frames[saved["name"]] = {frame["step"]: frame for frame in trace["frames"]}
+        moment = frames["roll"][2]["motion"]
+        self.assertTrue(motion.checked(moment))
+        self.assertIn("7", dict(motion.positions(moment)))
+        picture = ElementTree.fromstring(motion.draw(moment))
+        texts = {}
+
+        def walk(element, groups):
+            if element.tag.endswith("tspan"):
+                texts.setdefault(element.text, []).append((float(element.get("y")), groups))
+            for child in element:
+                walk(child, groups + [child.attrib] if child.tag.endswith("}g") else groups)
+
+        walk(picture, [])
+        # In the first two texts, a new digit comes from below or above and the old one goes the other way.
+        (up_new, _), (down_new, _), (value_new, _), *_ = texts["7"]
+        (up_old, _), (down_old, _), (value_old, _), *_ = texts["1"]
+        self.assertGreater(up_new, up_old)
+        self.assertLess(down_new, down_old)
+        self.assertLess(value_new, value_old)
+        self.assertEqual(len(texts["b12"]), 1)
+        self.assertIn("c7", texts)  # It is over, because its own transition fades in 0.1 seconds.
+        self.assertIn("feGaussianBlur", motion.draw(moment))
+        self.assertNotIn("motion", frames["roll"][4])
+        self.assertNotIn("motion", frames["jump"][2])
+
+
 class PumpStep(unittest.TestCase):
     def test_the_time_is_checked(self):
         import runpy

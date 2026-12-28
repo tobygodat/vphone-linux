@@ -457,6 +457,32 @@ def way(now, changes):
     return now + sum((before - after) * share for before, after, share in changes if type(before) in (int, float) and type(after) in (int, float))
 
 
+@lru_cache(4096)
+def recoil(time, response, damping):
+    """How much of its way a spring has left. A damping below 1 swings past the end."""
+    pull = 2 * math.pi / response
+    if damping >= 1:
+        return math.exp(-pull * time) * (1 + pull * time)
+    turn = pull * math.sqrt(1 - damping * damping)
+    return math.exp(-damping * pull * time) * (math.cos(turn * time) + damping * pull / turn * math.sin(turn * time))
+
+
+def pairs(old, new):
+    """The new text in pieces, each with the characters that it takes the place of. Digits keep their place from the end, so a
+    longer number gets its first ones new. Characters that stay are one piece with None."""
+    old = " " * (len(new) - len(old)) + old
+    lost, old = old[:len(old) - len(new)], old[len(old) - len(new):]
+    pieces = [(0, "", lost)] if lost else []
+    for index, (before, after) in enumerate(zip(old, new)):
+        if before != after:
+            pieces.append((index, after, before))
+        elif pieces and pieces[-1][2] is None:
+            pieces[-1] = pieces[-1][0], pieces[-1][1] + after, None
+        else:
+            pieces.append((index, after, None))
+    return pieces
+
+
 class Between(Still):
     """Draws the views of the last screen where they are at this moment."""
 
@@ -583,6 +609,10 @@ class Between(Still):
             view = type(view)(node, env, self, color=view.color, lines=view.limit)
             placed = view.setting.set(box.w, None)
         box = box._replace(x=spot.x, y=spot.y)
+        roll = self.rolling(place, node)
+        if roll:
+            self.roll(view, placed, box, *roll)
+            return
         fade = min(1, max(0, old[2])) if old else 0
         if fade:
             before, lines, _ = old
@@ -596,6 +626,70 @@ class Between(Still):
             scale = size / own if size and size != own else 1
             with self.turned(box, scale, 0, 0, scale, (0, 0)) if scale != 1 else layout.nullcontext():
                 Canvas.label(self, view, placed, box)
+
+    def rolling(self, place, node):
+        """The text that this one takes the place of, the seconds since then and which way it goes. None if its digits stand."""
+        for update in reversed(self.updates):
+            before, after = (screen.seen_values.get((*place, "text")) for screen in (update.before, update.after))
+            if not before or not after or before[0].title == after[0].title:
+                continue
+            start, end = before[0].node.get("roll"), after[0].node.get("roll")
+            if end is None or "parts" in node or update.time >= 0.9 or update.left(place) is None:
+                return None
+            both = type(start) in (int, float) and type(end) in (int, float)
+            return before[0], update.time, -1 if end == "down" or both and end < start else 1
+        return None
+
+    def roll(self, view, placed, box, before, time, way):
+        """Digits as filmed on iOS 27.2 with one digit of 60 points. The old one leaves while the new one comes from the other side,
+        small and blurred, and swings past its place. The animation of the change makes no difference. How other characters and
+        numbers of another length take part is a guess."""
+        self.mark(view.node, box)
+        swing, rest, size = recoil(time, 0.4, 0.6), recoil(time, 0.4, 1), view.font
+        text, lines = placed
+        whole = len(lines) == 1 and len(before.setting.set(None, None)[1]) == 1
+        side = layout.typeset.SIDES[view.setting.side or "leading"]
+        left = box.x + max(0, box.w - text.width([(0, view.title)])) * side if whole else box.x
+        was_leaving, self.is_leaving = self.is_leaving, True
+        start = len(self.lines)
+
+        def piece(like, title, x, share, shift):
+            label = type(view)({**like.node, "title": title}, like.env, self, color=like.color)
+            width = label.size(None, None)[0]
+            spot = Rect(x - width / 2, box.y, width, box.h)
+            scale = 1 - 0.8 * (1 - share)
+            effects = [("opacity", [share]), ("offset", [shift * size]), ("blur", [0.25 * size * (1 - share)]), ("scale", [scale, scale, 0.5, 0.4])]
+            self.styled(effects if share < 1 else [], spot, lambda at: Canvas.label(self, label, label.setting.set(None, None), at))
+
+        if whole:
+            for index, new, old in pairs(before.title, view.title):
+                x = left + text.width([(0, view.title[:index])])
+                if old is None:
+                    label = type(view)({**view.node, "title": new}, view.env, self, color=view.color)
+                    Canvas.label(self, label, label.setting.set(None, None), Rect(x, box.y, label.size(None, None)[0], box.h))
+                    continue
+                middle = x + text.width([(0, new)]) / 2 if new else x - text.width([(0, old)]) / 2
+                if old.strip():
+                    piece(before, old, middle, rest, -0.3 * way * (1 - swing))
+                if new.strip():
+                    piece(view, new, middle, 1 - rest, 0.6 * way * swing)
+        else:
+            piece(before, before.title, box.x + box.w / 2, rest, -0.3 * way * (1 - swing))
+            piece(view, view.title, box.x + box.w / 2, 1 - rest, 0.6 * way * swing)
+        self.is_leaving = was_leaving
+        self.lines[start:] = [ghostly(line) for line in self.lines[start:]]
+
+    def styled(self, effects, box, draw):
+        """Draws in a box with effects around it, the first one outermost."""
+        if not effects:
+            draw(box)
+            return
+        (kind, values), *more = effects
+        if kind == "offset":
+            self.styled(more, box._replace(y=box.y + values[0]), draw)
+            return
+        with self.effect(kind, values, box):
+            self.styled(more, box, draw)
 
     @contextmanager
     def control(self, node, env, box, chrome):
@@ -838,6 +932,9 @@ def stripped(nodes, count):
         name, scopes, transit = node.pop("id", [0, 0]), node.pop("scopes", []), node.pop("transit", [[], [], None, None])
         good = len(name) == 2 and all(map(whole, name)) and len(transit) == 4
         good = good and all(whole(step) and (build is None or whole(build)) and (which is None or whole(which, count - 1)) for step, build, which in scopes)
+        roll = node.pop("roll", "up")
+        if roll not in ("up", "down") and not paint.reals([roll], 1, -1.8e308, 1.8e308):
+            raise ValueError("Invalid animation")
         if not good or not all(valid_look(look) for looks in transit[:2] for look in looks):
             raise ValueError("Invalid animation")
         if not all(which is None or whole(which, count - 1) for which in transit[2:]):
