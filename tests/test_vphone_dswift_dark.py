@@ -163,6 +163,49 @@ class Dark(unittest.TestCase):
         self.assertEqual(found["dark"], ("#1c1c1e", "#2c2c2e", "#000000", "#1c1c1e", "#000", "#333333"))
         self.assertEqual(found["light"], ("#fff", "#fff", "#ffffff", "#ffffff", "#ffffff", "#cccccc"))
 
+    def test_bars_and_materials_take_on_the_color_behind_them(self):
+        """Within 7 of 255 of the colors in the BarColors and SurfaceColors recordings."""
+        apple = {
+            "glass": (("#3380cc", "#80c8ff", "#358ce1"), ("white", "#fdfdfd", None), ("black", None, "#202020")),
+            "ultraThin": (("#3380cc", "#7fa9d2", "#3a648c"), ("white", "#f5f5f4", "#b1b1b0"), ("black", "#585857", "#1f1f1e")),
+            "thin": (("#3380cc", "#a0caf4", "#254d77"), ("white", "#f5f5f5", "#7d7d7d"), ("black", "#8e8e8e", "#1f1f1f")),
+            "regular": (("#3380cc", "#c5e2ff", "#264260"), ("white", "#f5f6f6", "#535354"), ("black", "#c5c6c6", "#1f1f20")),
+            "thick": (("#3380cc", "#e6f3ff", "#1e2c39"), ("white", "#f5f5f5", "#252525"), ("black", "#e9e9e9", "#1f1f1f")),
+        }
+        for name, backs in apple.items():
+            for back, *wanted in backs:
+                for dark, want in enumerate(wanted):
+                    if want is None:
+                        continue
+                    with self.subTest(name, back=back, dark=dark):
+                        page = {"kind": "fill", "foreground": back, "steps": [["safeArea", "top", "bottom"]]}
+                        if name == "glass":
+                            bar = {"kind": "row", "slot": "leading", "children": [{"kind": "button", "title": "Lead"}]}
+                            tree = {"kind": "column", "navigationBar": "inline", "children": [{"kind": "row", "children": [bar]}, page]}
+                            found = r'height="44" rx="22" fill="(#[0-9a-f]{6})"'
+                        else:
+                            fill = {"kind": "material", "material": name, "color": "#f7f7f799|#26262699"}
+                            tree = {"kind": "layers", "children": [page, {"kind": "fill", "paint": fill, "steps": [["frame", 50, 50, ["center", "center"]]]}]}
+                            found = r'width="50" height="50" rx="0" fill="(#[0-9a-f]{6})"'
+                        svg = render([{**tree, "ordered": True, **({"dark": True} if dark else {})}], phone=True)
+                        got, = re.findall(found, svg)
+                        self.assertLessEqual(max(abs(a - b) for a, b in zip(bytes.fromhex(got[1:]), bytes.fromhex(want[1:]))), 7, got)
+
+    def test_what_is_behind_a_material_can_fade_turn_or_be_unknown(self):
+        def drawn(*behind):
+            fill = {"kind": "fill", "paint": {"kind": "material", "material": "ultraThin", "color": "#f7f7f799|#26262699"}, "steps": [["frame", 50, 50, ["center", "center"]]]}
+            return re.findall(r'width="50" height="50" rx="0" fill="([^"]+)"', render([{"kind": "layers", "ordered": True, "children": [*behind, fill]}], phone=True))[-1]
+
+        black = {"kind": "fill", "foreground": "black"}
+        self.assertEqual(drawn(black), "#595959")
+        half = drawn({**black, "steps": [["opacity", 0.5]]})
+        self.assertTrue("#595959" < half < drawn(), half)
+        self.assertEqual(drawn({**black, "steps": [["clip", {"shape": "rectangle"}], ["frame", 20, 20, ["center", "center"]], ["offset", 100, 0]]}), drawn())
+        gradient = {"kind": "linear", "stops": [[0, "black"], [1, "white"]], "from": [0, 0.5], "to": [1, 0.5]}
+        self.assertTrue("#595959" < drawn({"kind": "fill", "paint": gradient}) < drawn())
+        image = {"kind": "text", "title": "photo", "isSymbol": True, "stretch": [100, 100], "symbol": {"width": 100, "height": 100, "mode": "monochrome", "leading": True, "file": "0" * 24 + ".png"}}
+        self.assertEqual(drawn(image), "#f7f7f799")
+
     def test_a_run_can_start_dark(self):
         source = "struct Root: View { var body: some View { Reads(name: \"root\") } }"
         _, screens = self.swift(source, [["expect", "root dark"], ["appearance", "light"], ["expect", "root light"]], "--dark")
