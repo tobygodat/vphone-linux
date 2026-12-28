@@ -18,6 +18,8 @@ try:
 except ImportError:
     sync_playwright = None
 
+from grid import differences
+
 HERE = Path(__file__).resolve().parent
 SOURCE = r"""import Glibc
 import SwiftUI
@@ -263,6 +265,15 @@ class GridTests(unittest.TestCase):
         self.request("/cancel", {})
         self.assertEqual(self.until(lambda: (r := self.comparison())["state"] != "running" and r)["state"], "cancelled")
         self.finish()
+
+    def test_what_a_difference_says(self):
+        def says(before, after):
+            return differences({"items": before}, {"items": after})
+        empty, filled = {"title": "", "value": ""}, {"title": "", "value": "x"}
+        named = {"title": "Note", "value": ""}
+        self.assertEqual(says([empty], [filled]), "Shows “x” instead of nothing.")
+        self.assertEqual(says([named], [dict(named, value="x")]), "Shows “Note = x” instead of “Note”.")
+        self.assertIn("draws them differently", says([empty], []))
 
     def test_a_screen_that_depends_on_set_order_differs(self):
         source = self.root / "Shuffled.swift"

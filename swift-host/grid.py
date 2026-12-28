@@ -248,7 +248,8 @@ def pss(pid):
 def differences(usual, other):
     """What one screen says instead of another, as a short text."""
     def lines(drawing):
-        return [f"{item['title']} = {item['value']}" if "value" in item else item["title"] for item in drawing["items"]]
+        shown = (" = ".join(filter(None, (item["title"], item.get("value")))) for item in drawing["items"])
+        return [line for line in shown if line]
 
     before, after = lines(usual), lines(other)
     for kind, a, b, c, d in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():

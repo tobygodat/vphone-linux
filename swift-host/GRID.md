@@ -16,7 +16,7 @@ Each source is one app: a Swift file, a folder of Swift files, or an `.xcodeproj
 
 ## Find the app that behaves differently
 
-Offer recorded [checks](README.md) in the page with `--checks`:
+Pass versions of one app, because every tile is compared with every other. Offer recorded [checks](README.md) in the page with `--checks`:
 
 ```sh
 ./vphone swift grid Before.swift After.swift --checks swift-host/examples/market.json
