@@ -6,6 +6,8 @@ To [discover controls from the shell](#explore-a-screen-without-a-browser), run 
 
 To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
 
+To [watch and drive many live apps in one page](GRID.md), run `./vphone swift grid --demo` and open the printed URL.
+
 To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swift-host/replay` with its output directory.
 
 ## Try the examples
@@ -247,7 +249,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 }
 ```
 
-- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. `["submit", "Name"]` presses Return in a field: every `onSubmit` around it runs, the innermost first, and the field then loses its focus unless an action set it. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
@@ -339,7 +341,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
 | [`ScrollView`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader`, lazy loading or `task`. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule and ellipse. No `Path`, own shapes or safe-area insets. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `blur`, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
@@ -353,10 +355,10 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
-| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
+| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
-| [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and `UIHostingController` in a window. No UIKit views or representables. |
+| [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
@@ -404,7 +406,7 @@ These work:
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
 - **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
 
-The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
+The Phone layout agrees with 153 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
 
 - `opacity` and `shadow` on a stack apply to each view in it. Where two views overlap, the lower one shows through, and each casts its own shadow on the one below. A clipped view counts as one.
 - Gradients mix colors by how they look, not by their RGB values.
@@ -413,6 +415,26 @@ The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fif
 - Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
 
 An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid.
+
+### Paths
+
+```swift
+Path { path in
+    path.move(to: CGPoint(x: 50, y: 10))
+    path.addLine(to: CGPoint(x: 90, y: 90))
+    path.addQuadCurve(to: CGPoint(x: 10, y: 90), control: CGPoint(x: 50, y: 60))
+    path.closeSubpath()
+}
+.stroke(.indigo, style: StrokeStyle(lineWidth: 4, lineJoin: .round))
+```
+
+`Path` has SwiftUI's drawing commands, `applying`, `trimmedPath`, `strokedPath`, `boundingRect`, `contains`, its elements and its text form. Fill or stroke it, use it as a view, or give it to `clipShape`. `FillStyle(eoFill: true)` leaves holes where a path crosses itself. `CGAffineTransform` is included, because Foundation on Linux has none. As on Apple:
+
+- A path takes all the room it is offered, whatever it draws, and can draw outside its frame.
+- A line or curve needs a point to start from. One that comes first, or right after `closeSubpath()`, is not drawn.
+- `clockwise: false` runs clockwise on the screen, because it is meant for axes that point up.
+
+`strokedPath` looks like Apple's outline, but its elements, text form and current point are those of the line in the middle, and `contains` ignores dashes and pointed corners. Scaling or turning such an outline, stroking it again or adding it to another path fails the scenario. Types of your own that conform to `Shape`, and `Canvas`, do not compile yet.
 
 ### Text and progress
 
@@ -539,9 +561,15 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.buttonStyle` takes `.bordered`, `.borderedProminent`, `.plain`, `.borderless`, `.automatic` and your own `ButtonStyle` and `PrimitiveButtonStyle` types. They also apply to `NavigationLink`. `configuration.isPressed` is always false, because a check taps at once. With a `PrimitiveButtonStyle`, everything it shows is one button, as on Apple. `.controlSize` does not change buttons.
 
-`Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. Order, sizes and places are those recorded on iOS 27. Apple's recorder can't press an item, so what follows a press is from Apple's documentation. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
+`Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. Order, sizes and places are those recorded on iOS 27. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
 
-`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` never runs, because checks don't press Return. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
+`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` runs when a check presses Return with `["submit", "Name"]`. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
+
+`.searchable` puts a search field at the bottom of a navigation stack's screen. With the placement `.navigationBarDrawer`, it is under the title. Entering text in the field, which has the prompt as its title or `Search` without one, starts a search. Then the title goes away, a button named `close`, or `Close` with that placement, appears beside the field, and `isSearching` is true. The button and `dismissSearch` empty the text and end the search. As on iOS, nothing appears without a navigation stack. `.automatic` and `.navigationBarDrawer(displayMode: .always)` were recorded, outside a `TabView`. The other placements look like `.automatic`. On iOS the first screen can start with the small title; here it starts with the large one. Scopes, suggestions and tokens are unsupported.
+
+`.redacted(reason: .placeholder)` draws gray bars instead of text and `.unredacted()` undoes it.
+
+`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't pull a list down, open a URL in the app or press a key: `.refreshable`, `.onOpenURL` and `.keyboardShortcut`. `.statusBarHidden` changes nothing, because the drawing has no status bar.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -549,13 +577,17 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `Label` takes any views as its title and icon. `.labelStyle` sets `.titleAndIcon`, `.titleOnly`, `.iconOnly` or a `LabelStyle` of the app for all labels inside. With `.iconOnly`, checks find the label by its title and by its symbol name. As the label of a button, a `Label` still needs one text and at most one image.
 
-`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` never runs, because a check types text but does not press Return. When iOS writes the value of a field with a formatter isn't recorded yet.
+`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` when a check presses Return with `["submit", "Name"]`. When iOS writes the value of a field with a formatter isn't recorded yet.
 
 `Text(date, style: .date)` and `.time` follow the locale. `.relative`, `.offset` and `.timer` count from the moment the view is built and stand still afterwards. Their English words follow Apple's documentation, not a recording.
 
 `.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
 
 `.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
+
+`ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. The sizes and spacing of `ContentUnavailableView` are estimated from Apple's look.
+
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -596,7 +628,7 @@ Unlike Apple, the host builds every row of a list, not only the visible ones.
 
 SwiftUI does not document the order in which it creates sibling rows. The host goes from first to last. In one recorded Apple run, the last row's model was created first. Do not check numbers that depend on this order.
 
-Construct a fresh child at each position. The host rejects duplicate IDs, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
+Construct a fresh child at each position. The host rejects duplicate IDs, unless the repeated rows show nothing, reused state wrappers, child views with custom mirrors and reads of child state before the view is attached. It does not emulate a platform list or persist removed rows.
 
 ### State shared between views
 
@@ -636,6 +668,8 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 `TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
 
 `.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
+
+`.badge(3)` or `.badge("New")` puts a red badge on a tab and a gray text at the end of a list row. 0 or `nil` shows none. Check it as iOS reads it aloud: `["value", "Inbox", "3"]` for a row and `["value", "Mail", "3 items"]` for a tab. A tab without one has the value `selected` while it is on show. The place and size of the badge on a tab are estimates from a few recorded pixels.
 
 `.tabViewStyle(.page)` shows one page at a time, and each row of a `ForEach` directly in the `TabView` is a page. A page without a `.tag` is selected by its `ForEach` ID, or in a bare range by its position from zero, as on iOS. `["swipe", "Welcome", "left"]` turns the page that shows this text, unless the text is in a list row with actions on that side. At the last page nothing happens, as on iOS. `["value", "page dots", "2 of 3"]` checks the dots, which `indexDisplayMode: .never` removes. A symbol in a page's `.tabItem` is drawn as a dot too, where iOS shows the symbol. The dots are white, so a white page hides them unless `PageIndexViewStyle(backgroundDisplayMode: .always)` puts a background behind them. A swipe brings `onAppear` of the new page before the selection changes. On iOS, the first swipe can also bring that of the page after the new one, but not always, and the recordings don't show what decides it. Here each page waits until it is swiped to.
 
@@ -690,6 +724,8 @@ struct Bill: View {
 ```
 
 `["enter", "Bill", "80"]` focuses the field, updates `amount` and shows **Done**. `["tap", "Bill"]` only focuses it. The field keeps the text you entered until focus moves or `amount` changes elsewhere, then shows the formatted value. Input that isn't one complete number or currency amount, such as `80x`, stays visible as a draft and leaves `amount` alone. Without `.focused`, the field reformats after each `enter`, so paste the whole amount in the recorder. Pushing a screen or removing the field clears its focus. Clicking a field in the recorder does not run a focus action until you type. The recorder joins consecutive edits into one `enter`, so typing `80` and then `80x` replays only `80x` against the earlier amount. `--live` keeps both edits.
+
+One `@FocusState` can name several fields: `@FocusState var focus: Field?` with `.focused($focus, equals: .name)` on each. Setting it moves the focus, `nil` leaves the field, and a child view can take `$focus` as `@FocusState.Binding`. A value whose field is not on screen goes back to `nil`.
 
 A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`; a segment can also be one `Image`. Use the option's text with `tap`. If two visible options share a title, neither can be tapped.
 
