@@ -207,6 +207,39 @@ class OnlyPairs(unittest.TestCase):
             self.assertIn("@font-face", trace.with_name("002.svg").read_text())
 
 
+SPOT = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    var body: some View {
+        Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } }
+        Spot(point: on ? .bottomTrailing : .top)
+    }
+}
+struct Spot: View, Animatable {
+    var point: UnitPoint
+    nonisolated var animatableData: UnitPoint.AnimatableData {
+        get { point.animatableData }
+        set { point.animatableData = newValue }
+    }
+    var body: some View { Text("at \\(Int(point.x * 100)) \\(Int(point.y * 100))") }
+}
+"""
+
+
+class Points(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_a_unit_point_moves(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(SPOT)
+            (work / "checks.json").write_text(json.dumps({"a": [["tap", "Go"], ["pump", 500], ["expect", "at 75 50"], ["pump", 500], ["expect", "at 100 100"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 class UnusedCode(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_an_app_without_animations_holds_none_of_this(self):
