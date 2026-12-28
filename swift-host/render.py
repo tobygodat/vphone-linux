@@ -121,7 +121,7 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
-FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, Inter, sans-serif", "monospaced": "Liberation Mono, monospace"}
+FAMILIES = {"serif": "'Source Serif 4', Liberation Serif, serif", "rounded": "ui-rounded, Inter, sans-serif", "monospaced": "Liberation Mono, monospace"}
 DISCLOSURE_WIDTH = 24
 DARK_SURFACES = {"primary", "secondary", "indigo", "black"}
 CUSTOM_LINK_KEYS = {
@@ -179,8 +179,10 @@ def font_weight(node, default=400):
 
 
 def typeface(node):
-    family = f' font-family="{FAMILIES[node["fontDesign"]]}"' if "fontDesign" in node else ""
-    return family + (' font-style="italic"' if node.get("italic") else "")
+    family = FAMILIES.get(node.get("fontDesign"))
+    if family and node.get("italic"):
+        family = family.removeprefix("'Source Serif 4', ")
+    return (f' font-family="{family}"' if family else "") + (' font-style="italic"' if node.get("italic") else "")
 
 
 def phone_width(node):

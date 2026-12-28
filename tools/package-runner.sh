@@ -39,6 +39,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/font/OFL-SourceSerif.txt
         swift-host/font/OFL.txt
         swift-host/font/README.md
+        swift-host/font/SourceSerif.woff2
         swift-host/font/fitted.json
         swift-host/font/metrics.json
         swift-host/font/serif.json

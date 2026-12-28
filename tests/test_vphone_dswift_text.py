@@ -111,6 +111,13 @@ class SwiftText(unittest.TestCase):
             families = [element.get("font-family") for element in svg.iter() if "ui-rounded" in element.get("font-family", "")]
             self.assertEqual(families, ["ui-rounded, Inter, sans-serif"])
 
+    def test_serif_text_is_drawn_in_the_font_it_is_measured_with(self):
+        for draw in (render, layout.draw):
+            for italic, family in (({}, "'Source Serif 4', Liberation Serif, serif"), ({"italic": True}, "Liberation Serif, serif")):
+                with self.subTest(draw.__module__, **italic):
+                    svg = ET.fromstring(draw([{"kind": "text", "title": "Good evening", "fontDesign": "serif", **italic}], phone=True))
+                    self.assertEqual([found.get("font-family") for found in svg.iter() if "Serif" in found.get("font-family", "")], [family])
+
     def test_lines_in_a_style_are_further_apart(self):
         self.assertAlmostEqual(text.height(4, BODY), 86.33, 2)
         self.assertAlmostEqual(text.height(2, text.Font(17)), 40.67, 2)
@@ -179,9 +186,11 @@ class SwiftText(unittest.TestCase):
     def test_the_fonts_have_their_licences(self):
         for name in ("OFL.txt", "OFL-SourceSerif.txt"):
             self.assertIn("SIL Open Font License, Version 1.1", (HOST / "font" / name).read_text())
-        self.assertEqual((HOST / "font/Inter.woff2").read_bytes()[:4], b"wOF2")
-        face = re.search(r"@font-face \{[^}]*\}", (HOST / "recorder/preview.css").read_text())[0]
-        self.assertIn("/Inter.woff2", face)
+        for page in ("preview.css", "grid.css"):
+            faces = re.findall(r"@font-face \{[^}]*\}", (HOST / "recorder" / page).read_text())
+            for name, face in zip(("Inter", "SourceSerif"), faces, strict=True):
+                self.assertEqual((HOST / f"font/{name}.woff2").read_bytes()[:4], b"wOF2")
+                self.assertIn(f"/{name}.woff2", face)
 
 
 if __name__ == "__main__":
