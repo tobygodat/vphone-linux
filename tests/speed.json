@@ -1,44 +1,44 @@
 {
  "cases": {
   "list": {
-   "instructions": 181873568,
-   "memory": 24100864
+   "instructions": 176728468,
+   "memory": 24076288
   },
   "grid": {
-   "instructions": 1030133546,
-   "memory": 26832896
+   "instructions": 1005778882,
+   "memory": 27029504
   },
   "stack": {
-   "instructions": 541716178,
-   "memory": 26300416
+   "instructions": 437858269,
+   "memory": 26144768
   },
   "deep": {
-   "instructions": 136983614,
-   "memory": 23846912
+   "instructions": 116826069,
+   "memory": 23994368
   },
   "form": {
-   "instructions": 282003786,
-   "memory": 24326144
+   "instructions": 261196270,
+   "memory": 24363008
   },
   "text": {
-   "instructions": 33817512,
-   "memory": 23330816
+   "instructions": 33557077,
+   "memory": 23654400
   },
   "screens": {
-   "instructions": 268181869,
-   "memory": 24256512
+   "instructions": 270068695,
+   "memory": 24346624
   },
   "images": {
-   "instructions": 167627258,
-   "memory": 25341952
+   "instructions": 155889314,
+   "memory": 25505792
   },
   "animation": {
-   "instructions": 136446644,
-   "memory": 26529792
+   "instructions": 134710992,
+   "memory": 26472448
   },
   "objects": {
-   "instructions": 395336738,
-   "memory": 28073984
+   "instructions": 395967177,
+   "memory": 28004352
   }
  },
  "swift": "6.4.4"
