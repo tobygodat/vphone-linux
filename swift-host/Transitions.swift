@@ -86,7 +86,10 @@ extension AnyTransition.Look {
             func steps(_ change: (Group) -> Group) -> String {
                 let nodes = tree.render(change(Group([Node(kind: "fill")])), id: "transition")
                 var json = "["
-                for step in nodes.first?.steps ?? [] { if json.count > 1 { json += "," }; try? json.appendStep(step) }
+                for step in nodes.first?.steps ?? [] where !step.isPlace {
+                    if json.count > 1 { json += "," }
+                    try? json.appendStep(step)
+                }
                 return json + "]"
             }
             return "[\"modifier\",\(steps(active)),\(steps(identity))]"
