@@ -12,7 +12,7 @@ Without a recorded version, it chooses the newest one the project allows, as Xco
 
 Each package is fetched once at a full commit, over https, and must have a permissive license. Reading a `Package.swift` means running it, so that needs Docker and happens without a network. The web engine uses the same [fetcher](fetch.py).
 
-Only what the app imports is fetched and built. An app that imports no package builds as before.
+A package in the project's own files is used from where it is, also if the project or another local package names it by a path beside its folder. Only what the app imports is fetched and built. An app that imports no package builds as before.
 
 | Package | What to expect |
 | --- | --- |

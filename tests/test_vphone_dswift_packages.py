@@ -146,6 +146,24 @@ class PackageTests(unittest.TestCase):
                 fetch.Record(cache, "/apps/one").forget()
                 self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "1.12.0")
 
+    def test_local_packages_are_where_the_project_says(self):
+        """Some stand beside the project's folder or in Vendor, where the search for a Package.swift doesn't look, and name others by their path."""
+        needs = {"Kit": ["Vendor/Runtime", "Missing"], "Vendor/Runtime": ["Kit"], "App/Vendor/Clock": [], "App/Own": []}
+        for name in needs:
+            (self.work / name).mkdir(parents=True)
+            (self.work / name / "Package.swift").write_text(f"// {name}")
+
+        def manifest(folder, saved, container):
+            name = str(folder.relative_to(self.work))
+            return {"name": name, "dependencies": [{"fileSystem": [{"identity": other.lower(), "path": os.path.normpath(os.path.join(
+                "/tmp/package", os.path.relpath(other, name)))}]} for other in needs[name]]}
+
+        found = fetch.named(self.work / "App", [{"relativePath": "../Kit"}, {"relativePath": "Vendor/Clock"}, {"relativePath": "Own"}, {"relativePath": "../Gone"}])
+        with mock.patch.object(fetch, "manifest", manifest):
+            packages, problems = fetch.resolve(found, self.work / "cache", None)
+        self.assertEqual({str(folder.relative_to(self.work)) for folder, _ in packages.values()}, set(needs))
+        self.assertEqual(problems, {})
+
     def test_an_app_without_packages_fetches_nothing(self):
         (self.work / "Podfile").write_text("pod 'Alamofire', '~> 5.1'\n")
         self.source.write_text("import SwiftUI\nimport MapKit\n")

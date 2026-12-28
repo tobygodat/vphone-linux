@@ -133,6 +133,9 @@ def named(root, references):
     remote = [{"url": normal(node["repositoryURL"]), "requirement": node.get("requirement") or {}}
               for node in references if node.get("repositoryURL")]
     local = [path.parent for path in sorted(root.rglob("Package.swift")) if not VENDORED & set(path.relative_to(root).parts)]
+    # The project may name others by their path, also beside its own folder.
+    given = [Path(os.path.normpath(root / node["relativePath"])) for node in references if node.get("relativePath")]
+    local += [folder for folder in dict.fromkeys(given) if folder not in local and (folder / "Package.swift").is_file()]
     listed, problems = pods(root)
     carts, refused = carthage(root)
     return {"root": str(root), "remote": remote + carts, "local": local, "pods": listed, "pins": pins(root), "problems": {**problems, **refused}}
@@ -285,6 +288,15 @@ def dependencies(data):
                 yield {"url": normal(url), "requirement": source["requirement"]}
 
 
+def beside(folder, data):
+    """The folders of the packages that a local package names by their path. Its manifest was read as /tmp/package."""
+    for item in data.get("dependencies", []):
+        for source in item.get("fileSystem", []):
+            other = Path(os.path.normpath(folder / os.path.relpath(source["path"], "/tmp/package")))
+            if (other / "Package.swift").is_file():
+                yield other
+
+
 def read(url):
     try:
         request = urllib.request.Request(url, headers={"User-Agent": "vphone"})  # The list refuses Python's own name.
@@ -369,10 +381,13 @@ def resolve(wanted, cache, container):
     """Fetch the packages and what they need. Return their folders and manifests, and why others can't be used."""
     cache.mkdir(parents=True, exist_ok=True)
     packages, problems, record = {}, dict(wanted["problems"]), Record(cache, wanted.get("root"))
-    for folder in wanted["local"]:
+    folders = list(wanted["local"])
+    for folder in folders:  # A package may add others by their path.
         saved = cache / f"local-{sha256((folder / 'Package.swift').read_bytes()).hexdigest()[:16]}.json"
         try:
-            packages[f"{folder.name.lower()} (local)"] = folder, manifest(folder, saved, container)
+            data = manifest(folder, saved, container)
+            packages[f"{folder.name.lower()} (local)"] = folder, data
+            folders += [other for other in beside(folder, data) if other not in folders]
         except Unusable as error:
             problems[folder.name] = str(error)
     asked = []
