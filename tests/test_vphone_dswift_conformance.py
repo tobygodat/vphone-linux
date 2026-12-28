@@ -170,6 +170,13 @@ class Verdicts(unittest.TestCase):
         for step in many["steps"][1:]:
             step.update(command=["ink", "a"], color="#000000")
         self.assertEqual(self.judge(many, [leaf("text", "a")], completed=30)["status"], "match")
+        box = {"kind": "fill", "foreground": "#ff0000", "label": "a", "steps": [["frame", 40, 40, ["center", "center"]]]}
+        apple = recording(*[[node("element", "a", (181, 431, 40, 40))]] * 5)
+        points = (("0 20", "#ff8080"), ("0 20", "#8080ff"), ("0 15", "#ff8080"), ("0 25", "#ff8080"))
+        for step, (at, color) in zip(apple["steps"][1:], points):
+            step.update(command=["color", "a", at], color=color)
+        result = self.judge(apple, [{"kind": "column", "ordered": True, "gap": 0, "children": [box]}], completed=4)
+        self.assertEqual((result["wrong colors"], result["difference"]["step"]), (3, 2), "only an edge mixes its two colors")
         early = look("#fff0ff", "#000000", [leaf("text", "b")])
         self.assertEqual((early["difference"]["part"], early["also"]), ("screen", []))
 

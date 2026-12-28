@@ -163,9 +163,18 @@ def read(trace, recording, recorder):
 
 
 def wrong(command, ours, apple):
-    """Whether no color near the point is Apple's. Glass gets a little darker towards its edges on iOS, and thin letters don't
-    always reach their full color."""
-    return min(distance(color, apple) for color in ours) > ALLOWED[command]
+    """Whether Apple's color is neither one near the point nor a mix of two of them, as a pixel on an edge has. Glass gets a little
+    darker towards its edges on iOS, and thin letters don't always reach their full color."""
+    near = list(dict.fromkeys(ours))
+    return min(distance(mix(a, b, apple), apple) for i, a in enumerate(near) for b in near[i:]) > ALLOWED[command]
+
+
+def mix(a, b, apple):
+    """The color between two others that is closest to Apple's."""
+    a, b, apple = (bytes.fromhex(color[1:]) for color in (a, b, apple))
+    length = sum((y - x) ** 2 for x, y in zip(a, b))
+    share = min(max(sum((z - x) * (y - x) for x, y, z in zip(a, b, apple)) / length, 0), 1) if length else 0
+    return "#" + "".join(f"{round(x + share * (y - x)):02x}" for x, y in zip(a, b))
 
 
 def distance(a, b):
