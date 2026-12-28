@@ -428,6 +428,15 @@ class RealEngine(WebEngine):
         self.assertNotIn("rgb(0%, 20%, 40%)", archive)
         self.assertNotIn("rgb(40%, 0%, 20%)", archive)
 
+    def test_stacked_tab_colors_follow_the_selected_tab(self):
+        checks = self.work / "tabs.json"
+        checks.write_text(json.dumps({"tabs": [["tap", "Files"], ["expect", "All files"]]}))
+        report = self.report(FIXTURE / "StackedTabs.swift", "--checks", checks)
+        for step in (0, 1):
+            svg = Path(report["output"], f"0001/{step:03}.svg").read_text()
+            for selected, normal in (("80%, 20%, 40%", "20%, 40%, 60%"), ("40%, 20%, 80%", "60%, 40%, 20%")):
+                self.assertEqual(svg.index(f"rgb({selected})") < svg.index(f"rgb({normal})"), step == 0)
+
     def test_alert_appearance_and_default_action(self):
         report = self.report(FIXTURE / "AlertPanel.swift", "--checks", FIXTURE / "alert-panel.json")
         self.assertNotIn("lenient_steps", report)
