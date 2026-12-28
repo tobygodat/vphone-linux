@@ -1,5 +1,5 @@
 @_exported import Foundation
-import CoreData
+@_spi(Storage) import CoreData
 import Observation
 
 @attached(member, names: named(_$backing), named(_properties), named(_unique), named(init))
@@ -57,6 +57,20 @@ public struct PersistentIdentifier: Hashable, Identifiable, @unchecked Sendable 
     init(id: NSManagedObjectID) { object = id }
     public var id: PersistentIdentifier { self }
     public var entityName: String { object.entity.name ?? "" }
+}
+
+extension PersistentIdentifier: Codable {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        guard let found = NSManagedObjectID._named(try container.decode(URL.self), entity: Entities.named) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "No model of this app has this identifier")
+        }
+        object = found
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(object.uriRepresentation())
+    }
 }
 
 /// The managed object behind a model. Core Data tells it of every change, also of those that it makes itself.
@@ -236,6 +250,7 @@ enum Entities {
     nonisolated(unsafe) private static var tables: [ObjectIdentifier: [String: _Property]] = [:]
 
     static func type(of entity: NSEntityDescription) -> any PersistentModel.Type { lock.withLock { types[ObjectIdentifier(entity)]! } }
+    static func named(_ name: String) -> NSEntityDescription? { lock.withLock { made.values.first { $0.name == name } } }
     static func properties(of entity: NSEntityDescription) -> [String: _Property] { lock.withLock { tables[ObjectIdentifier(entity)]! } }
 
     static func entity(for type: any PersistentModel.Type) -> NSEntityDescription {

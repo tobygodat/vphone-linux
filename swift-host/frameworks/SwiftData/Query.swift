@@ -94,12 +94,15 @@ final class QueryBox: Combine.ObservableObject, @unchecked Sendable {
     deinit { stop?() }
 }
 
-@MainActor @propertyWrapper public struct Query<Element: PersistentModel, Result> {
+@MainActor @propertyWrapper public struct Query<Element: PersistentModel, Result: Collection> where Result.Element == Element {
     @Environment(\.modelContext) public var modelContext
     @StateObject private var box = QueryBox()
     private let descriptor: FetchDescriptor<Element>
     private let once = Once()
     private final class Once { var isRead = false }
+
+    /// Out here, so that `@Query var items: [Item]` finds it.
+    public init() { descriptor = FetchDescriptor() }
 
     public var wrappedValue: Result {
         defer { once.isRead = true }
@@ -110,7 +113,6 @@ final class QueryBox: Combine.ObservableObject, @unchecked Sendable {
 
 /// The results change at once, without the animation.
 extension Query where Result == [Element] {
-    public init() { self.init(FetchDescriptor()) }
     public init(animation: Animation) { self.init() }
     public init(transaction: Transaction) { self.init() }
     public init(_ descriptor: FetchDescriptor<Element>, transaction: Transaction? = nil) { self.descriptor = descriptor }

@@ -14,6 +14,10 @@
 @freestanding(declaration)
 public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> Group) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
+/// For a preview that prepares something and then returns its view.
+@freestanding(declaration) @_disfavoredOverload
+public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
+    #externalMacro(module: "VPhonePreviews", type: "Preview")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     public static func buildExpression(_ view: some View) -> Group { view.group }

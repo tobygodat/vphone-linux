@@ -24,6 +24,10 @@ Changed here:
 swift-host/frameworks/AVFAudio/AVAudioSession.swift is adapted from Sources/AVFAudio/AVAudio.swift of the same commit.
 Changed here: it does not ask a browser for the microphone, which is always refused, and it has one output and no inputs.
 
+The expansion of @Model in swift-host/frameworks/SwiftData/Macros/Macros.swift started from
+Sources/SwiftDataMacros/ModelMacro.swift of the same project, commit 483e97f18986.
+Changed here: properties read and write managed objects, constants and #Unique are kept, and @Query is a property wrapper.
+
 The project's NOTICE file:
 
 SwiftUIWeb
