@@ -378,7 +378,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
-| [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
+| [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
@@ -631,6 +631,17 @@ NavigationStack(path: $path) {
 - `NavigationPath.codable` saves and restores the path. Types and values are stored as text that only this host is sure to read.
 
 The screens, titles and most of the order of `onAppear`, `onChange` and `onDisappear` match recordings from iOS 27.2. When several values open at once, the screens between appear too, but iOS runs them in another order.
+
+A `NavigationSplitView` shows its columns as one stack, as an iPhone in portrait does:
+
+- It starts with the sidebar. Selecting a row of a `List(selection:)` in a column opens the next column, also when your code sets the selection. Back empties it.
+- A value link in such a list selects its value if it has the type of the selection. Other links open their own screen.
+- `preferredCompactColumn` opens that column. Back changes it, but opening a column by a selection does not.
+- A column can hold a `NavigationStack` with a path of its own.
+- The last column is built and appears while it is still behind the others, as on iOS.
+- `columnVisibility`, `.navigationSplitViewStyle` and `.navigationSplitViewColumnWidth` change nothing here.
+
+Two of three recordings from iOS 27.2 match. In the third, your code sets the selection while the list shows. iOS then runs `onAppear`, `onDisappear` and `onAppear` of the last column, and this host runs `onAppear` once.
 
 ### Lists and forms
 

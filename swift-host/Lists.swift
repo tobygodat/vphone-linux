@@ -273,7 +273,17 @@ public struct List: View, Primitive {
                 return Node(kind: "column", children: (title.map { [$0] } ?? []) + rows, alignment: .leading, isSection: true, ordered: true)
             }
             defer { tree.section = outer }
+            let select = tree.screen?.column?.select
+            if let picks {
+                tree.screen?.column?.select = { value in
+                    guard ObjectIdentifier(type(of: value.base)) == picks.type else { return false }
+                    picks.pick(value, false)
+                    return true
+                }
+                tree.screen?.column?.deselect = picks.isEmpty() ? nil : picks.deselect
+            }
             var rows = Windows.rows(in: tree, spot) { tree.render(content) }
+            tree.screen?.column?.select = select
             if rows.contains(where: { $0.holdsRows || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
             let isEditing = EditState.mode(in: tree).wrappedValue.isEditing
             if let clear = picks?.clear { EditState.of(tree).clear = clear }
