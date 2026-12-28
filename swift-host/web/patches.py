@@ -20,9 +20,11 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
+    "BarColors.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
     "Map.swift": "Sources/MapKit",
@@ -31,6 +33,7 @@ FILES = {
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
     "Speech.swift": "Sources/AVFAudio",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
+    "Symbols.swift": TEXT,
     "Text.swift": TEXT,
 }
 # (file, text that must occur once, its replacement). @ stands for UIKIT.
@@ -62,6 +65,64 @@ extension App {
         let app = _instance   // first, because its adaptor may register an object
         let windows = withObservationTracking { Body._windows(of: app.body) } onChange: {
             MainActor.assumeIsolated { appPropertyNode.invalidate() }
+        }
+"""),
+    # Our icons, for the symbols that the engine has no drawing for.
+    (f"{TEXT}/SystemSymbolGlyphs.swift", "    public var ink: SymbolInk? = nil\n",
+     "    public var ink: SymbolInk? = nil\n    public var fallback: OpenSymbol? = nil\n"),
+    (f"{TEXT}/SystemSymbolGlyphs.swift", "let outline = outline(for: glyph.icon) else { return nil }\n",
+     "let outline = outline(for: glyph.icon) else { return OpenSymbol.glyph(named: name) }\n"),
+    ("Sources/SwiftUIWebCore/Text/SystemSymbolMetrics.swift", "values.count >= 36 else { return nil }\n",
+     """\
+values.count >= 36 else {
+            let factor = scale == .small ? OpenSymbol.scales.small : scale == .large ? OpenSymbol.scales.large : 1
+            guard SystemSymbolGlyphs.table[name] == nil,
+                  let frame = OpenSymbol.frame(name, pointSize: pointSize, weight: weight.value, scale: factor) else { return nil }
+            return Size(width: frame.width, height: frame.height, descent: frame.descent)
+        }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "(measured != nil || pending ? SystemSymbolGlyphs.glyph(named: \"square.dashed\") : nil)",
+     "OpenSymbol.plate(name)"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "(measure(name) != nil ? SystemSymbolGlyphs.glyph(named: \"square.dashed\") : nil)",
+     "OpenSymbol.plate(name)"),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "    package var split = false\n",
+     """\
+    package var split = false
+    package var fallback: [RGBA]?
+    package var fading = false
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "        guard bounds.width > 0, bounds.height > 0 else { return }\n",
+     """\
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        if let fallback = symbol.glyph.fallback {
+            fallback.paint(ink: symbol.glyph.ink ?? .typical, in: bounds, weight: weight, colors: layers?.fallback ?? [color],
+                           fading: layers?.fading ?? false, gradient: gradient, into: &list)
+            return
+        }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "        guard mode != .monochrome else { return nil }\n",
+     """\
+        guard mode != .monochrome else { return nil }
+        if let fallback = symbol?.glyph.fallback {
+            var colors = [color] + palette.map { $0.resolve(in: environment) }
+            let fading = mode == .hierarchical || mode == .palette && palette.isEmpty
+            if fading { colors = OpenSymbol.faded(color) }
+            if mode == .multicolor {
+                colors = fallback.colors.isEmpty ? [color] : fallback.colors.map { $0.flatMap(Self.systemColor)?.resolve(in: environment) ?? color }
+            }
+            return _SymbolLayerColors(container: color, rest: nil, fallback: colors, fading: fading)
+        }
+"""),
+    ("@/UIKitWebCore/Controls/UIImageView.swift", "        guard SystemSymbolGlyphs.table[name] != nil else { return nil }\n",
+     "        guard SystemSymbolGlyphs.table[name] != nil || OpenSymbol.isKnown(name) else { return nil }\n"),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", "        guard let (glyph, outline) = SystemSymbolGlyphs.glyph(named: name) else { return }\n",
+     """\
+        guard let (glyph, outline) = SystemSymbolGlyphs.glyph(named: name) ?? OpenSymbol.plate(name) else { return }
+        if let fallback = glyph.fallback {
+            let ink = glyph.ink ?? .typical, fit = min(rect.width / ink.width, rect.height / ink.height)
+            fallback.paint(ink: ink, in: rect.insetBy(dx: (rect.width - ink.width * fit) / 2, dy: (rect.height - ink.height * fit) / 2),
+                           weight: weight, colors: [color], into: &list)
+            return
         }
 """),
     # A text hosted in UIKit was measured before its engine arrived, and never drew.
@@ -213,6 +274,100 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 """,
      """\
         let width = VphoneText.width(text, family: font.family, size: font.size, weight: font.weight.value, italic: font.italic, tabular: font.tabularDigits)
+"""),
+    ("Sources/SwiftUIWebUIKit/Bridging.swift", "        } else {\n            image = uiImage.isSystemSymbol ?",
+     """\
+        } else if uiImage.name.hasPrefix("data:image/png;base64,"), uiImage.scale.isFinite, uiImage.scale > 0,
+                  let data = uiImage.data, let info = _ImageFileInfo(data.prefix(24)) {
+            let pixels = CGSize(width: info.pixelWidth, height: info.pixelHeight)
+            image = Image(source: .url(uiImage.name, pixelSize: pixels, scale: uiImage.scale), label: nil)
+        } else {
+            image = uiImage.isSystemSymbol ?"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func surface(for file: String) -> OpaquePointer? {",
+     """\
+    public func loadPNG(_ data: Data, for url: String) -> CGSize? {
+        guard let image = surface(for: url, data: data) else { return nil }
+        return CGSize(width: Int(cairo_image_surface_get_width(image)), height: Int(cairo_image_surface_get_height(image)))
+    }
+
+    private func surface(for file: String, data: Data? = nil) -> OpaquePointer? {"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+        let path: String
+        if file.hasPrefix("/") {
+            path = file
+        } else if let base = assetBase {
+            path = base.appendingPathComponent(file).path
+        } else {
+            path = file
+        }
+        let surface = cairo_image_surface_create_from_png(path)""",
+     """\
+        let surface: OpaquePointer?
+        let prefix = "data:image/png;base64,"
+        if let data {
+            surface = pngSurface(data)
+        } else if file.hasPrefix(prefix) {
+            surface = Data(base64Encoded: String(file.dropFirst(prefix.count))).flatMap(pngSurface)
+        } else {
+            let path = file.hasPrefix("/") ? file : (assetBase?.appendingPathComponent(file).path ?? file)
+            surface = cairo_image_surface_create_from_png(path)
+        }"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func end(_ group: Group, _ context: OpaquePointer) {\n",
+     """\
+    private static func shadowMask(_ pattern: OpaquePointer, radius: CGFloat) -> OpaquePointer? {
+        var surface: OpaquePointer?
+        guard radius > 0, cairo_pattern_get_surface(pattern, &surface) == CAIRO_STATUS_SUCCESS,
+              cairo_surface_get_type(surface) == CAIRO_SURFACE_TYPE_RECORDING else { return nil }
+        var matrix = cairo_matrix_t()
+        cairo_pattern_get_matrix(pattern, &matrix)
+        var x = 0.0, y = 0.0, w = 0.0, h = 0.0, dx = 0.0, dy = 0.0
+        cairo_recording_surface_ink_extents(surface, &x, &y, &w, &h)
+        cairo_surface_get_device_offset(surface, &dx, &dy)
+        let scale = (matrix.xx * matrix.xx + matrix.yx * matrix.yx).squareRoot()
+        let extent = max(w, h) + 6 * radius * scale
+        guard w > 0, h > 0, extent.isFinite else { return nil }
+        let resolution = min(1, 1024 / extent)
+        let ink = CGRect(x: (x - dx) * resolution, y: (y - dy) * resolution, width: w * resolution, height: h * resolution)
+        let pad = (3 * radius * scale * resolution).rounded(.up)
+        let box = ink.insetBy(dx: -pad, dy: -pad).integral
+        guard let image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, Int32(box.width), Int32(box.height)) else { return nil }
+        defer { cairo_surface_destroy(image) }
+        cairo_surface_set_device_offset(image, -box.minX, -box.minY)
+        let copy = cairo_create(image)
+        cairo_scale(copy, resolution, resolution)
+        cairo_transform(copy, &matrix)
+        cairo_get_matrix(copy, &matrix)
+        cairo_mask(copy, pattern)
+        cairo_destroy(copy)
+        apply(.blur(radius: radius, opaque: false), to: image, deviceBox: ink, scale: scale * resolution)
+        let blurred = cairo_pattern_create_for_surface(image)
+        cairo_pattern_set_matrix(blurred, &matrix)
+        return blurred
+    }
+
+    private func end(_ group: Group, _ context: OpaquePointer) {
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+            // The group's shape, offset and tinted at the colour under the group itself (the
+            // blur is not reproduced: cairo has no filter, so the shadow's edge is sharp at
+            // a lowered alpha that stands in for the spread).
+            let pattern = cairo_pop_group(context)!
+            cairo_save(context)
+            cairo_translate(context, Double(offset.width), Double(offset.height))
+            setColor(context, RGBA(r: Int(color.red * 255), g: Int(color.green * 255), b: Int(color.blue * 255), a: color.alpha * (radius > 0 ? 0.6 : 1)))
+            cairo_mask(context, pattern)
+""",
+     """\
+            let pattern = cairo_pop_group(context)!
+            cairo_save(context)
+            cairo_translate(context, Double(offset.width), Double(offset.height))
+            setColor(context, color)
+            if let shadow = Self.shadowMask(pattern, radius: radius) {
+                cairo_mask(context, shadow)
+                cairo_pattern_destroy(shadow)
+            } else {
+                cairo_mask(context, pattern)
+            }
 """),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
         let family: String
@@ -618,6 +773,46 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
     ("Sources/SwiftUIWebCore/API/Preferences.swift", "        modifier(_PreferenceActionModifier<K>(action: action))\n",
      "        return modifier(_PreferenceActionModifier<K>(action: { action($0) }))\n"),
     ("@/UIKitWebCore/App/UIAppearance.swift", "@MainActor @dynamicMemberLookup\n", "@preconcurrency @MainActor @dynamicMemberLookup\n"),
+    ("@/UIKitWebCore/App/UIAppearance.swift", "    func recordedValue(for type:", "    @_spi(Vphone) public func recordedValue(for type:"),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", "    open var tintColor2: UIColor?",
+     "    open var tintColor2: UIColor?\n    open var barTintColor: UIColor?"),
+    ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
+     'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
+     """\
+            var colors = environment
+            if case .stack = owner, item.placement.isInIOSNavigationBar, item.placement.iOSGroup != .principal,
+               colors.foregroundColor == nil, let tint = BarColors.tint {
+                colors.foregroundColor = colors._tint ?? tint
+            }
+            item.environment = colors"""),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "func toolbarBackground(for bar: ToolbarPlacement)",
+     "func toolbarBackground(for bar: ToolbarPlacement, in scope: ViewNode? = nil)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            guard source.modifier.bars.contains(where:",
+     """\
+            if let scope, let node = source.node, !node._vphoneIsInside(scope), !scope._vphoneIsInside(node) { continue }
+            guard source.modifier.bars.contains(where:"""),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "        return (style, visibility)",
+     """\
+        if style == nil, visibility != .hidden { style = BarColors.background(bar) }
+        return (style, visibility)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "runtime.toolbarBackground(for: .navigationBar)",
+     "runtime.toolbarBackground(for: .navigationBar, in: self)"),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift",
+     "        let band = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bar.height)",
+     """\
+        let top = min(safeAreaExtension.top, runtime.safeAreaInsets.top)
+        let band = CGRect(x: bounds.minX, y: bounds.minY - top, width: bounds.width, height: bar.height + top)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let color = (environment.foregroundColor ?? .primary).resolve",
+     "let color = (BarColors.title(large: bar.showsLargeTitle) ?? environment.foregroundColor ?? .primary).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let tint = (environment.isEnabled ? Color.accentColor.resolve",
+     "let tint = (environment.isEnabled ? (environment._tint ?? BarColors.tint ?? Color.accentColor).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let background = runtime.toolbarBackground(for: .tabBar)",
+     """\
+        let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
+        let background = runtime.toolbarBackground(for: .tabBar, in: selected)"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "selected ? (environment._tint ?? .accentColor) : .primary",
+     "selected ? (environment._tint ?? BarColors.selected ?? .accentColor) : (BarColors.unselected ?? .primary)"),
     ("@/UIKitWebCore/Views/UIResponder.swift", """\
 open class UIResponderBase {
     public init() {}
@@ -857,6 +1052,13 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
         modifier(_OverlayModifier(overlay: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView())
             .ignoresSafeArea(edges: edges), alignment: .center))
 """),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "            let overhang = environment._navigationBarOverhang\n",
+     """\
+            if environment.platformProfile.isIOS, axes.contains(.vertical), safeAreaExtension.bottom <= runtime.safeAreaInsets.bottom {
+                bounds.size.height += safeAreaExtension.bottom
+            }
+            let overhang = environment._navigationBarOverhang
+"""),
     ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
                              into list: inout DisplayList, context: PaintContext) {
         let bounds = absoluteBounds(context)
@@ -1078,4 +1280,5 @@ def text_tables():
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), HERE / "reports.py", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), HERE / "reports.py", HERE / "symbols.py", HERE.parent / "icons.py", HERE.parent / "icons/icons.json",
+            HERE.parent / "icons/LICENSE.txt", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
