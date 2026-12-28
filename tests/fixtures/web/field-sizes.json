@@ -1,0 +1,12 @@
+{
+    "message": [
+        ["enter", "", "Hi"],
+        ["value", "", "Hi"],
+        ["tap", "Send"],
+        ["value", "", ""]
+    ],
+    "search": [
+        ["enter", "Search messages, senders, dates and attachments", "ticket"],
+        ["expect", "ticket"]
+    ]
+}
