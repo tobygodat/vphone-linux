@@ -251,7 +251,7 @@ class Lazy(View):
         super().__init__()
         self.axis = 0 if node["kind"] == "row" else 1
         self.tracks, self.gap = node.get("tracks"), node.get("gap")
-        self.aside = PLACES[node["alignment"][1 - self.axis]]
+        self.aside = PLACES.get(node["alignment"][1 - self.axis], 0.5)
         self.items = []
         self.read(node["children"], builder, env)
         self.lines = {}
@@ -292,7 +292,7 @@ class Lazy(View):
                 left -= width * count + (count - 1) * gap
                 waiting -= 1
             for _ in range(count):
-                tracks.append((at, width, *[PLACES.get(name, 0.5) for name in ((places or ("",) * 2)[1 - self.axis], (places or ("",) * 2)[self.axis])]))
+                tracks.append((at, width, *((PLACES.get(places[1 - self.axis], 0.5), PLACES.get(places[self.axis], 0.5)) if places else (self.aside, 0.5))))
                 at += width + gap
         return tracks, max(0, at - self.tracks[-1][3]) if self.tracks else 0
 

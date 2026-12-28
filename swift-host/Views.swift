@@ -78,7 +78,6 @@ public struct Group: View, Primitive {
 }
 
 public enum PreviewLayout: Sendable { case device, sizeThatFits, fixed(width: Double, height: Double) }
-public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public struct RoundedColor: Sendable {
     let color: Color
     let radius: Double

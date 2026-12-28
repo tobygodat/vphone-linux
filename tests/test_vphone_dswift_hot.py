@@ -1099,6 +1099,28 @@ class HotTests(unittest.TestCase):
                 self.finish(process)
                 self.assertEqual(reply["items"], items)
 
+    def test_editing_the_initial_geometry_action(self):
+        source = r"""import SwiftUI
+            struct Desk: View {
+                @State private var width = 0
+                var body: some View {
+                    GeometryReader { proxy in Text("\(width) of \(Int(proxy.size.width))") }
+                        .frame(width: 300)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = Int($0) }
+                }
+            }
+            @main struct Main: App { var body: some Scene { WindowGroup { Desk() } } }
+        """
+        app = self.work / "Desk.swift"
+        app.write_text(source)
+        process, first = self.start([app], "--hot")
+        self.assertEqual(first["items"][0]["title"], "300 of 300")
+        app.write_text(source.replace("width = Int($0)", "width = Int($0) + 10"))
+        reply = self.send(process, "reload")
+        self.finish(process)
+        self.assertEqual(reply["items"][0]["title"], "310 of 300")
+        self.assertEqual(reply["reload"], "restarted")
+
     def test_return_runs_the_edited_action(self):
         text = """import SwiftUI
 struct Ask: View {
