@@ -23,6 +23,8 @@ struct RowTraits {
     var insets: [Double?] = [nil, nil, nil, nil]
     var separators: [VerticalEdge: Visibility] = [:]
     var separatorTints: [VerticalEdge: Color] = [:]
+    /// Lines above and below the section that the row is in.
+    var sectionLines: [VerticalEdge: Visibility] = [:]
     var background: [Node]?
     var spacing: Double?
     /// Names the row while it shows its swipe actions.
@@ -497,7 +499,10 @@ extension View {
     public func scrollContentBackground(_ visibility: Visibility) -> some View {
         lists { $0.hidesBackground = $0.hidesBackground || visibility == .hidden }
     }
-    public func listRowSpacing(_ spacing: Double?) -> some View { lists { $0.rowSpacing = $0.rowSpacing ?? spacing } }
+    public func listRowSpacing(_ spacing: CGFloat?) -> some View {
+        let gap = spacing.map { Double($0) }
+        return lists { $0.rowSpacing = $0.rowSpacing ?? gap }
+    }
 
     /// The margin nearest to the list or scroll view counts. The host draws no scroll indicators, so theirs change nothing.
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: ContentMarginPlacement = .automatic) -> some View {
@@ -526,8 +531,9 @@ extension View {
             row.insets = [insets.top, insets.leading, insets.bottom, insets.trailing]
         }
     }
-    public func listRowInsets(_ edges: Edge.Set = .all, _ length: Double?) -> some View {
-        rows { row in
+    public func listRowInsets(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
+        let length = length.map { Double($0) }
+        return rows { row in
             for (index, edge) in [Edge.top, .leading, .bottom, .trailing].enumerated() where edges.contains(edge) {
                 row.insets[index] = row.insets[index] ?? length
             }
@@ -539,6 +545,9 @@ extension View {
     }
     public func listRowSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View {
         rows { row in edges.forEach { row.separatorTints[$0] = row.separatorTints[$0] ?? color } }
+    }
+    public func listSectionSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View {
+        rows { row in edges.forEach { row.sectionLines[$0] = row.sectionLines[$0] ?? visibility } }
     }
     public func listRowBackground(_ view: (some View)?) -> some View {
         guard let view else { return group }
@@ -637,6 +646,9 @@ private extension RowTraits {
         }
         for (edge, name) in [(VerticalEdge.top, "top"), (.bottom, "bottom")] {
             if let visibility = separators[edge], visibility != .automatic { parts.append("\"\(name)\":\(visibility == .visible)") }
+            if let visibility = sectionLines[edge], visibility != .automatic {
+                parts.append("\"section\(edge == .top ? "Top" : "Bottom")\":\(visibility == .visible)")
+            }
             if let color = separatorTints[edge] { parts.append("\"\(name)Tint\":\"\(color.rawValue)\"") }
         }
         if let spacing { parts.append("\"spacing\":\(spacing)") }

@@ -17,6 +17,10 @@ extension Text {
         self.init(value, format: format, fallback: format.locale.resolved(for: "LC_MONETARY"))
     }
 
+    public init(_ value: Int, format: IntegerFormatStyle<Int>.Currency) {
+        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_MONETARY"))
+    }
+
     public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
         self.init(value, format: format, fallback: format.locale.resolved(for: "LC_NUMERIC"))
     }

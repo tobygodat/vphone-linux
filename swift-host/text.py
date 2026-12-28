@@ -24,6 +24,22 @@ RATIO = 1.19336
 ASCENT = 0.951
 PITCH = {"largeTitle": 41, "title": 34, "title2": 28, "title3": 25, "headline": 22, "body": 22, "callout": 21, "subheadline": 20,
          "footnote": 18, "caption": 16, "caption2": 13}
+# The size of each text style and the distance between its lines at every Dynamic Type size but the usual one.
+TYPE_SIZES = ("xSmall", "small", "medium", "large", "xLarge", "xxLarge", "xxxLarge",
+              "accessibility1", "accessibility2", "accessibility3", "accessibility4", "accessibility5")
+SCALES = {
+    "largeTitle": "31/38 32/39 33/40 34/41 36/43 38/46 40/48 44/52 48/57 52/61 56/66 60/70",
+    "title": "25/31 26/32 27/33 28/34 30/37 32/39 34/41 38/46 43/51 48/57 53/62 58/68",
+    "title2": "19/24 20/25 21/26 22/28 24/30 26/32 28/34 34/41 39/47 44/52 50/59 56/66",
+    "title3": "17/22 18/23 19/24 20/25 22/28 24/30 26/32 31/38 37/44 43/51 49/58 55/65",
+    "headline": "14/19 15/20 16/21 17/22 19/24 21/26 23/29 28/34 33/40 40/48 47/56 53/62",
+    "body": "14/19 15/20 16/21 17/22 19/24 21/26 23/29 28/34 33/40 40/48 47/56 53/62",
+    "callout": "13/18 14/19 15/20 16/21 18/23 20/25 22/28 26/32 32/39 38/46 44/52 51/60",
+    "subheadline": "12/16 13/18 14/19 15/20 17/22 19/24 21/28 25/31 30/37 36/43 42/50 49/58",
+    "footnote": "12/16 12/16 12/16 13/18 15/20 17/22 19/24 23/29 27/33 33/40 38/46 44/52",
+    "caption": "11/13 11/13 11/13 12/16 14/19 16/21 18/23 22/28 26/32 32/39 37/44 43/51",
+    "caption2": "11/13 11/13 11/13 11/13 13/18 15/20 17/22 20/25 24/29 29/35 34/41 40/48",
+}
 SCRIPTS = (
     ("hangul", 0x1100, 0x11FF), ("hebrew", 0x590, 0x5FF), ("arabic", 0x600, 0x7FF), ("indic", 0x900, 0xDFF), ("thai", 0xE00, 0xEFF),
     ("wide", 0x2E80, 0xABFF), ("hangul", 0xAC00, 0xD7FF), ("wide", 0xF900, 0xFAFF), ("arabic", 0xFB50, 0xFDFF),
@@ -282,10 +298,18 @@ def up(value):
     return math.ceil(value * 3 - 1e-6) / 3
 
 
+@lru_cache(maxsize=None)
+def scaled(style, size):
+    """The size and the pitch of a text style at a Dynamic Type size."""
+    return tuple(map(int, SCALES[style].split()[TYPE_SIZES.index(size)].split("/")))
+
+
 def pitch(font):
     """The distance from one baseline to the next. Text styles keep lines further apart than other fonts of the same size."""
     if font.face:
         return tall(font) + font.size * font.face.gap
+    if type(font.style) is tuple:
+        return scaled(*font.style)[1]
     return PITCH.get(font.style, font.size * RATIO)
 
 

@@ -84,7 +84,7 @@ extension AttributedString {
         }
         switch syntax {
         case .inlineOnlyPreservingWhitespace: return [source]
-        case .inlineOnly: return [joined(source.split(whereSeparator: \.isNewline))]
+        case .inlineOnly: return [source]
         case .full:
             // Text shows headings, items and paragraphs one after another, without breaks or marks between them.
             var blocks: [[Substring]] = [[]]

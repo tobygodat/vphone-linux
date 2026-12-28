@@ -110,9 +110,29 @@ extension View {
         background(alignment: .center) { shape.fill(style) }
     }
     public func background(in shape: some Shape) -> some View { background(BackgroundStyle(), in: shape) }
-    public func background(_ style: some ShapeStyle) -> some View {
-        background(alignment: .center) { Rectangle().fill(style) }
+    /// Like SwiftUI, a style without a shape also fills the safe area that the view touches. A gradient keeps its size, and its last
+    /// colors go on.
+    public func background(_ style: some ShapeStyle, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
+        background(alignment: .center) { style.filling(edges) }
     }
+    public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
     public func background(_ style: ShadowShapeStyle) -> some View { background(BackgroundStyle().shadow(style.shadow)) }
     public func background(_ style: ShadowShapeStyle, in shape: some Shape) -> some View { background(BackgroundStyle().shadow(style.shadow), in: shape) }
+}
+
+// Not in Paint.swift, which every app links.
+extension ShapeStyle {
+    public var secondary: some ShapeStyle { opacity(0.5) }
+    public var tertiary: some ShapeStyle { opacity(0.25) }
+    public var quaternary: some ShapeStyle { opacity(0.18) }
+    public var quinary: some ShapeStyle { opacity(0.18) }
+}
+
+extension ShapeStyle {
+    /// Fills a view, and the safe area at the edges that it touches.
+    @MainActor func filling(_ edges: Edge.Set) -> Group {
+        let fill = Rectangle().fill(self).group
+        let names = edges.names.sorted().map { ",\"\($0)\"" }.joined()
+        return edges.isEmpty ? fill : fill.modify { $0.order(.effect("[\"safeArea\",\"kept\"\(names)]")) }
+    }
 }
