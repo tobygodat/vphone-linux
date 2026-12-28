@@ -38,6 +38,8 @@ enum LayoutStep {
     case priority(Double)
     case front([Node], Alignment)
     case mask([Node], Alignment)
+    /// The own size of a UIKit view along each axis, unless it may grow or shrink there to what it is offered.
+    case own(grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool), isElement: Bool)
     /// A step that needs nothing from the host but its JSON for `layout.py`.
     case effect(String)
 }
