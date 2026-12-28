@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 FIXTURE = ROOT / "tests/fixtures/web"
 sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host"), str(ROOT / "tests")]
+import build  # noqa: E402
 import engine  # noqa: E402
 import fetch  # noqa: E402
 import packages  # noqa: E402
@@ -39,6 +40,41 @@ class WebEngine(unittest.TestCase):
                                 capture_output=True, text=True, env=env, check=False)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return result, output / "swift-host"
+
+    def test_first_build_limits_swift_jobs_by_memory_and_available_cpus(self):
+        pages = {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": 1 << 24}
+        with mock.patch.object(os, "sched_getaffinity", return_value=set(range(8)), create=True), \
+                mock.patch.object(os, "sysconf", side_effect=pages.get):
+            limit = self.work / "memory.max"
+            for memory, jobs in [(2, 1), (4, 1), (8, 2), (64, 8)]:
+                limit.write_text(str(memory << 30))
+                self.assertEqual(build.engine_jobs(self.work), jobs)
+            limit.write_text("max")
+            self.assertEqual(build.engine_jobs(self.work), 8)
+            limit.unlink()
+            self.assertEqual(build.engine_jobs(self.work), 8)
+            (self.work / "memory").mkdir()
+            (self.work / "memory/memory.limit_in_bytes").write_text(str(4 << 30))
+            self.assertEqual(build.engine_jobs(self.work), 1)
+            pages["SC_PHYS_PAGES"] = 1 << 20
+            (self.work / "memory/memory.limit_in_bytes").unlink()
+            self.assertEqual(build.engine_jobs(self.work), 1)
+
+    def test_first_build_explains_an_oom_without_hiding_other_compiler_errors(self):
+        events = self.work / "memory.events"
+        with mock.patch.object(build, "CGROUP", self.work), mock.patch.object(build.subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 1, "bad source line")
+            events.write_text("oom 0\noom_kill 0\n")
+            with self.assertRaisesRegex(ValueError, "bad source line"):
+                build.execute(["swift", "build"], "Engine build")
+            events.write_text("oom 1\noom_kill 1\n")
+            with self.assertRaisesRegex(ValueError, "out of memory.*Docker"):
+                build.execute(["swift", "build"], "Engine build")
+            with self.assertRaisesRegex(ValueError, "bad source line"):
+                build.execute(["swiftc"], "App build")
+            run.return_value = subprocess.CompletedProcess([], 137, "")
+            with self.assertRaisesRegex(ValueError, "137.*memory"):
+                engine.step("Engine build", ["docker", "run"])
 
     def test_needs_its_own_container(self):
         result = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", "--demo", "--engine", "web", "--docker"],
