@@ -211,13 +211,33 @@ public struct PresentationMode {
 
 extension View {
     public func environment<Value>(_ path: WritableKeyPath<EnvironmentValues, Value>, _ value: Value) -> some View {
-        group.environment { $0[keyPath: path] = value }
+        guard let size = value as? DynamicTypeSize, path == \EnvironmentValues.dynamicTypeSize else {
+            return group.environment { $0[keyPath: path] = value }
+        }
+        return typeSize { _ in size }
     }
     public func environment<Object: AnyObject & Observable>(_ object: Object?) -> some View { group.environment { $0.set(object) } }
     public func environmentObject<Object: ObservableObject>(_ object: Object) -> some View { group.environment { $0.set(object) } }
     public func transformEnvironment<Value>(
         _ path: WritableKeyPath<EnvironmentValues, Value>, transform: @escaping (inout Value) -> Void
     ) -> some View {
-        group.environment { transform(&$0[keyPath: path]) }
+        guard path == \EnvironmentValues.dynamicTypeSize else { return group.environment { transform(&$0[keyPath: path]) } }
+        return typeSize { size in
+            var value = size as! Value
+            transform(&value)
+            return value as! DynamicTypeSize
+        }
+    }
+
+    /// The size for the views inside that read it, and for the drawing of their texts.
+    func typeSize(_ choose: @escaping (DynamicTypeSize) -> DynamicTypeSize) -> Group {
+        let inside = group
+        return Group { tree in
+            let outer = tree.environment.dynamicTypeSize, size = choose(outer)
+            guard size != outer else { return tree.render(inside) }
+            return tree.render(inside.environment { $0.dynamicTypeSize = size }.modify {
+                if $0.typeSize == nil { ($0.typeSize, $0.ordered) = ("\(size)", true) }
+            }.group)
+        }
     }
 }

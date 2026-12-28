@@ -278,7 +278,7 @@ NOTES = {
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
     "Text(style: .relative)": "worded as in Apple's documentation, and does not count on",
     "NavigationView": "one column, no split view or deep links",
-    "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",
+    "@Environment(\\.editMode)": "always nil",
     ".environment(_: \\.colorScheme, _:)": SCHEME_NOTE, ".environment(_ .dark)": SCHEME_NOTE,
     **{name: "jumps to the final screen, with nothing in between" for name in (
         "Animation", "AnyTransition", "Transaction", "withAnimation", "withTransaction", ".animation", ".transition", ".contentTransition",

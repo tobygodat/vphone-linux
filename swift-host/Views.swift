@@ -215,6 +215,8 @@ struct Node {
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
+    /// The Dynamic Type size of the texts inside, if it differs from that further out.
+    var typeSize: String?
     var hasCase = false
     /// The label and the value label of a progress view, or one list with the parts of a joined text.
     var parts: [[Node]]?

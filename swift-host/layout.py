@@ -19,7 +19,7 @@ from render import (
     typeface, valid_gradient,
 )
 
-INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
+INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "fontScale", "typeSize", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
              "progressStyle", "gaugeTint", "gaugeAlong", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
@@ -263,7 +263,7 @@ class Input(View):
             return w, self.label.size(max(1, w - 10), None)[1] + 16 if height is None else height
         if self.form == "search":
             return w, 44 if height is None else height
-        high = 22
+        high = max(22, math.ceil(self.label.line - 1e-6))
         if self.form == "secure" and not self.pad:
             high = 21 if self.empty else self.label.line
         elif self.form == "tall":
@@ -1981,14 +1981,22 @@ class Canvas:
         self.lines.append("</g>")
 
     def typeface(self, env):
-        size = env.get("fontSize") or (PHONE_TYPE[env.get("font", "body")][0] if self.phone else SIZES[env.get("font", "body")])
+        style = env.get("font", "body")
+        size = env.get("fontSize") or (PHONE_TYPE[style][0] if self.phone else SIZES[style])
+        if "typeSize" in env:
+            if "fontName" in env:
+                if (style := env.get("fontScale", "body")) != "fixed":
+                    size = math.floor(size * fonts.scaled(style, env["typeSize"])[1] / fonts.PITCH[style] + 0.5)
+            elif "fontSize" not in env or size == PHONE_TYPE[style][0]:
+                size = size * fonts.scaled(style, env["typeSize"])[0] / PHONE_TYPE[style][0]
         return size, font_weight(env)
 
     def type(self, env):
         size, weight = self.typeface(env)
         style = env.get("font", "body")
+        named = self.phone and "fontName" not in env and env.get("fontSize", PHONE_TYPE[style][0]) == PHONE_TYPE[style][0]
         return fonts.Font(size, weight, env.get("fontDesign", "default"), bool(env.get("italic")),
-                          style if self.phone and size == PHONE_TYPE[style][0] else None,
+                          ((style, env["typeSize"]) if "typeSize" in env else style) if named else None,
                           self.typefaces.find(env["fontName"], weight, bool(env.get("italic"))) if self.typefaces and "fontName" in env else None)
 
     def bleed(self, box, edges=("top", "bottom")):
@@ -2463,7 +2471,7 @@ CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "slider", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
-    "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
+    "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
     "buttonShape": {"capsule", "circle", "rounded"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
