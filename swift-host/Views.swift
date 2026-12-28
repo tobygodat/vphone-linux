@@ -545,7 +545,8 @@ public struct Toggle: View, Primitive {
         let label = label()
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
-            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            if let maker = tree.environment.toggleMaker { return tree.render(maker.make(label, isOn)) }
+            return tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
         }
     }
 }

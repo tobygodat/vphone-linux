@@ -129,13 +129,44 @@ struct Root: View {
 """, [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hours, 23 minutes"], ["expect", "-1 day"],
               ["expect", "27:46:45"], ["expect", "1:05"]])
 
+    def test_toggle_styles(self):
+        frames = self.run_form(r"""
+struct Checkbox: ToggleStyle {
+    @State private var taps = 0
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            Button(configuration.isOn ? "Untick" : "Tick") { configuration.isOn.toggle(); taps += 1 }
+            configuration.label
+            Text(verbatim: "taps \(taps)")
+        }
+    }
+}
+struct Root: View {
+    @State private var first = false
+    @State private var second = true
+    @State private var third = false
+    var body: some View {
+        VStack {
+            Toggle("First", isOn: $first).toggleStyle(Checkbox())
+            VStack { Toggle("Second", isOn: $second).toggleStyle(SwitchToggleStyle(tint: .orange)) }.toggleStyle(Checkbox())
+            Toggle("Third", isOn: $third).toggleStyle(.button)
+            Toggle("Fourth", isOn: $third).toggleStyle(.switch)
+            Text(verbatim: "\(first) \(second) \(third)")
+        }
+    }
+}
+""", [["expect", "First"], ["tap", "Tick"], ["expect", "taps 1"], ["expect", "true true false"], ["tap", "Untick"], ["expect", "taps 2"],
+              ["tap", "Second"], ["value", "Second", "off"], ["value", "Third", "off"], ["tap", "Third"], ["value", "Third", "on"],
+              ["value", "Fourth", "on"], ["expect", "false false true"]])
+        self.assertIn('"tint": "orange"', json.dumps(frames[0]["tree"]))
+
     def test_modifiers_without_effect_on_a_check(self):
         self.run_form(r"""
 struct Root: View {
     @State private var count = 0
     var body: some View {
         VStack {
-            Button("Add") { count += 1 }
+            Button("Add") { count += 1 }.textContentType(.emailAddress)
                 .sensoryFeedback(.success, trigger: count)
                 .sensoryFeedback(.impact(weight: .light), trigger: count) { old, new in new > old }
                 .sensoryFeedback(trigger: count) { _, new in new > 3 ? .increase : nil }
