@@ -1,34 +1,4 @@
-/// Whether VoiceOver or another assistive technology is at a view. None runs here, so nothing ever has this focus.
-@preconcurrency @MainActor @propertyWrapper public struct AccessibilityFocusState<Value: Hashable> {
-    private let none: Value
-
-    public init() where Value == Bool { none = false }
-    public init(for technologies: AccessibilityTechnologies) where Value == Bool { none = false }
-    public init<Name: Hashable>() where Value == Name? { none = nil }
-    public init<Name: Hashable>(for technologies: AccessibilityTechnologies) where Value == Name? { none = nil }
-
-    public var wrappedValue: Value {
-        get { none }
-        nonmutating set {}
-    }
-    public var projectedValue: Binding { Binding(none: none) }
-
-    @preconcurrency @MainActor @propertyWrapper public struct Binding {
-        fileprivate let none: Value
-        public var wrappedValue: Value {
-            get { none }
-            nonmutating set {}
-        }
-        public var projectedValue: Binding { self }
-    }
-}
-
-public struct AccessibilityTechnologies: OptionSet, Sendable {
-    public let rawValue: Int
-    public init(rawValue: Int) { self.rawValue = rawValue }
-    public static let voiceOver = Self(rawValue: 1), switchControl = Self(rawValue: 2)
-}
-
+/// What only VoiceOver tells from a text. None runs here.
 public enum AccessibilityHeadingLevel: UInt, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
 
 public struct AccessibilityTextContentType: Hashable, Sendable {
@@ -39,8 +9,6 @@ public struct AccessibilityTextContentType: Hashable, Sendable {
 }
 
 extension View {
-    public func accessibilityFocused(_ condition: AccessibilityFocusState<Bool>.Binding) -> some View { self }
-    public func accessibilityFocused<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, equals value: Value) -> some View { self }
     public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> some View { self }
     public func accessibilityTextContentType(_ type: AccessibilityTextContentType) -> some View { self }
 }
