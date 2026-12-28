@@ -51,16 +51,17 @@ public struct ProjectionTransform: Equatable, Sendable {
 }
 
 /// Changes where a view is drawn, but not the room it takes. Its numbers move as those of any other animatable modifier.
-public protocol GeometryEffect: Animatable, ViewModifier {
+/// Conforming types are not isolated to the main actor, as on Apple, so that their numbers can be read from anywhere.
+public nonisolated protocol GeometryEffect: Animatable, ViewModifier {
     func effectValue(size: CGSize) -> ProjectionTransform
 }
 
 extension GeometryEffect {
-    public func body(content: Content) -> some View { drawn(content.body, movesFrames: true) }
+    @MainActor public func body(content: Content) -> some View { drawn(content.body, movesFrames: true) }
     /// Geometry readers inside go on giving the place without the effect.
     public func ignoredByLayout() -> some GeometryEffect { IgnoredByLayout(effect: self) }
 
-    fileprivate func drawn(_ content: Group, movesFrames: Bool) -> Group {
+    @MainActor fileprivate func drawn(_ content: Group, movesFrames: Bool) -> Group {
         Group { tree in
             tree.located { spot in
                 spot.read()
@@ -81,7 +82,7 @@ private struct IgnoredByLayout<Effect: GeometryEffect>: GeometryEffect {
         set { effect.animatableData = newValue }
     }
     func effectValue(size: CGSize) -> ProjectionTransform { effect.effectValue(size: size) }
-    func body(content: Content) -> some View { effect.drawn(content.body, movesFrames: false) }
+    @MainActor func body(content: Content) -> some View { effect.drawn(content.body, movesFrames: false) }
 }
 
 extension View {
