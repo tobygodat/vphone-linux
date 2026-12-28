@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import itertools
 import json
 import marshal
 import os
@@ -610,8 +611,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         return target / "app", "built"
 
 
-def launch(app, directory, steps, timeout, *, save_log=True):
-    env = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory))
+def launch(app, directory, steps, timeout, *, save_log=True, **settings):
+    env = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory), **settings)
     with (
         open(directory / "app.log" if save_log else os.devnull, "wb") as log,
         subprocess.Popen(
@@ -639,7 +640,7 @@ def launch(app, directory, steps, timeout, *, save_log=True):
     return process.pid, None
 
 
-def scenario(app, output, index, name, steps, timeout):
+def scenario(app, output, index, name, steps, timeout, order=None):
     directory = output / f"{index:04d}"
     directory.mkdir()
     result = {"name": name, "directory": directory.name, "steps": steps, "ok": False}
@@ -649,7 +650,14 @@ def scenario(app, output, index, name, steps, timeout):
 
         result.update(play(steps, app, directory, timeout))
         return capture(app, directory, dict(result, steps=Script(result["steps"])))
-    result["pid"], error = launch(app, directory, steps, timeout)
+    if order:
+        result["order"] = order
+    # The first order is the one of the responses file.
+    settings = {"VPHONE_ORDER": str(order)} if order and order > 1 else {}
+    result["pid"], error = launch(app, directory, steps, timeout, **settings)
+    if settings:
+        with open(directory / "app.log", errors="replace") as log:
+            result["first_answers"] = [line.split(": ", 1)[1].rstrip("\n") for line in log if re.match(r"First of \d+ answers: ", line)]
     if error:
         return dict(result, error=error)
     return capture(app, directory, result)
@@ -942,20 +950,20 @@ def batch(app, output, cases, jobs, timeout):
     return results
 
 
-def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=False):
+def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=False, orders=()):
     output.mkdir(parents=True)
     results = None
     if batched and len(cases) > 1 and timeout <= 2**31 - 1:
         results = batch(app, output, cases, jobs, timeout)
-    if results is None and len(cases) == 1:
+    if results is None and len(cases) == 1 and not orders:
         results = [scenario(app, output, 1, *cases[0], timeout)]
     if results is None:
         import concurrent.futures
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
             futures = [
-                pool.submit(scenario, app, output, i, name, steps, timeout)
-                for i, (name, steps) in enumerate(cases, 1)
+                pool.submit(scenario, app, output, i, name, steps, timeout, order)
+                for i, (order, (name, steps)) in enumerate(itertools.product(orders or [None], cases), 1)
             ]
             results = [future.result() for future in futures]
     failed = sum(not result["ok"] for result in results)
@@ -967,6 +975,9 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         elapsed_ms=round((time.monotonic() - start) * 1000),
         output=str(output),
     )
+    if orders:
+        report["orders"] = [orders[0], orders[-1]]
+        report["order_draws"] = sum(len(result.get("first_answers", ())) for result in results)
     if unanswered := sorted({request for result in results for request in result.get("unanswered", ())}):
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
@@ -1019,6 +1030,9 @@ def run(argv):
     parser.add_argument("--flow", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
+    order = parser.add_mutually_exclusive_group()
+    order.add_argument("--orders", type=int, default=0, help="Run the suite in N orders of the answers that are due together")
+    order.add_argument("--order", type=int, default=0, help="Run the suite in this one of those orders")
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
@@ -1050,7 +1064,12 @@ def run(argv):
         suite = json.loads(args.checks.read_text())
     else:
         suite = scenarios(scenario_pairs(args.checks.read_text()), compact=True)
-    if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) <= 10000 or args.timeout <= 0:
+    orders = range(1, args.orders + 1) or ([args.order] if args.order else ())
+    if (args.orders or args.order) and (args.flow or args.web or args.prepare):
+        raise ValueError("--orders and --order need JSON checks in the default host")
+    if args.orders < 0 or not 0 <= args.order < 2**63:
+        raise ValueError("Orders count from 1")
+    if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) * (len(orders) or 1) <= 10000 or args.timeout <= 0:
         raise ValueError("Use 1–64 jobs, 1–10000 total scenarios and a positive timeout")
     if args.binary:
         app, build_state = args.binary.resolve(strict=True), "prepared"
@@ -1078,7 +1097,8 @@ def run(argv):
             report["prepared"] = str(args.prepare)
         return dict(report, ok=True)
     check(app, args.output.resolve(), list(suite.items()) * args.repeat, report, start,
-          jobs=args.jobs, timeout=args.timeout, batched=args.portable or not (args.binary or args.web or args.flow))
+          jobs=args.jobs, timeout=args.timeout, orders=orders,
+          batched=not orders and (args.portable or not (args.binary or args.web or args.flow)))
     return report
 
 

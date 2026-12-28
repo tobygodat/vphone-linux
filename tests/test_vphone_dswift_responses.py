@@ -256,6 +256,35 @@ class SwiftResponses(Case):
         text = self.command(ROOT / "vphone", "swift", *self.example, "--checks", "steps.json", status=1)
         self.assertIn(f"Not in the responses file: GET {API}/sailings?day=today&harbor=west\n", text)
 
+    def test_orders_find_an_older_answer_that_wins(self):
+        north, south = (f"GET {API}/sailings?day=today&harbor={harbor}" for harbor in ("north", "south"))
+        answers = {north: {"json": [{"id": 1, "route": "Heron", "leaves": "9:00", "seats": 3}], "wait": 100}, south: {"json": [], "wait": 100}}
+        (self.work / "answers.json").write_text(json.dumps(answers))
+        (self.work / "steps.json").write_text(json.dumps({
+            "one": [["tap", "North"], ["eventually", "1 sailings", "500"]],
+            "both": [["tap", "North"], ["tap", "South"], ["eventually", "No sailings today", "500"]],
+        }))
+        source = [EXAMPLE / "Ferries.swift", "--responses", "answers.json", "--checks", "steps.json"]
+        self.assertNotIn("orders", self.swift(*source))
+        summary = self.swift(*source, "--orders", "12", status=1)
+        results = self.results(summary)
+        self.assertEqual((summary["scenarios"], summary["orders"], summary["order_draws"]), (24, [1, 12], 11))
+        self.assertTrue(all(result["ok"] for result in results if result["name"] == "one"))
+        both = {result["order"]: result for result in results if result["name"] == "both"}
+        self.assertTrue(both[1]["ok"])
+        self.assertEqual({order for order, result in both.items() if not result["ok"]},
+                         {order for order, result in both.items() if result.get("first_answers") == [south]})
+        failed = summary["first_failure"]
+        for _ in range(3):
+            again = self.swift(*source, "--order", failed["order"], status=1)
+            self.assertEqual(self.trace(again, again["first_failure"]), self.trace(summary, failed))
+        text = self.command(ROOT / "vphone", "swift", *source, "--orders", "12", status=1)
+        self.assertIn(f"Repeat it with --order {failed['order']}\n", text)
+
+    def test_orders_say_when_there_was_nothing_to_draw(self):
+        text = self.command(ROOT / "vphone", "swift", *self.example, "--checks", EXAMPLE / "checks.json", "--orders", "3")
+        self.assertIn("No two answers were due together", text)
+
     @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "packing needs x86-64 or Arm64 Linux")
     def test_pack_keeps_its_answers(self):
         self.swift(*self.example, "--checks", EXAMPLE / "checks.json", "--pack", "app.tar.xz")
