@@ -18,7 +18,7 @@ NEEDS = {
     ),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
-    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b)[A-Z]\w+"
+    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|\b[cC][gG]Color\b|\bColor\(\s*\."),
 }
 # What a module needs, and its source files if they are not one file in support/.

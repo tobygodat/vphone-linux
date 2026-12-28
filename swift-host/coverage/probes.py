@@ -77,6 +77,8 @@ SAMPLES = {
     "AnyTransition": {"edge": ".bottom", "scale": "1", "insertion": ".opacity", "removal": ".opacity", "with": ".opacity",
                       "anchor": ".center", "x": "1", "y": "1", "_": ".opacity"},
     # Modifiers
+    ".help": {"_": '"b"'}, ".sensoryFeedback": {"_": ".success", "trigger": "1", "condition": "{ _, _ in true }"},
+    ".statusBarHidden": {"_": "true"}, ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
     ".font": {"_": "Font.title"}, ".fontWeight": {"_": "Font.Weight.bold"},
     ".padding": {"_": [NUMBER, NUMBER]}, ".foregroundColor": {"_": COLOR}, ".foregroundStyle": {"_": COLOR}, ".tint": {"_": COLOR},
     ".accentColor": {"_": COLOR}, ".background": {"_": COLOR, "in": "RoundedRectangle(cornerRadius: 4)", "alignment": ".center"},
@@ -270,6 +272,7 @@ SCHEME_NOTE = "views can read it, but the drawing stays light"
 #       test_objects_run_only_the_views_that_observe_them in tests/test_vphone_dswift_redraws.py
 NOTES = {
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
+    "Text(style: .relative)": "worded as in Apple's documentation, and does not count on",
     "NavigationView": "one column, no split view or deep links",
     "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",
     ".environment(_: \\.colorScheme, _:)": SCHEME_NOTE, ".environment(_ .dark)": SCHEME_NOTE,
