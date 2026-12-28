@@ -105,17 +105,30 @@ def within(name):
     return "/".join(parts)
 
 
+def other_case(base, parts):
+    """The same path in other upper and lower case, as a Mac finds it. Folders that differ only in case are one there."""
+    if not parts:
+        return base
+    if base.is_symlink() or not base.is_dir():
+        return None
+    names = sorted(path for path in base.iterdir() if path.name.casefold() == parts[0].casefold())
+    return next(filter(None, (other_case(path, parts[1:]) for path in names)), None)
+
+
 def local_path(base, name, observe):
     name = within(name)
     if (not name or not name.isprintable() or any(c in name for c in "$\\~")
             or any(part in ("", ".", "..") for part in name.split("/"))):
         raise ValueError(f"unsafe project path: {name!r}")
+    path = base
     for part in name.split("/"):
-        base /= part
-        observe(base)
-        if base.is_symlink():
-            raise ValueError(f"symlink in project path: {base}")
-    return base
+        path /= part
+        observe(path)
+        if path.is_symlink():
+            raise ValueError(f"symlink in project path: {path}")
+    if not path.exists() and (found := other_case(base, name.split("/"))):
+        return local_path(base, str(found.relative_to(base)), observe)
+    return path
 
 
 def synchronized_files(folder, excluded, observe, skip):
