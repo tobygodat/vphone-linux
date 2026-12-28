@@ -216,6 +216,7 @@ extension Node {
         let start = clock.systemUptime
         var remaining = Double(milliseconds) / 1000
         let deadline = start + remaining
+        let moment = Motion.clock
         #if VPHONE_COMBINE
         let end = CombineClock.shared.start(milliseconds: milliseconds)
         var last: Int?
@@ -228,6 +229,7 @@ extension Node {
             func turn(_ seconds: Double, until limit: Double) {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
                 now = min(limit, (clock.systemUptime - start) * 1000)
+                Motion.clock = max(Motion.clock, moment + now / 1000)
                 answered = settleResponses(Int32(now)) == 3
                 tree = AnimationEnds.nodes(of: root)
             }

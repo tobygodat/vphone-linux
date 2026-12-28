@@ -30,6 +30,10 @@ final class Transit {
     nonisolated(unsafe) static var given: Transaction?
     /// Seconds since the app started.
     nonisolated(unsafe) static var clock = 0.0
+    /// When views want to be built again because time went by. See `Alarm`.
+    static var alarms: [ObjectIdentifier: Double] = [:]
+    /// How long the phases that never end take to go around.
+    static var rounds: [ObjectIdentifier: Double] = [:]
 
     private struct Update {
         let before: String
@@ -153,6 +157,9 @@ final class Transit {
         open(old)
     }
 
+    func play(_ mover: Mover) { movers[ObjectIdentifier(mover)] = mover }
+    func drop(_ mover: Mover) { movers[ObjectIdentifier(mover)] = nil }
+
     // MARK: The clock
 
     /// Leaves the animations of the next change unfinished, for a `pump` that follows.
@@ -176,8 +183,10 @@ final class Transit {
     /// Moves the clock, and stops on the way for each completion.
     func pump(_ milliseconds: Double, _ settle: () -> [Node]) -> [Node] {
         let end = Self.clock + milliseconds / 1000
-        for _ in 0..<1000 {
-            guard Host.unsupported == nil, let next = AnimationEnds.next(until: end) else { break }
+        var stuck = 0
+        while Host.unsupported == nil, stuck < 1000 {
+            guard let next = [AnimationEnds.next(until: end), Self.alarms.values.min()].compactMap(\.self).min(), next <= end else { break }
+            stuck = next > Self.clock ? 0 : stuck + 1
             Self.clock = max(Self.clock, next)
             advance()
             _ = settle()
@@ -194,7 +203,7 @@ final class Transit {
         updates = Array(updates.drop(while: isOver))
         for (key, mover) in movers {
             mover.move()
-            if mover.isDone { movers[key] = nil }
+            if mover.isDone || mover.record == nil { movers[key] = nil }
         }
     }
 
@@ -210,7 +219,8 @@ final class Transit {
     /// Plays every animation to its end, 60 times a second, and returns what motion.py needs to draw that. At most 4 seconds
     /// are filmed. What never ends is filmed for one round more, from which the preview goes on by itself.
     func film(_ nodes: [Node], _ settle: () -> [Node]) -> String? {
-        guard holds, !(updates.isEmpty && movers.isEmpty) else { return nil }
+        var isTicking: Bool { Self.alarms.values.contains { $0 <= Self.clock + 1 } }
+        guard holds, !(updates.isEmpty && movers.isEmpty) || isTicking else { return nil }
         var changes: [Int: Int] = [:], list: [String] = [], shots: [String] = [], last = "", loop: Int?, end = 240
         func shoot(_ nodes: [Node]) {
             let now = json(nodes, .now)
@@ -227,8 +237,14 @@ final class Transit {
         shoot(nodes)
         while shots.count < end {
             let running = updates.map { ($0.start, $0.animations) } + movers.values.flatMap(\.running)
-            if running.isEmpty && AnimationEnds.isEmpty { break }
-            if loop == nil, AnimationEnds.isEmpty, let round = commonRound(running) {
+            if running.isEmpty && AnimationEnds.isEmpty {
+                if !isTicking { break }
+                if loop == nil { (loop, end) = (shots.count - 1, shots.count + 240) }
+            }
+            if loop == nil, AnimationEnds.isEmpty, let round = Self.rounds.values.max(), Double(shots.count) >= round * 60 {
+                (loop, end) = (shots.count - 1, min(480, shots.count + Int((round * 60).rounded())))
+            }
+            if loop == nil, Self.rounds.isEmpty, AnimationEnds.isEmpty, let round = commonRound(running) {
                 loop = shots.count - 1
                 end = min(480, shots.count + Int((round * 60).rounded()))
                 if shots.count >= end { break }
@@ -305,10 +321,10 @@ final class Transit {
 /// The unfinished animations of one view's own numbers.
 @MainActor class Mover {
     fileprivate private(set) weak var record: Record?
-    fileprivate init(_ record: Record) { self.record = record }
+    init(_ record: Record) { self.record = record }
     var isDone: Bool { true }
     fileprivate func move() { record?.mark(.body) }
-    fileprivate var running: [(Double, [Animation])] { [] }
+    var running: [(Double, [Animation])] { [] }
     /// The view with the numbers that it has now.
     func moved<V>(_ view: V) -> V { view }
 }

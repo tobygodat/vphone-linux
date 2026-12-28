@@ -83,6 +83,8 @@ class Moving(Builder):
     def steps(self, view, steps, env):
         for step in steps:
             view = super().steps(view, [step], env)
+            if step[0] == "match":
+                view = MovingMatch(view, step)
             if step[0] in ("behind", "front", "mask"):
                 view.back = self.haunted(view.back, step[2])
             elif type(view) is Effect:
@@ -129,6 +131,23 @@ class MovingRows(lists.Rows):
     def line(self, row, card, place, starts, draw):
         super().line(row, draw.moved((*draw.row, "row"), None, card), place, starts, draw)
         draw.row = None
+
+
+class MovingMatch(layout.Match):
+    """A view that takes the place of another one with the same name starts there."""
+
+    def __init__(self, view, step):
+        super().__init__(view.child, *step[1:])
+        self.origin = step
+
+    def place(self, x, y, width, height, draw):
+        if self.is_source:
+            box = draw.hero(self.name, self.origin.place, Rect(x, y, *self.size(width, height)))
+            if box:
+                draw.shared.setdefault(self.name, (box, self.anchor))
+                self.child.place(*box, draw)
+                return
+        super().place(x, y, width, height, draw)
 
 
 class MovingEffect(Effect):
@@ -225,7 +244,7 @@ class Still(Canvas):
     def __init__(self, phone, dark):
         super().__init__(phone, dark)
         self.shift, self.row, self.is_leaving = (0, 0), None, False
-        self.spots, self.seen_values, self.stands = {}, {}, {}
+        self.spots, self.seen_values, self.stands, self.heroes = {}, {}, {}, {}
 
     @contextmanager
     def shifted(self, dx, dy):
@@ -240,6 +259,10 @@ class Still(Canvas):
     def moved(self, place, animation, box):
         self.spots.setdefault(place, self.unshifted(box))
         return box
+
+    def hero(self, name, place, box):
+        if ("hero", name) not in self.spots:
+            self.spots["hero", name], self.heroes[name] = self.unshifted(box), place
 
     def values(self, step):
         self.seen_values[step.place] = list(step)
@@ -361,6 +384,15 @@ class Between(Still):
     def moved(self, place, animation, box):
         box = Rect(*way(tuple(box), list(self.changes(place, "spots"))))
         return box._replace(w=max(0, box.w), h=max(0, box.h))
+
+    def hero(self, name, place, box):
+        """The way from the view that had this name before, for both of them. Later changes go on from there."""
+        if not any(name in update.before.heroes and name in update.after.heroes and update.before.heroes[name] != update.after.heroes[name]
+                   for update in self.updates):
+            return None
+        spots = [update.after.spots["hero", name] for update in self.updates if name in update.after.heroes]
+        box = Rect(*way(tuple(spots[-1]), list(self.changes(("hero", name), "spots"))))
+        return Rect(box.x + self.shift[0], box.y + self.shift[1], max(0, box.w), max(0, box.h))
 
     def values(self, step):
         kind, *now = step
