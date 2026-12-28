@@ -595,6 +595,13 @@ class RealEngine(WebEngine):
         marker = next(item for item in frames[-1]["tree"] if item["title"] == "Trailhead")
         self.assertGreater(marker["rect"][1] - labels[-1][0]["rect"][1], 40)
 
+    def test_float_vectors_use_slices_windows_and_fractional_offsets(self):
+        checks = self.work / "vectors.json"
+        checks.write_text(json.dumps({"check": [["expect", "Vectors match"]]}))
+        report = self.report(FIXTURE / "Vectors.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("vDSP: local Float operations, no Accelerate runtime", report["reached"])
+
     def test_view_controllers_can_be_camera_delegates(self):
         report = self.report(FIXTURE / "CameraDelegate.swift", "--checks", FIXTURE / "camera-delegate.json")
         self.assertIn("AVCaptureDevice.requestAccess: there is no camera or microphone", report["reached"])
