@@ -121,7 +121,7 @@ These edits rebuild: a stored property or its initial value, a type, a signature
 
 After a patch, every body runs once, also those whose inputs did not change. So a patch can refresh text that [stays old in a normal run](#what-redraws), for example from a model that the view does not observe.
 
-Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
+Apps built with `--hot` are not optimized and are separate from normal builds. Checks, packed workers and `explore` without `--hot` never use them. They share one library with Swift and the host, which takes about 90 MB in the cache and is built once. If that fails, or an app can't use it, the app gets its own copy and rebuilds take longer. Each patch stays in memory until the app stops. `--hot` needs the `SwiftParser` library of a Swift 6.2 or newer toolchain and `ld`. We tested 6.2.3 and 6.4.4 on x86-64.
 
 ### JSON lines protocol
 
