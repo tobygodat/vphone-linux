@@ -20,12 +20,13 @@ NEEDS = {
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets")}
+BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift"}
+           "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift"}
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'

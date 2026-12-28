@@ -17,7 +17,8 @@ def main(folder):
     module.mkdir()
     for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))), \
             ("VPhoneStorage", [HOST / "support/Storage.swift"]), ("CoreGraphics", sorted(HOST.glob("CoreGraphics/*.swift"))), \
-            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))):
+            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))), \
+            ("VPhoneAsyncImage", [HOST / "support/AsyncImage.swift"]):
         subprocess.run(
             ["swiftc", *FLAGS, "-D", "VPHONE_COMBINE", "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
              module / f"{name}.swiftmodule", *files], check=True, cwd=module)
@@ -32,7 +33,7 @@ def main(folder):
 
     def once(files):
         # An app that names @AppStorage or one of its assets gets these modules without an import of its own.
-        support = [flag for name in ("VPhoneStorage", "VPhoneAssets") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        support = [flag for name in ("VPhoneStorage", "VPhoneAssets", "VPhoneAsyncImage") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
         result = subprocess.run(["swiftc", *FLAGS, "-typecheck", "-wmo", "-suppress-warnings", "-I", module, *support, *shared, *files, last],
                                 capture_output=True, text=True, check=False)
         found = re.findall(r"^([^:\n]+\.swift):\d+:\d+: error: ([^\n]+)", result.stderr, re.M)
