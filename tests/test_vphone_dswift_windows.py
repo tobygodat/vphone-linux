@@ -621,6 +621,107 @@ struct Root: View {
             with self.subTest(size, style=style):
                 self.places_match(SIZED.replace("SIZE", size).replace("STYLE", style))
 
+    def test_places_under_margins_and_minimum_heights_match_those_that_are_drawn(self):
+        modifiers = ".contentMargins(.vertical, 30).contentMargins(.leading, 60, for: .scrollContent)"
+        content = """ForEach(0..<20, id: \\.self) { part in Section {
+            ForEach(0..<3, id: \\.self) { n in VStack { Text("Row \\(part * 3 + n)"); if n == 1 { Text(long) } } }
+        } header: { Text("Short") } footer: { Text(long) } }"""
+        long = "let long = \"A long note that takes more than one line in a row that is narrower than the screen by its margins.\"\n"
+        for name, view in (
+            ("grouped", f"List {{ {content} }}"), ("plain", f"List {{ {content} }}.listStyle(.plain)"),
+            ("stack", f"ScrollView {{ LazyVStack {{ {content} }} }}"),
+        ):
+            with self.subTest(name):
+                heights = ".environment(\\.defaultMinListRowHeight, 90).environment(\\.defaultMinListHeaderHeight, 60)"
+                self.places_match(f"import SwiftUI\n{long}struct Root: View {{ var body: some View {{ {view}{modifiers}{heights} }} }}\n")
+
+    def test_margins_of_scroll_views_have_apples_numbers(self):
+        """As recorded on iOS 27.2 in the case ScrollNumbers: a row scrolled to the top stops below the margin, and the end above it."""
+        source = """import SwiftUI
+struct Root: View {
+    var body: some View {
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                Button("To 10") { proxy.scrollTo(10, anchor: .top) }
+                Button("To end") { proxy.scrollTo(29, anchor: .bottom) }
+                ScrollView {
+                    VStack(spacing: 0) { ForEach(0..<30, id: \\.self) { Text("r \\($0)").frame(height: 30).frame(maxWidth: .infinity) } }
+                }
+                .contentMargins(.vertical, 20, for: .scrollContent)
+                .contentMargins(.vertical, 70)
+                .contentMargins(90, for: .scrollIndicators)
+                .frame(height: 200)
+            }
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "r 0"], ["tap", "To 10"], ["tap", "To end"], ["scroll", "-100"], ["scroll", "-9000"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        tops = []
+        for tree in run["trees"]:
+            offset = next((node["offset"][1] for node in self.nodes(tree) if "offset" in node), 0)
+            boxes = {item["title"]: item["rect"] for item in layout.positions(tree)}
+            start = boxes["To end"][1] + boxes["To end"][3]
+            tops.append((round(offset - 20), round(boxes["r 0"][1] - 4.83 - start)))
+        self.assertEqual(tops, [(-20, 20), (280, -280), (720, -720), (620, -620), (-20, 20)])
+
+    def test_margins_beside_the_content_narrow_it(self):
+        source = """import SwiftUI
+struct Root: View {
+    var body: some View {
+        VStack {
+            ScrollView { Button("wide") {}.frame(maxWidth: .infinity).background(Color.red.accessibilityElement().accessibilityLabel("back")) }
+                .contentMargins([.leading, .trailing], 50).frame(height: 100)
+            ScrollView(.horizontal) { Text("side") }.contentMargins(.all, EdgeInsets(top: 1, leading: 30, bottom: 2, trailing: 4))
+            ScrollView { Text("usual") }.contentMargins(.leading, nil).frame(height: 50)
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "side"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        boxes = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(run["trees"][0])}
+        self.assertEqual([boxes["back"][0], boxes["back"][2]], [50, 302])
+        self.assertAlmostEqual(boxes["side"][0], 30, delta=0.1)
+        self.assertAlmostEqual(boxes["usual"][0] * 2 + boxes["usual"][2], 402, delta=0.1)
+
+    def test_the_refresh_action_of_the_environment(self):
+        """As recorded on iOS 27.2 in the case ListRefresh."""
+        source = """import SwiftUI
+struct RefreshButton: View {
+    let name: String
+    @Environment(\\.refresh) private var refresh
+    var body: some View {
+        let _ = print("body \\(name)")
+        Button(name) { Task { await refresh?(); print("code returned") } }
+        Text(verbatim: "\\(name) \\(refresh != nil)")
+    }
+}
+struct Root: View {
+    @State private var count = 3
+    var body: some View {
+        VStack {
+            VStack {
+                RefreshButton(name: "Outer")
+                List { RefreshButton(name: "Inner") }.refreshable { print("inner refresh"); count += 1 }
+            }
+            .refreshable { print("outer refresh \\(count)"); count = 9 }
+            Text("Count \\(count)")
+            RefreshButton(name: "None")
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [
+            ["expect", "Outer true"], ["expect", "Inner true"], ["expect", "None false"], ["tap", "Inner"], ["eventually", "Count 4", "2000"], ["tap", "Outer"], ["eventually", "Count 9", "2000"],
+        ]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        lines = run["log"]
+        self.assertEqual([line for line in lines if not line.startswith("body")][:3], ["inner refresh", "code returned", "outer refresh 4"])
+        # The last change of the count makes new closures, which run none of the views inside again.
+        self.assertFalse([line for line in lines[lines.index("outer refresh 4"):] if line.startswith("body")], lines)
+
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
         self.assertTrue(run["ok"], run.get("error"))

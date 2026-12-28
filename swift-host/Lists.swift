@@ -55,6 +55,10 @@ struct ListTraits {
     var hidesBackground = false
     var rowSpacing: Double?
     var sectionSpacing: Double?
+    /// Space around the content in the place of the style's own: above, leading, below and trailing.
+    var margins: [Double?] = [nil, nil, nil, nil]
+    var minRow: Double?
+    var minHeader: Double?
 }
 
 private final class RowNote: Note {
@@ -119,6 +123,23 @@ extension Node {
             self.children = children.map {
                 var child = $0
                 child.changeLists(change)
+                return child
+            }
+        }
+    }
+
+    /// Changes the margins of this list or scroll view, or of those inside this view.
+    fileprivate mutating func changeMargins(_ change: (inout [Double?]) -> Void) {
+        if isList {
+            changeLists { change(&$0.margins) }
+        } else if scrollAxes != nil {
+            var margins = margins
+            change(&margins)
+            list = MarginNote(margins)
+        } else if let children {
+            self.children = children.map {
+                var child = $0
+                child.changeMargins(change)
                 return child
             }
         }
@@ -212,6 +233,25 @@ private struct ListFailure: Error {
     init(_ text: String) { self.text = text }
 }
 
+private struct MinRowKey: EnvironmentKey { static let defaultValue: Double? = nil }
+private struct MinHeaderKey: EnvironmentKey { static let defaultValue: Double? = nil }
+
+extension EnvironmentValues {
+    public var defaultMinListRowHeight: Double {
+        get { self[MinRowKey.self] ?? ListBox.row }
+        set { self[MinRowKey.self] = newValue }
+    }
+    public var defaultMinListHeaderHeight: Double? {
+        get { self[MinHeaderKey.self] }
+        set { self[MinHeaderKey.self] = newValue }
+    }
+}
+
+public struct ContentMarginPlacement: Hashable, Sendable {
+    private let id: Int
+    public static let automatic = Self(id: 0), scrollContent = Self(id: 1), scrollIndicators = Self(id: 2)
+}
+
 public struct List: View, Primitive {
     public let body: Group
 
@@ -289,7 +329,8 @@ public struct List: View, Primitive {
             if let clear = picks?.clear { EditState.of(tree).clear = clear }
             if isEditing || picks != nil { rows = rows.map { $0.edited(isEditing, picks) } }
             var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, spot: spot)
-            list.changeLists { $0.isForm = isForm }
+            let (minRow, minHeader) = (tree.environment[MinRowKey.self], tree.environment[MinHeaderKey.self])
+            list.changeLists { ($0.isForm, $0.minRow, $0.minHeader) = (isForm, minRow, minHeader) }
             return [list]
         }
     }
@@ -392,6 +433,27 @@ extension View {
         lists { $0.hidesBackground = $0.hidesBackground || visibility == .hidden }
     }
     public func listRowSpacing(_ spacing: Double?) -> some View { lists { $0.rowSpacing = $0.rowSpacing ?? spacing } }
+
+    /// The margin nearest to the list or scroll view counts. The host draws no scroll indicators, so theirs change nothing.
+    public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: ContentMarginPlacement = .automatic) -> some View {
+        margins(edges, [insets.top, insets.leading, insets.bottom, insets.trailing], placement)
+    }
+    public func contentMargins(_ edges: Edge.Set = .all, _ length: Double?, for placement: ContentMarginPlacement = .automatic) -> some View {
+        margins(edges, [length, length, length, length], placement)
+    }
+    public func contentMargins(_ length: Double, for placement: ContentMarginPlacement = .automatic) -> some View {
+        contentMargins(.all, length, for: placement)
+    }
+    private func margins(_ edges: Edge.Set, _ lengths: [Double?], _ placement: ContentMarginPlacement) -> Group {
+        guard placement != .scrollIndicators else { return group }
+        return modify { node in
+            node.changeMargins { margins in
+                for (index, edge) in [Edge.top, .leading, .bottom, .trailing].enumerated() where edges.contains(edge) {
+                    margins[index] = margins[index] ?? lengths[index]
+                }
+            }
+        }
+    }
 
     public func listRowInsets(_ insets: EdgeInsets?) -> some View {
         rows { row in
@@ -496,6 +558,9 @@ private extension ListTraits {
         if hidesBackground { text += ",\"bare\":true" }
         if let rowSpacing { text += ",\"rowSpacing\":\(rowSpacing)" }
         if let sectionSpacing { text += ",\"sectionSpacing\":\(sectionSpacing)" }
+        if let minRow { text += ",\"minRow\":\(minRow)" }
+        if let minHeader { text += ",\"minHeader\":\(minHeader)" }
+        text += MarginNote(margins).json()
         return text
     }
 }
