@@ -905,6 +905,21 @@ class Glass(View):
             at += w + gap
 
 
+class Back(View):
+    """The button to the previous screen, recorded 44 by 44. It shows no text."""
+
+    def __init__(self, node):
+        super().__init__()
+        self.node = node
+
+    def measure(self, width, height):
+        return 44, 44
+
+    def place(self, x, y, width, height, draw):
+        with draw.control(self.node, {"disabled": self.node.get("disabled")}, Rect(x, y, 44, 44), False):
+            draw.back(self.node, x, y)
+
+
 class TabBar(View):
     """Tabs as wide as recorded for three. With more, they share the width of the screen."""
 
@@ -1206,7 +1221,7 @@ class Builder:
         if node.get("toolbar"):
             row = Stack(0, self.views(nodes, env, 0), 8, 0.5)
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
-        back = [Control(Label(n, {**env, "foreground": env.get("tint", "accentColor")}, self.draw), n, env) for n in nodes if n["kind"] == "button"]
+        back = [Back(n) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
         groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing")}
         if not back and not title and not any(groups.values()):
@@ -1219,7 +1234,7 @@ class Builder:
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
             middle = Label(title[0], {**env, "font": "headline"}, self.draw, lines=1)
-        leading = [Frame(view, 44, 44, ("center", "center")) for view in back] + [self.glass(n, env) for n in groups["leading"]]
+        leading = back + [self.glass(n, env) for n in groups["leading"]]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
@@ -1582,7 +1597,7 @@ class Canvas:
     def clip(self, box, radius):
         with self.leaf():
             name = self.name()
-            self.lines.append(f'<clipPath id="{name}">{rect(*box, "#000", radius)}</clipPath><g clip-path="url(#{name})">')
+            self.lines.append(f'<clipPath id="{name}">{rect(*box, "#000", min(radius, box.w / 2, box.h / 2))}</clipPath><g clip-path="url(#{name})">')
             yield
             self.lines.append("</g>")
 
@@ -1794,6 +1809,12 @@ class Canvas:
         self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
 
     @alone
+    def back(self, node, x, y):
+        self.rect(Rect(x, y, 44, 44), "#fdfdfd", 22, 6)
+        self.lines.append(f'<path d="M{x + 25:g} {y + 14:g}l-8 8 8 8" fill="none" stroke="{self.shade("#000")}" stroke-width="2.5" '
+                          'stroke-linecap="round" stroke-linejoin="round"/>')
+        self.lines.append(f'<text x="{x + 22:g}" y="{y + 22:g}" text-anchor="middle" fill="none">{printable(node["title"])}</text>')
+
     def chevron(self, box):
         self.lines.append(
             f'<path d="M{box.x + box.w - 6:g} {box.y + box.h / 2 - 5:g}l5 5 -5 5" fill="none" stroke="{self.shade("#000")}" '

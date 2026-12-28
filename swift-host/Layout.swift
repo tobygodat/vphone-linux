@@ -65,25 +65,7 @@ struct Outline: Hashable {
 }
 
 extension Node {
-    /// Whether the flat drawing of older screens cannot show this node, so that the screen needs the ordered layout.
-    var needsOrder: Bool {
-        if ordered || font?.hasEqualDigits == true { return true }
-        guard let children else { return false }
-        if kind == "layers", flatBackdrop == nil || background != nil { return true }
-        for (index, child) in children.enumerated() where !(kind == "layers" && index == 0) {
-            if child.needsOrder { return true }
-        }
-        return false
-    }
-
-    /// The color or gradient of a centered two-layer ZStack, which the flat drawing supports.
-    var flatBackdrop: Node? {
-        guard kind == "layers", let children, children.count == 2, layerAlignment == .center,
-              let back = children.first, back.kind == "fill", back.shape == nil, back.paint == nil, children[1].kind != "fill" else { return nil }
-        return back.steps.allSatisfy { if case .safeArea(.all) = $0 { true } else { false } } ? back : nil
-    }
-
-    /// Records a step that the flat drawing has no field for.
+    /// Records a step that `Node` has no field for.
     mutating func order(_ step: LayoutStep) {
         steps.append(step)
         ordered = true
