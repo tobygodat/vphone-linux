@@ -575,6 +575,13 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_mach_task_info_reports_unavailable_and_leaves_the_buffer_alone(self):
+        checks = self.work / "taskinfo.json"
+        checks.write_text(json.dumps({"check": [["expect", "Unavailable"]]}))
+        report = self.report(FIXTURE / "TaskInfo.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("task_info: Mach task information is unavailable", report["reached"])
+
     def test_os_log_renders_collections_and_numbers(self):
         report = self.report(FIXTURE / "LogValues.swift", "--checks", FIXTURE / "log-values.json")
         self.assertNotIn("lenient_steps", report)
