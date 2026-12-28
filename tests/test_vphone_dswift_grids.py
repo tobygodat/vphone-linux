@@ -1,4 +1,5 @@
-"""`Grid` and `ViewThatFits`. The places come from the recording GridCells of Apple's simulator."""
+"""`Grid`, `ViewThatFits` and layouts of the app's own. The places come from recordings of Apple's simulator: GridCells, LayoutForms and
+LayoutSwaps. `fixtures/layouts` has the last two."""
 
 import json
 import os
@@ -137,6 +138,52 @@ struct Root: View {
 }
 """
 
+VALUES = """import SwiftUI
+struct Rank: LayoutValueKey { static let defaultValue: String? = nil }
+struct Ranked: Layout {
+    struct Cache { var order: [Int] }
+    var gap: CGFloat?
+    static var layoutProperties: LayoutProperties {
+        var properties = LayoutProperties()
+        properties.stackOrientation = .horizontal
+        return properties
+    }
+    func makeCache(subviews: Subviews) -> Cache {
+        let order = subviews.indices.sorted { subviews[$0].priority > subviews[$1].priority }
+        print("order " + order.map { subviews[$0][Rank.self] ?? "none" }.joined(separator: ", "))
+        return Cache(order: order)
+    }
+    func gaps(_ subviews: Subviews, _ cache: Cache) -> [CGFloat] {
+        zip(cache.order, cache.order.dropFirst()).map { gap ?? subviews[$0].spacing.distance(to: subviews[$1].spacing, along: .horizontal) }
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let sizes = subviews.map { $0.dimensions(in: .unspecified) }
+        return CGSize(width: sizes.map(\\.width).reduce(0, +) + gaps(subviews, cache).reduce(0, +), height: sizes.map(\\.height).max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        var x = bounds.minX
+        let guides = subviews[0].dimensions(in: .unspecified)
+        print("guides", guides[VerticalAlignment.center], guides[HorizontalAlignment.trailing], guides[VerticalAlignment.firstTextBaseline] < 20)
+        for (index, gap) in zip(cache.order, gaps(subviews, cache) + [0]) {
+            subviews[index].place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+            x += subviews[index].sizeThatFits(.unspecified).width + gap
+        }
+    }
+}
+struct Root: View {
+    @State private var gap: CGFloat?
+    var body: some View {
+        VStack {
+            Button("Wider") { gap = 30 }
+            Ranked(gap: gap) {
+                Text("a").frame(width: 40, height: 20, alignment: .leading).layoutValue(key: Rank.self, value: "a").padding(0)
+                Text("b").frame(width: 40, height: 20, alignment: .leading).layoutPriority(1).layoutValue(key: Rank.self, value: "b")
+            }
+        }
+    }
+}
+"""
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Grids(unittest.TestCase):
@@ -158,7 +205,10 @@ class Grids(unittest.TestCase):
     def test_places_are_those_recorded(self):
         trees, log = self.run_app(CELLS, "GridCells", [["expect", "Next"], *[["tap", "Next"]] * (len(PAGES) - 1)])
         told = {name: [float(value) for value in values] for name, *values in (line.split("|") for line in log if "|" in line)}
-        for page, tree in zip(PAGES, trees[-len(PAGES):], strict=True):
+        self.compare(PAGES, trees, told)
+
+    def compare(self, pages, trees, told):
+        for page, tree in zip(pages, trees[-len(pages):], strict=True):
             drawn = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
             self.assertEqual(set(drawn), set(page))
             for name, frame in page.items():
@@ -166,6 +216,32 @@ class Grids(unittest.TestCase):
                     for ours in (drawn[name], told.get(name, frame)):
                         for a, b in zip(ours, frame):
                             self.assertAlmostEqual(a, b, delta=1)
+
+    def recorded(self, name, steps):
+        folder = ROOT / "tests/fixtures/layouts"
+        pages = json.loads((folder / "places.json").read_text())[name]
+        trees, log = self.run_app((folder / f"{name}.swift").read_text(), name, steps)
+        self.compare(pages, trees, {})
+        return log
+
+    def test_layouts_of_the_app_are_where_apple_puts_them(self):
+        log = self.recorded("LayoutForms", [["expect", "Next"], ["tap", "Next"], ["tap", "Next"]])
+        for offer in ("in HStack offered inf x 50.0", "fixed offered nil x nil", "fixed across offered nil x 30.0",
+                      "ratio offered 100.0 x 50.0", "padded offered 80.0 x 40.0", "ideal offered 70.0 x 20.0", "scrolled offered 402.0 x nil",
+                      "scrolled across offered nil x 60.0", "in Grid offered 152.0 x 40.0"):
+            self.assertIn(offer, log)
+
+    def test_views_keep_their_state_when_the_layout_changes(self):
+        log = self.recorded("LayoutSwaps", [["expect", "Turn"], ["tap", "one 0"], ["tap", "Turn"], ["tap", "Turn"]])
+        self.assertEqual([line for line in log if "appears" in line or "goes" in line], ["three appears", "two appears", "one appears"])
+
+    def test_values_spacing_and_an_own_cache(self):
+        trees, log = self.run_app(VALUES, "Root", [["tap", "Wider"], ["expect", "b"]])
+        drawn = [{item.get("title"): item["rect"][0] for item in layout.positions(tree)} for tree in trees[-2:]]
+        for places, gap in zip(drawn, (8, 30)):
+            self.assertAlmostEqual(places["a"] - places["b"], 40 + gap, delta=0.1)
+        self.assertIn("guides 10.0 40.0 true", log)
+        self.assertIn("order b, a", log)
 
     def test_only_the_view_that_fits_is_there(self):
         trees, log = self.run_app(FITS, "Root", [

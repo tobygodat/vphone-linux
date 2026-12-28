@@ -1,10 +1,10 @@
-"""`Grid` for `layout.py`. The rules come from the recording GridCells. Grid.swift has them too, for apps that need places while they run."""
+"""`Grid` and layouts of the app's own for `layout.py`. The grid's rules come from the recording GridCells. Grid.swift has them too, for apps that need places while they run."""
 
 import math
 
-from layout import PLACES, View, default_gap, real, together
+from layout import BOX, PLACES, View, default_gap, real, together
 
-KEYS = {"grid", "gridRow", "cellSpan", "cellAnchor", "cellColumn", "cellUnsized"}
+KEYS = {"grid", "gridRow", "cellSpan", "cellAnchor", "cellColumn", "cellUnsized", "arranged"}
 
 
 def valid(key, value, node):
@@ -13,12 +13,21 @@ def valid(key, value, node):
     if key == "grid":
         return (node["kind"] == "column" and isinstance(value, list) and len(value) == 4 and all(isinstance(name, str) for name in value[:2])
                 and all(gap is None or real(gap, -100_000) for gap in value[2:]))
+    if key == "arranged":
+        return (node["kind"] == "layers" and isinstance(value, list) and len(value) == 2 and all(isinstance(rows, list) for rows in value)
+                and all(isinstance(row, list) and len(row) == 4 and all(map(offer, row)) and None not in row[2:] for row in value[0])
+                and all(isinstance(row, list) and len(row) == 6 and all(map(real, row[:4])) and all(map(offer, row[4:])) for row in value[1])
+                and len(value[1]) in (0, len(node["children"])))
     if key == "cellSpan":
         return type(value) is int and 1 <= value <= 1000
     if key == "cellColumn":
         return real(value)
     good = (lambda part: type(part) is bool) if key == "cellUnsized" else real
     return isinstance(value, list) and len(value) == 2 and all(map(good, value))
+
+
+def offer(value):
+    return value is None or value == "infinity" or real(value)
 
 
 def share(room, count, ask):
@@ -134,3 +143,34 @@ class Side:
 
     def __init__(self, ends):
         self.ends = ends
+
+
+class Arranged(View):
+    """A layout of the app's own. The app ran it, so this only repeats its answers."""
+
+    def __init__(self, node, children):
+        super().__init__()
+        exact = lambda value: math.inf if value == "infinity" else value  # noqa: E731
+        sizes, spots = node["arranged"]
+        self.answers = [(*map(exact, row[:2]), [exact(side) for side in row[2:]]) for row in sizes]
+        self.spots = [(*spot[:4], exact(spot[4]), exact(spot[5])) for spot in spots]
+        self.children = children
+        self.ends = together(children) if children else (BOX, BOX)
+
+    def measure(self, width, height):
+        def far(asked, told):
+            if asked == told:
+                return 0
+            return 1e9 if None in (asked, told) or math.inf in (asked, told) else abs(asked - told)
+
+        if not self.answers:
+            return 0, 0
+        w, h, size = min(self.answers, key=lambda answer: far(width, answer[0]) + far(height, answer[1]))
+        # The widths of texts differ a little between the app and here. A side that took all it was offered still does.
+        return tuple(asked if own == told and None not in (asked, told) and asked != math.inf else own
+                     for asked, told, own in ((width, w, size[0]), (height, h, size[1])))
+
+    def place(self, x, y, width, height, draw):
+        for child, (left, top, across, down, wide, high) in zip(self.children, self.spots):
+            w, h = child.size(wide, high)
+            child.place(x + left - w * across, y + top - h * down, wide, high, draw)

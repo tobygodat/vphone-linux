@@ -1526,6 +1526,8 @@ class Builder:
             return lists.Skip(axis, node["length"])
         nodes = node["children"]
         alignment = node.get("alignment", ["center", "center"])
+        if "arranged" in node:
+            return cells.Arranged(node, self.views(nodes, env))
         if kind == "layers":
             return Layers(self.views(nodes, env), alignment)
         if kind == "scroll":

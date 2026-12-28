@@ -846,16 +846,20 @@ final class StackBox: Sized {
         return last ? found.max() : found.min()
     }
 
-    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+    /// Where each child starts, and what it is offered.
+    func spots(_ width: Double?, _ height: Double?) -> [(x: Double, y: Double, width: Double?, height: Double?)] {
         let (along, across) = isRow ? (width, height) : (height, width)
         let shares = proposals(along, across), sizes = zip(children, shares).map { ask($0, $1, across) }
         let tops = tops(shares, across, sizes, size(width, height))
-        var at = isRow ? x : y
-        for (index, child) in children.enumerated() {
-            let (share, size, aside) = (shares[index], sizes[index], tops[index])
-            if isRow { child.put(at, y + aside, share, across, in: scene) } else { child.put(x + aside, at, across, share, in: scene) }
-            at += size.0 + (index < gaps.count ? gaps[index] : 0)
+        var at = 0.0
+        return children.indices.map { index in
+            defer { at += sizes[index].0 + (index < gaps.count ? gaps[index] : 0) }
+            return isRow ? (at, tops[index], shares[index], across) : (tops[index], at, across, shares[index])
         }
+    }
+
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        for (child, spot) in zip(children, spots(width, height)) { child.put(x + spot.x, y + spot.y, spot.width, spot.height, in: scene) }
     }
 }
 
