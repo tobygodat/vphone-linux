@@ -1403,12 +1403,14 @@ class TabBar(View):
             if back:
                 ink = shades.vivid(paint.channels(draw.color(ink))[:3], draw.dark, average([color for row in back for color in row]))
         draw.glass(Rect(x, y, *self.size(width, height)), 31, 8)
+        if chosen:
+            # With more than three tabs, it reaches under the names beside it.
+            draw.rect(chosen, plate, 27)
         for (node, icon, name, badge), box in zip(self.tabs, places):
             if node["kind"] != "button":
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 if node.get("selected"):
-                    draw.rect(box, plate, 27)
                     for part in filter(None, (icon, name)):
                         part.env["foreground"] = ink
                 top = box.y + (box.h - (28 if icon else 0) - (name.line if name else 0)) / 2
