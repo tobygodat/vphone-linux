@@ -41,6 +41,8 @@ def source_options(parser):
     parser.add_argument("--view", help="root View type for sources without an @main App")
     parser.add_argument("--target", metavar="NAME", help="the app target of an .xcodeproj with several "
                         "(default: the only iPhone app; with --engine web, the iOS app with the most Swift files)")
+    parser.add_argument("--update-packages", action="store_true", help="choose again among the Swift package versions "
+                        "that the project allows, where it records none")
     parser.add_argument("--resources", dest="resource_paths", action="append", type=Path, default=[], metavar="PATH",
                         help="asset catalog, strings, data file or folder for plain Swift files (repeatable)")
     parser.add_argument("--responses", type=Path, metavar="FILE.json",
@@ -456,7 +458,7 @@ def host_command(args, output, resources, project=None):
         command = [*web.container((root, "/engine")), *mount(apps, target="/cache"), *mount(HOST, readonly=True)]
         inputs = [*sources, checks, *([resources] if resources else [])]
         if args.project:
-            file, folders, problems = project.enter_context(web.project(args.reader, image))
+            file, folders, problems = project.enter_context(web.project(args.reader, image, update=args.update_packages))
             args.problems += [f"package {name}: {why}" for name, why in problems.items()]
             inputs += folders
             engine = ["--web-project", file]

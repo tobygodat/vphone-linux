@@ -10,7 +10,9 @@ import re
 TOKEN = re.compile(r'\s+|//[^\n]*|/\*.*?\*/|"(?:[^"\\]|\\["\\nrt])*"|(?:[\w.+-]|/(?![*/]))+|[{}()=;,]', re.S)
 SYNC_GROUP = "PBXFileSystemSynchronizedRootGroup"
 UNSUPPORTED_SETTINGS = {"EXCLUDED_SOURCE_FILE_NAMES", "INCLUDED_SOURCE_FILE_NAMES", "SWIFT_EXEC"}
-UNUSED_SETTINGS = {"OTHER_SWIFT_FLAGS", "OTHER_LDFLAGS", "SWIFT_OBJC_BRIDGING_HEADER", "SWIFT_INCLUDE_PATHS"}
+UNUSED_SETTINGS = {
+    "OTHER_SWIFT_FLAGS", "OTHER_LDFLAGS", "SWIFT_OBJC_BRIDGING_HEADER", "SWIFT_INCLUDE_PATHS", "SWIFT_ACTIVE_COMPILATION_CONDITIONS",
+}
 SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2"}
 APP = "com.apple.product-type.application"
 TESTS = {"com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"}
@@ -128,7 +130,7 @@ def synchronized_files(folder, excluded, observe, skip):
             if not path.name.isprintable() or path.name.startswith("."):
                 raise ValueError(f"unsupported synchronized path: {str(path)!r}")
             if path.is_dir():
-                if path.suffix in (".xcassets", ".xcdatamodeld", ".xcdatamodel"):
+                if path.suffix in (".xcassets", ".xcdatamodeld", ".xcdatamodel", ".icon"):
                     continue
                 if "." in path.name and path.suffix != ".lproj":
                     raise ValueError(f"unsupported synchronized folder: {path}")
@@ -260,6 +262,9 @@ class Project:
                 if key.partition("[")[0] in UNSUPPORTED_SETTINGS:
                     raise ValueError(f"unsupported project setting: {key}")
                 values = [item for item in ([value] if isinstance(value, str) else value) if item not in ("", "$(inherited)")]
+                if key.partition("[")[0] == "SWIFT_ACTIVE_COMPILATION_CONDITIONS":
+                    # A Release build has no DEBUG, and neither has this one.
+                    values = [item for value in values for item in value.split() if item not in ("DEBUG", "$(inherited)")]
                 if key.partition("[")[0] in UNUSED_SETTINGS and values:
                     self.skip(f"setting {key} = {' '.join(values)}")
 

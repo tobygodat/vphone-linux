@@ -673,18 +673,18 @@ public struct TextField: View, Primitive {
 
 public struct VStack: View, Primitive {
     public let body: Group
-    public init(alignment: HorizontalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
+    public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
         body = content().map {
-            [Node(kind: "column", children: $0, gap: spacing ?? 8, alignment: alignment, isSpaced: spacing != nil)]
+            [Node(kind: "column", children: $0, gap: Double(spacing ?? 8), alignment: alignment, isSpaced: spacing != nil)]
         }
     }
 }
 
 public struct HStack: View, Primitive {
     public let body: Group
-    public init(alignment: VerticalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
+    public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
         body = content().map {
-            [Node(kind: "row", children: $0, gap: spacing ?? 8, rowAlignment: alignment, isSpaced: spacing != nil,
+            [Node(kind: "row", children: $0, gap: Double(spacing ?? 8), rowAlignment: alignment, isSpaced: spacing != nil,
                   ordered: alignment != .center)]
         }
     }
@@ -692,7 +692,7 @@ public struct HStack: View, Primitive {
 
 public struct Spacer: View, Primitive {
     let minLength: Double?
-    public init(minLength: Double? = nil) { self.minLength = minLength }
+    public init(minLength: CGFloat? = nil) { self.minLength = minLength.map { Double($0) } }
     public var body: Group {
         var node = Node(kind: "spacer")
         if let minLength { (node.gap, node.isSpaced, node.ordered) = (minLength, true, true) }

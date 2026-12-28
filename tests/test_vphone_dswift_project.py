@@ -260,6 +260,8 @@ extension LapCount: View {
             (setting('OTHER_LDFLAGS = "";'),),
             (setting('OTHER_LDFLAGS = ("$(inherited)", "-lc++");'), "setting OTHER_LDFLAGS = -lc++"),
             (setting('"SWIFT_OBJC_BRIDGING_HEADER[arch=*]" = bridge.h;'), "setting SWIFT_OBJC_BRIDGING_HEADER[arch=*] = bridge.h"),
+            (setting('SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";'),),
+            (setting('SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG PAID";'), "setting SWIFT_ACTIVE_COMPILATION_CONDITIONS = PAID"),
             (setting("SWIFT_VERSION = 5.9;"), "SWIFT_VERSION 5.9, for language mode 5"),
             (SYNC.replace("name = Debug;", "name = Debug; baseConfigurationReference = keys;").replace(
                 "        configs = {", '        keys = {isa = PBXFileReference; path = Keys.xcconfig; sourceTree = "<group>"; };\n        configs = {', 1),
@@ -293,9 +295,8 @@ extension LapCount: View {
                           """lent = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Shared.swift, ); target = app; };
         specs = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; exceptions = (lent, );"""), [entry, screen, "Tests/Shared.swift"]),
         ):
-            (self.root / "More").mkdir(exist_ok=True)
-            for name in ("More/Extra.swift", "More/Note.m", "Tests/Shared.swift"):
-                (self.root / name).parent.mkdir(exist_ok=True)
+            for name in ("More/Extra.swift", "More/Note.m", "More/App.icon/icon.json", "Tests/Shared.swift"):
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / name).touch()
             with self.subTest(sources=sources, left_out=left_out):
                 project = self.read(text)

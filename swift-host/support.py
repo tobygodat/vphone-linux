@@ -24,6 +24,7 @@ NEEDS = {
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
@@ -85,7 +86,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift",
     "AudioToolbox": "frameworks/AudioToolbox/*.swift",
     "CoreMedia": "frameworks/CoreMedia/*.swift",
     "AVFoundation": "frameworks/AVFoundation/*.swift",
-    "AVKit": "frameworks/AVKit/*.swift"}
+    "AVKit": "frameworks/AVKit/*.swift",
+    "SystemConfiguration": "frameworks/SystemConfiguration/*.swift"}
 
 # The frameworks that come with iOS.
 APPLE = set("""
