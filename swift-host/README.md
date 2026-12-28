@@ -400,6 +400,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
+| [`import Charts`](#charts) | Bars, lines, areas, points, rules, rectangles and pies with axes, legends, annotations and selection. No 3D, scrolling or function plots. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
@@ -828,6 +829,19 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 - There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Charts
+
+An app that imports `Charts` gets a module of its own that draws with the host's shapes. Other apps don't compile or link any of it. Try it with the [Orchard example](examples/Orchard.swift):
+
+```sh
+./vphone swift swift-host/examples/Orchard.swift --checks swift-host/examples/orchard.json
+```
+
+- **Checks find a mark** that has an `accessibilityIdentifier`, `accessibilityLabel` or `accessibilityValue` of its own. As on iOS, the texts of axes and legends are not part of the screen's elements. Unlike iOS, a mark without a name isn't one either.
+- Every value of `foregroundStyle(by:)`, `symbol(by:)` and `lineStyle(by:)` gets its own look, numbers too. iOS blends colors between numbers.
+- **Sizes** follow Apple's iPhone recordings where there are any. The others, such as bar widths and grid colors, are numbers that [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) measured on macOS.
+- `chartScrollableAxes` and the other scrolling modifiers, `Chart3D`, `LinePlot` and the other plots of functions or whole collections don't compile.
 
 ### Sounds, films and speech
 

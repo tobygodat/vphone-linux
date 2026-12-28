@@ -26,6 +26,7 @@ NEEDS = {
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
+    "Charts": re.compile(r"\bimport\s+(?:\w+\s+)?Charts\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
     "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
     "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
@@ -45,7 +46,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
-           "MapKit": "frameworks/MapKit/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
+           "MapKit": "frameworks/MapKit/*.swift", "Charts": "frameworks/Charts/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift"}
