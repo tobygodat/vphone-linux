@@ -24,9 +24,7 @@ extension View {
 
 public struct Picker<Selection: Hashable>: View {
     @State private var expanded = false
-    private var title: String
-    /// Other labels than a plain title. Pickers show only the words, as on iOS.
-    private var label: Group?
+    private let title: String
     private let selection: Binding<Selection>
     private let content: Group
 
@@ -38,17 +36,8 @@ public struct Picker<Selection: Hashable>: View {
     public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
         self.init(label.title, selection: selection, content: content)
     }
-    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder label: () -> Group) {
-        self.init("", selection: selection, content: content)
-        self.label = label()
-    }
-
-    private func titled(in tree: ViewTree) -> Picker {
-        guard let label else { return self }
-        var copy = self
-        copy.title = tree.render(label, id: "label").flatMap { $0.leaves() }.filter { !$0.isSymbol }.compactMap(\.title).joined(separator: ", ")
-        copy.label = nil
-        return copy
+    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
+        self.init(label().title, selection: selection, content: content)
     }
 
     /// Only a segment can be a symbol.
@@ -56,7 +45,7 @@ public struct Picker<Selection: Hashable>: View {
         tree.namesRows = true
         defer { tree.namesRows = false }
         return tree.render(content, id: "options").compactMap { node in
-            guard symbols || node.leaves().contains(where: { !$0.isSymbol }), let label = node.controlLabel(for: "button") else {
+            guard let label = node.controlLabel(for: symbols ? "button" : "picker") else {
                 Host.unsupported = "Picker needs one Text per ForEach option."
                 return nil
             }
@@ -105,18 +94,16 @@ public struct Picker<Selection: Hashable>: View {
     }
 
     public var body: Group {
-        Group { tree in titled(in: tree).shown(in: tree) }
-    }
-
-    private func shown(in tree: ViewTree) -> [Node] {
-        guard tree.environment.menu == nil else { return menuItems(options(in: tree, symbols: false)) }
-        let style: String = tree.environment[.pickerStyle, default: "automatic"]
-        let options = options(in: tree, symbols: style == "segmented")
-        let selected = selection.wrappedValue
-        if ["segmented", "inline", "wheel"].contains(style) {
-            return tree.render(beside: Group([open(options, selected, as: style, in: tree)]))
+        return Group { tree in
+            guard tree.environment.menu == nil else { return menuItems(options(in: tree, symbols: false)) }
+            let style: String = tree.environment[.pickerStyle, default: "automatic"]
+            let options = options(in: tree, symbols: style == "segmented")
+            let selected = selection.wrappedValue
+            if ["segmented", "inline", "wheel"].contains(style) {
+                return tree.render(beside: Group([open(options, selected, as: style, in: tree)]))
+            }
+            return tree.render(beside: closed(options, selected, style, hidesLabel: tree.environment.hidesLabels))
         }
-        return tree.render(beside: closed(options, selected, style, hidesLabel: tree.environment.hidesLabels))
     }
 
     private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
