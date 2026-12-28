@@ -460,7 +460,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 name = "support-" + key(fingerprints(support.inputs()), [], library.name)
                 shared = [make_once(cache / name, lambda: support.build(compile_source, flags, clang, library, tmp / "support"))]
                 modules = support.link(shared[0], whole=bool(hot))
-            built = packages.build(compile_source, make_once, flags, library, shared, cache, tmp) if packages else []
+            built = packages.build(compile_source, make_once, clang, flags, library, shared, cache, tmp) if packages else []
             if packages:
                 modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:

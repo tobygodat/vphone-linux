@@ -161,7 +161,7 @@ class Packages(Builder):
         except Unusable as error:
             raise ValueError(str(error)) from error
         self.sources = {key: self.swift(key) for key in self.order}
-        self.support = Support([path for files in self.sources.values() for path in files])
+        self.support = Support([path for files in self.sources.values() for path in files if path.suffix == ".swift"])
 
     def visit(self, key):
         if key in self.order:
@@ -176,6 +176,8 @@ class Packages(Builder):
     def swift(self, key):
         change = self.adaptation(key)
         files = [path for path in self.files(self.root(key), self.targets[key]) if (not change or change.keeps(path)) and path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
+        if files and all(path.suffix == ".c" for path in files):
+            return files
         if other := next((path for path in files if path.suffix != ".swift"), None):
             raise ValueError(f"package {key[1]} is not only Swift: {other.name}")
         if any(not item["path"].endswith(".xcprivacy") for item in self.targets[key].get("resources", [])):
@@ -190,6 +192,9 @@ class Packages(Builder):
     def changed(self, key):
         """Each file of a package with the text that is compiled, and the files this host adds."""
         name, change = self.packages[key[0]][1]["name"], self.adaptation(key)
+        if self.sources[key][0].suffix == ".c":
+            root = self.root(key)
+            return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
         found = [(path, portable(path)) for path in self.sources[key]]
         if change:
             modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
@@ -198,17 +203,20 @@ class Packages(Builder):
         return found
 
     def texts(self):
-        return [path.read_bytes() for files in self.sources.values() for path in files]
+        return [path.read_bytes() for files in self.sources.values() for path in files if path.suffix == ".swift"]
 
     def identity(self):
         return [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
 
-    def build(self, run, once, flags, library, shared, cache, tmp):
+    def build(self, run, once, clang, flags, library, shared, cache, tmp):
         """Compile each package once for all apps that use it. Return the folders with what the linker and the app's imports read."""
         found = []
         for key in self.sources:
             files = self.changed(key)
             name, manifest = module(key[1]), self.packages[key[0]][1]
+            if self.sources[key][0].suffix == ".c":
+                found.append(self.build_c(run, once, clang, key, files, [folder for folder in found if (folder / "module.modulemap").exists()], cache, tmp))
+                continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
@@ -216,6 +224,33 @@ class Packages(Builder):
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
+
+    def build_c(self, run, once, clang, key, files, others, cache, tmp):
+        """Compile a C target. Its public headers go beside the library, so that one folder is all that Swift needs."""
+        name, target, root = module(key[1]), self.targets[key], self.root(key)
+        options = ["-Os", "-fPIC", "-w", "-DSWIFT_PACKAGE", *(f"-D{value}" if kind == "define" else f"-I{root / value}"
+                   for kind, value in self.settings(target, ("c",)) if kind in ("define", "headerSearchPath")),
+                   *(f"-I{folder}" for folder in others)]
+        contents = [(str(path.relative_to(root)), hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
+        digest = hashlib.sha256(json.dumps([name, str(clang), options, contents]).encode()).hexdigest()
+
+        def compile():
+            work = tmp / f"package-{name}"
+            headers = root / (target.get("publicHeadersPath") or "include")
+            if not headers.is_dir():
+                raise ValueError(f"package {key[1]} has no public headers")
+            shutil.copytree(headers, work)
+            if not (work / "module.modulemap").exists():
+                umbrella = f'umbrella header "{name}.h"' if (work / f"{name}.h").exists() else 'umbrella "."'
+                (work / "module.modulemap").write_text(f"module {name} {{\n    {umbrella}\n    export *\n}}\n")
+            objects = []
+            for number, path in enumerate(self.sources[key]):
+                objects.append(tmp / f"{name}-{number}.o")
+                run([clang, *options, f"-I{headers}", "-c", path, "-o", objects[-1]])
+            run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *objects])
+            return work
+
+        return once(cache / f"package-{digest}", compile)
 
     def compile_package(self, run, key, options, files, work):
         name = module(key[1])
