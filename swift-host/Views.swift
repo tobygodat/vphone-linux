@@ -181,6 +181,10 @@ struct Node {
     /// A dialog points at this view.
     var isAnchor = false
     var tag: AnyHashable?
+    /// `AnyHashable` drops the optional around a tag, but a list doesn't.
+    var hasOptionalTag = false
+    /// The Done of an `EditButton`. In a bar, iOS shows it as a checkmark.
+    var isDone = false
     var badge: Badge?
     var isTabs = false
     /// A tab draws its symbol, but checks don't read it as the value, as they do for other buttons.
@@ -219,6 +223,12 @@ struct Node {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    /// How far this list or scroll view is scrolled.
+    var spot: ScrollSpot?
+    /// The IDs that name this view, for `scrollTo` and for building only the rows in view.
+    var cell: Cell?
+    /// The `onAppear` and similar modifiers around this view.
+    var appears: AppearMark?
     #if VPHONE_EVENTUALLY
     /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
     var place: [Int]?
@@ -227,6 +237,51 @@ struct Node {
     #endif
     /// How a check changes the value of a slider, stepper or picker.
     var adjust: Note?
+}
+
+/// A row of a `ForEach`, or a view with an `.id`.
+final class Cell {
+    let id: AnyHashable
+    let rows: RowShowing?
+    let outer: Cell?
+    init(_ id: AnyHashable, of rows: RowShowing?, in outer: Cell?) { (self.id, self.rows, self.outer) = (id, rows, outer) }
+}
+
+final class AppearMark {
+    let place: [Identity]
+    let next: AppearMark?
+    init(_ place: [Identity], _ next: AppearMark?) { (self.place, self.next) = (place, next) }
+}
+
+/// How far a list or scroll view is scrolled, in points.
+final class ScrollSpot {
+    var x = 0.0, y = 0.0
+}
+
+/// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
+@MainActor protocol RowShowing: AnyObject {
+    /// Takes the IDs of all rows and says which to build, or nil for all of them.
+    func shown(of ids: [AnyHashable]) -> Set<AnyHashable>?
+    #if VPHONE_HOT
+    /// New code has to reach rows out of view too, and be refused if it would lose their state.
+    func wantKnown()
+    #endif
+    /// One node in the place of rows that are not built.
+    func skip(_ ids: ArraySlice<AnyHashable>) -> Node
+    /// Whether this row is there but not built, so that its state has to stay.
+    func isSkipped(_ id: AnyHashable) -> Bool
+}
+@MainActor protocol Windowing: AnyObject {
+    func rows(at path: [Identity]) -> RowShowing
+    /// Whether the rows being built are those of a lazy stack or grid, not of a list.
+    var isLazyStack: Bool { get }
+    /// The screen without the views out of view, and the places of those. nil if rows have to be built first.
+    func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)?
+    /// Whether something scrolled since `settle`.
+    var isDue: Bool { get }
+    /// How far the largest list or scroll view is scrolled. nil without one.
+    var place: Double? { get }
+    func perform(_ step: [String], on tree: ViewTree) -> String?
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
@@ -342,7 +397,7 @@ extension View {
     public func accentColor(_ color: Color?) -> some View {
         modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
-    @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
+    @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = $0.navigationTitle ?? title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
@@ -636,27 +691,69 @@ public struct Divider: View, Primitive {
     public var body: Group { return Group([Node(kind: "divider")]) }
 }
 
-private struct RepeatedID: Hashable { let index: Int }
-
 public struct ForEach: View, Primitive {
-    let rows: [(AnyHashable, Group)]
+    @_spi(Resources) public private(set) var rows: [(AnyHashable, Group)]
     private(set) var tagsAreOffsets = false
+    /// Some elements have the ID of one before them. As on iOS, that one shows in their place.
+    private var repeats = false
     var edits: RowMarking?
 
     public var body: Group {
         return Group { tree in
-            rows.enumerated().flatMap { offset, item in
-                let (key, row) = item
-                var nodes = tree.render(row, at: .item(key))
-                nodes = edits?.mark(nodes, offset, at: tree.path + [.item(key)]) ?? nodes
-                if tree.namesRows {
-                    if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
-                    let tag = tagsAreOffsets ? AnyHashable(offset) : key
-                    for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
-                }
-                return nodes
+            if repeats { return repeated(in: tree) }
+            guard tree.windows, !tree.namesRows, tree.tabs == nil, let window = tree.windowing?.rows(at: tree.path) else {
+                return rows.enumerated().flatMap { row($0, $1, in: tree) }
             }
+            let ids = rows.map(\.0)
+            #if VPHONE_HOT
+            if tree.isRedrawing { window.wantKnown() }
+            #endif
+            let shown = window.shown(of: ids)
+            tree.skips(window)
+            var (nodes, start): ([Node], Int) = ([], 0)
+            for (offset, item) in rows.enumerated() where shown?.contains(item.0) != false {
+                if start < offset { nodes.append(window.skip(ids[start..<offset])) }
+                start = offset + 1
+                nodes += row(offset, item, in: tree).map {
+                    var node = $0
+                    node.cell = Cell(item.0, of: window, in: node.cell)
+                    return node
+                }
+            }
+            if start < ids.count { nodes.append(window.skip(ids[start...])) }
+            return nodes
         }
+    }
+
+    /// A lazy stack leaves the repeated rows out, and a list or other stack shows the first one again.
+    private func repeated(in tree: ViewTree) -> [Node] {
+        var known: [AnyHashable: [Node]] = [:]
+        if tree.windows, tree.windowing?.isLazyStack == true {
+            var copy = self
+            (copy.repeats, copy.rows) = (false, rows.filter { known.updateValue([], forKey: $0.0) == nil })
+            return tree.render(copy.body)
+        }
+        return rows.enumerated().flatMap { offset, item in
+            let nodes = known[item.0] ?? tree.render(item.1, at: .item(item.0))
+            known[item.0] = nodes
+            return finish(nodes, offset, item.0, in: tree)
+        }
+    }
+
+    private func row(_ offset: Int, _ item: (AnyHashable, Group), in tree: ViewTree) -> [Node] {
+        finish(tree.render(item.1, at: .item(item.0)), offset, item.0, in: tree)
+    }
+
+    private func finish(_ nodes: [Node], _ offset: Int, _ id: AnyHashable, in tree: ViewTree) -> [Node] {
+        var nodes = nodes
+        nodes = edits?.mark(nodes, offset, at: tree.path + [.item(id)]) ?? nodes
+        if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(id, of: nil, in: nodes[index].cell) } }
+        if tree.namesRows {
+            if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
+            let tag = tagsAreOffsets ? AnyHashable(offset) : id
+            for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
+        }
+        return nodes
     }
 
     public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
@@ -677,16 +774,17 @@ public struct ForEach: View, Primitive {
         var rows: [(AnyHashable, Group)] = []
         for element in data {
             let key = element[keyPath: id]
-            if key == key, seen.insert(key).inserted {
-                rows.append((AnyHashable(key), content(element)))
-                continue
+            guard key == key else {
+                Host.unsupported = "ForEach has an ID that is not equal to itself. Use stable, unique IDs."
+                self.rows = []
+                return
             }
-            // iOS leaves open what it shows for the same ID again, but nothing is nothing.
-            rows.append((AnyHashable(RepeatedID(index: rows.count)), Group { [row = content(element)] tree in
-                let nodes = tree.render(row)
-                if !nodes.isEmpty { Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs." }
-                return []
-            }))
+            if seen.insert(key).inserted {
+                rows.append((AnyHashable(key), content(element)))
+            } else {
+                repeats = true
+                rows.append(rows.first { $0.0 == AnyHashable(key) }!)
+            }
         }
         self.rows = rows
     }
@@ -698,12 +796,8 @@ public enum NavigationBarItem {
 
 extension View {
     public func navigationBarTitleDisplayMode(_ mode: NavigationBarItem.TitleDisplayMode) -> some View {
-        modify { $0.titleDisplayMode = mode }
+        modify { $0.titleDisplayMode = $0.titleDisplayMode ?? mode }
     }
-}
-
-struct NavigationScreen {
-    let selections: Binding<[[Identity]]>
 }
 
 /// A pushed or presented screen. It runs the app's closure in its own body, so that only what the closure reads runs it
@@ -714,55 +808,6 @@ struct Destination: View {
 }
 
 extension ViewTree {
-    func link(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) -> [Node] {
-        guard let selections = screen?.selections else {
-            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
-            return []
-        }
-        let key = path
-        report(link: destination)
-        return render(Button.styled(role: nil, label: label, views, isLink: true) { selections.wrappedValue.append(key) })
-    }
-
-    func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
-        guard screen == nil else {
-            Host.unsupported = "Nested navigation containers are unsupported."
-            return []
-        }
-        let outerBars = hasBars
-        defer { (screen, hasBars) = (nil, outerBars) }
-        (screen, hasBars) = (NavigationScreen(selections: selections), true)
-        var inherited = NavigationBarItem.TitleDisplayMode.automatic
-        let keys = selections.wrappedValue
-        var content = root
-        var depth = 0
-        while true {
-            let start = reports.end
-            let nodes = render(content, at: .screen(depth))
-            let links = reports.removeLinks(since: start)
-            var items = reports.removeBars(since: start)
-            if depth == 0, let bar = environment.searchBar { items.append(bar.item) }
-            if legacy && depth == 0 && nodes.count != 1 {
-                Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
-                return []
-            }
-            guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty && items.isEmpty && !nodes.contains(where: \.namesScreen) { return nodes }
-                return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
-            }
-            inherited = displayMode(of: nodes) ?? inherited
-            guard let link = links.last(where: { $0.key == keys[depth] }) else {
-                Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
-                return []
-            }
-            // Only the top screen is on show, so going Back makes the one below appear again.
-            reports.removeAppearing(since: start)
-            depth += 1
-            let below = Array(keys.prefix(depth - 1))
-            content = Destination(content: link.destination).group.closing { selections.wrappedValue = below }
-        }
-    }
-
     /// A screen without a mode of its own has that of the one below.
     func displayMode(of nodes: [Node]) -> NavigationBarItem.TitleDisplayMode? {
         for node in nodes {
@@ -773,7 +818,7 @@ extension ViewTree {
     }
 
     func navigationColumn(
-        for nodes: [Node], _ items: [BarItem], selections: Binding<[[Identity]]>, inherited: NavigationBarItem.TitleDisplayMode
+        for nodes: [Node], _ items: [BarItem], inherited: NavigationBarItem.TitleDisplayMode, back: (() -> Void)?
     ) -> Node {
         let low = Node.bar(items, [.lowSearch])
         if !low.isEmpty {
@@ -782,39 +827,27 @@ extension ViewTree {
             if !Node.bar(others, [.bottom]).isEmpty {
                 Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
             }
-            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, selections: selections, inherited: inherited)]
+            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, inherited: inherited, back: back)]
             var column = Node(kind: "column", children: above + [Node(kind: "row", children: low)])
             (column.isDocked, column.ordered) = (true, true)
             return column
         }
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
+        // The first title counts, and that of a view inside goes before that of its container.
         func readTitles(_ nodes: [Node]) {
             for node in nodes {
-                if let text = node.navigationTitle {
-                    if let title, title != text {
-                        Host.unsupported = "Use one navigation title per screen."
-                    }
-                    title = text
-                }
-                if let style = node.titleDisplayMode {
-                    if let mode, mode != style {
-                        Host.unsupported = "Use one title display mode per screen."
-                    }
-                    mode = style
-                }
-                if let children = node.children { readTitles(children) }
+                readTitles(node.children ?? [])
+                (title, mode) = (title ?? node.navigationTitle, mode ?? node.titleDisplayMode)
             }
         }
         readTitles(nodes)
         if mode ?? .automatic == .automatic, inherited == .inline { mode = .inline }
         let isHidden = nodes.contains { $0.hides(.navigationBar) }
         var header: [Node] = []
-        let isRoot = selections.wrappedValue.isEmpty
-        if !isRoot, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
-            header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: {
-                selections.wrappedValue.removeLast()
-            }))
+        let isRoot = back == nil
+        if let back, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
+            header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: back))
         }
         let search = isHidden ? [] : Node.bar(items, [.search])
         if search.contains(where: { $0.children?.count == 2 }) {
@@ -847,48 +880,6 @@ extension ViewTree {
             column.ordered = true
         }
         return column
-    }
-}
-
-private extension Node {
-    var namesScreen: Bool { navigationTitle?.isEmpty == false || (children ?? []).contains(where: \.namesScreen) }
-}
-
-public struct NavigationStack: View {
-    @State private var selections: [[Identity]] = []
-    private let root: Group
-
-    public init(@ViewBuilder root: () -> Group) { self.root = root() }
-
-    public var body: Group {
-        return Group { $0.stack(root, selections: $selections) }
-    }
-}
-
-public struct NavigationView: View {
-    @State private var selections: [[Identity]] = []
-    private let content: Group
-
-    public init(@ViewBuilder content: () -> Group) { self.content = content() }
-
-    public var body: Group {
-        return Group { $0.stack(content, selections: $selections, legacy: true) }
-    }
-}
-
-public struct NavigationLink: View, Primitive {
-    public let body: Group
-
-    init(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) {
-        body = Group { $0.link(label, views, destination: destination) }
-    }
-
-    @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(Text(String(title)).body, nil, destination: destination)
-    }
-
-    @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
-        self.init(Text(String(title)).body, nil) { destination.group }
     }
 }
 

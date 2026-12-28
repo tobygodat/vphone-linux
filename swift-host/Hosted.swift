@@ -56,8 +56,13 @@ extension View {
     @_spi(Resources) public func ownSize(
         grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool), isElement: Bool
     ) -> Group {
-        let step = LayoutStep.effect("[\"own\",\(grows.width),\(grows.height),\(shrinks.width),\(shrinks.height),\(isElement)]")
-        return modify { $0.order(step) }
+        modify { $0.order(.own(grows: grows, shrinks: shrinks, isElement: isElement)) }
+    }
+
+    /// Takes all the room there is, and puts the anchor of the view at a fraction of it. The size is a fraction as well,
+    /// or the view's own.
+    @_spi(Resources) public func spot(_ point: UnitPoint, anchor: UnitPoint, size: (width: Double, height: Double)?) -> Group {
+        effect("spot", [point.x, point.y, anchor.x, anchor.y] + (size.map { [$0.width, $0.height] } ?? []))
     }
 
     /// Lets a check type into a text that is not a `TextField`.
