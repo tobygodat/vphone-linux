@@ -114,13 +114,36 @@ class Labels(unittest.TestCase):
         self.assertEqual({title: node["kind"] for title, node in found.items() if title != "Log none"},
                          {"Card": "button", "Inner": "button", "Deep": "button", "Over": "button", "After": "text", "Both": "button", "Twice": "button"})
 
-    def test_a_control_in_a_label_is_refused(self):
-        failure, _ = self.exercise("""
+    def test_controls_in_a_label_take_the_touches_on_them(self):
+        """As recorded in ButtonInside: the outer action runs for the rest of the label, and its name leaves out the inner buttons."""
+        _, trees = self.exercise("""
             struct Root: View {
-                var body: some View { Button {} label: { VStack { Text("Out"); Button("In") {} } } }
+                @State private var log = "none"
+                @State private var isOn = false
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            Text("Log \\(log)")
+                            Button { log = "card" } label: { HStack { Button("Save") { log = "save" }; Spacer(); Text("Card") } }.buttonStyle(.plain)
+                            Button { log = "row" } label: { HStack { Text("Row"); Toggle("Wifi", isOn: $isOn) } }
+                            Button { log = "tile" } label: { HStack { Text("Tile"); Text("Hint").onTapGesture { log = "hint" } } }.buttonStyle(.plain)
+                            Button { log = "off" } label: { HStack { Text("Off"); Button("Deep") { log = "deep" } } }.disabled(true)
+                        }
+                        List { NavigationLink { Text("Page") } label: { HStack { Text("Link"); Button("Star") { log = "star" }.buttonStyle(.borderless) } } }
+                    }
+                }
             }
-        """, [["expect", "Out"]], status=1)
-        self.assertIn("can't hold another control", failure)
+        """, [["tap", "Save"], ["expect", "Log save"], ["tap", "Card"], ["expect", "Log card"], ["tap", "Wifi"], ["value", "Wifi", "on"],
+              ["expect", "Log card"], ["tap", "Row"], ["expect", "Log row"], ["tap", "Hint"], ["expect", "Log hint"], ["tap", "Tile, Hint"],
+              ["expect", "Log tile"], ["tap", "Star"], ["expect", "Log star"], ["tap", "Link"], ["expect", "Page"]])
+        drawn = ET.fromstring(render(trees[0], phone=True))
+        named = [text for text in drawn.findall(".//{*}text") if "data-aside" not in text.attrib]
+        self.named(trees[0])
+        elements = [node["title"] for node, _ in leaves(trees[0])]
+        self.assertEqual(elements, ["Log none", "Card", "Save", "Row", "Wifi", "Tile, Hint", "Hint", "Off", "Deep", "Link", "Star"])
+        self.assertEqual(len(named), len(elements))
+        self.assertEqual([title for title, text in zip(elements, named) if "".join(text.itertext()) == title], ["Log none", "Save", "Wifi", "Hint", "Deep", "Star"])
+        self.assertEqual({node["title"] for node, disabled in leaves(trees[0]) if disabled}, {"Off", "Deep"})
 
     def test_rich_buttons_in_a_row_and_a_tool_bar(self):
         _, trees = self.exercise("""

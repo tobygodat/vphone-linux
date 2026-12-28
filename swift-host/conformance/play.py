@@ -25,7 +25,7 @@ def execute(command, **more):
 
 
 class Host:
-    """The default host. Programs without a view get the Combine module and a clock that runs all the time."""
+    """The default host. Programs without a view get a clock that runs all the time, and our modules if they need more than Combine."""
 
     def __init__(self, host, folder):
         sys.path.insert(0, str(host))
@@ -44,9 +44,14 @@ class Host:
                      *self.sources])
             execute(["clang", "-c", HERE / "Clock.c", "-o", self.library / "Clock.o"])
         app = main.with_name("app")
-        execute(["swiftc", "-O", "-wmo", "-swift-version", mode, "-module-name", module, "-I", self.library, main,
-                 HERE / "Clock.swift", self.library / "Combine.o", self.library / "Clock.o", "-o", app])
-        return app
+        try:
+            execute(["swiftc", "-O", "-wmo", "-swift-version", mode, "-module-name", module, "-I", self.library, main,
+                     HERE / "Clock.swift", self.library / "Combine.o", self.library / "Clock.o", "-o", app])
+            return app
+        except ValueError:
+            main.write_text(main.read_text() + "\n" + (HERE / "Clock.swift").read_text())
+            return self.app(argparse.Namespace(sources=[main], view=None, swift_version=mode, default_isolation="nonisolated", resources=None,
+                                               web_project=None, program=[self.library / "Clock.o"]), False)
 
 
 class Web:

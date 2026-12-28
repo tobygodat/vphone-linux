@@ -257,6 +257,33 @@ public final class CGContext: @unchecked Sendable {
     /// UIKit draws a picture from the top left.
     @_spi(Resources) public func drawUpright(_ image: CGImage, in rect: CGRect) { add(nil) { _ in self.element(image, in: rect, isUpright: true) } }
 
+    /// UIKit draws a text from the start of its baseline. The picture can't use the host's font files, so every text is
+    /// stretched to the width that was measured.
+    @_spi(Resources) public func drawText(
+        _ text: String, at start: CGPoint, width: CGFloat, size: CGFloat, weight: Int, isItalic: Bool, design: String, color: CGColor
+    ) {
+        guard width > 0, !text.allSatisfy(\.isWhitespace) else { return }
+        let family = switch design {
+        case "serif": "Liberation Serif, serif"
+        case "monospaced": "Liberation Mono, monospace"
+        case "rounded": "ui-rounded, Inter, sans-serif"
+        default: "Inter, Liberation Sans, sans-serif"
+        }
+        let safe = text.reduce(into: "") { result, character in
+            switch character {
+            case "&": result += "&amp;"
+            case "<": result += "&lt;"
+            case ">": result += "&gt;"
+            default: if character.unicodeScalars.allSatisfy({ $0.value >= 32 }) { result.append(character) } else { result += " " }
+            }
+        }
+        let place = placing(CGAffineTransform(translationX: start.x, y: start.y).concatenating(state.matrix))
+        add(color) { color in
+            "<text\(place) xml:space=\"preserve\" font-family=\"\(family)\" font-size=\"\(Self.text(size))\" font-weight=\"\(weight)\"\(isItalic ? " font-style=\"italic\"" : "") "
+                + "textLength=\"\(Self.text(width))\" lengthAdjust=\"spacingAndGlyphs\" \(Self.paint("fill", "fill-opacity", color))>\(safe)</text>"
+        }
+    }
+
     private func element(_ image: CGImage, in rect: CGRect, isUpright: Bool) -> String {
         let kind = switch image.data.first {
         case 0x89: "png"

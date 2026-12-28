@@ -20,7 +20,7 @@ public struct GroupBox: View {
             content
         }
         .padding()
-        .background(Color(light: Color(hex: "#f2f2f7"), dark: Color(hex: "#1c1c1e")), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color(hex: "groupBox"), in: RoundedRectangle(cornerRadius: 12))
         .group
     }
 }
