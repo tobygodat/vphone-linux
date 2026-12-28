@@ -17,6 +17,11 @@ open class UIResponder: NSObject {
     public nonisolated static let keyboardFrameEndUserInfoKey = "UIKeyboardFrameEndUserInfoKey"
     public nonisolated static let keyboardAnimationDurationUserInfoKey = "UIKeyboardAnimationDurationUserInfoKey"
     public nonisolated static let keyboardAnimationCurveUserInfoKey = "UIKeyboardAnimationCurveUserInfoKey"
+
+    @preconcurrency @MainActor open var isFirstResponder: Bool { false }
+    @preconcurrency @MainActor open var canBecomeFirstResponder: Bool { false }
+    @discardableResult @preconcurrency @MainActor open func becomeFirstResponder() -> Bool { false }
+    @discardableResult @preconcurrency @MainActor open func resignFirstResponder() -> Bool { Launch.endEditing() }
 }
 
 public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {

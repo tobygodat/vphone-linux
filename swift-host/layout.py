@@ -417,6 +417,29 @@ class Fixed(Wrapper):
         self.child.place(x, y, *self.inner(width, height), draw)
 
 
+class Own(Wrapper):
+    """A UIKit view: its own size along each axis, unless it may grow or shrink there to the size it is offered."""
+
+    def __init__(self, child, *flags):
+        super().__init__(child)
+        self.grows, self.shrinks = flags[:2], flags[2:]
+
+    def fit(self, axis, proposed, own):
+        if proposed is None or not (self.grows if proposed > own else self.shrinks)[axis]:
+            return own
+        return proposed
+
+    def inner(self, width, height):
+        width = self.fit(0, width, self.child.size(None, None)[0])
+        return width, self.fit(1, height, self.child.size(width, None)[1])
+
+    def measure(self, width, height):
+        return self.inner(width, height)
+
+    def place(self, x, y, width, height, draw):
+        self.child.place(x, y, *self.inner(width, height), draw)
+
+
 # The numbers each effect takes, and their lowest and highest values.
 EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
@@ -1177,6 +1200,8 @@ class Builder:
                 view = Aspect(view, *values)
             elif kind == "fixed":
                 view = Fixed(view, *values)
+            elif kind == "own":
+                view = Own(view, *values)
             elif kind == "behind":
                 view = Behind(view, Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0]), values[0])
             elif kind in ("front", "mask"):
@@ -1849,6 +1874,8 @@ def valid_step(step):
         return len(values) == 2 and (values[0] is None or real(values[0], 1e-6)) and values[1] in ("fit", "fill")
     if kind == "fixed":
         return len(values) == 2 and all(type(v) is bool for v in values)
+    if kind == "own":
+        return len(values) == 4 and all(type(v) is bool for v in values)
     if kind == "clip":
         return len(values) == 1 and paint.valid_shape(values[0])
     if kind in EFFECTS:
