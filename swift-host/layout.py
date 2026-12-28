@@ -761,6 +761,8 @@ class Paint(Wrapper):
         kind, *values = self.step
         if kind == "fill":
             color, radius, shadow = values
+            if draw.container and not (radius or shadow):
+                radius = draw.contained({"shape": "container"}, box)["radius"]
             draw.rect(box, draw.ink({"foreground": color}, box) if color == "groupBox" else draw.color(color), radius, shadow)
             if not (radius or shadow):
                 draw.spill(box, draw.color(color))
@@ -2711,7 +2713,8 @@ class Canvas:
     @alone
     def fill(self, node, env, box):
         self.mark(node, box)
-        node = self.contained(node, box)
+        # A style given as a background fills its container's shape. As recorded, a view in the background does not.
+        node = self.contained({**node, "shape": "container"} if self.kept and self.container else node, box)
         shape = node.get("shape")
         half = min(box.w, box.h) / 2
         radius = min(half, node.get("radius", 0)) if shape == "rounded" else half if shape in ("circle", "capsule") else 0

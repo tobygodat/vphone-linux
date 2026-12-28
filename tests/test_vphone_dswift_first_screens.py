@@ -103,6 +103,29 @@ struct Root: View {
         clip = re.search(r'<clipPath id="[^"]*"><path d="M([\d.]+) [\d.]+L[\d.]+ [\d.]+C[^L]*?[ ,]([\d.]+) [\d.]+L', svg)
         self.assertAlmostEqual(float(clip[1]) - float(clip[2]), 30, 1, svg)
 
+    def test_a_style_as_background_has_the_corners_of_the_container(self):
+        """Which cells are round is that of the BareBackgrounds recording in swiftui-reference."""
+        tree = self.check({"look": [["expect", "end"]]}, """
+import SwiftUI
+struct Cell: View {
+    let text: String
+    var body: some View { Text(text).frame(width: 100, height: 60) }
+}
+struct Root: View {
+    var body: some View {
+        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+            GridRow { Cell(text: "a").background(); Cell(text: "b").background(.red) }
+            GridRow { Cell(text: "c").background(Color.red); Cell(text: "d").background { Color.red } }
+            GridRow { Cell(text: "e").clipShape(ContainerRelativeShape()).background(.red.opacity(1), ignoresSafeAreaEdges: []); Color.red.frame(width: 100, height: 60) }
+        }.containerShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        Cell(text: "end").background(.red)
+    }
+}
+""")["look"]
+        svg = render(tree, phone=True)
+        corners = re.findall(r'width="100" height="60" rx="([\d.]+)" fill="#ff', svg)
+        self.assertEqual(corners, ["24", "24", "24", "0", "24", "0", "0"], svg)
+
     def test_a_minimum_fills_a_view_that_gets_no_proposal(self):
         """The sizes are those of the FlexFrames recording in swiftui-reference."""
         tree = self.check({"look": [["expect", "geometry 60"], ["expect", "end"]]}, """
