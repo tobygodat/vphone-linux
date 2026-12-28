@@ -9,6 +9,10 @@ struct Way {
         case bound(isOpen: () -> Bool, close: () -> Void)
         /// For all values of a type.
         case values(ObjectIdentifier)
+        /// A list in a column of a split view has something selected, which opens the next column.
+        case selection(deselect: () -> Void)
+        /// A `NavigationStack` fills the column of a split view.
+        case stack
     }
     let kind: Kind
     let destination: (AnyHashable?) -> Group
@@ -44,6 +48,4 @@ struct SplitColumn {
     var holdsStack = false
     /// Selects a value in the list around a link. Returns false if the list has values of another type.
     var select: ((AnyHashable) -> Bool)?
-    /// Empties the selection of its list. Not set while nothing is selected.
-    var deselect: (() -> Void)?
 }

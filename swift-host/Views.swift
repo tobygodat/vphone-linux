@@ -247,6 +247,9 @@ final class AppearMark {
     init(_ place: [Identity], _ next: AppearMark?) { (self.place, self.next) = (place, next) }
 }
 
+/// When scrolling puts the keyboard away. Here because every app links it.
+enum KeyboardLeave { case never, immediately, interactively }
+
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
@@ -260,7 +263,7 @@ final class ScrollSpot {
     var number = 0
     var isFixed = false
     var refresh: Refreshing?
-    var dismisses = ScrollDismissesKeyboardMode.Way.never
+    var dismisses = KeyboardLeave.never
     #endif
 }
 
@@ -386,10 +389,7 @@ extension View {
     public func font(_ font: Font?) -> some View {
         let font = font ?? .body
         return modify {
-            if let size = font.exact?.size, !(1...1024).contains(size) {
-                Host.unsupported = "Use a system font size from 1 to 1024."
-                return
-            }
+            guard font.checkSize() else { return }
             $0.font = $0.font ?? font
         }
     }

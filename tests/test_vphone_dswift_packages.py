@@ -501,11 +501,30 @@ import zlib
     }
 }
 """)
-        built = self.run_app(plan, "system", steps=[["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"], ["expect", "sum 42"], ["expect", "check 300286872"]])
+        built = self.run_app(plan, "system", steps=[["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"], ["expect", "sum 42"], ["expect", "check 300,286,872"]])
         self.assertTrue(built["ok"], built)
         (self.work / "greetings/Sources/CSQL/module.modulemap").write_text('module CSQL { header "shim.h" link "ssh2" export * }\n')
         with self.assertRaisesRegex(ValueError, "package CSQL needs the system library ssh2"):
             thirdparty.Packages(plan)
+
+    def test_a_library_that_a_package_takes_only_on_linux(self):
+        """ZIPFoundation 0.9.21 names zlib so, and its module map doesn't link it."""
+        plan = self.package(**{"Sources/CZLib/module.modulemap": 'module CZlib { header "shim.h" export * }\n', "Sources/CZLib/shim.h": "#include <zlib.h>\n"})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        linux = {"platformNames": ["linux", "android"]}
+        targets[1]["dependencies"] = [{"target": ["CZLib", linux]}, {"product": ["Crypto", "swift-crypto", None, linux]}]
+        targets[1]["settings"] = [{"tool": "linker", "kind": {"linkedLibrary": {"_0": "z"}}, "condition": linux},
+                                  {"tool": "linker", "kind": {"linkedLibrary": {"_0": "zlib"}}, "condition": {"platformNames": ["windows"]}}]
+        targets.append({"name": "CZLib", "type": "system"})
+        plan.write_text(json.dumps(data))
+        packages = thirdparty.Packages(plan)
+        self.assertEqual([name for _, name in packages.order], ["CZLib", "Words", "Greetings"])
+        self.assertEqual(packages.linked(("greetings", "Words")), ["z"])
+
+    def test_a_file_that_may_be_nil(self):
+        self.source.write_text("if append {\n    fseeko(result, 0, SEEK_END)\n}\n")
+        self.assertEqual(thirdparty.portable(self.source), "if append, let result {\n    fseeko(result, 0, SEEK_END)\n}\n")
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_an_app_uses_a_package(self):

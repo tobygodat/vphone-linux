@@ -115,6 +115,12 @@ final class Located: Placing {
     fileprivate(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     fileprivate var spaces: [(name: AnyHashable, box: Box)] = []
     fileprivate var insets = (top: 0.0, bottom: 0.0)
+    private var room = (width: Scenery.screen.width, height: 778.0)
+    /// The size of the scroll view around without its margins, or of the screen without its bars.
+    var container: (width: Double, height: Double) {
+        moves.read()
+        return room
+    }
     fileprivate let moves = Source()
     fileprivate(set) var isPlaced = false
 
@@ -134,11 +140,11 @@ final class Located: Placing {
                           ? Scenery.screen.height - scene.room.y - scene.room.height : 0)
         let resized = differs(box.width, new.width) || differs(box.height, new.height)
         let moved = differs(box.x, new.x) || differs(box.y, new.y) || differs(insets.top, self.insets.top)
-            || differs(insets.bottom, self.insets.bottom) || spaces.count != scene.spaces.count
+            || differs(insets.bottom, self.insets.bottom) || spaces.count != scene.spaces.count || differs(room.width, scene.container.width) || differs(room.height, scene.container.height)
             || zip(spaces, scene.spaces).contains { $0.name != $1.name || differs($0.box.x, $1.box.x) || differs($0.box.y, $1.box.y) }
         let isNew = !isPlaced
         isFound = true
-        (isPlaced, box, self.insets, spaces) = (true, new, insets, scene.spaces)
+        (isPlaced, box, self.insets, spaces, room) = (true, new, insets, scene.spaces, scene.container)
         guard resized || moved || isNew else { return }
         scene.hasMoved = true
         if resized || isNew { changed() }

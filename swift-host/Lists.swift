@@ -365,7 +365,7 @@ public struct List: View, Primitive {
                     picks.pick(value, false)
                     return true
                 }
-                tree.screen?.column?.deselect = picks.isEmpty() ? nil : picks.deselect
+                if tree.screen?.column != nil, !picks.isEmpty() { tree.reports.links.append(Way(kind: .selection(deselect: picks.deselect)) { _ in Group([]) }) }
             }
             var rows = Windows.rows(in: tree, spot) { tree.render(content) }
             tree.screen?.column?.select = select
