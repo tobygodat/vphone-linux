@@ -221,6 +221,9 @@ final class Transit {
 
     /// The live preview shows each action's whole movement. It gets it at once, and the app is then already at the end.
     static let films = getenv("VPHONE_FILM") != nil
+    /// With `VPHONE_FILM=ask`, for the grid, only the steps sent as `["film", ...]` are filmed. The others go straight to the end.
+    static let asks = getenv("VPHONE_FILM").map { String(cString: $0) } == "ask"
+    static var filming = !asks
 
     /// Plays every animation to its end, 60 times a second, and returns what motion.py needs to draw that. At most 4 seconds
     /// are filmed. What never ends is filmed for one round more, from which the preview goes on by itself.

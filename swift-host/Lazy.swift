@@ -77,7 +77,7 @@ extension Node {
         let spot = tree.scrollSpot()
         let children = Windows.rows(in: tree, spot, isLazyStack: true) { tree.render(content) }
         var node = Node(kind: kind, children: children, gap: spacing.map { Double($0) } ?? 8, isSpaced: spacing != nil, ordered: true,
-                        list: LazyNote(tracks, key: spot))
+                        extras: NodeExtrasBox(NodeExtras(list: LazyNote(tracks, key: spot))))
         change(&node)
         return [node]
     }
