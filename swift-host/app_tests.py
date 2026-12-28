@@ -51,7 +51,7 @@ class Target:
 class Tests:
     def __init__(self, plan):
         given = json.loads(plan.read_text())
-        self.module, self.bundle, self.conditions = given["module"], given["bundle"], given["conditions"]
+        self.module, self.bundle, self.name, self.conditions = given["module"], given["bundle"], given["name"], given["conditions"]
         self.targets = [Target(target) for target in given["targets"]]
         self.ui = any(target.ui for target in self.targets)
         self.swift_testing = any(map(TESTING.search, self.texts()))
@@ -66,7 +66,7 @@ class Tests:
 
     def identity(self):
         files = [path for target in self.targets for path in target.sources]
-        return [self.module, self.bundle, self.conditions, [[target.name, target.ui, target.module, target.conditions, target.language] for target in self.targets],
+        return [self.module, self.bundle, self.name, self.conditions, [[target.name, target.ui, target.module, target.conditions, target.language] for target in self.targets],
                 [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in [RUNNER, NAMES, PREDICATES, *AUTOMATION, Path(__file__), *files]]]
 
     def compile(self, run, compiler, flags, includes, names, modules, cache, tmp, combine):
@@ -104,7 +104,7 @@ class Tests:
         run([*flags, "-Onone", "-wmo", "-suppress-warnings", "-swift-version", "5", "-module-name", "VPhoneTestRunner", *includes, "-I", modules,
              *defines([*(["VPHONE_COMBINE"] if combine else []), *(["VPHONE_SWIFT_TESTING"] if self.swift_testing else [])]),
              RUNNER, *files, "-emit-object", "-o", tmp / "runner.o"])
-        (tmp / "tests.json").write_text(json.dumps({"targets": listed, "swift_testing": self.swift_testing, "bundle": self.bundle}))
+        (tmp / "tests.json").write_text(json.dumps({"targets": listed, "swift_testing": self.swift_testing, "bundle": self.bundle, "name": self.name}))
         return [*objects, tmp / "automation.o", tmp / "runner.o", "-lXCTest", *(["-lTesting"] if self.swift_testing else [])]
 
 

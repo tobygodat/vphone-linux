@@ -39,7 +39,8 @@ class TestSelection(Selection):
                 else:
                     names.add(name)
                     self.entries.append((path, name))
-        self.plan = {"module": self.module(project, app), "bundle": (self.info or {}).get("CFBundleIdentifier"), "conditions": project.conditions(app), "targets": targets}
+        self.plan = {"module": self.module(project, app), "bundle": (self.info or {}).get("CFBundleIdentifier"),
+                     "name": (self.info or {}).get("CFBundleDisplayName") or (self.info or {}).get("CFBundleName") or app["name"], "conditions": project.conditions(app), "targets": targets}
 
     def module(self, project, target):
         return project.module(self.settings(project, target))

@@ -12,7 +12,7 @@ struct LeafName: Decodable {
 /// What a UI test does. ui_session.py has found the element, and names the leaf that is under the finger there.
 extension Flow {
     func play(_ request: FlowRequest) throws -> Outcome {
-        selected = request.op == "write" ? selected : 0
+        if !["idle", "change", "write"].contains(request.op) { selected = 0 }
         switch request.op {
         case "idle":
             rest()

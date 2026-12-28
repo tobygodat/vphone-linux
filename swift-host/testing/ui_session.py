@@ -163,7 +163,12 @@ class Screen:
             return [Element("picker", identifier=group, children=[Element("pickerWheel", value=shown.get("title"))])]
         if "axes" in node:
             return [Element("scrollView", node, self.views(children, None), identifier=node.get("identifier"))]
-        return self.stepper(node, group) or self.views(children, group)
+        return self.stepper(node, group) or self.dates(node, group) or self.views(children, group)
+
+    def dates(self, node, group):
+        if not any(child["kind"] == "button" and child.get("label") in ("Date Picker", "Time Picker") for child in node["children"]):
+            return None
+        return [Element("datePicker", identifier=group, children=self.views(node["children"], None))]
 
     def stepper(self, node, group):
         buttons = [leaf for leaf in leaves(node["children"]) if re.search(r", (?:In|De)crement$", leaf.get("label", ""))]
