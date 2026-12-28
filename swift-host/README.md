@@ -403,6 +403,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
+| `import WeatherKit` | All the values and queries. Every request fails with `WeatherError.unknown`, and a check prints a `Not real:` line. |
 | [`import CoreBluetooth`, `MultipeerConnectivity`, `MessageUI`](#bluetooth-nearby-devices-and-mail) | Bluetooth is unsupported, no device is nearby, and mail and messages can't be sent. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |

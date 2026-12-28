@@ -49,6 +49,7 @@ NEEDS = {
     "MediaPlayer": re.compile(r"\bimport\s+(?:\w+\s+)?MediaPlayer\b"),
     "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
+    "WeatherKit": re.compile(r"\bimport\s+(?:\w+\s+)?WeatherKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
     "CoreBluetooth": re.compile(r"\bimport\s+(?:\w+\s+)?CoreBluetooth\b"),
     "MessageUI": re.compile(r"\bimport\s+(?:\w+\s+)?MessageUI\b"),
@@ -58,6 +59,7 @@ NEEDS = {
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
+            "WeatherKit": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -91,6 +93,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MediaPlayer": "frameworks/MediaPlayer/*.swift",
            "Compression": "frameworks/Compression/*.swift",
            "CryptoKit": "frameworks/CryptoKit/*.swift",
+           "WeatherKit": "frameworks/WeatherKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
            "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",
            "MessageUI": "web/modules/MessageUI/*.swift",
