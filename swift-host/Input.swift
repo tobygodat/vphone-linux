@@ -52,7 +52,9 @@ extension View {
 
     /// With `false`, checks find no control in the view.
     public func allowsHitTesting(_ enabled: Bool) -> some View {
-        modify { if !enabled { $0.changeAll { ($0.tap, $0.enter, $0.adjust) = (nil, nil, nil) } } }
+        enabled ? group : modify {
+            $0.changeAll { ($0.tap, $0.enter, $0.adjust, $0.turnPage) = (nil, nil, nil, nil) }
+        }.touch(.blocks) { _Recognizer<Never>(steps: []) { _, _ in _Moments() } }
     }
 
     /// A long press would show the items, which checks can't do.
