@@ -189,6 +189,12 @@ class SwiftResources(Case):
             output, _ = many.communicate("".join(f'[{i},1,["expect","4 birds"]]\n' for i in (1, 2)), timeout=60)
             self.assertEqual(many.returncode, 0, output)
 
+    def test_uikit_has_the_names_of_the_assets(self):
+        summary = self.view('Image(uiImage: heron).accessibilityLabel("Bird"); Text("Paper").foregroundStyle(Color(UIColor.fieldPaper))',
+                            [["expect", "Bird"], ["expect", "Paper"]], files=self.root / CATALOG, state="var heron: UIImage = .heron")
+        nodes = {node["title"]: node for node in titles(self.trace(summary)["frames"][0]["tree"])}
+        self.assertIn("HeronImage", nodes)
+
     def test_missing_names_fail_with_the_name(self):
         for body, message in [
             ('Text("Hi").foregroundStyle(Color("marsh"))', 'No color named "marsh" in the app\'s assets. Did you mean "Marsh"?'),
