@@ -120,13 +120,14 @@ public struct LayoutSubview: Equatable, @unchecked Sendable {
 }
 
 public struct LayoutSubviews: RandomAccessCollection, Equatable, Sendable {
-    fileprivate var views: [LayoutSubview]
+    fileprivate let views: ArraySlice<LayoutSubview>
+    fileprivate init(views: ArraySlice<LayoutSubview>) { self.views = views }
     public var layoutDirection: LayoutDirection { .leftToRight }
-    public var startIndex: Int { 0 }
-    public var endIndex: Int { views.count }
+    public var startIndex: Int { views.startIndex }
+    public var endIndex: Int { views.endIndex }
     public subscript(index: Int) -> LayoutSubview { views[index] }
-    public subscript(bounds: Range<Int>) -> LayoutSubviews { LayoutSubviews(views: Array(views[bounds])) }
-    public subscript(indices: some Sequence<Int>) -> LayoutSubviews { LayoutSubviews(views: indices.map { views[$0] }) }
+    public subscript(bounds: Range<Int>) -> LayoutSubviews { LayoutSubviews(views: views[bounds]) }
+    public subscript(indices: some Sequence<Int>) -> LayoutSubviews { LayoutSubviews(views: indices.map { views[$0] }[...]) }
 }
 
 extension ProposedViewSize {
@@ -178,7 +179,7 @@ private final class ArrangedBox<Own: Layout>: ArrangingBox {
     init(_ layout: Own, _ views: [(Sized, [LayoutStep])]) {
         (self.layout, children) = (layout, views.map(\.0))
         let arranged = arranged
-        subviews = LayoutSubviews(views: views.enumerated().map { LayoutSubview(box: $1.0, steps: $1.1, arranged: arranged, index: $0) })
+        subviews = LayoutSubviews(views: views.enumerated().map { LayoutSubview(box: $1.0, steps: $1.1, arranged: arranged, index: $0) }[...])
         cache = layout.makeCache(subviews: subviews)
         super.init()
         ends = layout.spacing(subviews: subviews, cache: &cache).ends
