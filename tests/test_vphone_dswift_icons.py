@@ -68,6 +68,19 @@ class Icons(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual({mark for part in icons.build(name) for _, _, *marks in part.shapes for mark in marks or [None]}, {"x"})
 
+    def test_arrow_shapes_are_wide_arrows(self):
+        for way in ("backward", "forward", "left", "right", "up", "down", "turn.up.backward", "turn.up.forward", "turn.up.left", "turn.up.right"):
+            with self.subTest(way=way):
+                outline = [path for part in icons.build(f"arrowshape.{way}") for _, path, *_ in part.shapes]
+                self.assertTrue(outline)
+                self.assertTrue(all(path.upper().endswith("Z") for path in outline), outline)
+        for back, on in (("backward", "forward"), ("left", "right")):
+            for end in ("", ".fill"):
+                with self.subTest(back=back, end=end):
+                    marks = [{mark for part in icons.build(f"arrowshape.turn.up.{way}{end}") for _, _, *marks in part.shapes for mark in marks}
+                             for way in (back, on)]
+                    self.assertEqual(marks, [{"x"}, set()])
+
     def test_variant_and_scale(self):
         # Recorded in SymbolScales: a variant counts only if there is a symbol with that name.
         for name, variant, result in (
