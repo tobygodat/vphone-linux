@@ -1,0 +1,15 @@
+{
+  "view": [
+    ["tap", "Background"],
+    ["eventually", "View 1", "500"],
+    ["tap", "Main"],
+    ["expect", "View 2"],
+    ["tap", "Background"],
+    ["eventually", "View 3", "500"]
+  ],
+  "app": [
+    ["tap", "Refresh"],
+    ["eventually", "App 1", "500"],
+    ["expect", "View 0"]
+  ]
+}

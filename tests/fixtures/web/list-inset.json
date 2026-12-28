@@ -1,0 +1,7 @@
+{
+  "cards": [
+    ["tap", "Regular"],
+    ["tap", "Extended"],
+    ["expect", "Bleed"]
+  ]
+}

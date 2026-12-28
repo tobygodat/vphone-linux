@@ -30,13 +30,16 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
+    "AttributedRuns.swift": "Sources/SwiftUIWebUIKit",
     "BarColors.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "HealthQueries.swift": "Sources/HealthKit",
     "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
+    "Location.swift": "Sources/CoreLocation",
     "Map.swift": "Sources/MapKit",
     "Reports.swift": "Packages/WebGraphics/Sources/WebFoundation",
     "Screen.swift": "Sources/SwiftUIWebCore/Runtime",
@@ -74,8 +77,25 @@ extension App {
      """\
         let app = _instance   // first, because its adaptor may register an object
         let windows = withObservationTracking { Body._windows(of: app.body) } onChange: {
-            MainActor.assumeIsolated { appPropertyNode.invalidate() }
+            _vphoneModelChange { appPropertyNode.invalidate() }
         }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ViewNode.swift", "import Observation\n", """\
+import Observation
+import Foundation
+
+func _vphoneModelChange(_ notify: @escaping @MainActor () -> Void) {
+    if Thread.isMainThread { MainActor.assumeIsolated(notify) } else { DispatchQueue.main.async(execute: notify) }
+}
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ViewNode.swift", """\
+        // Observation calls this from the property's `willSet`, on the mutating thread. State
+        // mutation is main-actor only in SwiftUI and here, so hop synchronously. The node is held
+        // weakly: a task finishing after its tree was torn down must not revive a dead node (whose
+        // runtime is unowned).
+        MainActor.assumeIsolated {
+""", """\
+        _vphoneModelChange { [weak node] in
 """),
     # Our icons, for the symbols that the engine has no drawing for.
     (f"{TEXT}/SystemSymbolGlyphs.swift", "    public var ink: SymbolInk? = nil\n",
@@ -346,6 +366,14 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
 import Foundation
 @MainActor public private(set) var _vphoneBackgroundState = false"""),
+    ("Sources/SwiftUIWebCore/API/PaintModifiers.swift", "        overlay(Rectangle().strokeBorder(content, lineWidth: width))\n",
+     """\
+        overlay(Rectangle().strokeBorder(content, lineWidth: width))
+    }
+
+    nonisolated public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1, cornerRadius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(content, lineWidth: width))
+"""),
     ("Sources/SwiftUIWebCore/API/Searchable.swift", "    public static let automatic = SearchFieldPlacement",
      "    package var displayMode: NavigationBarDrawerDisplayMode = .automatic\n    public static let automatic = SearchFieldPlacement"),
     ("Sources/SwiftUIWebCore/API/Searchable.swift", '        SearchFieldPlacement(name: "navigationBarDrawer")',
@@ -429,6 +457,12 @@ import Foundation
             image = uiImage.isSystemSymbol ?"""),
     ("Sources/SwiftUIWebCore/Layout/StackLayout.swift", "            p[axis] = size[axis]\n",
      "            if proposal[axis] != nil { p[axis] = size[axis] }\n"),
+    ("Sources/SwiftUIWebCore/Layout/StackLayout.swift",
+     "    @MainActor private func place(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews) {\n",
+     """\
+    @MainActor private func place(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews) {
+        let proposal = ProposedViewSize(width: proposal.width ?? bounds.width, height: proposal.height ?? bounds.height)
+"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
             cairo_set_source_surface(context, surface, 0, 0)
             cairo_paint(context)
@@ -848,6 +882,7 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
      '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKit", package: "UIKitWeb")],'),
     ("Sources/LinkPresentation/LinkPresentation.swift", "    var _summary: String?\n    public override init() { super.init() }\n",
      "    var _summary: String?\n    public override init() { super.init() }\n    public required init?(coder: NSCoder) {\n        super.init()\n        _read(coder)\n    }\n"),
+    ("Package.swift", '.target(name: "HealthKit", dependencies: [', '.target(name: "HealthKit", dependencies: ["CoreLocation", '),
     # Nothing plays, but a graph of audio nodes knows its connections.
     ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
      "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
@@ -987,6 +1022,24 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
     ("@/UIKitWebCore/App/UIAppearance.swift", "    func recordedValue(for type:", "    @_spi(Vphone) public func recordedValue(for type:"),
     ("@/UIKitWebCore/Containers/UITabBarController.swift", "    open var tintColor2: UIColor?",
      "    open var tintColor2: UIColor?\n    open var barTintColor: UIColor?"),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", "public final class UITabBarAppearance {\n",
+     """\
+public final class UITabBarItemStateAppearance {
+    public var iconColor: UIColor?
+    public var titleTextAttributes: [NSAttributedString.Key: Any] = [:]
+}
+
+@preconcurrency @MainActor
+public final class UITabBarItemAppearance {
+    public let normal = UITabBarItemStateAppearance()
+    public let selected = UITabBarItemStateAppearance()
+    public init() {}
+}
+
+@preconcurrency @MainActor
+public final class UITabBarAppearance {
+    public var stackedLayoutAppearance = UITabBarItemAppearance()
+"""),
     ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
      'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
     ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
@@ -1072,8 +1125,12 @@ struct ToolbarVisibilitySource {
      """\
         let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
         let background = runtime.toolbarBackground(for: .tabBar, in: selected)"""),
-    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "selected ? (environment._tint ?? .accentColor) : .primary",
-     "selected ? (environment._tint ?? BarColors.selected ?? .accentColor) : (BarColors.unselected ?? .primary)"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "let tint: Color = selected ? (environment._tint ?? .accentColor) : .primary",
+     "let colors = BarColors.tab(selected: selected, tint: environment._tint)"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "weight: .medium)).foregroundStyle(tint))",
+     "weight: .medium)).foregroundStyle(colors.title))"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", ".foregroundStyle(tint).symbolVariant(.fill)",
+     ".foregroundStyle(colors.icon).symbolVariant(.fill)"),
     ("@/UIKitWebCore/Views/UIResponder.swift", """\
 open class UIResponderBase {
     public init() {}
@@ -1084,6 +1141,12 @@ open class UIResponderBase {
     open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
         fatalError("vphone: \\(type(of: self)) did not handle a change of \\(keyPath ?? "a value")")
     }
+"""),
+    ("@/UIKitWebCore/Views/UIResponder.swift", "extension UIResponderBase: Hashable {\n", """\
+extension UIResponderBase: Hashable, NSObjectProtocol {
+    nonisolated public func `self`() -> Self { self }
+    nonisolated public func isProxy() -> Bool { false }
+    nonisolated public var description: String { String(describing: type(of: self)) }
 """),
     ("@/UIKitWebCore/Controls/UIControl.swift", """\
     #if canImport(ObjectiveC)
@@ -1162,6 +1225,40 @@ value: Binding<V>, formatter: Formatter,
         self.init(titleKey,"""),
     ("Sources/WebCoreData/ManagedObject.swift", "    open class func fetchRequest()",
      "    @_disfavoredOverload open class func fetchRequest()"),
+    ("Sources/SwiftDataMacros/ModelMacro.swift", "        var entries: [String] = []\n", r'''        var entries: [String] = []
+        var constants: [String] = []
+        for member in declaration.memberBlock.members {
+            guard let field = member.decl.as(VariableDeclSyntax.self), field.bindingSpecifier.text == "let",
+                  !field.modifiers.contains(where: { $0.name.text == "static" }) else { continue }
+            let attributes = field.attributes.compactMap { $0.as(AttributeSyntax.self) }
+            if attributes.contains(where: { $0.attributeName.trimmedDescription == "Transient" }) { continue }
+            let unique = attributes.first { $0.attributeName.trimmedDescription == "Attribute" }?.arguments?.description.contains(".unique") ?? false
+            for binding in field.bindings where binding.initializer == nil {
+                guard let key = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+                      let type = binding.typeAnnotation?.type.trimmedDescription else { continue }
+                entries.append("""
+                _PersistedProperty(name: "\(key)", kind: .attribute, isUnique: \(unique),
+                    read: { ($0 as! \(name)).\(key)._storedValue },
+                    write: { model, value, _ in
+                        if (model as! \(name)).\(key)._storedValue != value {
+                            _vphoneReport("SwiftData", "an immutable attribute cannot change in place")
+                        }
+                    })._attribute(\(name).self, \\\(name).\(key))
+                """)
+                constants.append("""
+                guard let decoded = \(type)._fromStoredValue(_uninitialized["\(key)"] ?? .null) else {
+                    preconditionFailure("SwiftData: cannot restore \(name).\(key)")
+                }
+                self.\(key) = decoded
+                """)
+            }
+        }
+'''),
+    ("Sources/SwiftDataMacros/ModelMacro.swift", "            internal init(_uninitialized: Void) {}",
+     r'''            internal init(_uninitialized: [String: _StoredValue]) {
+                \(raw: constants.joined(separator: "\n"))
+            }'''),
+    ("Sources/SwiftDataMacros/ModelMacro.swift", "(_uninitialized: ())", "(_uninitialized: values)"),
     ("Sources/SwiftData/SwiftData.swift", "extension URL: _PersistableValue {\n",
      """\
 extension UUID: _PersistableValue {
@@ -1325,6 +1422,31 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
         modifier(_OverlayModifier(overlay: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView())
             .ignoresSafeArea(edges: edges), alignment: .center))
 """),
+    ("Sources/SwiftUIWebCore/API/ScrollView.swift", "    public var showsIndicators: Bool\n", """\
+    public var showsIndicators: Bool
+    package private(set) var isList = false
+
+    package init(list: Bool, @ViewBuilder content: () -> Content) {
+        self.init(.vertical, content: content)
+        isList = list
+    }
+"""),
+    ("Sources/SwiftUIWebCore/API/List.swift", "        ScrollView(.vertical) {", "        ScrollView(list: true) {"),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "    package private(set) var contentInsets = EdgeInsets()\n", """\
+    package private(set) var contentInsets = EdgeInsets()
+
+    private var resolvedInsets: EdgeInsets {
+        var overlap = safeAreaOverlap
+        if view.isList, environment.platformProfile.isIOS, environment._navigationBarOverhang > 0 {
+            overlap.top = max(overlap.top, platformSafeAreaOverlap.top)
+        }
+        return overlap + environment._contentMargins.content
+    }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "let insets = safeAreaOverlap + environment._contentMargins.content",
+     "let insets = resolvedInsets"),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "contentInsets = safeAreaOverlap + environment._contentMargins.content",
+     "contentInsets = resolvedInsets"),
     ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "            let overhang = environment._navigationBarOverhang\n",
      """\
             if environment.platformProfile.isIOS, axes.contains(.vertical), safeAreaExtension.bottom <= runtime.safeAreaInsets.bottom {

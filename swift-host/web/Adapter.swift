@@ -1,5 +1,6 @@
 import Foundation
 import FoundationNetworking
+import SwiftDataHost
 import SwiftUI
 import SwiftUIWebCore
 import WebGraphics
@@ -7,6 +8,7 @@ import WebGraphicsCairo
 import UIKit
 import UIKitWebCore
 import WebCombine
+import CoreLocation
 
 private struct Leaf {
     enum Source { case semantics, segment, paint }
@@ -44,6 +46,7 @@ private struct Outcome {
 }
 
 @_silgen_name("vphone_reports") private func reports() -> [String]
+@_silgen_name("vphone_report") private func report(_ call: String, _ note: String)
 @_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
 
 private let hasAnswers = Bundle.main.url(forResource: "vphone-responses", withExtension: "json") != nil
@@ -131,14 +134,17 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
     func settle(elapsed: Int = 0) {
         let end = ProcessInfo.processInfo.systemUptime + 2
         var still = false
-        for _ in 0..<(hasAnswers ? 1000 : 200) {
-            _ = rest(until: end, elapsed: elapsed)
+        let animationFrames = 200
+        for frame in 1...(hasAnswers ? 1000 : animationFrames) {
+            let worked = rest(until: end, elapsed: elapsed)
             _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
             // Layout starts animations and the work of `.task` and `onAppear`, so look for more once it is done.
             // Only the next frame says that a UIKit view's animation runs.
-            let quiet = !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end, elapsed: elapsed)
+            let moving = animating || runtime.isAnimating
+            let sampling = hasAnswers && frame >= animationFrames - 1 && !worked
+            let quiet = (!moving || sampling) && !runtime.needsFrame && !rest(until: end, elapsed: elapsed)
             if quiet && still {
                 leaves = read()
                 return
@@ -492,25 +498,68 @@ private final class AppFont: VphoneFont {
     }
 
     static func install() {
-        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets"),
-              let data = try? Data(contentsOf: folder.appendingPathComponent("web-fonts.json")),
-              let index = try? JSONDecoder().decode(Index.self, from: data) else { return }
+        let folder = Bundle.main.bundleURL.appendingPathComponent("vphone-assets")
+        let data = try? Data(contentsOf: folder.appendingPathComponent("web-fonts.json"))
+        let index = data.flatMap { try? JSONDecoder().decode(Index.self, from: $0) }
         var fonts: [String: AppFont] = [:]
-        for (file, metrics) in index.metrics {
+        for (file, metrics) in index?.metrics ?? [:] {
             fonts[file] = AppFont(folder.appendingPathComponent(file), metrics)
         }
+        let lock = NSLock()
+        var replacements: [String: AppFont] = [:]
+        let substitutes = [
+            "futura": ("Jost", "Jost.ttf", Metrics(ascent: 1.07, descent: 0.375, gap: 0)),
+            "futura-condensedextrabold": ("Barlow Condensed ExtraBold", "BarlowCondensed-ExtraBold.ttf", Metrics(ascent: 1, descent: 0.2, gap: 0)),
+        ]
         VphoneText.appFont = { name, weight, italic in
-            guard name != "system", let files = index.choices[name.lowercased()], files.count == 18 else { return nil }
-            let cut = (min(900, max(100, weight)) + 50) / 100 - 1
-            return fonts[files[cut + (italic ? 9 : 0)]]
+            guard !["system", "system-serif", "system-rounded", "system-monospaced"].contains(name) else { return nil }
+            let key = name.lowercased()
+            if let files = index?.choices[key], files.count == 18 {
+                let cut = (min(900, max(100, weight)) + 50) / 100 - 1
+                if let face = fonts[files[cut + (italic ? 9 : 0)]] { return face }
+            }
+            return lock.withLock {
+                if let face = replacements[key] { return face }
+                if let (family, file, metrics) = substitutes[key],
+                   let face = AppFont(URL(fileURLWithPath: "/web/additions/fonts/\(file)"), metrics) {
+                    report("Font.custom", "\(family) in place of \(name)")
+                    replacements[key] = face
+                    return face
+                }
+                let label = name.count <= 64 && name.allSatisfy { $0.isLetter || $0.isNumber || " -_.".contains($0) }
+                report("Font.custom", "Inter in place of \(label ? name : "an unknown font")")
+                return nil
+            }
         }
     }
 }
 
 @_cdecl("vphone_install") func install() {
+    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    func store(_ name: String) -> URL {
+        let key = Data(name.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "-")
+        return directory.appendingPathComponent("swiftdata-\(key).store")
+    }
+    _SwiftDataHost.store = (load: { name in
+        do { return try String(contentsOf: store(name), encoding: .utf8) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }, save: { name, contents in
+        if let contents {
+            try contents.write(to: store(name), atomically: true, encoding: .utf8)
+        } else {
+            do { try FileManager.default.removeItem(at: store(name)) }
+            catch CocoaError.fileNoSuchFile {}
+        }
+    })
     if hasAnswers { start() }
     MainActor.assumeIsolated {
         AppFont.install()
+        if let point = ProcessInfo.processInfo.environment["VPHONE_WEB_LOCATION"] {
+            let coordinates = point.split(separator: ",")
+            if coordinates.count == 2, let latitude = Double(coordinates[0]), let longitude = Double(coordinates[1]) {
+                CLLocationManager._vphoneSetLocation(latitude: latitude, longitude: longitude)
+            }
+        }
         prepare(UIKitScene.shared)
         configureScreen()
         _vphonePrepare = { runtime in
