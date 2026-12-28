@@ -452,6 +452,42 @@ class Windows(unittest.TestCase):
         self.assertEqual(log.count("out r1"), 1)
         self.assertNotIn("in r40", log[: log.index("out r1")])
 
+    def test_a_list_makes_only_the_rows_in_view(self):
+        """The closures of a long list and of the links in it cost nothing for rows out of view, and what they read still counts."""
+        run = self.run_app("""import SwiftUI
+import Observation
+@Observable final class Store { var word = "old" }
+struct Root: View {
+    @State private var count = 0
+    @State private var store = Store()
+    var body: some View {
+        let _ = print("body")
+        NavigationStack {
+            List {
+                Button("Add") { count += 1 }
+                Button("Rename") { store.word = "new" }
+                ForEach(0..<1000) { n in
+                    let _ = print("row \\(n)")
+                    NavigationLink("Row \\(n), \\(count), \\(store.word)") {
+                        let _ = print("screen \\(n)")
+                        Text("Page \\(n)")
+                    }
+                }
+            }
+        }
+    }
+}
+""".replace("\\\\(", "\\("), {"all": [
+            ["expect", "Row 2, 0, old"], ["tap", "Add"], ["expect", "Row 2, 1, old"], ["tap", "Rename"], ["expect", "Row 2, 1, new"],
+            ["scroll", "20000"], ["scroll", "Row 2, 1, new"], ["tap", "Row 2, 1, new"], ["expect", "Page 2"],
+        ]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        # State of the view runs its body again, and a model that only the rows read runs only the rows.
+        self.assertEqual(run["log"].count("body"), 2)
+        before = run["log"][:next(n for n, line in enumerate(run["log"]) if line.startswith("row ") and int(line[4:]) >= 100)]
+        self.assertEqual((before.count("row 2"), before.count("screen 2")), (3, 3))
+        self.assertLess(len(before), 100)
+
     def test_a_lazy_stack_also_builds_a_screenful_on_each_side(self):
         run = self.rows("ScrollView { LazyVStack(spacing: 0) { ForEach(0..<count, id: \\.self) { Row(name: \"r\\($0)\", height: 50) } } }.frame(height: 400)",
                         {"all": [["scroll", "2000"], ["expect", "r40 0"]]})["all"]

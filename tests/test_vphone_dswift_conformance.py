@@ -1,6 +1,8 @@
 """Check that swift-host/conformance/run can't count a wrong, crashed or unfinished case as a match."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import runpy
@@ -118,6 +120,38 @@ class Verdicts(unittest.TestCase):
         apple = recording([node("button", "Add")])
         self.assertEqual(self.judge(apple, [{"kind": "button", "title": "plus", "label": "Add", "disabled": False}])["status"], "match")
 
+    def test_symbols_hidden_views_and_steppers_are_listed_as_voiceover_reads_them(self):
+        apple = recording([node("text", "Mail"), node("button", "Count, Decrement"), node("button", "Count, Increment"), node("button", "Wifi"),
+                           node("toggle", "", value="on")])
+        buttons = [{"kind": "button", "title": name, "label": f"Count, {name}", "disabled": True} for name in ("Decrement", "Increment")]
+        tree = [{"kind": "column", "ordered": True, "gap": 0, "children": [
+            {"kind": "row", "children": [{"kind": "text", "title": "star", "isSymbol": True}, {"kind": "text", "title": "Mail"}]},
+            {"kind": "column", "unspoken": True, "children": [{"kind": "text", "title": "Secret"}]},
+            {"kind": "row", "children": [{"kind": "text", "title": "Count"}, {"kind": "row", "children": buttons}]},
+            {"kind": "toggle", "title": "Wifi", "value": "on", "unlabeled": True}]}]
+        result = self.judge(apple, tree)
+        self.assertEqual(result["status"], "match", result)
+
+    def test_a_color_that_was_not_compared_is_counted(self):
+        self.assertEqual(runner["translated"](["color", "screen", "8 90"], {}, {}), ["absent", "vphone: no color"])
+        apple = recording([node("text", "a")], [node("text", "a")], [node("text", "a")])
+        apple["steps"][1]["command"], apple["steps"][2]["command"] = ["color", "screen", "8 90"], ["ink", "a"]
+        same = [leaf("text", "a")]
+        result = self.judge(apple, same, completed=2)
+        self.assertEqual((result["status"], result["colors"]), ("matches, colors not compared", 2))
+        self.assertIn("2 colors left out", runner["reason"](result))
+        self.assertEqual(self.judge(apple, same, [leaf("text", "b")], completed=2)["status"], "differs")
+
+        def lost(old, new):
+            before, after = ({"engine": "default", "reference": "r", "host": "0" * 40, "frames": None, "results": {"A.main": r}} for r in (old, new))
+            with contextlib.redirect_stdout(io.StringIO()):
+                return runner["changes"](before, after)
+        full = {key: value for key, value in result.items() if key != "colors"} | {"status": "match"}
+        differs = {"status": "differs", "difference": {"text": "step 1"}}
+        self.assertFalse(lost(full, result))
+        self.assertFalse(lost(result, full))
+        self.assertTrue(lost(result, differs))
+
     def test_missing_names_come_from_the_compiler(self):
         errors = ("a.swift:3:4: error: type 'Color' has no member 'gray'\na.swift:5:1: error: cannot find type 'Wide' in scope\n"
                   "a.swift:9:1: error: type 'Color' has no member 'gray'\n")
@@ -193,6 +227,50 @@ class Command(unittest.TestCase):
         text, _ = self.run_tool("Faulty", "--reference", self.copy, "--timeout", 3, "--json", status=1)
         self.assertEqual({name: r["status"] for name, r in json.loads(text)["results"].items()},
                          {"Faulty.add": "match", "Faulty.hang": "timed out", "Faulty.trap": "crashed"})
+
+    def test_the_second_of_two_equal_names_and_a_hidden_text(self):
+        source = """import SwiftUI
+struct Twice: View {
+    @State private var last = "none"
+    var body: some View {
+        VStack {
+            Text("Last \\(last)")
+            Button("Add") { last = "first" }
+            Button("Add") { last = "second" }
+            Text("Quiet").accessibilityHidden(true)
+        }
+    }
+}
+"""
+        (self.copy / "cases/Twice.swift").write_text(source)
+        (self.copy / "cases/Twice.json").write_text(json.dumps({"main": [["tap", "Add", "2"]], "third": [["tap", "Add", "3"]]}))
+        digests = {key: hashlib.sha256((self.copy / "cases" / f"Twice.{suffix}").read_bytes()).hexdigest()
+                   for key, suffix in (("sourceSha256", "swift"), ("stepsSha256", "json"))}
+        screens = [[node("text", f"Last {last}"), node("button", "Add"), node("button", "Add")] for last in ("none", "second")]
+        for name in ("main", "third"):
+            (self.copy / f"recordings/Twice.{name}.json").write_text(json.dumps(
+                {**recording(*screens), "case": "Twice", "scenario": name, "swiftMode": 6, **digests}))
+        text, _ = self.run_tool("Twice", "--reference", self.copy, "--json", status=1)
+        results = json.loads(text)["results"]
+        self.assertEqual(results["Twice.main"]["status"], "match", results["Twice.main"])
+        self.assertIn('Expected one control named "Add", found 2', results["Twice.third"]["difference"]["text"])
+
+    def test_a_program_without_a_view_gets_our_modules(self):
+        source = """import SwiftUI
+import UIKit
+let box = Path(CGRect(x: 0, y: 0, width: 10, height: 4)).boundingRect
+print(box.width, UIEdgeInsets(top: 1, left: 2, bottom: 3, right: 4).right)
+try await Task.sleep(for: .milliseconds(10))
+print("later")
+"""
+        (self.copy / "cases/Program.swift").write_text(source)
+        (self.copy / "cases/Program.json").write_text('{"main": []}')
+        digests = {key: hashlib.sha256((self.copy / "cases" / f"Program.{suffix}").read_bytes()).hexdigest()
+                   for key, suffix in (("sourceSha256", "swift"), ("stepsSha256", "json"))}
+        (self.copy / "recordings/Program.main.json").write_text(json.dumps(
+            {**recording([], printed=("10.0 4.0", "later")), "window": None, "case": "Program", "scenario": "main", "swiftMode": 6, **digests}))
+        text, _ = self.run_tool("Program", "--reference", self.copy, "--json", status=0)
+        self.assertEqual(json.loads(text)["results"]["Program.main"]["status"], "match", text)
 
     def test_a_recording_of_another_source_is_refused(self):
         with (self.copy / "cases/Studio.swift").open("a") as file:

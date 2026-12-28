@@ -64,12 +64,14 @@ struct Card: View {
 
 @unittest.skipUnless(sync_playwright and shutil.which("swiftc") and platform.system() == "Linux", "needs Swift and Playwright on Linux")
 class PointerTests(unittest.TestCase):
+    SOURCE, READY = SOURCE, "Distance 0"
+
     @classmethod
     def setUpClass(cls):
         temp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temp.cleanup)
         cls.source = Path(temp.name) / "Desk.swift"
-        cls.source.write_text(SOURCE)
+        cls.source.write_text(cls.SOURCE)
         api = sync_playwright().start()
         cls.addClassCleanup(api.stop)
         cls.browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
@@ -96,7 +98,7 @@ class PointerTests(unittest.TestCase):
         self.page = page
         self.picture = page.locator("#picture")
         self.mouse = page.mouse
-        expect(self.picture).to_contain_text("Distance 0")
+        expect(self.picture).to_contain_text(self.READY)
 
     def exercise(self, mode):
         self.open_page(mode)
