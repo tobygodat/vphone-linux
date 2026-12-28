@@ -134,7 +134,7 @@ private final class Keychain: @unchecked Sendable {
     }
 }
 
-private func note(_ text: String) {
+func note(_ text: String) {
     let say: @MainActor @Sendable () -> Void = { SideEffects.ignore(text) }
     if Thread.isMainThread { MainActor.assumeIsolated(say) } else { Task { @MainActor in say() } }
 }

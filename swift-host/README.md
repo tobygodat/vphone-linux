@@ -460,6 +460,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | [`import AppIntents`, `CoreSpotlight`](#app-intents-and-spotlight) | Buttons and toggles run intents in the app. No Siri, Shortcuts or Spotlight, no schemas, and no `EntityPropertyQuery`. |
 | [`import CloudKit`](#cloudkit) | Records, references, shares and queries as values. Every request fails as on an iPhone that is signed out. No `CKSyncEngine`. |
+| `import Security` | Passwords in a keychain that is empty when a run starts. One saved with access control is given without asking the person. No keys, certificates or passwords shared with a website. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
 | `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
 | `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |

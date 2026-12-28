@@ -20,6 +20,7 @@ NEEDS = {
                               r"|\.value\(\s*forKey\s*:|\bsetValue\(|\bmach_task_basic_info\b|\bk?CF(?!Bundle)[A-Z]\w+|\bnoErr\b|\bOSStatus\b|\bautoreleasepool\b|biquit"
                               r"|\b(?:mach_(?:absolute|continuous|approximate)_time|mach_timebase_info\w*|clock_gettime_nsec_np|CLOCK_UPTIME_RAW\w*|os_proc_available_memory|task_vm_info\w*|task_threads|sysctlbyname"
                               r"|rename(?:at)?x_np|(?:get|set|remove)xattr|memset_s|SO_NOSIGPIPE|SOCK_(?:STREAM|DGRAM|RAW)|IPPROTO_\w+|s(?:a|s|in6?|un)_len|vm_(?:kernel_)?page_size|natural_t)\b"),
+    "VPhoneTables": re.compile(r"\bNS(?:(?:Hash|Map)Table|PointerFunctions)\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
@@ -114,7 +115,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift "
-                          "support/CoreFoundationNames.swift support/DarwinNotifications.swift support/CloudFiles.swift support/DarwinNames.swift", "VPhoneXML": "support/XML.swift",
+                          "support/CoreFoundationNames.swift support/DarwinNotifications.swift support/CloudFiles.swift support/DarwinNames.swift", "VPhoneXML": "support/XML.swift", "VPhoneTables": "support/ObjectTables.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
