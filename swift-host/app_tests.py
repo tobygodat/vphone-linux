@@ -79,8 +79,8 @@ class Tests:
                  "-emit-module", "-emit-module-path", folder / "XCUIAutomation.swiftmodule", "-emit-object", "-o", folder / "automation.o"])
 
         ours = digests([Path(__file__), RUNNER, NAMES, PREDICATES])
-        # The module names the folder that it was built in, which is another one each time.
-        declared = hashlib.sha256(app.read_bytes().replace(str(tmp).encode(), b"")).hexdigest()
+        # The module names the folder that it was built in. That is another one each time, and an earlier one if it was kept.
+        declared = hashlib.sha256(re.sub(re.escape(bytes(tmp.parent)) + rb"/tmp\w{8}", b"", app.read_bytes())).hexdigest()
         beside = keep("automation", digests(AUTOMATION), automation)
         seen = [*includes, "-I", beside, "-I", app.parent]
         made, listed, listings = [], [], []
