@@ -247,6 +247,9 @@ final class AppearMark {
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
+    /// The average length of its rows, for each depth, because a row of an outer `ForEach` is as long as all those inside
+    /// it. Kept here so that it goes away with the list. See Windows.swift.
+    var averages: [Int: AnyObject] = [:]
     var rules: ScrollRuling?
     var pull: ScrollPull?
     #if VPHONE_EVENTUALLY
