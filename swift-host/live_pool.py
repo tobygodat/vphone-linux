@@ -12,7 +12,8 @@ MAX_REPLY = 1024 * 1024
 
 
 @contextmanager
-def compact_pool(app, timeout, count):
+def compact_pool(app, timeout, count, *, log=False):
+    """Yield a launcher of sessions. With log, what an app writes to stderr goes to app.log in its folder."""
     import resource
     import socket
     import struct
@@ -39,8 +40,9 @@ def compact_pool(app, timeout, count):
     class Child:
         returncode = None
 
-        def __init__(self, index, fds):
+        def __init__(self, index, folder, fds):
             self.index = index
+            self.folder = folder
             self.pid = call(-index, fds)
 
         def wait(self):
@@ -60,7 +62,7 @@ def compact_pool(app, timeout, count):
             receive, replies = pipe()
             directory = os.open(folder, os.O_DIRECTORY)
             try:
-                child = Child(index, [requests.fileno(), replies.fileno(), directory])
+                child = Child(index, folder, [requests.fileno(), replies.fileno(), directory])
             finally:
                 os.close(directory)
             requests.close()
@@ -74,7 +76,7 @@ def compact_pool(app, timeout, count):
     control, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
     with control, peer, subprocess.Popen(
         [app, "--swift-host-fork", f"{peer.fileno():010}", "0000000000", f"{os.getpid():010}"],
-        env=dict(os.environ, HOME="", TMPDIR="", XDG_CACHE_HOME=""),
+        env=dict(os.environ, HOME="", TMPDIR="", XDG_CACHE_HOME="", **({"VPHONE_LOG": "1"} if log else {})),
         pass_fds=(peer.fileno(),), start_new_session=True, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     ) as launcher:
