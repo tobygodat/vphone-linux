@@ -84,15 +84,15 @@ extension View {
             for item in items where item.placement != .keyboard || tree.focus != nil {
                 // Without a navigation stack, iOS shows only the bottom items and those over the keyboard.
                 let isLost = !tree.hasBars && ![.bottom, .keyboard].contains(item.placement.slot)
-                if !isLost, item.placement == BarStyling.secondary { continue }
+                if !isLost, item.placement.isSecondary { continue }
                 let built = isLost ? [] : render(item)
                 tree.reports.bars.append(BarItem(placement: item.placement, nodes: built, isLost: isLost))
             }
-            if tree.hasBars, let placement = BarStyling.secondary, let menu = BarStyling.overflow {
-                let hidden = items.filter { $0.placement == placement }
+            if tree.hasBars, let menu = BarStyling.overflow {
+                let hidden = items.filter(\.placement.isSecondary)
                 if !hidden.isEmpty {
                     let inside = Group { tree in hidden.flatMap { tree.render($0.content, id: $0.path) } }
-                    tree.reports.bars.append(BarItem(placement: placement, nodes: tree.render(menu(inside), id: "overflow")))
+                    tree.reports.bars.append(BarItem(placement: hidden[0].placement, nodes: tree.render(menu(inside), id: "overflow")))
                 }
             }
             return nodes

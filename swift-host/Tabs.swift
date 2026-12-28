@@ -98,10 +98,11 @@ public struct TabView: View, Primitive {
         self.init(value: { AnyHashable(selection.wrappedValue) }, set: { tag in
             // The tag of an optional selection may be given without the optional.
             if let value = tag.base as? Selection { selection.wrappedValue = value }
-        }, content: content)
+        }, typed: { ($0.base as? Selection).map { AnyHashable($0) } ?? $0 }, content: content)
     }
 
-    private init(value: @escaping () -> AnyHashable?, set: @escaping (AnyHashable) -> Void, content: () -> [TabContent]) {
+    /// `typed` gives a tag the type of the selection, because `Place.home` and an optional with it are not equal.
+    private init(value: @escaping () -> AnyHashable?, set: @escaping (AnyHashable) -> Void, typed: @escaping (AnyHashable) -> AnyHashable = { $0 }, content: () -> [TabContent]) {
         let children = content()
         body = Group { tree in
             tree.keep { (last: TabState?) in last ?? TabState() } _: { state in
@@ -114,7 +115,7 @@ public struct TabView: View, Primitive {
                     if let tag { set(tag) }
                 }
                 let selection = value()
-                let content = Self.build(children, state, selection, in: tree)
+                let content = Self.build(children, state, selection, typed, in: tree)
                 var column = Node(kind: "column", children: content)
                 column.ordered = true
                 var after: [Node] = []
@@ -140,13 +141,13 @@ public struct TabView: View, Primitive {
         }
     }
 
-    private static func build(_ children: [TabContent], _ state: TabState, _ selection: AnyHashable?, in tree: ViewTree) -> [Node] {
+    private static func build(_ children: [TabContent], _ state: TabState, _ selection: AnyHashable?, _ typed: @escaping (AnyHashable) -> AnyHashable, in tree: ViewTree) -> [Node] {
         // Most tabs show their tag before they are built, so most selections without a tab are known at once.
-        let isUnknown = selection != nil && !children.contains { $0.group.tag == selection }
+        let isUnknown = selection != nil && !children.contains { $0.group.tag.map(typed) == selection }
             && (selection == state.unknown || children.allSatisfy { $0.group.tag != nil })
         let shown = state.shown
         (state.tabs, state.found) = ([], false)
-        state.isShown = { index, tag in selection == nil ? index == shown : tag == selection || isUnknown && index == 0 }
+        state.isShown = { index, tag in selection == nil ? index == shown : tag.map(typed) == selection || isUnknown && index == 0 }
         let outer = (tree.tabs, tree.tag, tree.badge)
         defer { (tree.tabs, tree.tag, tree.badge) = outer }
         return children.flatMap { child in

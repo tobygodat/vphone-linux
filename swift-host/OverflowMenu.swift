@@ -1,12 +1,10 @@
 extension ToolbarItemPlacement {
     /// Items for these stand in a menu called "More" with a glass of its own, right of the others, as recorded in ToolbarGroups.
     @MainActor public static var secondaryAction: Self {
-        let placement = Self(slot: .trailing, name: "secondaryAction")
-        BarStyling.secondary = placement
         BarStyling.overflow = { items in
             Menu { items } label: { Image(systemName: "ellipsis").accessibilityLabel("More") }.group
         }
-        return placement
+        return Self(slot: .trailing, name: "secondaryAction")
     }
 }
 
