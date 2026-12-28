@@ -283,6 +283,7 @@ SHARED_REBUILT = {
     "view modifier removed": (".modifier(Framed())", "", "moves a child view that may have its own state"),
     "new identity": ("Counter().modifier", "Counter().id(count).modifier", "moves a child view that may have its own state"),
     "new environment around state": ("Counter().modifier", "Counter().environment(\\.level, 1).modifier", "moves a child view that may have its own state"),
+    "first Markdown in a literal": ('"Level \\(', '"**Level** \\(', "a part of the host that this app was built without"),
     "new model passed down": (".environment(settings)", ".environment(Settings())", "got a new model object"),
 }
 # Each edit changes which child views exist without touching the condition. A patch would reset what the user tapped.

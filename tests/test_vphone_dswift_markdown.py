@@ -1,0 +1,163 @@
+"""Markdown in string literals, compared with Apple's MarkdownText recording and the rules of CommonMark."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+try:
+    from render import leaves
+    from support import needed
+finally:
+    sys.path.pop(0)
+
+WRITTEN = ["55&deg;", "a &amp; b", "**bold** and *slanted*", "`code`", "~~gone~~", "[link](https://example.com)",
+           "1. one\n2. two", "2 * 3 * 4", "snake_case_name"]
+READ = ["55°", "a & b", "bold and slanted", "code", "gone", "link", "1. one\n2. two", "2 * 3 * 4", "snake_case_name"]
+RULES = {
+    "***both***": [("both", "bold slanted")],
+    "**a *b* c**": [("a ", "bold"), ("b", "bold slanted"), (" c", "bold")],
+    "*a **b***": [("a ", "slanted"), ("b", "bold slanted")],
+    "a**b**c": [("a", ""), ("b", "bold"), ("c", "")],
+    "a_b_c and _d_": [("a_b_c and ", ""), ("d", "slanted")],
+    "**open": [("**open", "")],
+    "** no **": [("** no **", "")],
+    "**a*": [("*", ""), ("a", "slanted")],
+    "*a_b*c_": [("a_b", "slanted"), ("c_", "")],
+    "~a~ ~~~b~~~": [("a", "gone"), (" ~~~b~~~", "")],
+    "\\*a\\* \\a": [("*a* \\a", "")],
+    "`a*b*` ``c`d`` `e": [("a*b*", "code"), (" ", ""), ("c`d", "code"), (" `e", "")],
+    "[a **b**](x \"t\") c": [("a ", "link"), ("b", "bold link"), (" c", "")],
+    "[a](b c) [d] (e)": [("[a](b c) [d] (e)", "")],
+    "[a*](x)*": [("a*", "link"), ("*", "")],
+    "<https://a.b> <b>": [("https://a.b", "link"), (" <b>", "")],
+    "&copy; &#169; &#xA9; &mdash; &nope; &deg &#0;": [("© © © — &nope; &deg \ufffd", "")],
+    "\\&deg; `&deg;`": [("&deg; ", ""), ("&deg;", "code")],
+    "# a\n- **b**\n> c": [("# a\n- ", ""), ("b", "bold"), ("\n> c", "")],
+}
+CONTROLS = """
+    Button("*a*") {}
+    Button("*b*", role: .cancel) {}
+    Button("*c*", systemImage: "star") {}
+    Label("*d*", systemImage: "star")
+    Toggle("*e*", isOn: $on)
+    TextField("*f*", text: $note)
+    TextField("*g*", value: $price, format: .currency(code: "USD"))
+    NavigationLink("*h*") { Text("x") }
+    NavigationLink("*i*", destination: Text("x"))
+    Section("*j*") { ProgressView("*k*"); ProgressView("*l*", value: 0.5) }
+    Picker("*m*", selection: $choice) { ForEach(["one"], id: \\.self) { Text($0) } }
+"""
+
+
+def look(node):
+    env = {"bold": node.get("bold"), "slanted": node.get("slanted"), "code": node.get("design") == "monospaced",
+           "gone": node.get("strikethrough"), "link": node.get("foreground") == "accentColor"}
+    return " ".join(name for name, on in env.items() if on)
+
+
+def literal(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class SwiftMarkdown(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache"))
+
+    def frames(self, source, view, steps, strings=None):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Root.swift").write_text(source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        more = []
+        if strings:
+            (work / "Localizable.xcstrings").write_text(json.dumps({"sourceLanguage": "en", "version": "1.0", "strings": {
+                key: {"localizations": {"fr": {"stringUnit": {"state": "translated", "value": value}}}} for key, value in strings.items()}}))
+            more = ["--resources", "Localizable.xcstrings", "--language", "fr"]
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Root.swift", "--view", view, "--checks", "check.json", "--output", "out", *more],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=180,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        trace, = (work / "out/swift-host").glob("*/trace.json")
+        return [frame["tree"] for frame in json.loads(trace.read_text())["frames"]]
+
+    def view(self, body, steps, strings=None):
+        source = f"""
+            import SwiftUI
+            struct Root: View {{
+                @State private var on = false
+                @State private var note = ""
+                @State private var price = 1.0
+                @State private var choice = "one"
+                private let name = "a*b* &deg;"
+                var body: some View {{ {body} }}
+            }}
+        """
+        return self.frames(source, "Root", steps, strings)
+
+    def test_the_recording_of_apple(self):
+        source = (ROOT / "tests/fixtures/drawing/MarkdownText.swift").read_text()
+        pages = self.frames(source, "MarkdownText", [["expect", "55°"], *[["tap", "Next"]] * 3])
+        titles = [[node["title"] for node, _ in leaves(tree) if not node.get("isSymbol")] for tree in pages]
+        others = ["a*b* °", "Save °", "Save", "Save", "Save"]
+        self.assertEqual(titles, [["Next", *page] for page in (READ, WRITTEN, WRITTEN, others)])
+        texts = [node for node, _ in leaves(pages[0])][3:7]
+        self.assertEqual([[look(run) for run in node.get("parts", [[node]])[0]] for node in texts],
+                         [["bold", "", "slanted"], ["code"], ["gone"], ["link"]])
+
+    def test_styles_follow_the_rules_of_commonmark(self):
+        texts = "\n".join(f"Text({literal(text)})" for text in RULES)
+        tree = self.view(f"ScrollView {{ VStack {{ {texts} }} }}", [["expect", "both"]])[0]
+        for (text, expected), (node, _) in zip(RULES.items(), leaves(tree), strict=True):
+            with self.subTest(text):
+                self.assertEqual([(run["title"], look(run)) for run in node.get("parts", [[node]])[0]], expected)
+
+    def test_titles_of_controls(self):
+        tree = self.view(f"NavigationStack {{ List {{ {CONTROLS} }}.navigationTitle(\"*n*\") }}", [["expect", "a"]])[0]
+        shown = json.dumps(tree)
+        self.assertNotIn("*", shown)
+        for letter in "abcdefghijklmn":
+            self.assertRegex(shown, f'"(title|navigationTitle)": "{letter}"')
+
+    def test_alerts(self):
+        body = 'Button("Open") { on = true }.alert("Leave **now**?", isPresented: $on) { Button("*Go*", role: .destructive) {} }'
+        self.view(body, [["tap", "Open"], ["expect", "Leave now?"], ["tap", "Go"], ["absent", "Leave now?"]])
+
+    def test_values_and_translations(self):
+        strings = {"Save": "**Garder**", "Hi *%@*": "*Salut* %@ &amp; co", "Plain": "Uni"}
+        body = """
+            VStack {
+                Button("Save") {}
+                Label("Plain", systemImage: "star")
+                Text("Hi *\\(name)*")
+                Text(String(localized: "Save"))
+                Text(name)
+            }
+        """
+        tree = self.view(body, [["expect", "Garder"]], strings)[0]
+        self.assertEqual([node["title"] for node, _ in leaves(tree) if not node.get("isSymbol")],
+                         ["Garder", "Uni", "Salut a*b* &deg; & co", "**Garder**", "a*b* &deg;"])
+
+    def test_only_literals_with_markdown_need_the_module(self):
+        for text in ('Text("2 * 3 * 4")', 'Text("snake_case_name")', "// **x**", 'let a = b * c * d', 'Text("R & D; more")', '"https://a.b/c_d_e"'):
+            with self.subTest(text):
+                self.assertEqual(needed(text), [])
+        for text in WRITTEN[:6]:
+            with self.subTest(text):
+                self.assertEqual(needed(f"Text({literal(text)})"), ["VPhoneStrings"])
+        self.assertEqual(needed('Text("""\n    **x**\n    """)'), ["VPhoneStrings"])
+
+
+if __name__ == "__main__":
+    unittest.main()
