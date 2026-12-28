@@ -122,8 +122,7 @@ final class ListBox: ScrollBox {
             }
             let view = measurer.view(content, face)
             let width = max(0, room - insets[1] - insets[3])
-            let own = view.size(width, nil).height + insets[0] + insets[2], height = max(least, own)
-            insets[0] += (height - own) / 2
+            let height = max(least, view.size(width, nil).height + insets[0] + insets[2])
             spots.append((Spot(content: .node(node), start: y, end: y + height), view, insets, width))
             y += height
         }
