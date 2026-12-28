@@ -150,6 +150,33 @@ Coordinator.init
 make one+, false
 update nil to one+, false""".splitlines())
 
+    def test_an_update_knows_whether_its_change_is_animated(self):
+        """As in the UIViewUpdates recording in swiftui-reference."""
+        self.run_app("""import SwiftUI
+import UIKit
+struct Field: UIViewRepresentable {
+    let value: Int
+    func makeUIView(context: Context) -> UILabel { print("make", context.transaction.animation != nil); return UILabel() }
+    func updateUIView(_ view: UILabel, context: Context) { print("update", value, context.transaction.animation != nil) }
+}
+struct Screen: UIViewControllerRepresentable {
+    let value: Int
+    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) { print("screen", value, context.transaction.animation != nil) }
+}
+struct Root: View {
+    @State private var value = 0
+    var body: some View { VStack {
+        Field(value: value)
+        Screen(value: value)
+        Button("Value") { value += 1 }
+        Button("Animated") { withAnimation { value += 1 } }
+    } }
+}""", [["tap", "Value"], ["pump", "700"], ["tap", "Animated"], ["pump", "700"], ["tap", "Value"], ["expect", "Value"]])
+        lines = (self.host / "0001/app.log").read_text().splitlines()
+        self.assertEqual(lines, ["make false", "update 0 false", "screen 0 false", "update 1 false", "screen 1 false",
+                                 "update 2 true", "screen 2 true", "update 3 false", "screen 3 false"])
+
     def test_controllers_load_appear_and_go_in_apples_order(self):
         """The lines come from the UIKitControllers recording in swiftui-reference."""
         trace = self.run_app("""import SwiftUI
@@ -302,24 +329,96 @@ struct Root: View { var body: some View { VStack(spacing: 10) {
         gaps = [found[below][1] - found[above][1] - found[above][3] for above, below in (("Above", "Between"), ("Between", "Below"), ("Below", "Last"))]
         self.near(gaps, [20, 64, 50])
 
-    def test_what_is_only_partly_done_is_reported(self):
-        self.run_app(SHOW + """
-final class Halves: UIView {
-    let left = UIView()
-    override init(frame: CGRect) { super.init(frame: frame); addSubview(left) }
-    required init?(coder: NSCoder) { nil }
-    override func layoutSubviews() { left.frame = CGRect(x: 0, y: 0, width: bounds.width / 2, height: bounds.height) }
+    def test_layouts_and_constraints_get_the_real_size(self):
+        """The first four are those of Apple's recording UIViewLayouts."""
+        trace = self.run_app(SHOW + """
+func box(_ name: String) -> UIView {
+    let view = UIView()
+    (view.isAccessibilityElement, view.accessibilityLabel) = (true, name)
+    return view
 }
-final class Whole: UIView {
-    let inner = UIView()
-    override init(frame: CGRect) { super.init(frame: frame); addSubview(inner) }
-    required init?(coder: NSCoder) { nil }
-    override func layoutSubviews() { inner.frame = bounds }
+func label(_ text: String) -> UILabel { let label = UILabel(); label.text = text; return label }
+func pinned() -> UIView {
+    let (all, text, dot, middle) = (UIView(), label("Pinned"), box("dot"), box("middle"))
+    for view in [text, dot, middle] { view.translatesAutoresizingMaskIntoConstraints = false; all.addSubview(view) }
+    NSLayoutConstraint.activate([
+        text.topAnchor.constraint(equalTo: all.topAnchor, constant: 10), text.leadingAnchor.constraint(equalTo: all.leadingAnchor, constant: 20),
+        dot.leadingAnchor.constraint(equalTo: text.trailingAnchor, constant: 8), dot.trailingAnchor.constraint(equalTo: all.trailingAnchor, constant: -8),
+        dot.centerYAnchor.constraint(equalTo: text.centerYAnchor), dot.heightAnchor.constraint(equalToConstant: 12),
+        middle.centerXAnchor.constraint(equalTo: all.centerXAnchor), middle.bottomAnchor.constraint(equalTo: all.bottomAnchor),
+        middle.widthAnchor.constraint(equalTo: all.widthAnchor, multiplier: 0.5), middle.heightAnchor.constraint(equalTo: middle.widthAnchor, multiplier: 0.25),
+    ])
+    return all
 }
-struct Root: View { var body: some View { VStack { Text("ready"); Show { Halves() }; Show { Whole() } } } }
-""", [["expect", "ready"]])
-        self.assertIn("Not real: Halves.layoutSubviews: it was told that the view has the size of the screen", self.output)
-        self.assertNotIn("Whole", self.output)
+func stack(_ distribution: UIStackView.Distribution, _ names: [String]) -> UIView {
+    let stack = UIStackView(arrangedSubviews: names.map(label))
+    (stack.spacing, stack.alignment, stack.distribution) = (6, .center, distribution)
+    return stack
+}
+final class Manual: UIView {
+    let (inner, stretch) = (box("inner"), box("stretch"))
+    init() {
+        super.init(frame: .zero)
+        stretch.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+        stretch.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
+        addSubview(inner); addSubview(stretch)
+    }
+    required init?(coder: NSCoder) { nil }
+    override var intrinsicContentSize: CGSize { CGSize(width: 120, height: 44) }
+    override func layoutSubviews() {
+        print("layout \\(bounds.width) \\(bounds.height)")
+        inner.frame = bounds.insetBy(dx: 5, dy: 5)
+    }
+}
+struct Fits: UIViewRepresentable {
+    func makeUIView(context: Context) -> Manual { Manual() }
+    func updateUIView(_ view: Manual, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Manual, context: Context) -> CGSize? { CGSize(width: (proposal.width ?? 0) / 2, height: 33) }
+}
+func wrapped() -> UIView {
+    let (all, long, below, limited) = (UIView(), label("These are more words than fit in one line of this narrow view"), box("below"), box("limited"))
+    long.numberOfLines = 0
+    for view in [long, below, limited] { view.translatesAutoresizingMaskIntoConstraints = false; all.addSubview(view) }
+    let wish = limited.widthAnchor.constraint(equalToConstant: 500)
+    wish.priority = .defaultHigh
+    NSLayoutConstraint.activate([
+        long.topAnchor.constraint(equalTo: all.topAnchor), long.leadingAnchor.constraint(equalTo: all.leadingAnchor), long.trailingAnchor.constraint(equalTo: all.trailingAnchor),
+        below.topAnchor.constraint(equalTo: long.bottomAnchor, constant: 4), below.widthAnchor.constraint(equalToConstant: 20), below.heightAnchor.constraint(equalToConstant: 5),
+        limited.bottomAnchor.constraint(equalTo: all.bottomAnchor), limited.heightAnchor.constraint(equalToConstant: 7),
+        limited.widthAnchor.constraint(lessThanOrEqualTo: all.widthAnchor, multiplier: 0.5), wish,
+    ])
+    return all
+}
+struct Root: View { var body: some View { VStack(spacing: 10) {
+    Show(make: pinned).frame(width: 300, height: 100)
+    Show { Manual() }.fixedSize()
+    Show { stack(.fillEqually, ["First", "Second one", "3"]) }.frame(width: 300, height: 40)
+    Fits()
+    Show { stack(.equalSpacing, ["Left", "Right"]) }.frame(width: 300, height: 40)
+    Show(make: wrapped).frame(width: 150, height: 120)
+} } }
+""", [["expect", "Right"]])
+        nodes = layout.positions(trace["frames"][0]["tree"])
+        inner, stretch = ([node["rect"] for node in nodes if node.get("label") == name] for name in ("inner", "stretch"))
+        found = self.places(trace["frames"][0])
+        left, top = 51, found["Pinned"][1] - 10
+        self.near(found["Pinned"][:2], [left + 20, top + 10])
+        self.assertNotIn("Pinn…", (self.host / "0001/000.svg").read_text())
+        self.near(found["dot"], [left + 20 + found["Pinned"][2] + 8, found["Pinned"][1] + 4.17, 300 - 36 - found["Pinned"][2], 12])
+        self.near(found["middle"], [left + 75, top + 62.5, 150, 37.5])
+        self.near(inner[0], [146, top + 115, 110, 34])
+        self.near(stretch[0], [141, top + 154, 130, 10])
+        self.near([found[name][0] for name in ("First", "Second one", "3")], [51, 153, 255])
+        self.near([found[name][2] for name in ("First", "Second one", "3")], [96, 96, 96])
+        self.near(inner[1][2:], [402 / 2 - 10, 23])
+        self.near(stretch[1][2:], [402 / 2 + 10, 10])
+        self.near([found["Left"][0], found["Right"][0] + found["Right"][2]], [51, 351])
+        long = next(rect for name, rect in found.items() if name.startswith("These"))
+        self.assertGreater(long[3], 60)
+        self.near(found["below"][1:], [long[1] + long[3] + 4, 20, 5])
+        self.near(found["limited"][2:], [75, 7])
+        self.assertEqual(sorted((self.host / "0001/app.log").read_text().split("\n")), ["", "layout 120.0 44.0", "layout 201.0 33.0"])
+        self.assertNotIn("Not real", self.output)
 
     def test_system_screens_are_named_and_close(self):
         self.run_app("""import SwiftUI

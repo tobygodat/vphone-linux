@@ -22,6 +22,14 @@
         Motion.willChange()
         #endif
     }
+    /// That of the change which the screen is being built for. Nothing moves unless a check pumps.
+    public static var transaction: Transaction {
+        #if VPHONE_EVENTUALLY
+        Motion.current?.transaction ?? Transaction()
+        #else
+        Transaction()
+        #endif
+    }
     fileprivate var drawn: Group {
         drawing.read()
         return content

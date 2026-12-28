@@ -58,8 +58,8 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
 
-- Constraints work if they fix a size or tie a view to the same edge of its superview. Others are listed under `Not real:`.
-- `layoutSubviews` hears the size of the screen, because the host knows a view's own size only when it draws. A subview or sublayer that gets the view's `bounds` still fills it. Any other frame set there is listed under `Not real:`. The same goes for `sizeThatFits`.
+- Constraints, `UIStackView` and autoresizing masks place views as on Apple, with priorities, limits and what each view likes best. A constraint that contradicts a more important one doesn't count. Which one gives way between equals is a guess, on Apple as well as here. Only constraints to a view's margins and to a view outside the hosted one are listed under `Not real:`.
+- `layoutSubviews` runs once SwiftUI has chosen the view's size, and again when the size or the subviews change or after `setNeedsLayout()`. Until then a view has the frame it was made with. `sizeThatFits` hears what SwiftUI offers. Without it, a view with only constraints or a stack view has no size of its own, so `.fixedSize()` makes it empty, as in Apple's recording UIViewLayouts.
 - A label inside `.disabled(true)` reads as disabled. Apple's does not.
 - The search bar's height and corners are not checked against a recording.
 

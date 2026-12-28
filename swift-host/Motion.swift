@@ -47,7 +47,7 @@ final class Transit {
     private(set) var holds = false
     private var pending: Transaction?
     private var isBuilding = false
-    private var transaction = Transaction()
+    private(set) var transaction = Transaction()
     private var build = 0
     private var animations: [Animation] = []
     private var updates: [Update] = []

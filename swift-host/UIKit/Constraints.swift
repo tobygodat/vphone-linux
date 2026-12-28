@@ -119,6 +119,12 @@ public final class NSLayoutDimension: NSLayoutAnchor<NSLayoutDimension> {
     public func constraint(equalTo anchor: NSLayoutDimension, multiplier: CGFloat, constant: CGFloat = 0) -> NSLayoutConstraint {
         NSLayoutConstraint(side, .equal, anchor.side, multiplier: multiplier, constant: constant)
     }
+    public func constraint(greaterThanOrEqualTo anchor: NSLayoutDimension, multiplier: CGFloat, constant: CGFloat = 0) -> NSLayoutConstraint {
+        NSLayoutConstraint(side, .greaterThanOrEqual, anchor.side, multiplier: multiplier, constant: constant)
+    }
+    public func constraint(lessThanOrEqualTo anchor: NSLayoutDimension, multiplier: CGFloat, constant: CGFloat = 0) -> NSLayoutConstraint {
+        NSLayoutConstraint(side, .lessThanOrEqual, anchor.side, multiplier: multiplier, constant: constant)
+    }
 }
 
 /// The part of a view inside its safe area. SwiftUI already keeps the view inside the screen's, so this is all of it.
@@ -155,41 +161,4 @@ extension UIView {
     public func addConstraints(_ constraints: [NSLayoutConstraint]) { NSLayoutConstraint.activate(constraints) }
     public func addConstraint(_ constraint: NSLayoutConstraint) { constraint.isActive = true }
     public func removeConstraints(_ constraints: [NSLayoutConstraint]) { NSLayoutConstraint.deactivate(constraints) }
-
-    /// Follows the constraints that tie a view to its superview or give it a size. There is no solver for the others.
-    func constrained(in parent: UIView) -> Group {
-        var at: [NSLayoutConstraint.Edge: Double] = [:]
-        for constraint in constraints + parent.constraints.filter({ $0.second?.view === self }) {
-            let isFlipped = constraint.first.view !== self
-            let own = isFlipped ? constraint.second!.edge : constraint.first.edge
-            let other = isFlipped ? constraint.first : constraint.second
-            let constant = Double(isFlipped ? -constraint.constant : constraint.constant)
-            let isSize = own == .width || own == .height
-            if own != .other, constraint.relation == .equal, other == nil {
-                at[own] = constant
-            } else if own != .other, constraint.relation == .equal, constraint.multiplier == 1, let other, other.view === parent, other.edge == own, !isSize || constant == 0 {
-                at[own] = isSize ? .infinity : constant
-            } else {
-                SideEffects.reached("NSLayoutConstraint in \(type(of: parent))", "only fixed sizes and ties to the same edge of the superview are followed")
-            }
-        }
-        let across = at[.left] != nil && at[.right] != nil || at[.width] == .infinity
-        let down = at[.top] != nil && at[.bottom] != nil || at[.height] == .infinity
-        var shown = drawn(fills: (across || at[.width] != nil, down || at[.height] != nil))
-        shown = Group(any: shown.frame(width: across ? nil : at[.width], height: down ? nil : at[.height]))
-        shown = Group(any: shown.padding(.leading, at[.left] ?? 0).padding(.trailing, -(at[.right] ?? 0))
-            .padding(.top, at[.top] ?? 0).padding(.bottom, -(at[.bottom] ?? 0)))
-        shown = Group(any: shown.offset(x: at[.centerX] ?? 0, y: at[.centerY] ?? 0))
-        let horizontal: HorizontalAlignment = across || at[.centerX] != nil ? .center : at[.right] != nil ? .trailing : .leading
-        let vertical: VerticalAlignment = down || at[.centerY] != nil ? .center : at[.bottom] != nil ? .bottom : .top
-        return Group(any: shown.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: horizontal, vertical: vertical)))
-    }
-
-    /// The width and height that constraints fix.
-    var fixedSize: (width: Double?, height: Double?) {
-        func size(_ edge: NSLayoutConstraint.Edge) -> Double? {
-            constraints.last { $0.first.edge == edge && $0.second == nil && $0.relation == .equal }.map { Double($0.constant) }
-        }
-        return (size(.width), size(.height))
-    }
 }
