@@ -448,11 +448,12 @@ private final class PageBox: Sized {
 }
 
 private final class ToggleBox: Sized {
-    let label: Sized
-    init(_ label: Sized) { self.label = label }
+    let label: Sized, isUnlabeled: Bool, least: Double
+    init(_ label: Sized, isUnlabeled: Bool, isInRow: Bool) { (self.label, self.isUnlabeled, least) = (label, isUnlabeled, isInRow ? 22 : 28) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
+        if isUnlabeled { return Size(width: 62, height: least) }
         let own = label.size(width.map { max(0, $0 - 70) }, nil)
-        return Size(width: width ?? own.width + 70, height: max(28, own.height))
+        return Size(width: width ?? own.width + 70, height: max(least, own.height))
     }
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
         let own = size(width, height), room = max(0, own.width - 70)
@@ -468,6 +469,7 @@ private final class FieldBox: Sized {
         var high = 22.0
         switch form {
         case .editor: return Size(width: wide, height: height ?? label.size(max(1, wide - 10), nil).height + 16)
+        case .search: return Size(width: wide, height: height ?? 44)
         case .secure: if pad == 0 { high = isEmpty ? 21 : label.size(nil, nil).height }
         case .tall: high = label.size(wide - 2 * pad, nil).height + 5.0 / 3
         case nil: break
@@ -594,6 +596,44 @@ private final class FixedBox: Around {
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (self.width ? nil : width, self.height ? nil : height) }
 }
 
+/// A UIKit view.
+private final class OwnBox: Around {
+    let grows, shrinks: (width: Bool, height: Bool)
+    init(_ child: Sized, grows: (width: Bool, height: Bool), shrinks: (width: Bool, height: Bool)) {
+        (self.grows, self.shrinks) = (grows, shrinks)
+        super.init(child)
+        ends = (.box, .box)
+    }
+    override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
+        func fit(_ proposed: Double?, _ own: Double, _ grows: Bool, _ shrinks: Bool) -> Double {
+            guard let proposed, proposed > own ? grows : shrinks else { return own }
+            return proposed
+        }
+        let own = child.size(nil, nil)
+        let width = fit(width, own.width, grows.width, shrinks.width)
+        return (width, fit(height, width < own.width ? child.size(width, nil).height : own.height, grows.height, shrinks.height))
+    }
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let (width, height) = inner(width, height)
+        return Size(width: width!, height: height!)
+    }
+}
+
+/// A row with its badge at the end.
+private final class BadgedBox: Around {
+    let badge: Size
+    init(_ child: Sized, _ badge: Size) {
+        self.badge = badge
+        super.init(child)
+        alignment = (0, 0.5)
+    }
+    override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (width.map { max(0, $0 - badge.width - 8) }, height) }
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let own = super.measure(width, height)
+        return Size(width: max(own.width + badge.width + 8, width ?? 0), height: max(own.height, badge.height))
+    }
+}
+
 private final class ButtonBox: Around {
     let isBordered, isFull: Bool
     init(_ child: Sized, isBordered: Bool, isFull: Bool) {
@@ -621,7 +661,7 @@ final class StackBox: Sized {
     init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil) {
         (self.isRow, self.children, self.alignment, self.last) = (isRow, children, alignment, last)
         gaps = zip(children, children.dropFirst()).map { first, second in
-            gap ?? (isRow ? 8 : EdgeKind.gap(first.ends.1, second.ends.0))
+            gap ?? (!isRow ? EdgeKind.gap(first.ends.1, second.ends.0) : first.ends.1.isEmpty || second.ends.0.isEmpty ? 0 : 8)
         }
         super.init()
         ends = isRow ? EdgeKind.together(children) : (children.first?.ends.0 ?? .box, children.last?.ends.1 ?? .box)
@@ -735,7 +775,12 @@ private final class LayersBox: Sized {
 /// A navigation or tool bar, and the rest of the screen centered below it.
 private final class ScreenBox: Sized {
     let bar: Double, content: Sized
-    init(bar: Double, _ content: Sized) { (self.bar, self.content) = (bar, content) }
+    init(bar: Double, isBelowTitle: Bool, _ content: Sized) {
+        (self.bar, self.content) = (bar, content)
+        var top = content
+        while let inside = (top as? StackBox)?.children ?? (top as? LayersBox)?.children, inside.count == 1 { top = inside[0] }
+        if isBelowTitle { (top as? ListBox)?.isBelowTitle = true }
+    }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
         let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
@@ -743,13 +788,15 @@ private final class ScreenBox: Sized {
     }
 }
 
-/// Tabs or a tool bar at the bottom of the screen, over what is left for the content.
+/// Tabs, a tool bar or a search field at the bottom of the screen, over what is left for the content.
 private final class DockBox: Sized {
-    let content: Sized, isTabs: Bool, isFree: Bool
-    init(_ content: Sized, isTabs: Bool, isFree: Bool) { (self.content, self.isTabs, self.isFree) = (content, isTabs, isFree) }
+    let content: Sized, isTabs, isFree, isSearch: Bool
+    init(_ content: Sized, isTabs: Bool, isFree: Bool, isSearch: Bool) {
+        (self.content, self.isTabs, self.isFree, self.isSearch) = (content, isTabs, isFree, isSearch)
+    }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
-        let room = isFree || !isTabs && isAboveAnother ? 48.0 : isTabs ? 49 : 52
+        let room = !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? 49 : 52
         scene.safe.height -= room
         center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, (0.5, 0.5), scene)
         scene.safe.height += room
@@ -879,12 +926,22 @@ extension Alignment {
     private func unnamed(_ node: Node, _ outer: Typeface, isRow: Bool?) -> Sized {
         var face = outer
         face.take(node)
+        var badge: Size?
+        if let text = node.badge?.text, face.isInRow {
+            badge = TextBox([(text, face)], face, limit: 1, in: self).size(nil, nil)
+            if !node.isNavigationLink {
+                var node = node
+                node.badge = nil
+                return BadgedBox(unnamed(node, outer, isRow: isRow), badge!)
+            }
+        }
         guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...]) }
         let count = min(node.labelSteps ?? 0, node.steps.count)
-        let label = steps(label(node, face), node.steps[..<count])
+        var label = steps(label(node, face), node.steps[..<count])
+        if let badge { label = BadgedBox(label, badge) }
         let isBordered = !node.isGesture && node.picker == nil && (face.style == .bordered || face.style == .borderedProminent)
         let control: Sized = switch node.kind {
-        case "toggle": ToggleBox(label)
+        case "toggle": ToggleBox(label, isUnlabeled: node.hidesLabel, isInRow: face.isInRow)
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
         default: ButtonBox(label, isBordered: isBordered, isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
         }
@@ -930,11 +987,11 @@ extension Alignment {
 
     private func label(_ node: Node, _ face: Typeface) -> Sized {
         if let content = node.content {
-            let views = views(content, face, isRow: true)
-            return views.count == 1 ? views[0] : StackBox(isRow: true, views, gap: nil, alignment: 0.5)
+            let view = joined(views(content, face, isRow: true))
+            return node.isDisclosure && !face.isInRow ? PaddingBox(view, [4, 0, 4, 0]) : view
         }
         if node.picker == "menu" || node.picker == "link" {
-            let title = face.isInRow ? TextBox([(node.title ?? "", face)], face, limit: 1, in: self) : nil
+            let title = face.isInRow && !node.hidesLabel ? TextBox([(node.title ?? "", face)], face, limit: 1, in: self) : nil
             return ChoiceBox(title, TextBox([(node.value ?? "", face)], face, limit: 1, in: self), isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
@@ -946,9 +1003,15 @@ extension Alignment {
         return node.kind == "button" && node.value != nil ? PairBox(text, icon(node, node.value, face)) : text
     }
 
+    private func joined(_ views: [Sized]) -> Sized {
+        views.count == 1 ? views[0] : StackBox(isRow: true, views, gap: nil, alignment: 0.5)
+    }
+
     private func plain(_ node: Node, _ face: Typeface, isRow: Bool?) -> Sized {
         switch node.kind {
-        case "text": return node.isSymbol ? image(node, face) : TextBox(runs(node.title, node.parts, face), face, limit: nil, in: self)
+        case "text":
+            if let content = node.content { return joined(views(content, face, isRow: isRow)) }
+            return node.isSymbol ? image(node, face) : TextBox(runs(node.title, node.parts, face), face, limit: nil, in: self)
         case "progress": return progress(node, face)
         case "fill": return node.shape?.kind == .circle ? CircleBox() : Sized()
         case "spacer": return SpacerBox(isRow, node.gap ?? 8)
@@ -973,12 +1036,19 @@ extension Alignment {
         if node.isList { return ListBox(node, face, in: self) }
         if let lazy = node.list as? LazyNote { return LazyBox(node, lazy, face, in: self) }
         if node.kind == "skip" { return Sized() }
-        if node.isTabs || node.isDocked { return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree) }
+        if node.isTabs || node.isDocked {
+            let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true
+            return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree, isSearch: isSearch)
+        }
         if node.navigationBar != nil, let bar = children.first?.children {
             let titled = bar.contains { $0.kind == "text" }
+            let searches = bar.filter { $0.slot == ToolbarItemPlacement.Slot.search.rawValue }
+            let isSearching = searches.contains { $0.children?.count == 2 }
             let isShown = titled || bar.contains { $0.kind == "button" || $0.slot != nil }
-            let height = isShown ? 54 + (isInSheet ? 16 : 0) + (titled && node.navigationBar != .inline ? 52 : 0) : 0.0
-            return ScreenBox(bar: height, stack(Array(children.dropFirst()), face))
+            let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
+            let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54)
+            let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
+            return ScreenBox(bar: height, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }
         let isRow = node.kind == "row"
         let alignment = isRow ? Alignment(horizontal: .center, vertical: node.rowAlignment ?? .center).part.1
@@ -999,6 +1069,7 @@ extension Alignment {
             case .frame(let width, let height, let alignment): return FrameBox(view, width, height, alignment)
             case .limits(let sizes, let alignment): return LimitsBox(view, sizes, alignment)
             case .aspect(let ratio, let mode): return AspectBox(view, ratio, fits: mode == .fit)
+            case .own(let grows, let shrinks, _): return OwnBox(view, grows: grows, shrinks: shrinks)
             case .fixed(let width, let height): return FixedBox(view, width: width, height: height)
             case .priority(let value):
                 let view = Around(view)

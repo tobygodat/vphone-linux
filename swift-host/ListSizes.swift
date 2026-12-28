@@ -21,6 +21,9 @@ final class ListBox: ScrollBox {
 
     static let row = 52.0
 
+    /// Whether it follows a large title or a search field, which no space parts from the first card.
+    var isBelowTitle = false
+
     private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
     private var parts: [Part] = []
     private var known: [Double: [(spot: Spot, view: Sized?, insets: [Double], width: Double)]] = [:]
@@ -36,14 +39,14 @@ final class ListBox: ScrollBox {
             if !loose.rows.isEmpty { parts.append(loose) }
             loose = Part()
         }
-        for child in node.children ?? [] {
+        for child in Self.flat(node.children) {
             guard child.isSection else {
                 loose.rows.append(child)
                 continue
             }
             endLoose()
             var part = Part()
-            for node in child.children ?? [] {
+            for node in Self.flat(child.children) {
                 switch node.rowTraits?.part {
                 case .header: part.header.append(node)
                 case .footer: part.footer.append(node)
@@ -54,6 +57,11 @@ final class ListBox: ScrollBox {
             parts.append(part)
         }
         endLoose()
+    }
+
+    /// The button and the views of a disclosure group are rows of their own.
+    private static func flat(_ nodes: [Node]?) -> [Node] {
+        (nodes ?? []).flatMap { $0.isDisclosure && $0.children != nil ? flat($0.children) : [$0] }
     }
 
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -110,7 +118,7 @@ final class ListBox: ScrollBox {
         var (gap, isFooted) = (0.0, false)
         for (index, part) in parts.enumerated() {
             if index == 0 {
-                y += part.header.isEmpty ? style.top : 0
+                y += part.header.isEmpty && !isBelowTitle ? style.top : 0
             } else if style.hasCards {
                 y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
             } else {

@@ -370,8 +370,9 @@ private extension Node {
         nodes.map { node in
             var node = node
             if let children = node.children {
-                var spots = node.holder.flatMap { hiding[$0] }.map { $0.seen[...] }
-                node.children = spots == nil ? prune(children, hiding, &hidden, &left) : rows(children, &spots!, hiding, &hidden, &left)
+                let holding = node.holder.flatMap { hiding[$0] }
+                var spots = holding?.seen[...] ?? []
+                node.children = holding.map { rows(children, inList: $0.isList, &spots, hiding, &hidden, &left) } ?? prune(children, hiding, &hidden, &left)
             }
             if let presentation = node.presentation {
                 let copy = Presentation(style: presentation.style, next: presentation.next, dismiss: presentation.dismiss)
@@ -383,7 +384,7 @@ private extension Node {
         }
     }
 
-    private static func rows(_ nodes: [Node], _ spots: inout ArraySlice<(Bool, Spot)>, _ hiding: [ObjectIdentifier: Holding],
+    private static func rows(_ nodes: [Node], inList: Bool, _ spots: inout ArraySlice<(Bool, Spot)>, _ hiding: [ObjectIdentifier: Holding],
                              _ hidden: inout Set<[Identity]>, _ left: inout Set<[Identity]>) -> [Node] {
         var result: [Node] = []
         func skip(_ first: Spot, _ last: Spot, part: Note?) {
@@ -394,9 +395,10 @@ private extension Node {
             }
         }
         for node in nodes {
-            if node.isSection {
+            // The button and the views of a disclosure group are rows of the list too.
+            if node.isSection || inList && node.isDisclosure && node.children != nil {
                 var section = node
-                section.children = rows(node.children ?? [], &spots, hiding, &hidden, &left)
+                section.children = rows(node.children ?? [], inList: inList, &spots, hiding, &hidden, &left)
                 mark(node, &left)
                 result.append(section)
             } else if node.kind == "skip", let run = node.list as? SkipNote {
