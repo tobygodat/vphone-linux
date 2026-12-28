@@ -98,10 +98,11 @@ struct Root: View {
             Text("Shade").foregroundColor(Color(.white)).background(Color(.black))
             Text("Wide").frame(maxWidth: side, maxHeight: side).background(Color(.clear))
             Rectangle().stroke(style: StrokeStyle(lineWidth: 2, dash: gaps)).frame(width: side, height: side)
+            Text("Held").contextMenu { Button("Copy") {} } preview: { Text("Peek") }.formStyle(.grouped).accessibilityAdjustableAction { _ in }
         }
     }
 }
-""", [["expect", "Shade"], ["expect", "Wide"]], "--view", "Root")
+""", [["expect", "Shade"], ["expect", "Wide"], ["expect", "Held"], ["absent", "Peek"], ["absent", "Copy"]], "--view", "Root")
         tree = json.dumps(trace["frames"][0]["tree"])
         for drawn in '["limits", null, null, 80.0, null, null, 80.0', '"stroke": ["butt", "miter", 10.0, [4.0, 2.0]', '["fill", "#000000"', '"foreground": "#ffffff"':
             self.assertIn(drawn, tree)

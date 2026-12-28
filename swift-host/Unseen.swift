@@ -41,6 +41,18 @@ public struct ScrollBounceBehavior: Equatable, Sendable {
     public static let automatic = Self(name: "automatic"), always = Self(name: "always"), basedOnSize = Self(name: "basedOnSize")
 }
 
+public struct ToolbarTitleDisplayMode: Sendable {
+    let mode: NavigationBarItem.TitleDisplayMode
+    public static let automatic = Self(mode: .automatic), inline = Self(mode: .inline), large = Self(mode: .large)
+}
+public enum AccessibilityAdjustmentDirection: Hashable, Sendable { case increment, decrement }
+
+@preconcurrency @MainActor public protocol FormStyle {}
+public struct AutomaticFormStyle: FormStyle { public init() {} }
+public struct GroupedFormStyle: FormStyle { public init() {} }
+extension FormStyle where Self == AutomaticFormStyle { public static var automatic: Self { Self() } }
+extension FormStyle where Self == GroupedFormStyle { public static var grouped: Self { Self() } }
+
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
 
 extension View {
@@ -54,6 +66,11 @@ extension View {
     public func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { self }
     public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { self }
     public func scrollDisabled(_ disabled: Bool) -> some View { self }
+    /// On an iPhone, a form is grouped anyway.
+    public func formStyle(_ style: some FormStyle) -> some View { self }
+    public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { navigationBarTitleDisplayMode(mode.mode) }
+    /// Only an accessibility service adjusts a view.
+    public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View { self }
     /// An iPhone has no pointer.
     public func onHover(perform action: @escaping (_ isHovering: Bool) -> Void) -> some View { self }
 
