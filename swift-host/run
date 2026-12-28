@@ -320,13 +320,13 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
     parallel = len(os.sched_getaffinity(0)) > 1
-    host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O"]
+    from support import BUILT_ON, NO_PATHS, Support
+
+    host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O", *NO_PATHS]
     object_flags = [
         "-j", "2", "-enable-batch-mode", "-driver-batch-count", "2", "-Xfrontend", "-function-sections",
     ] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
-    from support import BUILT_ON, Support
-
     support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
     if pooled:
         support.view_locale = True
@@ -400,12 +400,18 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     def key(files, config, version):
         return hashlib.sha256(json.dumps([flags, version, config, files]).encode()).hexdigest()
 
+    def host_key(paths, config, version):
+        """The same in every checkout that has the same files."""
+        plain_flags = [str(flag).replace(f"{HERE}/", "") for flag in flags]
+        files = [(str(p.relative_to(HERE)), digest) for p, (_, digest) in zip(paths, fingerprints(paths))]
+        return hashlib.sha256(json.dumps([plain_flags, version, config, files]).encode()).hexdigest()
+
     def entries():
         version = toolchain(compiler, clang)
         host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
-        host = key(fingerprints(host_inputs), config, version)
+        host = host_key(host_inputs, config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
         return cache / host, cache / key(files, config, version), files, stamps
@@ -496,7 +502,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             for name, module_files in support.built():
                 names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
-                place = cache / ("support-" + key(fingerprints(module_files), [name, *names, *map(str, plugin_flags)], library.name))
+                place = cache / ("support-" + host_key(module_files, [name, *names, *map(str, plugin_flags)], library.name))
                 supports[name] = make_once(place, lambda: support.build(
                     name, module_files, compile_source, flags + plugin_flags, clang, library, tmp / f"support-{name}", supports))
             shared = [*supports.values()]

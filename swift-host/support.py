@@ -142,6 +142,9 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
+# The paths in a module's source info belong to one checkout. Without them, any checkout with the same files can use the module.
+NO_PATHS = ("-avoid-emit-module-source-info",)
+
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
 # The frameworks that come with iOS.
@@ -402,7 +405,7 @@ class Support:
         if files[0].suffix == ".c":
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
-        options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include",
+        options = [*flags, "-swift-version", "6", "-Osize", "-wmo", *NO_PATHS, "-I", library / "include",
                    *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,
                    "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
         if name == "VPhoneNumbers" and self.view_locale:

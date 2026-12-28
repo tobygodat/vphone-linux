@@ -1,7 +1,9 @@
 """Apps that import different modules share the compiled ones that they have in common."""
 
+import argparse
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +11,44 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class Checkouts(unittest.TestCase):
+    def test_only_checkouts_with_the_same_files_share_a_host(self):
+        def host(checkout):
+            args = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated")
+            return runpy.run_path(str(checkout / "run"))["build"](args, host_only="locate").name
+
+        with tempfile.TemporaryDirectory() as temp:
+            copy = Path(temp) / "another/checkout"
+            shutil.copytree(ROOT / "swift-host", copy, ignore=shutil.ignore_patterns("__pycache__"))
+            self.assertEqual(host(copy), host(ROOT / "swift-host"))
+            for name in ("Badge.swift", "Combine/Clock.swift", "Batch.c", "preview_macro.py"):
+                with self.subTest(name):
+                    before = (copy / name).read_bytes()
+                    (copy / name).write_bytes(before + b"\n")
+                    same = host(copy) == host(ROOT / "swift-host")
+                    (copy / name).write_bytes(before)
+                    self.assertFalse(same)
+
+    def test_a_shared_module_names_no_checkout(self):
+        """A compiler message must not quote the files of another checkout, which may have changed since."""
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source, checks = work / "App.swift", work / "checks.json"
+            source.write_text("import SwiftUI\nimport UIKit\nstruct Root: View { var body: some View { Text(UIColor.red == .red ? \"same\" : \"\") } }\n")
+            checks.write_text(json.dumps({"check": [["expect", "same"]]}))
+            env = dict(os.environ, XDG_CACHE_HOME=str(work / "cache"))
+            result = subprocess.run([ROOT / "vphone", "swift", source, "--view", "Root", "--checks", checks, "--output", work / "run"],
+                                    env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            source.write_text("import SwiftUI\nimport UIKit\nstruct Root: View { var body: some View { Text(\"a\").badge(1.5, 2) } }\nlet color = UIColor(shade: 1)\n")
+            result = subprocess.run([ROOT / "vphone", "swift", source, "--view", "Root", "--checks", checks, "--output", work / "next"],
+                                    env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("App.swift:3:", result.stdout + result.stderr)
+        self.assertNotIn(str(ROOT / "swift-host"), result.stdout + result.stderr)
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
