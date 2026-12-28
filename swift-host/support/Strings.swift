@@ -319,32 +319,32 @@ extension ProgressView {
 extension Stepper {
     public init(
         _ key: LocalizedStringKey, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: @escaping (Bool) -> Void = { _ in }
-    ) { self.init(key.resolved(), onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) }
+    ) { self.init(label: { key.text() }, onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) }
     public init<V: Strideable>(
         _ key: LocalizedStringKey, value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
-    ) { self.init(key.resolved(), value: value, step: step, onEditingChanged: onEditingChanged) }
+    ) { self.init(value: value, step: step, label: { key.text() }, onEditingChanged: onEditingChanged) }
     public init<V: Strideable>(
         _ key: LocalizedStringKey, value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
-    ) { self.init(key.resolved(), value: value, in: bounds, step: step, onEditingChanged: onEditingChanged) }
+    ) { self.init(value: value, in: bounds, step: step, label: { key.text() }, onEditingChanged: onEditingChanged) }
 }
 
 extension DatePicker {
     public init(_ key: LocalizedStringKey, selection: Binding<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(key.resolved(), selection: selection, displayedComponents: displayedComponents)
+        self.init(selection: selection, displayedComponents: displayedComponents) { key.text() }
     }
     public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(key.resolved(), selection: selection, in: range, displayedComponents: displayedComponents)
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { key.text() }
     }
     public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(key.resolved(), selection: selection, in: range, displayedComponents: displayedComponents)
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { key.text() }
     }
     public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(key.resolved(), selection: selection, in: range, displayedComponents: displayedComponents)
+        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { key.text() }
     }
 }
 
 extension ColorPicker {
     public init(_ key: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) {
-        self.init(key.resolved(), selection: selection, supportsOpacity: supportsOpacity)
+        self.init(selection: selection, supportsOpacity: supportsOpacity) { key.text() }
     }
 }
