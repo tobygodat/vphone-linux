@@ -373,18 +373,16 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 ## Compatibility
 
-For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
-
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
 | [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`, shapes of your own and `Canvas`](#paths). |
+| `safeAreaInset`, `safeAreaBar`, `safeAreaPadding` | Places follow recordings from an iPhone simulator. A flexible bar takes its ideal size, which is a guess. No blur behind `safeAreaBar`. |
 | `Grid`, `GridRow`, `ViewThatFits` | Places as recorded from Apple. |
 | `alignmentGuide`, `AlignmentID` | In stacks, `ZStack`, frames, overlays and backgrounds. Not in `Grid`, lazy stacks or list rows. |
 | `Layout`, `LayoutValueKey`, `AnyLayout`, `HStackLayout`, `VStackLayout`, `ZStackLayout`, `GridLayout` | The app's code runs while the app does. `sizeThatFits` is also asked for a width or height of 0, where iOS doesn't always ask. The cache is made anew after each change. No `explicitAlignment`. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`, shapes of your own and `Canvas`](#paths). No safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
@@ -402,17 +400,13 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | A currency field takes a `Double`. `Text(_:format:)` takes any `FormatStyle`; numbers follow [the locale of the environment](#forms). `Bool` focus. |
-| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
 | [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations compile, but no step plays them. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
-| [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
-| [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
-| [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
-| `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
+| [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -505,6 +499,10 @@ Canvas { context, size in
 `Canvas` fills and strokes paths and draws texts, images and `symbols`, with transforms, opacity, blend modes, clips, layers, blurs and shadows. As on Apple, it does not cut off what is drawn outside it, its gradients mix colors by RGB values, and checks can't find the texts in it. Texts in a canvas and conic gradients were not compared with Apple.
 
 Closures of shapes and canvases can run more often than on Apple when the view around them changes, which only shows if they print or count.
+
+### Mesh gradients
+
+`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
 
 ### Mesh gradients
 
@@ -876,41 +874,17 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 
-### Web pages
-
-An app that imports `WebKit` gets a `WKWebView` that shows the page's address on a gray area. It loads no page and runs no script. A check that reaches it prints a `Not real:` line. The delegate and observers hear what happened after the call returns, so wait for it with [`eventually`](#check-your-own-code).
-
-- **A page from the web fails** with "not connected to the internet", as on a phone without a network. The delegate can refuse it first.
-- **A page that the app has itself finishes**: `loadHTMLString`, a file or data. `title` comes from its `<title>`, and going back and forward works between such pages.
-- `evaluateJavaScript` always fails, and script message handlers are never called.
-- `observe` works for every property, and `addObserver(_:forKeyPath:)` for the usual ones.
-- There is no `WebView` or `WebPage` of SwiftUI, no cookies and no snapshots.
-
 ### Sounds, films and speech
 
-An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMedia` or `Speech` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
+An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox` or `CoreMedia` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
 
 - **`AVAudioPlayer` ends when the sound would.** The length comes from WAV and M4A files; any other sound counts as one second. A missing file throws, as on iOS.
 - **`AVPlayer` runs its time** for local WAV, MP4 and M4A files, and posts `AVPlayerItemDidPlayToEndTime`. A film from the web never starts, like on a phone without a network. `VideoPlayer` and `AVPlayerLayer` are black, without controls.
 - `AVSpeechSynthesizer` calls its delegate for the start and the end of each utterance. The time in between is a guess from the number of letters.
 - `AVAudioSession` keeps what you set. The microphone is refused, and there are no inputs or voices.
-- **`AVAudioEngine` plays in silence.** `AVAudioPlayerNode` calls each handler when its buffer or file would end, away from the main thread. A tap is never called, on the microphone or on any other node.
-- `AVAudioPCMBuffer` holds real samples, `AVAudioConverter` changes their rate, channels and type, and `AVAudioFile` reads and writes WAV. Other files read as silence. A converter to or from AAC is nil.
-- There are no audio units: no `AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ` or `AVAudioSourceNode`.
-- **Speech recognition is refused.** `SFSpeechRecognizer` answers `denied`, isn't available, and its tasks fail. There is no `SpeechAnalyzer` or `SpeechTranscriber`.
-- **There is no camera.** `AVCaptureDevice` refuses permission and has no device. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
-- There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
+- There is no `AVAudioEngine`, `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
-
-### Notifications
-
-An app that imports `UserNotifications` gets a stand-in. Other apps don't compile or link it. A check that reaches it prints a `Not real:` line.
-
-- **Permission is refused**, as if the person had tapped Don't Allow. The answer comes on the main thread after the call has returned, so wait for what it changes with [`eventually`](#check-your-own-code).
-- **`["did", "notification", "Drink water"]` checks that an app scheduled one**, by its title, or by its text if it has no title. No notification is shown, so the delegate is never called.
-- Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
-- `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
 
 ### Sheets, alerts and dialogs
 

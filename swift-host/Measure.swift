@@ -994,6 +994,26 @@ private final class ScreenBox: Sized {
     }
 }
 
+/// The view beside a bar of `safeAreaInset`. If the bar touches the safe area, the view reaches the edge of the screen behind it.
+private final class InsetBox: Around {
+    let bar: Sized, gap: Double, isTop: Bool
+    init(_ child: Sized, _ bar: Sized, _ gap: Double, isTop: Bool) {
+        (self.bar, self.gap, self.isTop) = (bar, gap, isTop)
+        super.init(child)
+    }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let outer = (scene.safe, scene.room), taken = bar.size(width, nil).height + gap, end = y + size(width, height).height
+        func cut(_ area: inout Box) {
+            if isTop, abs(y - taken - area.y) < 0.5 { (area.y, area.height) = (y, area.y + area.height - y) }
+            if !isTop, abs(end + taken - area.y - area.height) < 1 { area.height -= taken }
+        }
+        cut(&scene.safe)
+        cut(&scene.room)
+        child.put(x, y, width, height, in: scene)
+        (scene.safe, scene.room) = outer
+    }
+}
+
 /// Tabs, a tool bar or a search field at the bottom of the screen, over what is left for the content.
 private final class DockBox: Sized {
     let content: Sized, isTabs, isFree, isSearch: Bool
@@ -1309,7 +1329,12 @@ extension Alignment {
         let isRow = node.kind == "row"
         let alignment = isRow ? Alignment(horizontal: .center, vertical: node.rowAlignment ?? .center).part.1
             : Alignment(horizontal: node.alignment ?? .center, vertical: .center).part.0
-        return StackBox(isRow: isRow, views(children, face, isRow: isRow), gap: node.isSpaced ? node.gap : nil, alignment: alignment,
+        var inside = views(children, face, isRow: isRow)
+        if let edge = node.text.first(where: { $0.key == "inset" })?.value, !isRow, inside.count == 2 {
+            let isTop = edge == "\"top\"", content = isTop ? 1 : 0
+            inside[content] = InsetBox(inside[content], inside[1 - content], node.gap ?? 0, isTop: isTop)
+        }
+        return StackBox(isRow: isRow, inside, gap: node.isSpaced ? node.gap : nil, alignment: alignment,
                         last: !isRow ? nil : node.rowAlignment == .firstTextBaseline ? false : node.rowAlignment == .lastTextBaseline ? true : nil,
                         line: isRow ? (node.rowAlignment ?? .center).line : (node.alignment ?? .center).line)
     }

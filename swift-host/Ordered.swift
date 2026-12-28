@@ -105,8 +105,8 @@ extension String {
             if node.steps.contains(where: { $0.told != nil }) {
                 self += ",\"steps\":["
                 var comma = ""
-                for (index, kept) in node.steps.enumerated() {
-                    guard let step = kept.told else { continue }
+                for (index, step) in node.steps.enumerated() {
+                    guard let step = step.told else { continue }
                     self += comma
                     try appendStep(step, hearing: heard(after: index + 1))
                     comma = ","

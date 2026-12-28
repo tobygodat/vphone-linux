@@ -79,7 +79,8 @@ extension View {
     public func overlay(alignment: Alignment = .center, @ViewBuilder content: () -> Group) -> some View {
         above(content()) { .front($0, alignment) }
     }
-    public func overlay(_ style: some ShapeStyle) -> some View { overlay { Rectangle().fill(style) } }
+    /// Like a background, a style without a shape also fills the safe area that the view touches.
+    public func overlay(_ style: some ShapeStyle, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { overlay { style.filling(edges) } }
     public func overlay(_ style: some ShapeStyle, in shape: some Shape) -> some View { overlay { shape.fill(style) } }
 
     public func mask(alignment: Alignment = .center, @ViewBuilder _ mask: () -> Group) -> some View {

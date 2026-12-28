@@ -16,10 +16,12 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
-    public static func buildExpression(_ view: some View) -> Group { view.group }
+    public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
-    public static func buildBlock(_ groups: Group...) -> Group {
+    public static func buildBlock<Content: View>(_ view: _BuiltView<Content>) -> _BuiltView<Content> { view }
+    public static func buildBlock(_ parts: any _BuiltPart...) -> Group {
+        let groups = parts.map(\._group)
         if groups.count == 1 { return groups[0] }
         var nodes: [Node] = []
         for group in groups {
@@ -40,13 +42,23 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     }
 
     public static func buildOptional(_ view: Group?) -> Group { (view ?? Group([])).branch(view != nil) }
-    public static func buildEither(first: Group) -> Group { first.branch(true) }
-    public static func buildEither(second: Group) -> Group { second.branch(false) }
+    public static func buildOptional(_ view: _BuiltView<some View>?) -> Group { buildOptional(view?._group) }
+    public static func buildEither(first: some _BuiltPart) -> Group { first._group.branch(true) }
+    public static func buildEither(second: some _BuiltPart) -> Group { second._group.branch(false) }
 
-    public static func buildFinalResult(_ view: Group) -> Group { view }
-    /// `extension Card where Content == EmptyView` needs this type. Everywhere else a Group wins.
-    @_disfavoredOverload public static func buildFinalResult(_ view: Group) -> EmptyView { EmptyView() }
+    public static func buildFinalResult(_ group: Group) -> Group { group }
+    public static func buildFinalResult(_ view: _BuiltView<some View>) -> Group { view._group }
+    /// A single view keeps its type where the app names it, as in `where Content == EmptyView`.
+    @_disfavoredOverload public static func buildFinalResult<Content: View>(_ view: _BuiltView<Content>) -> Content { view.view }
 }
+
+/// What a `ViewBuilder` has made of one or more views.
+@preconcurrency @MainActor public protocol _BuiltPart { var _group: Group { get } }
+public struct _BuiltView<Content: View>: _BuiltPart {
+    let view: Content
+    public var _group: Group { view.group }
+}
+extension Group: _BuiltPart { public var _group: Group { self } }
 
 protocol Primitive: View where Body == Group {}
 
@@ -619,18 +631,18 @@ public struct TextField: View, Primitive {
 
 public struct VStack: View, Primitive {
     public let body: Group
-    public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
+    public init(alignment: HorizontalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
         body = content().map {
-            [Node(kind: "column", children: $0, gap: Double(spacing ?? 8), alignment: alignment, isSpaced: spacing != nil)]
+            [Node(kind: "column", children: $0, gap: spacing ?? 8, alignment: alignment, isSpaced: spacing != nil)]
         }
     }
 }
 
 public struct HStack: View, Primitive {
     public let body: Group
-    public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {
+    public init(alignment: VerticalAlignment = .center, spacing: Double? = nil, @ViewBuilder content: () -> Group) {
         body = content().map {
-            [Node(kind: "row", children: $0, gap: Double(spacing ?? 8), rowAlignment: alignment, isSpaced: spacing != nil,
+            [Node(kind: "row", children: $0, gap: spacing ?? 8, rowAlignment: alignment, isSpaced: spacing != nil,
                   ordered: alignment != .center)]
         }
     }
@@ -638,7 +650,7 @@ public struct HStack: View, Primitive {
 
 public struct Spacer: View, Primitive {
     let minLength: Double?
-    public init(minLength: CGFloat? = nil) { self.minLength = minLength.map { Double($0) } }
+    public init(minLength: Double? = nil) { self.minLength = minLength }
     public var body: Group {
         var node = Node(kind: "spacer")
         if let minLength { (node.gap, node.isSpaced, node.ordered) = (minLength, true, true) }

@@ -110,6 +110,38 @@ struct Root: View {
             ["expect", "2000.25 7 0.5 1"], ["submit", "Maybe"], ["expect", "2000.25 7 0.5 101"], ["submit", "Cost"],
         ])
 
+    def test_format_fields(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var cost = 12.5
+    @State private var count = 3
+    @State private var share = 0.25
+    @State private var price = Decimal(string: "9.9")!
+    @State private var maybe: Double? = 2
+    @State private var changes = 0
+    private let name = "Count"
+    private let us = Locale(identifier: "en_US")
+    var body: some View {
+        VStack {
+            TextField("Cost", value: $cost, format: .number.precision(.fractionLength(2)).locale(us))
+            TextField(name, value: $count, format: .number)
+            TextField("Share", value: $share, format: .percent.locale(us))
+            TextField("Price", value: $price, format: .currency(code: "USD").locale(us))
+            TextField("Maybe", value: $maybe, format: .number.locale(us), prompt: Text("Any"))
+            TextField(value: $count, format: .number) { Text("Labeled") }
+            Text(verbatim: "\(cost) \(count) \(share) \(price) \(maybe ?? -1) \(changes)")
+        }.onChange(of: cost) { changes += 1 }
+    }
+}
+""", [
+            ["value", "Cost", "12.50"], ["value", "Count", "3"], ["value", "Share", "25%"], ["value", "Price", "$9.90"], ["value", "Any", "2"],
+            ["enter", "Cost", "1,234.5"], ["value", "Cost", "1,234.50"], ["enter", "Cost", "abc"], ["enter", "Cost", ""],
+            ["value", "Cost", "1,234.50"], ["enter", "Cost", "80abc"], ["value", "Cost", "80.00"], ["expect", "80.0 3 0.25 9.9 2.0 2"],
+            ["enter", "Count", "7"], ["value", "Labeled", "7"], ["enter", "Share", "40%"], ["enter", "Price", "$1,000.25"],
+            ["expect", "80.0 7 0.4 1000.25 2.0 2"], ["enter", "Price", "5"], ["enter", "Any", "abc"], ["value", "Any", "2"],
+            ["enter", "Any", ""], ["expect", "80.0 7 0.4 5 -1.0 2"], ["enter", "Any", "1.5"], ["expect", "80.0 7 0.4 5 1.5 2"],
+        ])
+
     def test_field_actions(self):
         self.run_form(r"""
 struct Root: View {
