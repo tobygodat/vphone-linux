@@ -815,6 +815,33 @@ class Choice(View):
                 draw.arrows(end - 5, top + value[1] / 2, self.env)
 
 
+class Badged(Wrapper):
+    """A row with its badge at the end. A link keeps room for its arrow."""
+
+    def __init__(self, child, badge, spare=0):
+        super().__init__(child)
+        self.badge, self.spare = badge, spare
+
+    def inner(self, width, height):
+        room = self.badge.size(None, None)[0] + 8 + self.spare
+        return None if width is None else max(0, width - room), height
+
+    def measure(self, width, height):
+        w, h = self.child.size(*self.inner(width, height))
+        bw, bh = self.badge.size(None, None)
+        return max(w + bw + 8, (width or 0) - self.spare), max(h, bh)
+
+    def above(self, width, height):
+        return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) / 2
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        bw, bh = self.badge.size(None, None)
+        self.child.place(x, y + self.above(width, height), *self.inner(width, height), draw)
+        with draw.aside():
+            draw.label(self.badge, self.badge.setting.set(None, None), Rect(x + w - bw, y + (h - bh) / 2, bw, bh))
+
+
 class Segments(View):
     """Segments share the width that the picker gets, and are a point higher than the room it takes, as recorded.
     The width without one, and the size of the text, are estimates."""
@@ -946,7 +973,7 @@ class TabBar(View):
 
     def place(self, x, y, width, height, draw):
         draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fdfdfd"), 31, 8)
-        for index, (node, icon, name) in enumerate(self.tabs):
+        for index, (node, icon, name, badge) in enumerate(self.tabs):
             if node["kind"] != "button":
                 continue
             box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
@@ -962,6 +989,13 @@ class TabBar(View):
                 if name:
                     w = min(box.w - 8, name.size(None, None)[0])
                     draw.label(name, name.setting.set(None, None), Rect(box.x + (box.w - w) / 2, top, w, name.line))
+                if badge:
+                    with draw.aside():
+                        w, h = badge.size(None, None)
+                        wide = max(18, w + 10)
+                        at = Rect(box.x + box.w / 2 + 6, box.y + 4, wide, 18)
+                        draw.rect(at, draw.color("red"), 9)
+                        draw.label(badge, badge.setting.set(None, None), Rect(at.x + (wide - w) / 2, at.y + (18 - h) / 2, w, h))
 
 
 class Scroll(View):
@@ -1105,13 +1139,21 @@ class Builder:
             count = node.get("labelSteps", 0)
             inside = {**env, "taps": True}
             return self.steps(self.steps(self.tappable(node, inside, axis), steps[:count], inside), steps[count:], env)
+        if "badge" in node and env.get("row") and not node.get("navigationLink"):
+            return Badged(self.view({key: value for key, value in node.items() if key != "badge"}, env, axis), self.badge(node, env))
         if kind in ("button", "toggle", "field"):
             env = {key: value for key, value in env.items() if key != "taps"}
             count = node.get("labelSteps", 0)
             view = self.steps(self.label(node, env), steps[:count], env)
+            if "badge" in node and env.get("row"):
+                view = Badged(view, self.badge(node, env), 20)
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env), steps[count:], env)
         return self.steps(self.tappable(node, env, axis), steps, env)
+
+    def badge(self, node, env):
+        env = {key: value for key, value in env.items() if key not in ("paint", "style")}
+        return Label({"kind": "text", "title": node["badge"]}, {**env, "foreground": "secondary"}, self.draw, lines=1)
 
     def tappable(self, node, env, axis):
         view = self.plain(node, env, axis)
@@ -1301,7 +1343,8 @@ class Builder:
                 if node.get("isSymbol") or "value" in node else None
             name = None if node.get("isSymbol") or not node.get("title") else Label(
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
-            tabs.append((node, icon, name))
+            badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
+            tabs.append((node, icon, name, badge))
         return TabBar(tabs)
 
     def steps(self, view, steps, env):
@@ -2043,7 +2086,7 @@ def valid_node(node):
     for key, value in node.items():
         if key in CHOICES:
             good = isinstance(value, str) and value in CHOICES[key]
-        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization"):
+        elif key in ("title", "value", "badge", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization"):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True
