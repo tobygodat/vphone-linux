@@ -1439,9 +1439,10 @@ extension Alignment {
             let titled = bar.contains { $0.kind == "text" }
             let searches = bar.filter { $0.slot == ToolbarItemPlacement.Slot.search.rawValue }
             let isSearching = searches.contains { $0.children?.count == 2 }
+            let isAway = searches.contains { $0.children?.first?.text.contains { $0.key == "isAway" } == true }
             let isShown = titled || bar.contains { $0.kind == "button" || $0.slot != nil }
             let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
-            let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54)
+            let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54) - (isAway ? 54 : 0)
             let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
             return ScreenBox(bar: height, drop: isShown ? isInSheet ? 16 : 0 : nil, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }

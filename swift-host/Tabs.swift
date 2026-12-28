@@ -209,7 +209,9 @@ extension View {
         let (group, label) = (group, label())
         var result = Group { tree in
             guard let tabs = tree.tabs as? TabState else { return tree.render(beside: group) }
-            return tabs.add(tree.tag ?? group.tag, tree.badge ?? group.badge, item: label, content: { tree.render(beside: group) }, in: tree)
+            let level = ObjectIdentifier(tree.level)
+            let content = tabs.isSearch ? group : group.environment { $0[.tabLevel, default: ObjectIdentifier?.none] = level }
+            return tabs.add(tree.tag ?? group.tag, tree.badge ?? group.badge, item: label, content: { tree.render(beside: content) }, in: tree)
         }
         (result.tag, result.badge) = (group.tag, group.badge)
         return result
