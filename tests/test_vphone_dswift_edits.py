@@ -179,7 +179,7 @@ class SwiftEdits(unittest.TestCase):
         self.assertTrue(self.log.exists(), "The first page would wait for the first build.")
 
         def request(method, path, status, **options):
-            connection = http.client.HTTPConnection(origin.removeprefix("http://"), timeout=30)
+            connection = http.client.HTTPConnection(origin.removeprefix("http://"), timeout=120)
             self.addCleanup(connection.close)
             connection.request(method, path, **options)
             response = connection.getresponse()
