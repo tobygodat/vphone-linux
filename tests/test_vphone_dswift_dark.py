@@ -191,6 +191,75 @@ class Dark(unittest.TestCase):
         self.assertEqual(found["dark"], ("#1c1c1e", "#2c2c2e", "#000000", "#1c1c1e", "#000", "#333333"))
         self.assertEqual(found["light"], ("#fff", "#fff", "#ffffff", "#ffffff", "#fff", "#cccccc"))
 
+    def test_bars_and_materials_take_on_the_color_behind_them(self):
+        """Within 5 of 255 of the colors in the BarBackdrops, MaterialBackdrops and SurfaceColors recordings."""
+        apple = {
+            "glass": (("#3380cc", "#80c8ff", None), ("white", "#fdfdfd", "#b9b9b9"), ("black", "#858585", "#202020"), ("#ff0000", "#ff6c6c", "#ff0f0f"),
+                      ("#00ff00", "#33ff33", "#00eb00"), ("#ff9933", "#ffc869", "#f68d23"), ("#1a3326", "#88a195", "#315141")),
+            "ultraThin": (("#3380cc", "#7fa9d2", "#3a648c"), ("white", "#f5f5f4", "#b1b1b0"), ("black", "#585857", "#1f1f1e"), ("#ff0000", "#ea5d5d", "#a91d1d")),
+            "thin": (("#3380cc", "#a0caf4", "#254d77"), ("white", "#f5f5f5", "#7d7d7d"), ("black", "#8e8e8e", "#1f1f1f"), ("#ff9933", "#ffcf96", "#885119")),
+            "regular": (("#3380cc", "#c5e2ff", "#264260"), ("white", "#f5f6f6", "#535354"), ("black", "#c5c6c6", "#1f1f20"), ("#00ff00", "#a8ffa9", "#016102")),
+            "thick": (("#3380cc", "#e6f3ff", "#1e2c39"), ("white", "#f5f5f5", "#252525"), ("black", "#e9e9e9", "#1f1f1f"), ("#ff0000", "#ffe2e2", "#4b1d1d")),
+            "bar": (("#808080", "#eff0ef", "#4a4b4a"), ("#ff0000", "#ffbfbf", "#9c1c1c"), ("#00ff00", "#ccffcc", "#007200")),
+        }
+        for name, backs in apple.items():
+            for back, *wanted in backs:
+                for dark, want in enumerate(wanted):
+                    if want is None:
+                        continue
+                    with self.subTest(name, back=back, dark=dark):
+                        page = {"kind": "fill", "foreground": back, "steps": [["safeArea", "top", "bottom"]]}
+                        if name == "glass":
+                            bar = {"kind": "row", "slot": "leading", "children": [{"kind": "button", "title": "Lead"}]}
+                            tree = {"kind": "column", "navigationBar": "inline", "children": [{"kind": "row", "children": [bar]}, page]}
+                            found = r'height="44" rx="22" fill="(#[0-9a-f]{6})"'
+                        else:
+                            fill = {"kind": "material", "material": name, "color": "#f7f7f799|#26262699"}
+                            tree = {"kind": "layers", "children": [page, {"kind": "fill", "paint": fill, "steps": [["frame", 50, 50, ["center", "center"]]]}]}
+                            found = r'width="50" height="50" rx="0" fill="(#[0-9a-f]{6})"'
+                        svg = render([{**tree, "ordered": True, **({"dark": True} if dark else {})}], phone=True)
+                        got, = re.findall(found, svg)
+                        self.assertLessEqual(max(abs(a - b) for a, b in zip(bytes.fromhex(got[1:]), bytes.fromhex(want[1:]))), 5, got)
+
+    def test_what_is_behind_a_material_can_fade_turn_or_be_unknown(self):
+        def drawn(*behind):
+            fill = {"kind": "fill", "paint": {"kind": "material", "material": "ultraThin", "color": "#f7f7f799|#26262699"}, "steps": [["frame", 50, 50, ["center", "center"]]]}
+            return re.findall(r'width="50" height="50" rx="0" fill="([^"]+)"', render([{"kind": "layers", "ordered": True, "children": [*behind, fill]}], phone=True))[-1]
+
+        black = {"kind": "fill", "foreground": "black"}
+        self.assertEqual(drawn(black), "#585858")
+        half = drawn({**black, "steps": [["opacity", 0.5]]})
+        self.assertTrue("#585858" < half < drawn(), half)
+        self.assertEqual(drawn({**black, "steps": [["clip", {"shape": "rectangle"}], ["frame", 20, 20, ["center", "center"]], ["offset", 100, 0]]}), drawn())
+        gradient = {"kind": "linear", "stops": [[0, "black"], [1, "white"]], "from": [0, 0.5], "to": [1, 0.5]}
+        self.assertRegex(drawn({"kind": "fill", "paint": gradient}), r"^url\(#o\d+\)$")
+        image = {"kind": "text", "title": "photo", "isSymbol": True, "stretch": [100, 100], "symbol": {"width": 100, "height": 100, "mode": "monochrome", "leading": True, "file": "0" * 24 + ".png"}}
+        self.assertEqual(drawn(image), "#f7f7f799")
+
+    def test_a_material_over_a_gradient_keeps_its_direction(self):
+        fill = {"kind": "fill", "paint": {"kind": "material", "material": "ultraThin", "color": "#f7f7f799|#26262699"}}
+        for end, still in (([0, 1], (True, False)), ([1, 0], (False, True))):
+            with self.subTest(end):
+                page = {"kind": "fill", "paint": {"kind": "linear", "stops": [[0, "black"], [1, "white"]], "from": [0, 0], "to": end}, "steps": [["safeArea", "top", "bottom"]]}
+                svg = render([{"kind": "layers", "ordered": True, "children": [page, {**fill, "steps": [["safeArea", "top", "bottom"]]}]}], phone=True)
+                *_, (ends, stops) = re.findall(r"<linearGradient([^>]*)>(.*?)</linearGradient>", svg)
+                shades = re.findall(r'stop-color="#(..)', stops)
+                self.assertGreater(len(set(shades)), 5)
+                self.assertEqual(shades, sorted(shades))
+                x1, y1, x2, y2 = map(float, re.findall(r'[xy][12]="([^"]*)"', ends))
+                self.assertEqual((x1 == x2, y1 == y2), still)
+
+    def test_the_chosen_tab_stands_out_from_the_color_behind_it(self):
+        def ink(back, dark=False):
+            tabs = [{"kind": "button", "title": "Home", "selected": True}, {"kind": "button", "title": "Search"}]
+            page = {"kind": "fill", "foreground": back, "steps": [["safeArea", "top", "bottom"]]}
+            tree = {"kind": "column", "ordered": True, "tabs": True, "children": [page, {"kind": "row", "children": tabs}], **({"dark": True} if dark else {})}
+            return re.search(r'<text fill="(#[0-9a-f]{6})"[^>]*><tspan[^>]*>Home', render([tree], phone=True))[1]
+
+        self.assertEqual(ink("white"), "#0081f8")
+        self.assertLess(ink("black"), ink("#808080"))
+        self.assertGreater(ink("white", True), ink("black", True))
+
     def test_a_run_can_start_dark(self):
         source = "struct Root: View { var body: some View { Reads(name: \"root\") } }"
         _, screens = self.swift(source, [["expect", "root dark"], ["appearance", "light"], ["expect", "root light"]], "--dark")
