@@ -376,8 +376,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
-| [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
-| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
+| [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | `defaultScrollAnchor` sets where one starts and stays. No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
+| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. Anchors, but no 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
@@ -452,7 +452,7 @@ Circle().trim(from: 0, to: 0.7)
 
 These work:
 
-- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `transformEffect`, `projectionEffect` and a `GeometryEffect` of your own, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
 - **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
 - **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
@@ -561,6 +561,8 @@ The reader takes all the space its parent offers. When the parent leaves one dim
 
 `proxy.frame(in:)` takes `.local`, `.global`, `.scrollView`, or `.named("deck")`. Put `.coordinateSpace(name: "deck")` on an enclosing view to measure from its origin. A missing name means the whole screen. `proxy.safeAreaInsets` reports the space above and below the safe area for a reader that touches those edges.
 
+`.anchorPreference(key:value:transform:)` hands a view's place to a view further out. There, `proxy[anchor]` gives it in the reader's own coordinates. `onPreferenceChange` doesn't run again when only the place behind an anchor changed.
+
 To watch a size without taking more space, use `.onGeometryChange(for: CGSize.self, of: { $0.size }) { size in ... }`. The action runs on arrival and when the value changes. The two-argument form gets the old and new values. They start equal.
 
 The app uses the same Swift layout pass as [visible rows](#scrolling-and-appearing). It builds the reader's content after it knows the size, before appearance actions. Nested readers take another pass per level. Sizes always refer to the 402 × 874 point phone. The Swift text measurements omit kerning, so a reader beside text can disagree with the drawing. Rotation and scale do not change the reported frame.
@@ -607,6 +609,8 @@ A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its 
 - iOS guesses the length of sections it has not shown in a lazy stack. After a jump past them, their rows can be at other places here.
 
 `ScrollViewReader` finds rows that are not built yet, by the `ForEach` ID or `.id`. `proxy.scrollTo(id, anchor:)` puts the anchor of the row at the same anchor of the view. Without an anchor it moves as little as shows the row.
+
+`.defaultScrollAnchor(.bottom)` starts a scroll view at its end and keeps it there while its content grows, until a check scrolls away. With `.center` or `for: .initialOffset` it goes back to that anchor too, whenever its content changes its length before the first scroll. Content shorter than the scroll view stands at the anchor too. The form with `for:` sets the anchor for one of these roles. These places are those recorded on iOS 27.2. What happens after a finger has scrolled follows Apple's documentation and was not compared.
 
 In **Phone layout**, the picture of a list with rows out of view is one phone screen. The other layout is up to 874 points longer. When a plain `ScrollView`, or a list that shows all its rows, reaches the bottom of the screen, the picture grows to show all of it.
 
@@ -765,7 +769,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. The sizes and spacing of `ContentUnavailableView` are estimated from Apple's look.
 
-`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either, and `.presentationCompactAdaptation(.popover)` still shows a popover as a sheet. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -1029,7 +1033,7 @@ Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical 
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
-`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
+`.textFieldStyle(RoundedBorderTextFieldStyle())` (or `.roundedBorder`), `.textFieldStyle(.plain)`, `.autocapitalization(...)` and `.frame(maxWidth: ...)` also set trace metadata. `maxWidth` is a number or `"infinity"` for `.infinity`. Only **Phone layout** uses rounded fields and flexible width for `.infinity`. These hints do not change entered text.
 
 `.frame(maxWidth: ..., maxHeight: 200)` caps the layout height without clipping content. Use a finite, nonnegative height. A `List` instead shows its rows from the top and clips the rest.
 

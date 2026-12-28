@@ -423,6 +423,36 @@ class Windows(unittest.TestCase):
             yield node
             yield from self.nodes(node.get("children", ()))
 
+    def test_a_scroll_view_starts_and_stays_at_its_anchor(self):
+        """The places before the first scroll and those of short content are those of Apple's recording ScrollAnchors."""
+        source = """import SwiftUI
+struct Root: View {
+    @State private var count = 40
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack { Button("More") { count += 5 }; Button("Few") { count = 2 } }
+            ScrollView { STACK(spacing: 0) { ForEach(0..<count, id: \\.self) { Text("r\\($0)").frame(height: 40) } } }
+                .frame(height: 400).ANCHOR
+        }
+    }
+}
+"""
+        steps = [["expect", "More"], ["tap", "More"], ["scroll", "-300"], ["tap", "More"], ["scroll", "5000"], ["tap", "More"], ["tap", "Few"]]
+        for stack in ("LazyVStack", "VStack"):
+            for anchor, expected in (
+                ("defaultScrollAnchor(.bottom)", [1200, 1400, 1100, 1100, 1600, 1800, -320]),
+                ("defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)", [1200, 1400, 1100, 1100, 1600, 1800, 0]),
+                ("defaultScrollAnchor(.center, for: .initialOffset)", [600, 700, 400, 400, 1600, 1600, 0]),
+                ("defaultScrollAnchor(.bottom, for: .sizeChanges)", [0, 0, 0, 0, 1600, 1800, 0]),
+            ):
+                with self.subTest(stack=stack, anchor=anchor):
+                    run = self.run_app(source.replace("STACK", stack).replace("ANCHOR", anchor), {"all": steps})["all"]
+                    self.assertTrue(run["ok"], run.get("error"))
+                    found = [next(node for node in self.nodes(tree) if node["kind"] == "scroll").get("offset", [0, 0])[1] for tree in run["trees"]]
+                    self.assertEqual(len(found), len(expected))
+                    for ours, theirs in zip(found, expected):
+                        self.assertAlmostEqual(ours, theirs, delta=0.5)
+
     def test_rows_in_grids_and_sections_keep_their_state(self):
         grid = """ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 100)), GridItem(.fixed(50))], spacing: 10) {
             ForEach(0..<count, id: \\.self) { Row(name: "r\\($0)", height: 90) } } }.frame(height: 400)"""

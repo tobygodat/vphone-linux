@@ -67,6 +67,105 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
+    def test_anchors_give_a_views_place_in_another_reader(self):
+        log, _ = self.play("""
+            struct Bounds: PreferenceKey {
+                static let defaultValue: Anchor<CGRect>? = nil
+                static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+            }
+            struct Points: PreferenceKey {
+                static let defaultValue: [Anchor<CGPoint>] = []
+                static func reduce(value: inout [Anchor<CGPoint>], nextValue: () -> [Anchor<CGPoint>]) { value += nextValue() }
+            }
+            struct Root: View {
+                @State private var isWide = false
+                var body: some View {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button("Widen") { isWide.toggle() }.frame(height: 30)
+                        Color.blue.frame(width: isWide ? 90 : 60, height: 20)
+                            .anchorPreference(key: Bounds.self, value: .bounds) { $0 }
+                            .anchorPreference(key: Points.self, value: .bottomTrailing) { [$0] }
+                            .transformAnchorPreference(key: Points.self, value: .point(CGPoint(x: 3, y: 4))) { $0.append($1) }
+                            .padding(.leading, 25)
+                        Color.red.frame(width: 10, height: 10).anchorPreference(key: Points.self, value: .unitPoint(.center)) { [$0] }
+                    }
+                    .frame(width: 200, height: 100, alignment: .topLeading)
+                    .overlayPreferenceValue(Points.self) { points in
+                        GeometryReader { proxy in
+                            let _ = print("points", points.map { proxy[$0] }.map { "\\(Int($0.x)),\\(Int($0.y))" }.joined(separator: " "))
+                        }
+                    }
+                    .backgroundPreferenceValue(Bounds.self) { anchor in
+                        GeometryReader { proxy in
+                            if let anchor {
+                                let box = proxy[anchor]
+                                let _ = print("bounds", Int(box.minX), Int(box.minY), Int(box.width), Int(box.height))
+                            }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Widen"], ["expect", "Widen"]])
+        for name, before, after in (("bounds", "25 30 60 20", "25 30 90 20"), ("points", "85,50 28,34 5,55", "115,50 28,34 5,55")):
+            told = [line.split(" ", 1)[1] for line in log if line.startswith(name)]
+            self.assertIn(before, told)
+            self.assertEqual(told[-1], after)
+
+    def test_a_geometry_effect_moves_its_view_and_what_reads_its_place(self):
+        log, trees = self.play("""
+            struct Shake: GeometryEffect {
+                var amount: CGFloat
+                var animatableData: CGFloat { get { amount } set { amount = newValue } }
+                func effectValue(size: CGSize) -> ProjectionTransform {
+                    ProjectionTransform(CGAffineTransform(translationX: size.width * amount, y: 0))
+                }
+            }
+            struct Grow: GeometryEffect {
+                func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(scaleX: 2, y: 2)) }
+            }
+            struct Root: View {
+                @State private var amount: CGFloat = 0
+                var body: some View {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button("Shake") { withAnimation(.linear(duration: 1)) { amount = 0.5 } }
+                        Sizes("moved").frame(width: 80, height: 20).modifier(Shake(amount: amount))
+                        Sizes("ignored").frame(width: 80, height: 20).modifier(Shake(amount: amount).ignoredByLayout())
+                        Color.red.frame(width: 10, height: 10).modifier(Grow())
+                        Color.red.frame(width: 10, height: 10).transformEffect(CGAffineTransform(translationX: 5, y: 6))
+                    }.frame(width: 200, alignment: .leading)
+                }
+            }
+        """, [["tap", "Shake"], ["pump", 500], ["expect", "Shake"], ["pump", 500], ["expect", "Shake"]])
+        def places(name):
+            return [float(line.split()[2]) for line in log if line.startswith(f"frame {name} ")]
+        moved = places("moved")
+        self.assertEqual((moved[0], moved[-1]), (101, 141))
+        self.assertIn(121, moved)
+        self.assertEqual(set(places("ignored")), {101})
+        text = json.dumps(trees)
+        self.assertIn('["map", 2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0]', text)
+        self.assertIn('["map", 1.0, 0.0, 5.0, 0.0, 1.0, 6.0, 0.0, 0.0, 1.0]', text)
+
+    def test_a_projection_can_be_undone(self):
+        log, _ = self.play("""
+            struct Root: View {
+                var body: some View {
+                    let _ = {
+                        var one = ProjectionTransform(CGAffineTransform(a: 2, b: 1, c: 0, d: 4, tx: 5, ty: 6))
+                        one.m13 = 0.5
+                        let both = one.concatenating(one.inverted())
+                        let rows = [both.m11, both.m12, both.m13, both.m21, both.m22, both.m23, both.m31, both.m32, both.m33]
+                        print("rows", rows.map { "\\(Int(($0 * 1000).rounded()))" }.joined(separator: " "))
+                        var flat = ProjectionTransform(CGAffineTransform(scaleX: 0, y: 1))
+                        print("kinds", one.isAffine, ProjectionTransform().isIdentity, flat.invert())
+                    }()
+                    Text("done")
+                }
+            }
+        """, [["expect", "done"]])
+        self.assertIn("rows 1000 0 0 0 1000 0 0 0 1000", log)
+        self.assertIn("kinds false true false", log)
+
     def test_a_coordinate_space_is_not_a_transition_step(self):
         self.play("""
             struct Fade: ViewModifier, Sendable {

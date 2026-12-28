@@ -963,15 +963,19 @@ private final class DockBox: Sized {
 
     func scroll(by points: Double) {
         if isVertical { spot.y += points } else { spot.x += points }
-        _ = clampSpot()
+        _ = clampSpot(byHand: true)
     }
 
     /// Follows its content, whose start changed its length.
     func shift(by points: Double) { if isVertical { spot.y += points } else { spot.x += points } }
 
     /// Keeps to the content. Returns whether the place changed.
-    func clampSpot() -> Bool {
+    func clampSpot(byHand: Bool = false) -> Bool {
         let (before, size) = ((spot.x, spot.y), content())
+        if let pull = spot.pull {
+            pull.place(spot, spare: (size.width - box.width, size.height - box.height), axes: axes, byHand: byHand, aligns: self is ScrollViewBox)
+            return before != (spot.x, spot.y)
+        }
         spot.x = axes.contains(.horizontal) ? max(0, min(spot.x, size.width - box.width)) : 0
         spot.y = axes.contains(.vertical) ? max(0, min(spot.y, size.height - box.height)) : 0
         return before != (spot.x, spot.y)
@@ -986,7 +990,7 @@ private final class DockBox: Sized {
         let edges = margins
         if axes.contains(.horizontal) { move(&spot.x, target.x - box.x - edges[1], target.width, box.width - edges[1] - edges[3], anchor?.x) }
         if axes.contains(.vertical) { move(&spot.y, target.y - box.y - edges[0], target.height, box.height - edges[0] - edges[2], anchor?.y) }
-        _ = clampSpot()
+        _ = clampSpot(byHand: true)
     }
 }
 

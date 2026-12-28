@@ -44,6 +44,11 @@ public struct ToolbarItemGroup: ToolbarContent {
     }
 }
 
+extension ToolbarContent {
+    /// The host draws a shared background in any case.
+    public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
+}
+
 @preconcurrency @MainActor @resultBuilder public enum ToolbarContentBuilder {
     public static func buildExpression(_ content: some ToolbarContent) -> ToolbarItems { content.resolved }
     @_disfavoredOverload public static func buildExpression(_ view: some View) -> ToolbarItems {

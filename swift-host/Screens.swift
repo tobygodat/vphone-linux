@@ -80,6 +80,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let navigation = Self(slot: .leading, name: "navigation")
     public static let topBarLeading = Self(slot: .leading, name: "topBarLeading")
     public static let topBarTrailing = Self(slot: .trailing, name: "topBarTrailing")
+    public static let topBarPinnedTrailing = Self(slot: .trailing, name: "topBarPinnedTrailing")
     public static let navigationBarLeading = topBarLeading
     public static let navigationBarTrailing = topBarTrailing
     public static let primaryAction = Self(slot: .trailing, name: "primaryAction")

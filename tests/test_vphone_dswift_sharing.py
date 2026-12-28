@@ -44,7 +44,7 @@ struct Root: View {
                 ShareLink(items: ["One", "Two"]) { Text("Both") }
                 ShareLink(item: "Hi", preview: SharePreview("Hello")) { Label("Mine", systemImage: "star") }
                 Button("Rate") { requestReview() }
-                ScrollView { Text("Rows") }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDisabled(true).onHover { _ in }
+                ScrollView { Text("Rows") }.scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .top).scrollClipDisabled().scrollBounceBehavior(.basedOnSize).scrollDisabled(true).onHover { _ in }
             }
         }
     }

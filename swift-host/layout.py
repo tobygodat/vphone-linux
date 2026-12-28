@@ -519,7 +519,7 @@ EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
     "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
     "multiply": (0, 0, 0), "saturation": (1, -1e6, 1e6), "brightness": (1, -1e6, 1e6), "contrast": (1, -1e6, 1e6), "hue": (1, -1e6, 1e6),
-    "turn": (8, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0),
+    "turn": (8, -1e6, 1e6), "map": (9, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0),
 }
 
 
@@ -2058,8 +2058,8 @@ class Canvas:
             with self.turned(box, cos, sin, -sin, cos, values[1:]):
                 yield
             return
-        if kind == "turn":
-            with self.leaf(), self.space(paint.turn(values, box), box):
+        if kind in ("turn", "map"):
+            with self.leaf(), self.space((paint.turn if kind == "turn" else paint.mapped)(values, box), box):
                 yield
             return
         if kind in ("opacity", "shadow"):
@@ -2791,7 +2791,7 @@ def valid_node(node):
         elif key == "length":
             good = node["kind"] == "skip" and real(value, high=1e9)
         elif key == "offset":
-            good = isinstance(value, list) and len(value) == 2 and all(real(v, high=1e9) for v in value)
+            good = isinstance(value, list) and len(value) == 2 and all(real(v, -100_000 if "axes" in node else 0, 1e9) for v in value)
         elif key == "tracks":
             good = "lazy" in node and isinstance(value, list) and all(map(lists.valid_track, value))
         elif key == "listStyle":
