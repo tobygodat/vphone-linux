@@ -565,6 +565,8 @@ def show(summary):
         print("Ignored:", call)
     for call in summary.get("reached", ()):
         print("Not real:", call)
+    for warning in summary.get("warnings", ()):
+        print("Warning:", warning)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]
