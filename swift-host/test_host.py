@@ -78,22 +78,23 @@ class HostTests(unittest.TestCase):
                     ("2 : 1", "green"), ("2 : 2", "blue")]
         for frame, (score, color) in zip(frames, expected, strict=True):
             stack, = frame["tree"]
-            self.assertEqual((stack["kind"], stack["background"]), ("overlay", color))
-            column, = stack["children"]
+            back, column = stack["children"]
+            self.assertEqual((stack["kind"], back["foreground"]), ("layers", color))
             _, moss, bay = column["children"][1]["children"]
             fills = [team if team == color else "mint" for team in ("green", "blue")]
-            self.assertEqual([moss["labelBackground"], bay["labelBackground"]], fills)
+            self.assertEqual([[step[1] for step in button["steps"] if step[0] == "fill"] for button in (moss, bay)], [[fill] for fill in fills])
             svg = ET.parse(path / f'{frame["step"]:03d}.svg').getroot()
-            canvas, background, card, *buttons = svg.findall(".//{*}rect")
+            masks = svg.findall(".//{*}clipPath/{*}rect")
+            canvas, background, card, *buttons = [box for box in svg.findall(".//{*}rect") if box not in masks]
             self.assertEqual(background.attrib, dict(canvas.attrib, fill=colors[color]))
             self.assertEqual(card.get("fill"), "#fff")
             self.assertEqual([b.get("fill") for b in buttons], [colors[c] for c in fills])
             self.assertTrue(all(b.get("rx") == "14" and b.get("filter") for b in buttons))
             labels = svg.findall(".//{*}text")
-            self.assertEqual(labels[1].text, f"Moss {score} Bay")
-            self.assertEqual([t.text for t in labels[-2:]], ["Moss +1", "Bay +1"])
+            self.assertEqual("".join(labels[1].itertext()), f"Moss {score} Bay")
+            self.assertEqual(["".join(t.itertext()) for t in labels[-2:]], ["Moss +1", "Bay +1"])
             self.assertEqual([t.get("fill") for t in labels[-2:]],
-                             ["#182e28" if c == "mint" else "#fff" for c in fills])
+                             ["#182e28" if c == "mint" else "#ffffff" for c in fills])
             self.assertLess(list(svg).index(background), list(svg).index(labels[0]))
 
     def test_overlay_takes_extra_controls_and_partial_safe_area(self):

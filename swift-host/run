@@ -424,15 +424,16 @@ def screen(tree):
         if not disabled:
             enabled.update(aliases)
 
-    unnamed = [item for item, candidates in controls if item["kind"] == "slider" and not any(candidates)]
+    unnamed = 0
     for item, candidates in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
         action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
             target = next((key for key, alias in candidates.items() if enabled[alias] == 1), None)
             action = "enterEnabled"
-        if item in unnamed:
-            target = f"Slider {next(i for i, other in enumerate(unnamed, 1) if other is item)}"
+        if action == "slide" and not any(candidates):
+            unnamed += 1
+            target = f"Slider {unnamed}"
         item["target"] = target
         if target is not None and not item["disabled"] and (item["kind"] != "text" or len(item.get("touch", ())) < len(touches[id(item)])):
             item["action"] = action

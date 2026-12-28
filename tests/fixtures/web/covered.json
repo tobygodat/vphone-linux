@@ -1,19 +1,19 @@
 {
   "back": [
-    ["expect", "Log +R taskR"],
+    ["expect", "Log +R | taskR"],
     ["tap", "Clear"],
     ["tap", "Next"],
-    ["expect", "Log +1 task1 -R cancelledR"],
+    ["expect", "Log +1 -R | cancelledR task1"],
     ["tap", "Clear"],
     ["tap", "Back"],
-    ["expect", "Log +R taskR -1 cancelled1"]
+    ["expect", "Log +R -1 | cancelled1 taskR"]
   ],
   "path": [
     ["tap", "Clear"],
     ["tap", "Two"],
-    ["expect", "Log +2 +1 task2 task1 -R cancelledR"],
+    ["expect", "Log +2 +1 -R | cancelledR task1 task2"],
     ["tap", "Clear"],
     ["tap", "None"],
-    ["expect", "Log -1 +R cancelled1 taskR -2 cancelled2"]
+    ["expect", "Log -1 +R -2 | cancelled1 cancelled2 taskR"]
   ]
 }

@@ -102,7 +102,7 @@ struct Sample: PreviewProvider {
         trace = json.loads((self.host / passed["directory"] / "trace.json").read_text())
         field = trace["frames"][0]["tree"][0]["children"][0]
         self.assertEqual(field["keyboardType"], "decimalPad")
-        self.assertEqual(field["edgePadding"], {"top": 10})
+        self.assertEqual(field["steps"], [["padding", 10, 0, 0, 0]])
 
     def test_reject_composite_label_after_action(self):
         failed, = self.check("""
@@ -111,13 +111,13 @@ struct Screen: View {
     var body: some View {
         Toggle(isOn: $extra) {
             Text("More")
-            if extra { Text("Details") }
+            if extra { Button("Details") {} }
         }
     }
 }
 """, {"composite": [["value", "More", "off"], ["tap", "More"]]}, status=1)
         self.assertEqual(failed["failed_step"], 2)
-        self.assertIn("single Text", failed["error"])
+        self.assertIn("can't hold another control", failed["error"])
 
 
 if __name__ == "__main__":

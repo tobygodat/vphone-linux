@@ -433,7 +433,7 @@ final class TouchMark: PlaceMark {
         var (target, start) = (first(), 0.0)
         while true {
             let marks = target.node.marks
-            if target.node.disabled == true, target.node.tap != nil || !marks.contains(where: \.isEnabled) { return "\(name) is disabled" }
+            if target.node.disabled == true, target.node.isControl && !target.node.isGesture || !marks.contains(where: \.isEnabled) { return "\(name) is disabled" }
             if marks.contains(where: { $0.rank == .blocks }) { return "\(name) takes no touches, because of allowsHitTesting(false)" }
             start = round(play, from: start, target, on: root)
             guard play.touch(from: start) != nil else { return nil }
@@ -449,7 +449,7 @@ final class TouchMark: PlaceMark {
         var listeners: [Listener] = []
         let control = target.node.labelSteps ?? 0
         func press() {
-            guard let tap = target.node.tap else { return }
+            guard target.node.isControl, !target.node.isGesture, let tap = target.node.tap else { return }
             listeners.append((.normal, { play, start in
                 guard let touch = play.touches.first(where: { $0.down >= start }), touch.leaves(10, after: touch.down) == touch.up else {
                     return TouchMark.Outcome(moments: [])
@@ -537,7 +537,8 @@ extension View {
     }
 
     public func onTapGesture(count: Int = 1, perform action: @escaping () -> Void) -> some View {
-        touch(.normal) { TapGesture(count: count).onEnded(action)._recognizer() }
+        let label = count == 1 ? group.tapped(action) : group
+        return label.touch(.normal) { TapGesture(count: count).onEnded(action)._recognizer() }
     }
 
     public func onLongPressGesture(

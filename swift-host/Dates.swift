@@ -153,9 +153,9 @@ public struct DatePicker: View, Primitive {
             let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date))!
             let isAllowed = allows(date) || allows(calendar.startOfDay(for: date)) || allows(next.addingTimeInterval(-1))
             return Button { set(date) } label: {
-                Text("\(day)").font(.title3).fontWeight(isChosen ? .semibold : .regular).foregroundColor(isChosen ? .accentColor : isAllowed ? .primary : .secondary)
+                Text("\(day)").font(.title3).fontWeight(isChosen ? .semibold : .regular).foregroundColor(isChosen ? nil : isAllowed ? .primary : .secondary)
                     .frame(maxWidth: .infinity).frame(height: 45.67)
-                    .background { if isChosen { Circle().fill(Color.accentColor.opacity(0.15)).frame(width: 44, height: 44) } }
+                    .background { if isChosen { Circle().fill(.tint).opacity(0.15).frame(width: 44, height: 44) } }
             }
             .modify { ($0.label, $0.isSelected) = (name, isChosen) }.disabled(!isAllowed)
         }

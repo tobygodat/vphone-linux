@@ -24,7 +24,7 @@ final class ListBox: ScrollBox {
     private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
     private var parts: [Part] = []
     private var known: [Double: [(spot: Spot, view: Sized?, insets: [Double], width: Double)]] = [:]
-    private var ends: [Double: Double] = [:]
+    private var tails: [Double: Double] = [:]
 
     init(_ node: Node, _ face: Typeface, in measurer: Measurer) {
         traits = node.listTraits ?? ListTraits()
@@ -60,7 +60,7 @@ final class ListBox: ScrollBox {
         let width = width ?? 320
         if let height { return Size(width: width, height: height) }
         _ = spots(width)
-        return Size(width: width, height: ends[width]!)
+        return Size(width: width, height: tails[width]!)
     }
 
     override func content() -> Size { size(box.width, nil) }
@@ -136,7 +136,7 @@ final class ListBox: ScrollBox {
             gap = part.spacing ?? traits.sectionSpacing ?? style.gap
         }
         known[width] = spots
-        ends[width] = y + (parts.isEmpty || !style.hasCards ? 0 : 20)
+        tails[width] = y + (parts.isEmpty || !style.hasCards ? 0 : 20)
         return spots
     }
 }

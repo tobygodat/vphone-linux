@@ -74,8 +74,8 @@ STYLED = """import SwiftUI
 let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
 struct Root: View {
     var body: some View {
-        List(0..<75, id: \\.self) { n in
-            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 25) }
+        List(0..<84, id: \\.self) { n in
+            VStack(alignment: .leading) { Text("Row \\(n)").font(.headline); sample(n % 28) }
         }
     }
     @ViewBuilder func sample(_ n: Int) -> some View {
@@ -99,6 +99,9 @@ struct Root: View {
             case 20: Button {} label: { Label("Send", systemImage: "paperplane.fill") }.buttonStyle(.bordered)
             case 21: VStack { Image(systemName: "star"); Text("a"); Image(systemName: "star"); Color.red.frame(height: 9); Image(systemName: "star") }
             case 22: VStack { Color.red.frame(height: 9); Image(systemName: "star"); HStack { Image(systemName: "star"); Text("b") }; Text("c") }
+            case 24: Button {} label: { VStack(alignment: .leading) { Text("Title").font(.headline); Text(long).font(.caption); ForEach(0..<3, id: \\.self) { Text("part \\($0)") } } }
+            case 25: Button {} label: { Image(systemName: "star"); Text(long) }.buttonStyle(.borderedProminent)
+            case 26: VStack { Text("above"); HStack { Text("a"); Spacer(); Text("b") }; Text(long) }.onTapGesture {}
             case 23: Text("Heavy " + long).font(.system(size: 20, weight: .heavy)).bold()
             default: Image(systemName: "no.such.symbol").font(.system(size: 60, weight: .light))
             }
@@ -118,6 +121,44 @@ struct Root: View {
 }
 """
 
+EDGES = """import SwiftUI
+struct Root: View {
+    @State private var name = ""
+    var body: some View {
+        ScrollView { LazyVStack {
+            Text("Short")
+            ForEach(0..<90, id: \\.self) { n in
+                VStack { sample(n % 15); Text("Row \\(n)"); sample(n % 15); Color.red.frame(height: 9); sample(n % 15) }
+                sample(n % 15)
+            }
+        } }
+    }
+    @ViewBuilder func sample(_ n: Int) -> some View {
+        if n < 8 {
+            switch n {
+            case 0: Text("a").padding()
+            case 1: Text("a").padding(.horizontal)
+            case 2: Text("a").padding(.bottom)
+            case 3: HStack { Text("a"); Color.red.frame(width: 9, height: 30) }
+            case 4: ZStack { Image(systemName: "star"); Text("a") }
+            case 5: VStack { Text("a"); Spacer(minLength: 0) }
+            case 6: HStack { Image(systemName: "star"); Color.red.frame(width: 9, height: 30) }
+            default: Button("a") {}.buttonStyle(.bordered)
+            }
+        } else {
+            switch n {
+            case 8: Button("a") {}
+            case 9: Toggle("a", isOn: .constant(true))
+            case 10: TextField("a", text: $name)
+            case 11: Text("a").frame(height: 40)
+            case 12: Text("a").frame(minHeight: 40)
+            case 13: VStack { Image(systemName: "star"); Text("a").padding(.top, 5) }
+            default: Button {} label: { Label("a", systemImage: "star") }
+            }
+        }
+    }
+}
+"""
 
 TEXTS = [
     "Short", "Notifications are off, so you will not hear about new messages.", "Kjøkken og bad", "12:45 to 18:30 on 24/12/2026",
@@ -299,8 +340,11 @@ struct Root: View {
     def test_places_of_styled_texts_match_those_that_are_drawn(self):
         self.places_match(STYLED)
 
+    def test_gaps_between_mixed_views_match_those_that_are_drawn(self):
+        self.places_match(EDGES)
+
     def places_match(self, source):
-        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 18]})["all"]
+        run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
         known = {}
         for tree in run["trees"]:

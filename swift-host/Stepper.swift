@@ -34,10 +34,24 @@ public struct Stepper: View, Primitive {
         }
     }
 
+    private static func moved<T: FixedWidthInteger>(_ value: T, by step: Int, up: Bool) -> T {
+        let increasing = up == (step >= 0)
+        let end = increasing ? T.max : T.min
+        let room = increasing ? end &- value : value &- end
+        if step.magnitude > T.Magnitude(truncatingIfNeeded: room) { return end }
+        let amount = T(truncatingIfNeeded: step)
+        return up ? value &+ amount : value &- amount
+    }
+
     private init<V: Strideable>(_ value: Binding<V>, _ bounds: ClosedRange<V>?, _ step: V.Stride, _ label: Group, _ editing: @escaping (Bool) -> Void) {
         self.init(label, { spoken(value.wrappedValue) }, editing) { isUp in
             let now = value.wrappedValue
-            var new = now.advanced(by: isUp ? step : 0 - step)
+            var new: V
+            if let number = now as? any FixedWidthInteger, let distance = step as? Int, let next = Self.moved(number, by: distance, up: isUp) as? V {
+                new = next
+            } else {
+                new = now.advanced(by: isUp ? step : 0 - step)
+            }
             if let bounds { new = min(max(new, bounds.lowerBound), bounds.upperBound) }
             return new == now ? nil : { value.wrappedValue = new }
         }

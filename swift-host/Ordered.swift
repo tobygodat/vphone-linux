@@ -34,6 +34,12 @@ extension String {
                 }
                 self += "]"
             }
+            if let content = node.content {
+                self += ",\"content\":"
+                try appendOrdered(content)
+            }
+            if node.tap != nil, !node.isControl { self += ",\"taps\":true" }
+            appendTouches(node)
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
             if let paint = node.paint { self += ",\"paint\":" + paint }
@@ -44,7 +50,7 @@ extension String {
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
-                ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent),
+                ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent), ("gesture", node.isGesture),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }

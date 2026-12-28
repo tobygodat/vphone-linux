@@ -457,6 +457,7 @@ def background(node, key, palette, x, y, width, h):
 
 def printable(label):
     if not label.isprintable():
+        label = label.replace("\r", "")
         label = "".join(c if c.isprintable() or c in "\u00a0\u202f" else "\ufffd" for c in label)
     return escape(label)
 
@@ -785,24 +786,34 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             emit("</g>")
 
 
-def leaves(tree, disabled=False, touch=()):
-    """Every text and control with whether it is disabled, in drawing order. It has the gestures of the views around it."""
+def leaves(tree, disabled=False, taps=False, touch=()):
+    """Every text and control with whether it is disabled, in drawing order. A text that can be tapped counts as a button."""
     for node in tree:
         if node.get("hidden"):
             continue
         blocked = disabled or node.get("disabled", False)
-        heard = [*node.get("touch", ()), *(name for name in touch if name not in node.get("touch", ()))]
-        for step in reversed(node.get("steps", ())):
+        steps, own = node.get("steps", []), taps or node.get("taps", False)
+        heard = tuple(dict.fromkeys((*node.get("touch", ()), *touch)))
+        count = node.get("labelSteps", 0) if node.get("taps") else len(steps)
+        for index, step in reversed([*enumerate(steps)]):
             if step[0] == "behind":
-                yield from leaves(step[2], blocked, heard)
+                yield from leaves(step[2], blocked, own if index < count else taps, heard if index < count else touch)
         if "children" in node:
-            yield from leaves(node["children"], blocked, heard)
+            yield from leaves(node["children"], blocked, own, heard)
+        elif node["kind"] == "slider" and "parts" in node:
+            before, after = node["parts"]
+            yield from leaves(before, blocked, own, heard)
+            yield node, blocked
+            yield from leaves(after, blocked, own, heard)
         elif "title" in node:
-            # A gesture that is itself disabled is not in the tree, so a text with one is not disabled.
-            yield ({**node, "touch": heard}, blocked and node["kind"] != "text") if heard else (node, blocked)
-        for step in node.get("steps", ()):
+            if heard:
+                node = {**node, "touch": heard}
+                if node["kind"] == "text" or node.get("gesture"):
+                    blocked = False
+            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
+        for index, step in enumerate(steps):
             if step[0] == "front":
-                yield from leaves(step[2], blocked, heard)
+                yield from leaves(step[2], blocked, own if index < count else taps, heard if index < count else touch)
 
 
 def render(tree, *, phone=False):

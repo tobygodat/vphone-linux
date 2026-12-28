@@ -163,7 +163,7 @@ final class LazyBox: Sized {
                 else if let run = child.list as? SkipNote, let rows = run.rows { for id in run.ids { skip(id, rows, in: child.cell) } }
                 else {
                     let view = measurer.view(child, face, isRow: node.kind == "row")
-                    items.append((.node(child), view, isSection && child.rowTraits?.part != nil, 0, (view.edge, view.edge), nil))
+                    items.append((.node(child), view, isSection && child.rowTraits?.part != nil, 0, (view.ends.0, view.ends.1), nil))
                 }
             }
         }

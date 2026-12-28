@@ -238,6 +238,36 @@ class SwiftLayout(unittest.TestCase):
             self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.66)
             self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
 
+    def test_default_gaps_follow_the_edges_of_views(self):
+        """The gaps below a text, above a text, below a box and above a box, from the case EdgeSpacing on an iPhone 17 Pro with iOS 27.2.
+        A button with a symbol and a title has those of a label in SymbolStacks."""
+        box = "Rectangle().frame(width: 30, height: 30)"
+        cases = (
+            ('Text("Word").padding()', 10.66, 6.43, 8, 8),
+            ('Text("Word").padding(.horizontal)', 2, 2, 6.43, 10.66),
+            ('Text("Word").padding(.bottom)', 2, 6.43, 6.43, 8),
+            ('VStack { Text("Word"); Button("Word") {} }.padding()', 10.66, 6.43, 8, 8),
+            ('VStack { Text("Word"); BOX }', 2, 6.43, 6.43, 8),
+            ('VStack { BOX; Text("Word") }', 10.66, 2, 8, 10.66),
+            ('HStack { Text("Word"); BOX }', 10.66, 6.43, 6.43, 10.66),
+            ('HStack { Text("Word"); Image(systemName: "star") }', 2, 2, 6.43, 10.66),
+            ('HStack { Image(systemName: "star"); BOX }', 10.66, 6.43, 2, 3),
+            ('ZStack { Text("Word"); BOX }', 10.66, 6.43, 6.43, 10.66),
+            ('Text("Word").frame(height: 40)', 10.66, 6.43, 8, 8),
+            ('Text("Word").frame(width: 80)', 2, 2, 6.43, 10.66),
+            ('Button("Word") {}.buttonStyle(.bordered)', 10.66, 6.43, 8, 8),
+            ('Button("Word", systemImage: "star") {}', 2, 2, 6.43, 10.66),
+            ('VStack { Text("Word"); Spacer(minLength: 0) }', 2, 0, 6.43, 0),
+        )
+        stacks = [f'VStack {{ Text("Word"); {view}; Text("Word"); }}\nVStack {{ {box}; {view}; {box} }}'.replace("BOX", box) for view, *_ in cases]
+        (tree,) = self.exercise("VStack { " + "\n".join(f"Group {{ {stack} }}" for stack in stacks[:7]) + "\nGroup { "
+                                + "\n".join(f"Group {{ {stack} }}" for stack in stacks[7:]) + ' }\nText("end") }', [["expect", "end"]])
+        nodes = tree[0]["children"]
+        for index, (view, *gaps) in enumerate(cases):
+            with self.subTest(view):
+                ours = [gap for node in nodes[2 * index:2 * index + 2] for gap in layout.Builder(layout.Canvas(True)).view(node, {}).gaps]
+                self.assertEqual([round(gap, 2) for gap in ours], gaps)
+
     def test_disappear_runs_once_and_may_change_the_screen(self):
         tree = self.exercise("""
             VStack {
@@ -247,7 +277,7 @@ class SwiftLayout(unittest.TestCase):
             }
             """, [["expect", "count 0"], ["tap", "Next"], ["expect", "count 11"], ["tap", "Next"], ["expect", "count 12"],
                   ["tap", "Next"], ["expect", "count 23"]])[-1]
-        self.assertNotIn("ordered", tree[0])
+        self.assertEqual([node["title"] for node, _ in leaves(tree)], ["Next", "count 23"])
         self.exercise("""
             VStack { if count % 2 == 0 { Text("even").onDisappear { count += 1 } } else { Text("odd").onDisappear { count += 1 } }
                      Button("Flip") { count += 1 } }
@@ -289,18 +319,28 @@ class SwiftLayout(unittest.TestCase):
             ("text", None, "plain", True)])
         self.exercise('Color.red.accessibilityLabel("Dot")', [["expect", "Spot"]], error='visible: ["Dot"]')
         tree = self.exercise('VStack { Text("7").accessibilityLabel("Seven left"); Text("end") }', [["expect", "7"], ["expect", "Seven left"]])[0]
-        self.assertNotIn("ordered", tree[0])
         self.assertEqual(tree[0]["children"][0]["label"], "Seven left")
 
-    def test_older_screens_keep_their_drawing(self):
+    def test_every_screen_has_positions(self):
         (tree,) = self.exercise("""
             ZStack {
                 Color.indigo
                 VStack { Text("One").frame(width: 90, height: 40); Text("Two").padding().background(.red) }
             }
         """, [["expect", "Two"]])
-        self.assertEqual((tree[0]["kind"], tree[0]["background"]), ("overlay", "indigo"))
-        self.assertNotIn("ordered", tree[0])
+        self.assertEqual((tree[0]["kind"], tree[0]["ordered"]), ("layers", True))
+        self.assertEqual([item["title"] for item in layout.positions(tree) if "title" in item], ["One", "Two"])
+        (tree,) = self.exercise('Text("One")', [["expect", "One"]])
+        self.assertEqual(len(layout.positions(tree)), 1)
+
+    def test_the_back_button_has_apples_size_and_shows_a_mark(self):
+        tree = [{"kind": "column", "ordered": True, "navigationBar": "large", "children": [
+            {"kind": "row", "children": [{"kind": "button", "title": "Back"}, {"kind": "text", "title": "Screen 1"}, {"kind": "spacer"}]},
+            {"kind": "text", "title": "Detail"}]}]
+        self.assertEqual({item["title"]: item["rect"] for item in layout.positions(tree)}["Back"], [16, 62, 44, 44])
+        back = ET.fromstring(render(tree, phone=True)).find(".//{*}g[@data-hit]")
+        self.assertIsNotNone(back.find("{*}path"))
+        self.assertEqual((back.find("{*}text").text, back.find("{*}text").get("fill")), ("Back", "none"))
 
     def test_replay_draws_ordered_screens_and_refuses_unsafe_ones(self):
         (tree,) = self.exercise("ZStack { Color.red; Text(\"A\"); Text(\"B\") }", [["expect", "B"]])

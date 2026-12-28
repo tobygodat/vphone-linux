@@ -85,8 +85,7 @@ struct Frame {
 extension Node {
     static func json(of nodes: [Node]) throws -> String {
         var json = ""
-        if Appearance.isDark || nodes.contains(where: { $0.needsOrder }) { try json.appendOrdered(nodes, isRoot: true) }
-        else { try json.appendNodes(nodes) }
+        try json.appendOrdered(nodes, isRoot: true)
         return json
     }
 
@@ -135,63 +134,6 @@ extension String {
             if font.isItalic { self += ",\"italic\":true" }
         }
     }
-
-    fileprivate mutating func appendNodes(_ nodes: [Node]) throws {
-        self += "["
-        for (index, node) in nodes.enumerated() {
-            if index != 0 { self += "," }
-            let back = node.flatBackdrop
-            self += "{\"kind\":\"\(back == nil ? node.kind : "overlay")\""
-            if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
-            if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
-            if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
-            if let label = node.label { self += ",\"label\":" + (try quoted(label)) }
-            if let children = node.children {
-                self += ",\"children\":"
-                try appendNodes(back == nil ? children : Array(children.dropFirst()))
-            }
-            if let gap = node.gap { try appendNumber("gap", gap) }
-            if let padding = node.padding { try appendNumber("padding", padding) }
-            if let radius = node.radius { try appendNumber("radius", radius) }
-            if node.shadowRadius > 0 { try appendNumber("shadowRadius", node.shadowRadius) }
-            if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
-            appendTouches(node)
-            if let bold = node.bold { self += ",\"bold\":\(bold)" }
-            if let symbol = node.symbol { try appendObject("symbol", symbol) }
-            if let alignment = node.alignment { self += ",\"alignment\":\"\(alignment.rawValue)\"" }
-            try appendFont(node)
-            if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
-            if let background = node.background ?? back?.foreground { self += ",\"background\":\"\(background.rawValue)\"" }
-            if let gradient = node.gradient ?? back?.gradient { self += ",\"gradient\":" + gradient }
-            if let fill = node.labelBackground { self += ",\"labelBackground\":\"\(fill.rawValue)\"" }
-            if let border = node.border {
-                self += ",\"border\":\"\(border.color.rawValue)\""
-                try appendNumber("borderWidth", border.width)
-            }
-            if let style = node.style { self += ",\"style\":\"\(style.rawValue)\"" }
-            if let tint = node.tint { self += ",\"tint\":\"\(tint.rawValue)\"" }
-            if let title = node.navigationTitle { self += ",\"navigationTitle\":" + (try quoted(title)) }
-            if let mode = node.navigationBar {
-                self += mode == .inline ? ",\"navigationBar\":\"inline\"" : ",\"navigationBar\":\"large\""
-            }
-            if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
-            if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
-            if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
-            if let width = node.maxWidth {
-                if width == .infinity { self += ",\"maxWidth\":\"infinity\"" }
-                else { try appendNumber("maxWidth", width) }
-            }
-            if let height = node.maxHeight { try appendNumber("maxHeight", height) }
-            if let width = node.frameWidth { try appendNumber("frameWidth", width) }
-            if let height = node.frameHeight { try appendNumber("frameHeight", height) }
-            if let padding = node.edgePadding {
-                self += ",\"edgePadding\":"
-                self += String(decoding: try JSONEncoder().encode(padding), as: UTF8.self)
-            }
-            self += "}"
-        }
-        self += "]"
-    }
 }
 
 @_cdecl("swift_host_load_codecs")
@@ -204,17 +146,20 @@ extension Node {
 
     func shows(_ text: String) -> Bool {
         visibleText == text || label == text || parts?.joined().contains { $0.leaves().contains { $0.shows(text) } } == true
+            || content?.contains { $0.leaves().contains { $0.shows(text) } } == true
     }
 
-    func leaves(disabled parent: Bool = false) -> [Node] {
+    func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
         if isHidden { return [] }
         let disabled = parent || self.disabled == true
+        let tap = isControl ? nil : self.tap ?? outer
+        // What was added after the tap gesture is not part of it.
+        let count = self.tap == nil ? steps.count : labelSteps ?? steps.count
         var behind: [Node] = [], front: [Node] = []
-        /// The gestures on this view are also those of what it holds.
-        func inside(_ nodes: [Node], _ first: Int) -> [Node] {
-            let leaves = nodes.flatMap { $0.leaves(disabled: disabled) }
-            guard steps[first...].contains(where: \.isPlace) else { return leaves }
-            let marks = steps[first...].filter(\.isPlace)
+        func inside(_ nodes: [Node], after index: Int, tap: (() -> Void)?) -> [Node] {
+            let leaves = nodes.flatMap { $0.leaves(disabled: disabled, tap: tap) }
+            let marks = steps[index...].filter(\.isPlace)
+            if marks.isEmpty { return leaves }
             return leaves.map { leaf in
                 var leaf = leaf
                 leaf.steps += marks
@@ -222,12 +167,17 @@ extension Node {
             }
         }
         if ordered {
-            for (index, step) in steps.enumerated().reversed() { if case .behind(let nodes, _) = step { behind += inside(nodes, index) } }
-            for (index, step) in steps.enumerated() { if case .front(let nodes, _) = step { front += inside(nodes, index) } }
+            for (i, step) in steps.enumerated().reversed() {
+                if case .behind(let nodes, _) = step { behind += inside(nodes, after: i, tap: i < count ? tap : outer) }
+            }
+            for (i, step) in steps.enumerated() {
+                if case .front(let nodes, _) = step { front += inside(nodes, after: i, tap: i < count ? tap : outer) }
+            }
         }
-        if let children { return behind + inside(children, 0) + front }
+        if let children { return behind + inside(children, after: 0, tap: tap) + front }
         var leaf = self
         leaf.disabled = disabled
+        if !isControl { leaf.tap = tap }
         return behind + [leaf] + front
     }
 }
@@ -375,7 +325,7 @@ extension Node {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure = switch op {
                 case "scroll": root.windowing.map { $0.perform(step, on: root) } ?? "Nothing to scroll: this screen has no list"
-                case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list"
+                case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
                 case "taps", "press", "drag":
                     root.touching.map { $0.perform(step, in: tree, on: root) ?? "No view named \(target.debugDescription)" }
                         ?? "Nothing to \(op): this screen has no view with a gesture"
