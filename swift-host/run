@@ -327,6 +327,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         app_flags.extend(hot.app_flags if pooled else hot.flags)
     elif parallel and not pooled:
         app_flags.extend(["-Xlinker", "--gc-sections"])
+        if not portable and not hot_host and shutil.which("ld.lld"):
+            app_flags.append("-use-ld=lld")
     if hot_host:
         host_flags.extend(["-D", "VPHONE_HOT"])
     if eventual:
@@ -867,8 +869,8 @@ def prepare(path, app, args):
     path.chmod(0o700)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run(argv):
+    parser = argparse.ArgumentParser(prog=Path(__file__).name, description=__doc__)
     parser.add_argument("sources", type=Path, nargs="*")
     parser.add_argument("--view", help="Root View type for sources without an @main App")
     parser.add_argument("--swift-version", choices=("4", "4.2", "5", "6"), default="6", help="App language mode (default 6)")
@@ -887,7 +889,7 @@ def main():
     dest = parser.add_mutually_exclusive_group(required=True)
     dest.add_argument("--output", type=Path, help="New directory for report, traces and SVGs")
     dest.add_argument("--prepare", type=Path, help="Write an executable wrapper for vphone test")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     start = time.monotonic()
     if args.portable and bool(args.binary) == bool(args.prepare):
         parser.error("--portable requires either --prepare or --binary")
@@ -925,17 +927,21 @@ def main():
         else:
             prepare(args.prepare, app, args)
             report["prepared"] = str(args.prepare)
-        print(json.dumps(dict(report, ok=True)))
-        return 0
+        return dict(report, ok=True)
     check(app, args.output.resolve(), list(suite.items()) * args.repeat, report, start,
           jobs=args.jobs, timeout=args.timeout, batched=args.portable or not (args.binary or args.web or args.flow))
-    print(json.dumps(report, default=Script.decode))
-    return int(not report["ok"])
+    return report
+
+
+def result(argv=None):
+    try:
+        report = run(argv)
+        return int(not report["ok"]), json.dumps(report, default=Script.decode)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return 2, json.dumps({"ok": False, "error": str(error)})
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(json.dumps({"ok": False, "error": str(error)}))
-        sys.exit(2)
+    status, summary = result()
+    print(summary)
+    sys.exit(status)
