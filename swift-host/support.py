@@ -22,7 +22,7 @@ NEEDS = {
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
@@ -43,11 +43,14 @@ COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"
 # What a view may read as Markdown in a string literal. A match too many only makes the app larger.
 MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
-# from the compiler still points at the right place. Any other #selector fails to compile.
+# from the compiler still points at the right place. `_S` takes the method itself. See UIKit/Selectors.swift.
 REWRITES = [
     (re.compile(r"@UIApplicationMain\b"), "@main"),
     (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
     (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
+    (re.compile(r"#selector\((?=\s*\w+(?:\([\w:]*\))?\s*\))"), "  _S(Self."),
+    (re.compile(r"#selector\(self\.(?=\w+(?:\([\w:]*\))?\s*\))"), "       _S(Self."),
+    (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),

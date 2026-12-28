@@ -46,7 +46,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIView` | Background, alpha, corners, border, shadow, clipping, `CAGradientLayer`, sublayers and subviews |
 | `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
 | `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
-| `UIButton`, `UIStackView` | Titles, images and `UIAction`. There is no `addTarget`. |
+| `UIButton`, `UIStackView` | Titles, images, `UIAction` and `addTarget`. |
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
@@ -91,7 +91,13 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 
 `sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)` and `endEditing(true)` on a window take the focus from the text field. They return `false` if none had it.
 
-**The compiler reads a changed copy of some files.** Swift on Linux has no Objective-C runtime, so `@UIApplicationMain` becomes `@main`, `@objc` is left out and `#selector(UIResponder.resignFirstResponder)` becomes a name. Your files stay as they are, and errors name their lines. Any other `#selector` does not compile.
+**The compiler reads a changed copy of some files.** Swift on Linux has no Objective-C runtime, so `@UIApplicationMain` becomes `@main`, `@objc` is left out and `#selector` becomes a reference to the method. Your files stay as they are, and errors name their lines.
+
+`#selector(save)`, `#selector(self.save)` and `#selector(Model.save(_:))` work in `NotificationCenter.addObserver`, `Timer`, `addTarget` and `sendAction` with a target. An observer that is gone hears nothing more. These differ from Apple:
+
+- `Selector("save")` and `NSSelectorFromString` know no method. Using one stops the app with a message.
+- Two `#selector` of the same method aren't equal. `removeTarget` needs the one that was added, or `nil`.
+- `#selector(getter: name)` does not compile, nor does `#selector` in the initial value of a property that isn't `lazy`.
 
 - The app stays in front, so `applicationDidEnterBackground` and the like never run.
 - A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
