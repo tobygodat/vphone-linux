@@ -821,6 +821,8 @@ def leaves(tree, disabled=False, taps=False):
             hears = node.get("touch") and (node["kind"] == "text" or node.get("gesture"))
             disabled_here = node.get("touch") == [] or blocked and not hears
             yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, disabled_here
+            if "holdsOthers" in node:
+                yield from (leaf for leaf in leaves(node["content"], blocked) if leaf[0]["kind"] != "text")
         for index, step in enumerate(steps):
             if step[0] == "front":
                 yield from leaves(step[2], blocked, own if index < count else taps)
