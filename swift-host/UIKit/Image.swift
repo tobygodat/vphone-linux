@@ -24,9 +24,21 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     public let scale: CGFloat
     public let imageOrientation: Orientation
     public let renderingMode: RenderingMode
+    /// What SymbolConfiguration.swift adds, kept as functions so that apps without it don't link that file.
+    typealias Dress = @MainActor (Image) -> Image
+    let configuration: NSObject?, dress: Dress?, color: Dress?
 
-    private init(_ source: Source, points: CGSize, scale: CGFloat = 1, orientation: Orientation = .up, mode: RenderingMode = .automatic) {
+    private init(_ source: Source, points: CGSize, scale: CGFloat = 1, orientation: Orientation = .up, mode: RenderingMode = .automatic,
+                 configuration: NSObject? = nil, dress: Dress? = nil, color: Dress? = nil) {
         (self.source, self.points, self.scale, imageOrientation, renderingMode) = (source, points, scale, orientation, mode)
+        (self.configuration, self.dress, self.color) = (configuration, dress, color)
+    }
+    func with(_ configuration: NSObject?, dress: Dress?, color: Dress?, mode: RenderingMode) -> UIImage {
+        UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode, configuration: configuration, dress: dress, color: color)
+    }
+    var symbolName: String? { if case .symbol(let name) = source { name } else { nil } }
+    convenience init(symbol name: String, _ configuration: SymbolConfiguration?) {
+        self.init(.symbol(name), points: .zero, configuration: configuration, dress: configuration?.dress)
     }
 
     public override convenience init() { self.init(.none, points: .zero) }
@@ -78,7 +90,7 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     }
 
     open func withRenderingMode(_ mode: RenderingMode) -> UIImage {
-        UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
+        with(configuration, dress: dress, color: color, mode: mode)
     }
 
     /// The picture before it is turned as `imageOrientation` says. Nil for a symbol.
@@ -116,7 +128,7 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     }
     open var images: [UIImage]? { nil }
     open var duration: TimeInterval { 0 }
-    open override func copy() -> Any { UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: renderingMode) }
+    open override func copy() -> Any { with(configuration, dress: dress, color: color, mode: renderingMode) }
 
     /// The original bytes of a PNG picture.
     open func pngData() -> Data? { bytes(as: .png, "pngData()") }
@@ -152,6 +164,10 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
 
     /// What SwiftUI shows.
     @MainActor var image: Image {
+        let shown = dress?(plain) ?? plain
+        return color?(shown) ?? shown
+    }
+    @MainActor private var plain: Image {
         let template = renderingMode == .alwaysTemplate
         switch source {
         case .none:

@@ -70,6 +70,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIColor` | System and fixed colors with a light and a dark value, all initializers for numbers, `UIColor { traits in }`, `UIColor(named:)`, `resolvedColor(with:)`, `getRed`, `getHue`, `getWhite`, `cgColor`, `#colorLiteral`, and conversions from and to `Color`. They follow [dark mode](README.md#dark-mode). |
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
 | `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `cgImage`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
+| `UIImage.SymbolConfiguration`, `withTintColor` | The size, weight, scale, palette and hierarchical color of a symbol, in SwiftUI, `UIImageView` and `UIButton`. A color for `alwaysOriginal` fills the whole shape of a picture. `size` of a symbol still stops the app with a message. |
 | `UIBezierPath`, `CGPath` | Lines, curves, arcs, rounded corners and `contains`. `Path(path.cgPath)` works in a shape. |
 | `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext`, `ImageRenderer` | [Drawings](#draw-a-picture) that views can show. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |

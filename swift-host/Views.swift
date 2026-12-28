@@ -479,6 +479,8 @@ public struct Image: View, Primitive {
     fileprivate var picture: SymbolBox?
     fileprivate var look: SymbolLook?
     private var isResizable = false
+    /// What UIKit fixed in the picture. See PictureLook.swift.
+    var fix: ((inout Node) -> Void)?
     public init(systemName: String) { name = systemName }
 
     @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
@@ -507,6 +509,7 @@ public struct Image: View, Primitive {
             node.stretch = picture.map { ($0.width, $0.height) } ?? (0, 0)
             node.sizePicture(nil, nil)
         }
+        fix?(&node)
         return Group([node])
     }
 }

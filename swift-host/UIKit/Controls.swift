@@ -41,6 +41,7 @@ open class UILabel: UIView {
 open class UIImageView: UIView {
     open var image: UIImage? { didSet { changed() } }
     open var highlightedImage: UIImage?
+    open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { changed() } }
     /// The host shows the first frame, so these only keep track.
     public private(set) var isAnimating = false
     open func startAnimating() { isAnimating = true }
@@ -55,7 +56,7 @@ open class UIImageView: UIView {
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (image != nil, image != nil) }
     @_spi(Resources) open override var content: Group? {
         guard let image else { return nil }
-        let picture = Image(uiImage: image)
+        let picture = Image(uiImage: preferredSymbolConfiguration.map(image.preferring) ?? image)
         let shown: Group = switch contentMode {
         case .scaleToFill, .redraw: Group(any: picture.resizable())
         case .scaleAspectFit: Group(any: picture.resizable().scaledToFit())
@@ -184,6 +185,7 @@ open class UIButton: UIControl {
     public private(set) var buttonType = ButtonType.custom
     private var titles: [State: String] = [:]
     private var images: [State: UIImage] = [:]
+    private var symbols: [State: UIImage.SymbolConfiguration] = [:]
     private var colors: [State: UIColor] = [:]
     private var backgrounds: [State: UIImage] = [:]
     public private(set) lazy var titleLabel: UILabel? = {
@@ -211,6 +213,7 @@ open class UIButton: UIControl {
     /// Stretched over the whole button, behind its title.
     open func setBackgroundImage(_ image: UIImage?, for state: State) { backgrounds[state] = image; changed() }
     open func backgroundImage(for state: State) -> UIImage? { backgrounds[state] ?? backgrounds[.normal] }
+    open func setPreferredSymbolConfiguration(_ configuration: UIImage.SymbolConfiguration?, forImageIn state: State) { symbols[state] = configuration; changed() }
     open func setTitleColor(_ color: UIColor?, for state: State) { colors[state] = color; changed() }
     open func title(for state: State) -> String? { titles[state] ?? titles[.normal] }
     open func image(for state: State) -> UIImage? { images[state] ?? images[.normal] }
@@ -223,10 +226,10 @@ open class UIButton: UIControl {
     @_spi(Resources) open override var content: Group? {
         let color: UIColor = colors[state] ?? colors[.normal] ?? (buttonType == .system ? tintColor : .white)
         let font: UIFont = titleLabel?.font ?? .systemFont(ofSize: UIFont.buttonFontSize)
-        let (title, image) = (currentTitle ?? "", currentImage)
+        let (title, image, symbol) = (currentTitle ?? "", currentImage, symbols[state] ?? symbols[.normal])
         let button = Button { [unowned self] in sendActions(for: [.touchUpInside, .primaryActionTriggered]) } label: {
             HStack(spacing: 0) {
-                if let image { Image(uiImage: image) }
+                if let image { Image(uiImage: symbol.map(image.preferring) ?? image) }
                 if !title.isEmpty { Text(verbatim: title).font(Font(font)) }
             }
         }
