@@ -1,4 +1,5 @@
 @_spi(Resources) import SwiftUI
+@_spi(Resources) import CoreGraphics
 @_spi(Resources) import VPhoneAssets
 
 /// A PNG or JPEG picture, or a symbol by name. The host reads a picture's size and shows its bytes. It never changes
@@ -70,6 +71,43 @@ open class UIImage: NSObject, @unchecked Sendable {
     open func withRenderingMode(_ mode: RenderingMode) -> UIImage {
         UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
     }
+
+    /// The picture before it is turned as `imageOrientation` says. Nil for a symbol.
+    open var cgImage: CGImage? {
+        guard case .symbol = source else {
+            let data: Data? = switch source {
+            case .data(let data, _): data
+            case .asset(let asset): FileManager.default.contents(atPath: Bundle.main.bundlePath + "/vphone-assets/" + asset.fileShown)
+            default: nil
+            }
+            let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(imageOrientation)
+            let (width, height) = (Int((points.width * scale).rounded()), Int((points.height * scale).rounded()))
+            return data.map { CGImage(data: $0, width: turned ? height : width, height: turned ? width : height) }
+        }
+        return nil
+    }
+    public convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, scale: 1, orientation: .up) }
+    /// The picture is always drawn the way its own data says, whatever the orientation.
+    public convenience init(cgImage: CGImage, scale: CGFloat, orientation: Orientation) {
+        let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation)
+        let (width, height) = turned ? (cgImage.height, cgImage.width) : (cgImage.width, cgImage.height)
+        let points = CGSize(width: Double(width) / scale, height: Double(height) / scale)
+        guard let header = Header(cgImage.data) else {
+            reportResource("UIImage(cgImage:): the host can only show PNG and JPEG pictures.")
+            self.init(.none, points: points, scale: scale)
+            return
+        }
+        self.init(.data(cgImage.data, header.format), points: points, scale: scale, orientation: orientation)
+    }
+
+    /// An animated picture is not possible here, so this is its first frame.
+    public class func animatedImage(with images: [UIImage], duration: TimeInterval) -> UIImage? {
+        if images.count > 1 { reportResource("UIImage.animatedImage(with:duration:): the host shows the first frame only.") }
+        return images.first
+    }
+    open var images: [UIImage]? { nil }
+    open var duration: TimeInterval { 0 }
+    open override func copy() -> Any { UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: renderingMode) }
 
     /// The original bytes of a PNG picture.
     open func pngData() -> Data? { bytes(as: .png, "pngData()") }
