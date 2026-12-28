@@ -16,7 +16,8 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
-    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b"),
+    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\("),
+    "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -70,7 +71,7 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": (
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift", "VPhoneXML": "support/XML.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",

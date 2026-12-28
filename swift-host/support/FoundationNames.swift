@@ -34,3 +34,7 @@ open class ListFormatter: Formatter, @unchecked Sendable {
     }
     open override func string(for object: Any?) -> String? { (object as? [Any]).flatMap { string(from: $0) } }
 }
+
+extension NSMutableString {
+    public func appendFormat(_ format: NSString, _ arguments: CVarArg...) { append(String(format: String(describing: format), arguments: arguments)) }
+}
