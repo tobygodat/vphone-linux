@@ -262,7 +262,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 
 The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup, actions, and eventual assertions, and SVGs named by step. Crashes and process timeouts may leave only the log.
 
-Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
+Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Checkouts with the same host files share the compiled host and modules in it. Delete it when no runs or prepared wrappers need it.
 
 When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. The host stays optimized.
 
