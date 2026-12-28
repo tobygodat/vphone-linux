@@ -389,6 +389,7 @@ class RealEngine(WebEngine):
         self.assertEqual(svg.count(f'stroke="rgb({red})"'), 4)
         self.assertEqual(svg.count(f'fill="rgb({green})"'), 2)
         self.assertEqual(svg.count('stroke="rgb(100%, 100%, 100%)"'), 5)
+        self.assertGreaterEqual(svg.count('clip-rule="evenodd"'), 4)
         self.assertNotIn('<feComposite in="source" in2="destination" operator="out"', svg)
 
     def test_screens_of_several_views_and_tasks(self):
