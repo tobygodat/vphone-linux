@@ -141,9 +141,37 @@ private func script(_ scalar: Unicode.Scalar) -> String {
 private struct FaceKey: Hashable { let family: String, size: CGFloat, weight: Int, italic: Bool }
 nonisolated(unsafe) private var faces: [FaceKey: Face] = [:]
 
+public protocol VphoneFont {
+    var ascent: Double { get }
+    var descent: Double { get }
+    var gap: Double { get }
+    func contains(_ code: UInt32) -> Bool
+    func shape(_ text: String, size: Double, tabular: Bool, context: OpaquePointer?, x: Double, y: Double, spacing: Double) -> Double
+}
+
+extension VphoneFont {
+    public func runs(_ text: String) -> [(part: String, own: Bool)] {
+        var runs: [(part: String, own: Bool)] = []
+        for character in text {
+            let own = character.unicodeScalars.allSatisfy { contains($0.value) }
+            if runs.last?.own == own { runs[runs.count - 1].part.append(character) }
+            else { runs.append((String(character), own)) }
+        }
+        return runs
+    }
+}
+
 public enum VphoneText {
+    nonisolated(unsafe) public static var appFont: ((String, Int, Bool) -> (any VphoneFont)?)?
+
     /// The width of one line in points, before it is rounded up to a pixel.
     public static func width(_ text: String, family: String, size: CGFloat, weight: Int, italic: Bool, tabular: Bool) -> CGFloat {
+        if let font = appFont?(family, weight, italic) {
+            return font.runs(text).reduce(0) { sum, run in
+                sum + (run.own ? font.shape(run.part, size: size, tabular: tabular, context: nil, x: 0, y: 0, spacing: 0)
+                     : width(run.part, family: "system", size: size, weight: weight, italic: italic, tabular: tabular))
+            }
+        }
         let key = FaceKey(family: family, size: size, weight: weight, italic: italic)
         if let face = faces[key] { return CGFloat(face.width(text, tabular: tabular)) }
         let face = Face(family: family, size: Double(size), weight: Double(weight), italic: italic)
@@ -160,6 +188,16 @@ public enum VphoneText {
     static func adjust(_ metrics: SystemFontMetrics, for font: ResolvedFont) -> SystemFontMetrics {
         guard font.profile == "iOS", font.family.hasPrefix("system") || CustomFontRegistry.metrics(for: font) == nil else { return metrics }
         var metrics = metrics
+        if let face = appFont?(font.family, font.weight.value, font.italic) {
+            metrics.unroundedLineHeight = font.size * (face.ascent + face.descent)
+            metrics.lineHeight = up(metrics.unroundedLineHeight)
+            metrics.baseline = font.size * face.ascent
+            metrics.linePitch = metrics.unroundedLineHeight + font.size * face.gap
+            metrics.textToText = 0
+            metrics.spacingAbove = font.size * (face.descent + 0.13)
+            metrics.spacingBelow = font.size * (face.descent + 0.40)
+            return metrics
+        }
         metrics.unroundedLineHeight = font.size * Fit.ratio
         metrics.lineHeight = up(metrics.unroundedLineHeight)
         metrics.baseline = font.size * Fit.ascent

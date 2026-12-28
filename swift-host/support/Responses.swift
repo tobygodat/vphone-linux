@@ -73,14 +73,19 @@ private final class Responses: @unchecked Sendable {
     }
 
     func begin(_ load: Load) {
-        let name = Self.name(load.request)
-        let any = name.prefix { $0 != "?" } + "?*"
+        let request = Self.name(load.request)
+        let any = request.prefix { $0 != "?" } + "?*"
+        #if VPHONE_WEB
+        let name = requestForReport(request)
+        #else
+        let name = request
+        #endif
         lock.withLock {
             var answer = Answer(error: URLError.Code.cannotFindHost.rawValue)
             var rank = entries.count
             if load.task is URLSessionDownloadTask {
                 note(name + " (a download, which --responses does not support)")
-            } else if let key = [name, String(any)].first(where: { entries[$0] != nil }), let entry = entries[key] {
+            } else if let key = [request, String(any)].first(where: { entries[$0] != nil }), let entry = entries[key] {
                 let count = used[key, default: 0]
                 used[key] = count + 1
                 answer = entry.answers[min(count, entry.answers.count - 1)]
