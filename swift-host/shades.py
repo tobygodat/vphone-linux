@@ -16,6 +16,7 @@ DARK = {
     "#fffefa": "#000",
     "#f2f2f7": "#000",  # behind cards
     "#0003": "#0000007a",  # over the screen behind a sheet or an alert
+    "#0000001f": "#00000049",  # over a sheet that another one covers
     "#e6e6e7": "#202020",  # a sheet below its full height
     "#e9ecee": "#1f2223",  # an alert
     "#cecece": "#3c3c3c",  # its buttons
