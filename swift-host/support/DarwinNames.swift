@@ -1,7 +1,6 @@
 import Foundation
 
 // Functions and constants of Darwin's C library that Linux lacks, or has with other parameters.
-public typealias natural_t = UInt32
 public typealias vm_size_t = UInt
 public typealias vm_address_t = UInt
 public typealias mach_vm_address_t = UInt64
@@ -19,13 +18,14 @@ public let vm_page_size = vm_size_t(getpagesize()), vm_kernel_page_size = vm_siz
 public func mach_absolute_time() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC) }
 public func mach_continuous_time() -> UInt64 { clock_gettime_nsec_np(CLOCK_BOOTTIME) }
 public func mach_approximate_time() -> UInt64 { mach_absolute_time() }
-public struct mach_timebase_info: Sendable {
+public struct mach_timebase_info_data_t: Sendable {
     public var numer: UInt32 = 0, denom: UInt32 = 0
     public init() {}
     public init(numer: UInt32, denom: UInt32) { (self.numer, self.denom) = (numer, denom) }
 }
-public typealias mach_timebase_info_data_t = mach_timebase_info
-@discardableResult public func mach_timebase_info(_ info: UnsafeMutablePointer<mach_timebase_info>!) -> kern_return_t {
+/// In C the structure has this name too. Swift can't declare both, but this makes one.
+public func mach_timebase_info() -> mach_timebase_info_data_t { .init() }
+@discardableResult public func mach_timebase_info(_ info: UnsafeMutablePointer<mach_timebase_info_data_t>!) -> kern_return_t {
     info.pointee = .init(numer: 1, denom: 1)
     return KERN_SUCCESS
 }
