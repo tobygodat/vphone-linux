@@ -145,9 +145,9 @@ class Session:
 
     def step(self, revision, step):
         """Run one step on the screen that the page showed. Return why it did not run, if so."""
+        if self.grid.comparing:
+            return "All apps are running the same steps. Wait for the result or stop the run."
         with self.lock:
-            if self.grid.comparing:
-                return "All apps are running the same steps. Wait for the result or stop the run."
             if self.state != "running":
                 return "This session is not running."
             if revision != self.revision:
