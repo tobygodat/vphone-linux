@@ -15,7 +15,7 @@
 | Files | What works | Limits |
 | --- | --- | --- |
 | Color sets | `Color("Brand")`, `Color(.brand)`, `Color.brand`. sRGB, Display P3, linear and gray, converted to sRGB. | Colors and images keep their dark variant too, and follow [dark mode](README.md#dark-mode). |
-| Image sets | `Image("logo")`, `Image(.logo)`, `Label(_:image:)`, `resizable`, `scaledToFit`, `scaledToFill`, `aspectRatio(contentMode:)`, `renderingMode`. PNG, JPEG and SVG at the highest scale. Loose image files also work. | No PDF, custom symbols, slicing or clipping shapes. The image's name is its text in `expect`. |
+| Image sets | `Image("logo")`, `Image(.logo)`, `Label(_:image:)`, `resizable`, `scaledToFit`, `scaledToFill`, `aspectRatio(contentMode:)`, `renderingMode`. PNG, JPEG and SVG at the highest scale. Loose image files also work. `--engine web` also rasterizes single-page PDF image sets offline, up to 1,200 pixels on the long edge. | No PDF on the default host, custom symbols, slicing or clipping shapes. The image's name is its text in `expect`. |
 | Data files | `Bundle.main` lookups by name, type and folder reference | Localized files use the run's language. No `Bundle.module` or other bundles. |
 | `Info.plist` | Version, name and identifier from the project settings, when the source reads them | No other build settings |
 | `.strings`, `.stringsdict`, `.xcstrings` | `Text`, buttons, titles, `String(localized:)`, `LocalizedStringKey`, `LocalizedStringResource`, `NSLocalizedString`. Arguments, positions, plurals and substitutions. | One language per run: `--language`, or the project's. Missing translations use the project's language, then the key. `NSLocalizedString` returns only the *other* plural form. |
