@@ -183,7 +183,7 @@ class Session:
         trace = json.loads(line)
         reply, trees = RUN["describe"](trace, len(self.steps), [])
         if b'"file":"' in line:
-            PREVIEW["collect_images"](Path(self.process.folder))
+            PREVIEW["collect_images"](Path(self.process.folder), self.app.path)
         self.tree = marshal.dumps(trees[-1], 2)
         self.revision += 1
         # Drawing a movement takes much longer than a screen, so the page gets the screen first and then asks for this.
