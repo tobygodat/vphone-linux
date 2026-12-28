@@ -83,7 +83,8 @@ int swift_host_rest(void) {
 
 static int renew(struct dl_phdr_info *library, size_t size, void *parent) {
     const char *name = strrchr(library->dlpi_name, '/');
-    if (!name || (strcmp(name, "/libswiftCore.so") && strcmp(name, "/libdispatch.so")) || !library->dlpi_tls_data) return 0;
+    if (!name || !library->dlpi_tls_data) return 0;
+    if (strcmp(name, "/libswiftCore.so") && strcmp(name, "/libswift_Concurrency.so") && strcmp(name, "/libdispatch.so")) return 0;
     for (int i = 0; i < library->dlpi_phnum; i++) {
         if (library->dlpi_phdr[i].p_type != PT_TLS) continue;
         for (size_t at = 0; at + sizeof(pid_t) <= library->dlpi_phdr[i].p_memsz; at += sizeof(pid_t)) {
