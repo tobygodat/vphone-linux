@@ -31,10 +31,10 @@ extension TextField {
         let title = String(title)
         let locale = format.locale.resolved(for: "LC_MONETARY")
         let currency = format.locale(locale)
-        node = { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
+        self.init(node: { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
             let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
-        }, extras: NodeExtrasBox(NodeExtras(number: { value.wrappedValue }))) }
+        }, extras: NodeExtrasBox(NodeExtras(number: { value.wrappedValue }))) })
     }
 }
