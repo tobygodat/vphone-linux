@@ -134,7 +134,7 @@ class WebEngine(unittest.TestCase):
         refused = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", bundle, "--checks", FIXTURE / "orders.json"],
                                  capture_output=True, text=True, check=False)
         self.assertEqual(refused.returncode, 2)
-        self.assertIn("unsupported", refused.stderr)
+        self.assertIn("package Prices has resources", refused.stderr)
 
     def test_prepares_sources_for_linux(self):
         text = """import UIKit

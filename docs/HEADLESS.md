@@ -138,7 +138,7 @@ What the app may compile without is left out. `project.left_out` names each item
 
 - other targets, such as extensions, watch apps, Mac apps and frameworks
 - scripts and copy phases, which never run
-- linked frameworks other than Apple's, `.xcconfig` files, and linker, compiler and bridging header settings
+- linked frameworks other than Apple's, `.xcconfig` files, and linker, compiler, condition (`#if`) and bridging header settings
 - listed files that are missing or not Swift
 
 An app that imports a left-out framework stops at that import when it is compiled.

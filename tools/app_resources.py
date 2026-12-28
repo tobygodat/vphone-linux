@@ -73,7 +73,7 @@ class Selection:
         observe(directory)
         self.folders.append(directory)
         for path in sorted(directory.iterdir()):
-            if path in excluded or path.name.startswith(".") or path.suffix in CODE and path.suffix not in MODELS:
+            if path in excluded or path.name.startswith(".") or path.suffix == ".icon" or path.suffix in CODE and path.suffix not in MODELS:
                 continue
             if not path.is_dir() or path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, prefix + path.name
