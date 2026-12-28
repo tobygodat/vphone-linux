@@ -23,6 +23,12 @@ struct Detail: View {
     }
 }
 
+struct Mirrored: View, CustomReflectable {
+    @State var text = "Child"
+    nonisolated var customMirror: Mirror { Mirror(reflecting: "mirrored") }
+    var body: some View { Text(text) }
+}
+
 struct Outbox: View {
     @State private var status = "Draft"
     @State private var pending: Task<Void, Never>?
@@ -44,11 +50,7 @@ struct Outbox: View {
         Button("Reveal") { Task { status = "Expanded" } }
         if status == "Expanded" { Detail() }
         Button("Share") { Task { status = "Shared" } }
-        if status == "Shared" {
-            let detail = Detail()
-            detail
-            detail
-        }
+        if status == "Shared" { Mirrored() }
         if status == "Sent" {
             Button("Clear") { status = "Draft" }
         }

@@ -15,10 +15,11 @@ if str(HERE / "web") not in sys.path:
     sys.path.append(str(HERE / "web"))
 
 import source  # noqa: E402
-from adapted import ADAPTED  # noqa: E402
+from adapted import ADAPTED, phone  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
-from packages import Builder, Unusable, module  # noqa: E402
+from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
+from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
 from support import APPLE, SOURCES, Support, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
@@ -149,7 +150,7 @@ def targets(builder, name):
 class Packages(Builder):
     """The packages of one app, each after those it needs."""
 
-    def __init__(self, plan):
+    def __init__(self, plan, language=None):
         data = json.loads(plan.read_text())
         super().__init__({name: (Path(folder), manifest) for name, (folder, manifest) in data["packages"].items()},
                          data["problems"], None, [], [])
@@ -162,6 +163,11 @@ class Packages(Builder):
             raise ValueError(str(error)) from error
         self.sources = {key: self.swift(key) for key in self.order}
         self.support = Support([path for files in self.sources.values() for path in files if path.suffix == ".swift"])
+        self.language = language or "en"
+        self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
+        self.support.add(name for found in self.resources.values() for path, _ in found
+                         if (name := {".xcassets": "VPhoneAssets", ".png": "VPhoneAssets", ".jpg": "VPhoneAssets", ".jpeg": "VPhoneAssets",
+                                      ".strings": "VPhoneStrings", ".stringsdict": "VPhoneStrings", ".xcstrings": "VPhoneStrings"}.get(path.suffix.lower())))
 
     def visit(self, key):
         if key in self.order:
@@ -180,11 +186,78 @@ class Packages(Builder):
             return files
         if other := next((path for path in files if path.suffix != ".swift"), None):
             raise ValueError(f"package {key[1]} is not only Swift: {other.name}")
-        if any(not item["path"].endswith(".xcprivacy") for item in self.targets[key].get("resources", [])):
-            raise ValueError(f"package {key[1]} has resources, which the default host can't give it yet")
         if not files:
             raise ValueError(f"package {key[1]} has no sources")
         return files
+
+    def resources_of(self, key):
+        """The files that go into the target's bundle, with their names there. Xcode adds asset catalogs and strings by itself."""
+        root, target = self.root(key), self.targets[key]
+        found, declared = [], set()
+        for item in target.get("resources", []):
+            path = root / item["path"]
+            if path.suffix == ".xcprivacy":
+                continue
+            declared.add(path)
+            if not path.exists():
+                raise ValueError(f"package {key[1]} has no {item['path']}, which its Package.swift names")
+            if not path.is_dir():
+                found.append((path, path.name))
+            elif "copy" in item.get("rule", {}):
+                found += folder(path, path.name)
+            elif path.suffix == ".xcassets":
+                found.append((path, path.name))
+            else:
+                found += entries_of(path, f"{path.name}/" if path.suffix == ".lproj" else "")
+        for path in self.files(root, target):
+            inside = [parent for parent in path.parents if parent.is_relative_to(root)]
+            if declared & {path, *inside}:
+                continue
+            if catalog := next((parent for parent in reversed(inside) if parent.suffix == ".xcassets"), None):
+                if (catalog, catalog.name) not in found:
+                    found.append((catalog, catalog.name))
+            elif path.parent.suffix == ".lproj":
+                found.append((path, f"{path.parent.name}/{path.name}"))
+            elif path.suffix == ".xcstrings":
+                found.append((path, path.name))
+        if model := next((path for path, _ in found if path.suffix in (".xcdatamodeld", ".xcdatamodel")), None):
+            raise ValueError(f"package {key[1]} has the Core Data model {model.name}, which the default host can't give it yet")
+        return found
+
+    def bundle(self, key):
+        return f"{self.packages[key[0]][1]['name']}_{key[1]}.bundle"
+
+    def compile_bundles(self, tmp):
+        """What each target finds in Bundle.module."""
+        for key, entries in self.resources.items():
+            out = tmp / "bundles" / self.bundle(key)
+            source = self.packages[key[0]][1].get("defaultLocalization") or "en"
+            try:
+                report = compile_resources(entries, out, language=self.language, source=source, fonts=[])
+            except ValueError as error:
+                raise ValueError(f"package {key[1]}: {error}") from error
+            for problem in report["skipped"]:
+                print(f"Not loaded: package {key[1]}: {problem}", file=sys.stderr)
+            # Assets.swift and Strings.swift tell this bundle by these two files from one they can't read.
+            for name, empty in (("assets", {"colors": {}, "images": {}, "problems": {}}), ("strings", {"language": self.language, "tables": {}})):
+                if not (path := out / "bundle" / f"vphone-{name}.json").exists():
+                    write_json(path, empty)
+
+    def install(self, target):
+        """Put the bundles beside the executable. Their pictures go to the app's own, where drawings look for them."""
+        if not self.resources:
+            return
+        app = target / "App.app"
+        if not app.exists():
+            app.mkdir()
+            (target / "app").rename(app / "app")
+            (target / "app").symlink_to("App.app/app")
+        for made in sorted((target / "bundles").iterdir()):
+            bundle = app / made.name
+            shutil.copytree(made / "bundle", bundle, ignore=shutil.ignore_patterns("vphone-assets"))
+            if (pictures := made / "bundle/vphone-assets").is_dir():
+                shutil.copytree(pictures, app / "vphone-assets", dirs_exist_ok=True)
+        shutil.rmtree(target / "bundles")
 
     def adaptation(self, key):
         return ADAPTED.get(self.packages[key[0]][1]["name"])
@@ -196,20 +269,31 @@ class Packages(Builder):
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
         found = [(path, portable(path)) for path in self.sources[key]]
+        if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
+            found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
         if change:
             modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
             found = [(path, change.apply(path, name, text, modules)) for path, text in found]
             found += [(path, path.read_text(encoding="utf-8")) for path in change.files(name, [text for _, text in found])]
+        if key in self.resources:
+            found.append((Path("resource_bundle_accessor.swift"), bundle_accessor(self.bundle(key))))
         return found
 
     def texts(self):
         return [path.read_bytes() for files in self.sources.values() for path in files if path.suffix == ".swift"]
 
     def identity(self):
-        return [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
+        found = [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
+        if self.resources:
+            found.append(self.language)
+        for key, entries in self.resources.items():
+            names = [[str(path), name] for path, name in entries]
+            found.append([*key, names, [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in watched(entries) if path.is_file()]])
+        return found
 
     def build(self, run, once, clang, flags, library, shared, cache, tmp):
         """Compile each package once for all apps that use it. Return the folders with what the linker and the app's imports read."""
+        self.compile_bundles(tmp)
         found = []
         for key in self.sources:
             files = self.changed(key)

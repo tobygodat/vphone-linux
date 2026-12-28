@@ -258,6 +258,24 @@ class Gestures(unittest.TestCase):
             self.assertIn(text, errors[name])
         self.assertNotIn("Fatal", (out / "0001/app.log").read_text())
 
+    def test_a_field_shares_a_tap_with_its_gesture(self):
+        log, frames = self.printed("""
+            enum Name: Hashable { case first, second }
+            @FocusState private var focus: Name?
+            @State private var plain = ""
+            @State private var first = ""
+            @State private var second = ""
+        """, """
+            Text("focus \\(focus.map { "\\($0)" } ?? "none")")
+            TextField("Plain", text: $plain).onTapGesture { print("plain") }
+            TextField("First", text: $first).focused($focus, equals: .first).onTapGesture { print("first") }
+            TextField("Second", text: $second).onTapGesture { print("second") }.focused($focus, equals: .second)
+        """, [["tap", "Plain"], ["enter", "Plain", "a"], ["tap", "First"], ["expect", "focus first"], ["tap", "Second"], ["expect", "focus second"],
+              ["enter", "First", "b"], ["expect", "focus first"]])
+        self.assertEqual(log, [["plain"], [], ["first"], [], ["second"], [], [], []])
+        values = {item["title"]: item.get("value") for item in frames[-1]["tree"][0]["children"] if item["kind"] == "field"}
+        self.assertEqual(values, {"Plain": "a", "First": "b", "Second": ""})
+
     def test_place_in_a_scrolled_list(self):
         log, _ = self.printed("", """
             List(0..<40) { row in

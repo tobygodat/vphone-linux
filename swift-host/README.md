@@ -303,6 +303,10 @@ Copy the archive to a trusted worker. **Import only archives you built and kept 
 
 Use the same host sources, target, Swift toolchain and CPU mode (one or multiple CPUs). The checkout, compiler and cache paths may differ. The first run still compiles your app. Other variants, such as Combine publishers, `@Observable`, `--hot`, packed workers and Maestro, build as usual. This does not populate the Docker or web engine caches.
 
+### Platform checks
+
+In your app's own files, `#if os(iOS)` and `targetEnvironment(simulator)` are true and `os(Linux)` is false, so the build takes the code you wrote for the iPhone. Swift packages still see Linux.
+
 ### Language mode
 
 Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-version 5` to `./swift-host/run`. If the app target sets **Default Actor Isolation** to `MainActor`, add `--default-isolation MainActor`. An [Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) supplies both settings itself.
@@ -537,10 +541,6 @@ Closures of shapes and canvases can run more often than on Apple when the view a
 
 `MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
 
-### Mesh gradients
-
-`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
-
 ### Text and progress
 
 ```swift
@@ -764,7 +764,7 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 - `onDelete` adds **Delete**, unless the row has trailing `swipeActions` or `deleteDisabled`.
 - `move` needs two rows of one `ForEach` with `onMove`. The first row takes the place of the second. A row with `moveDisabled` can't be moved.
 
-**In edit mode, each row shows what can be done with it.** `EditButton` switches between **Edit** and **Done**, or your code sets `.environment(\.editMode, $mode)`. A row that can be deleted then has the label `Remove, Bo`, and one that can be moved also has a button `Reorder Bo`, as on iOS. Checks still delete and move with `swipe` and `move`: tapping the handle does nothing. Each screen has its own edit mode, which `@Environment(\.editMode)` reads and sets. A view outside a `NavigationStack` doesn't see the mode of the views in it.
+**In edit mode, each row shows what can be done with it.** `EditButton` switches between **Edit** and **Done**, or your code sets `.environment(\.editMode, $mode)`. A row that can be deleted then has the label `Remove, Bo`, and one that can be moved also has a button `Reorder Bo`, as on iOS. Checks still delete and move with `swipe` and `move`: tapping the handle does nothing. A `NavigationLink` in the list doesn't open until **Done**, and one with a destination is disabled, with paler text; buttons still work. Each screen has its own edit mode, which `@Environment(\.editMode)` reads and sets. A view outside a `NavigationStack` doesn't see the mode of the views in it.
 
 **Tapping a row of a `List(selection:)` selects it** by its `.tag`, or by its ID in the `ForEach`. The type must be exactly that of the selection. A tap on the only selected row leaves it selected. With a `Set`, a tap selects one row, and in edit mode it adds or removes one. **Edit** and **Done** empty the `Set`. A row that holds a button or link runs that instead. In a bar, **Done** is drawn as a checkmark. All this and the frames follow recordings from iOS 27.2. The round signs, the place of the text beside them and the gray of a selected row are estimates.
 
@@ -788,7 +788,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except another control. Checks know such a control by its texts, joined with commas: `Button { } label: { VStack { Text("Top"); Text("under") } }` is `"Top, under"`, as in Apple's accessibility. `expect "under"` finds the text too. A label without any text or symbol has no title, so give the control an `accessibilityLabel` or an `accessibilityIdentifier`.
 
-`.onTapGesture { ... }` on a text, a symbol, or an `HStack` of one of each makes it one button. On any other view, its texts stay elements of their own, a tap on any of them runs the action, and controls inside keep their own actions. A button with a gesture on it runs only its own action, and of two gestures the inner one runs. Checks tap by name. A finger on iOS also hits a small button or tappable text about 12 points away before the view around it. Shapes need an `accessibilityIdentifier` to be tapped.
+`.onTapGesture { ... }` on a text, a symbol, or an `HStack` of one of each makes it one button. On any other view, its texts stay elements of their own, a tap on any of them runs the action, and controls inside keep their own actions. A button with a gesture on it runs only its own action, and of two gestures the inner one runs. A tap on a text field with a gesture focuses the field and runs the action, while `enter` only types. Checks tap by name. A finger on iOS also hits a small button or tappable text about 12 points away before the view around it. Shapes need an `accessibilityIdentifier` to be tapped.
 
 `.buttonStyle` takes `.bordered`, `.borderedProminent`, `.plain`, `.borderless`, `.automatic` and your own `ButtonStyle` and `PrimitiveButtonStyle` types. They also apply to `NavigationLink`. `configuration.isPressed` is always false, because a check taps at once. With a `PrimitiveButtonStyle`, everything it shows is one button, as on Apple. `.controlSize` does not change buttons.
 
@@ -857,7 +857,7 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
 
-**Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
+**Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. The same goes for a property of an `ObservableObject` without `@Published`, except that a text field or toggle bound to it shows a new value at once. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
 
 **A body can miss a change that another thread makes while it runs.** If it has already read a property of an `@Observable` model, and the change comes before it returns, the screen keeps the old value until the body runs again for another reason. iOS 27.2 did the same in all 15 recorded runs. Make a change that a check waits for on the main thread, for example in `DispatchQueue.main.async`.
 
@@ -906,7 +906,7 @@ An app that imports `CoreData` gets managed objects, contexts, stores, predicate
 
 These differ from iOS:
 
-- `perform` and `performBackgroundTask` run their block at once, on the calling thread.
+- `perform` and `performBackgroundTask` run their block at once, on the calling thread. As on iOS, `NSFetchRequest.execute()` inside a block fetches from the context that runs it. Outside any block, it takes the main-queue context made last.
 - A fetched object already holds its values, so `isFault` is false until you refresh it.
 - A fetch gives objects without unsaved changes the values that other contexts saved. On iOS, a context that doesn't merge changes automatically keeps the old ones until you refresh them.
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
@@ -1134,7 +1134,7 @@ struct Bill: View {
 
 One `@FocusState` can name several fields: `@FocusState var focus: Field?` with `.focused($focus, equals: .name)` on each. Setting it moves the focus, `nil` leaves the field, and a child view can take `$focus` as `@FocusState.Binding`. A value whose field is not on screen goes back to `nil`.
 
-A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`; a segment can also be one `Image`. Use the option's text with `tap`. If two visible options share a title, neither can be tapped.
+A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text` or `Label`; a segment can also be one `Image`. A segment shows only the title of a label, and a closed picker only the title of the chosen one. Use the option's text with `tap`. If two visible options share a title, neither can be tapped.
 
 `.pickerStyle` also works on a view around several pickers, and the innermost one counts:
 
@@ -1152,7 +1152,7 @@ Places follow recordings of Apple's simulator. Text sizes, the width of a segmen
 
 `Measurement.formatted()`, `.measurement(width:usage:)` and `MeasurementFormatter` have English unit names. As on Apple, a length, temperature, speed, mass or volume is shown in the unit that the locale's region uses, unless you ask for `.asProvided`. They aren't compared with a recording from Apple.
 
-Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
+**The device is set to the United States**, like a new iPhone simulator: `Locale.current` is `en_US`, prices from a `NumberFormatter` are in dollars, and weeks start on Sunday. For another region, set `LC_ALL` or `LANG`, as in `LC_ALL=de_DE.UTF-8 ./vphone swift ...`. `LC_ALL` wins, and `C` or `POSIX` counts as none. Formats without a locale of their own also follow `LC_MONETARY` for currency, `LC_NUMERIC` for percentages and `LC_TIME` for `Text(date, style:)`, ahead of `LANG`. Set `LC_ALL=en_US.UTF-8` if a worker may have another `LANG`, or pin the format with `.locale(...)`. App texts keep [their own language](RESOURCES.md).
 
 ### Control labels and form metadata
 
@@ -1182,7 +1182,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` makes them blue again.
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. Controls without a tint and `Color.accentColor` use the color that the build setting `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME` names, which is `AccentColor` in a new Xcode project. Without the setting, with an empty color and for plain Swift files they are blue. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` goes back to the app's own color or blue.
 
 ### Dark mode
 
