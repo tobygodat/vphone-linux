@@ -72,6 +72,30 @@ struct Root: View {
 }
 """)
 
+    def test_an_iphone_shows_the_first_column(self):
+        """Recorded on iOS 27.2 as NavColumns: the second view never appears."""
+        result, = self.check({"columns": [["expect", "Left"], ["expect", "First"], ["absent", "Right"], ["absent", "Second"], ["expect", "Appeared: left"],
+                                          ["tap", "Open"], ["expect", "Opened"], ["tap", "Back"], ["expect", "Left"]]}, r"""
+struct Root: View {
+    @State private var appeared: [String] = []
+    var body: some View {
+        NavigationView {
+            VStack {
+                Text("Left")
+                Text("Appeared: \(appeared.joined(separator: " "))")
+                NavigationLink("Open", destination: Text("Opened"))
+            }
+            .navigationBarTitle("First", displayMode: .inline)
+            .onAppear { appeared.append("left") }
+            Text("Right")
+                .navigationBarTitle("Second", displayMode: .inline)
+                .onAppear { appeared.append("right") }
+        }
+    }
+}
+""")
+        self.assertTrue(result["ok"])
+
     def test_rows_keep_orders_but_pop_discards_draft(self):
         cases = json.loads((DARKROOM / "checks.json").read_text())
         result, = self.check(cases)

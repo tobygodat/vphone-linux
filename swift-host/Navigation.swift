@@ -159,7 +159,7 @@ extension ViewTree {
             var items = reports.removeBars(since: start)
             if depth == 0, let bar = environment.searchBar { items.append(bar.item) }
             if legacy && depth == 0 && nodes.count != 1 {
-                Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
+                Host.unsupported = "The first column of a NavigationView needs to be one view."
                 return []
             }
             // What is on top of the screens built so far. Swift 6.2 can't compile this as a local function.
@@ -328,13 +328,26 @@ public struct NavigationStack: View {
     }
 }
 
+/// An iPhone shows only the first column of a NavigationView. The others never appear.
+@preconcurrency @MainActor @resultBuilder public enum _FirstColumn {
+    public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { ViewBuilder.buildExpression(view) }
+    public static func buildExpression(_ image: Image?) -> Group { ViewBuilder.buildExpression(image) }
+    public static func buildBlock() -> Group { Group([]) }
+    public static func buildPartialBlock<Part: _BuiltPart>(first: Part) -> Part { first }
+    public static func buildPartialBlock<Part: _BuiltPart>(accumulated: Part, next: some _BuiltPart) -> Part { accumulated }
+    public static func buildOptional(_ view: (some _BuiltPart)?) -> Group { ViewBuilder.buildOptional(view?._group) }
+    public static func buildEither(first: some _BuiltPart) -> Group { ViewBuilder.buildEither(first: first) }
+    public static func buildEither(second: some _BuiltPart) -> Group { ViewBuilder.buildEither(second: second) }
+    public static func buildFinalResult(_ view: some _BuiltPart) -> Group { view._group }
+}
+
 public struct NavigationView: View {
     @State private var pushed: [[Identity]] = []
     @State private var values: [AnyHashable] = []
     @State private var memory = NavigationMemory()
     private let content: Group
 
-    public init(@ViewBuilder content: () -> Group) { self.content = content() }
+    public init(@_FirstColumn content: () -> Group) { self.content = content() }
 
     public var body: Group {
         return Group { $0.stack(content, PathAccess($values), pushed: $pushed, memory, legacy: true) }

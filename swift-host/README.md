@@ -724,7 +724,7 @@ NavigationStack {
 
 `NavigationLink` also accepts `destination: SomeView()` with a title or a button-style label. Links and Back are ordinary buttons in the trace. Use `["tap", "Frames"]`, `["tap", "Back"]`, or `["tap", "vphone.back"]` if your app has another **Back** control. Only the top screen participates in actions and assertions.
 
-Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. The title appears as text for `expect`. If a screen sets several, the first and innermost one counts, as on iOS. `NavigationView` supports one root.
+Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. The title appears as text for `expect`. If a screen sets several, the first and innermost one counts, as on iOS. Of several views in a `NavigationView`, only the first shows and appears, as recorded on iOS 27.2 on an iPhone.
 
 In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height unless `.frame(height:)` sets its own. This approximates the initial layout, not scrolling or title collapse.
 

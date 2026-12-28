@@ -176,7 +176,7 @@ struct Desk: View {
         Button("Join") { mode = "join" }
         Button("Again") { mode = "again" }
         if mode == "split" {
-            NavigationView { Text("Left"); Text("Right") }
+            NavigationView { Group { Text("Left"); Text("Right") } }
         } else if mode == "join" {
             HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture { mode = "" }
         } else if mode == "again" {
@@ -195,7 +195,7 @@ struct Desk: View {
         self.assertTrue(good["ok"])
         root = ET.parse(self.host / good["directory"] / "001.svg")
         self.assertEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
-        self.assertIn("single root", columns["error"])
+        self.assertIn("to be one view", columns["error"])
         self.assertTrue(images["ok"])
         # Recorded on iOS 27: the inner gesture gets the touch.
         self.assertTrue(nested["ok"])
