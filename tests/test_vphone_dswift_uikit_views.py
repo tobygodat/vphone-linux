@@ -382,6 +382,70 @@ struct Root: View {
 }""", [["expect", "In a controller"]])
         self.assertLessEqual({"In a view", "In a controller"}, set(self.places(trace["frames"][0])))
 
+    def test_a_page_controller_turns_its_pages(self):
+        source = """import SwiftUI
+import UIKit
+struct Leaf: View {
+    let name: String
+    @State private var count = 0
+    var body: some View { VStack { Text("\\(name) \\(count)"); Button("Add") { count += 1 } } }
+}
+struct Pager: UIViewControllerRepresentable {
+    let pages: [UIViewController]
+    let counts: Bool
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> UIPageViewController {
+        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
+        pager.dataSource = counts ? context.coordinator.dotted : context.coordinator
+        pager.delegate = context.coordinator
+        pager.setViewControllers([pages[0]], direction: .forward, animated: true)
+        return pager
+    }
+    func updateUIViewController(_ pager: UIPageViewController, context: Context) {}
+    class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+        let parent: Pager
+        lazy var dotted = Dotted(self)
+        init(_ parent: Pager) { self.parent = parent }
+        func pageViewController(_ pager: UIPageViewController, viewControllerBefore page: UIViewController) -> UIViewController? {
+            let index = parent.pages.firstIndex(of: page)!
+            return index == 0 ? nil : parent.pages[index - 1]
+        }
+        func pageViewController(_ pager: UIPageViewController, viewControllerAfter page: UIViewController) -> UIViewController? {
+            parent.pages[(parent.pages.firstIndex(of: page)! + 1) % parent.pages.count]
+        }
+        func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            print("turned from \\(parent.pages.firstIndex(of: previousViewControllers[0])!) to \\(parent.pages.firstIndex(of: pager.viewControllers![0])!)")
+        }
+    }
+    class Dotted: NSObject, UIPageViewControllerDataSource {
+        let base: Coordinator
+        init(_ base: Coordinator) { self.base = base }
+        func pageViewController(_ pager: UIPageViewController, viewControllerBefore page: UIViewController) -> UIViewController? { base.pageViewController(pager, viewControllerBefore: page) }
+        func pageViewController(_ pager: UIPageViewController, viewControllerAfter page: UIViewController) -> UIViewController? { base.pageViewController(pager, viewControllerAfter: page) }
+        func presentationCount(for pager: UIPageViewController) -> Int { base.parent.pages.count }
+        func presentationIndex(for pager: UIPageViewController) -> Int { 0 }
+    }
+}
+struct Root: View {
+    let plain = ["one", "two", "three"].map { UIHostingController(rootView: Leaf(name: $0)) }
+    let dotted = ["a", "b"].map { UIHostingController(rootView: Leaf(name: $0)) }
+    @State private var counts = false
+    var body: some View {
+        VStack {
+            Button("Dots") { counts = true }
+            if counts { Pager(pages: dotted, counts: true) } else { Pager(pages: plain, counts: false) }
+        }
+    }
+}
+"""
+        self.run_app(source, [
+            ["tap", "Add"], ["expect", "one 1"], ["absent", "two 0"], ["swipe", "one 1", "right"], ["expect", "one 1"],
+            ["swipe", "one 1", "left"], ["expect", "two 0"], ["absent", "one 1"], ["swipe", "two 0", "left"], ["swipe", "three 0", "left"],
+            ["expect", "one 1"], ["tap", "Dots"], ["value", "page dots", "1 of 2"], ["swipe", "a 0", "left"], ["value", "page dots", "2 of 2"]])
+        lines = (self.host / "0001/app.log").read_text().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("turned")], [
+            "turned from 0 to 1", "turned from 1 to 2", "turned from 2 to 0", "turned from 0 to 1"])
+
     def test_hot_edits_of_uikit_code_rebuild(self):
         source = """import SwiftUI
 import UIKit

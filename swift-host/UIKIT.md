@@ -50,6 +50,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
+| `UIPageViewController` | One page at a time. `["swipe", "Welcome", "left"]` asks the data source for the next page and calls the delegate. Each page keeps its state. The dots show if the data source counts the pages. Pages are never curled, and `spineLocation` and `interPageSpacing` change nothing. |
 | `UIActivityViewController`, `UIImagePickerController`, `SFSafariViewController` | A placeholder that names it, with a button that closes it |
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
