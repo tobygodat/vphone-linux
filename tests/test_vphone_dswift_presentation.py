@@ -298,6 +298,47 @@ class Presentation(unittest.TestCase):
         top = button[1] - 29 - 104
         self.near(self.places(trees[1]), {"Copy": [97, top, 208, 48], "Delete": [97, top + 56, 208, 48]})
 
+    def test_a_popover_can_stay_one(self):
+        """Places from the SmallNames recording. Below a view near the top, and a sheet or cover if the content asks for that."""
+        source = """
+            struct Root: View {
+                @State private var isOpen = false
+                var body: some View {
+                    VStack(spacing: 0) {
+                        Button("Next") {}.frame(height: 40)
+                        Button("Open") { isOpen = true }.popover(isPresented: $isOpen) {
+                            VStack { Text("inside"); Button("Close") { isOpen = false } }.padding()
+                                .background(Color.clear.onGeometryChange(for: String.self) { proxy in
+                                    let box = proxy.frame(in: .global)
+                                    return "\\(Int(box.minX.rounded())) \\(Int(box.minY.rounded())) \\(Int(box.width.rounded())) \\(Int(box.height.rounded()))"
+                                } action: { print($0) })
+                                .presentationCompactAdaptation(.ADAPTATION)
+                        }
+                        SPACER
+                    }
+                }
+            }
+        """
+        steps = [["tap", "Open"], ["absent", "Next"], ["tap", "vphone.dismiss"], ["tap", "Open"], ["tap", "Close"], ["expect", "Next"]]
+        for adaptation, spacer, place in (("popover", "", [178.33, 389.33, 45, 20.33]), ("none", "Spacer()", None)):
+            with self.subTest(adaptation):
+                log, trees = self.exercise(source.replace("ADAPTATION", adaptation).replace("SPACER", spacer), steps)
+                self.assertEqual(trees[1][0]["presentation"], "popover")
+                places = self.places(trees[1])
+                button = self.places(trees[0])["Open"]
+                if place:
+                    self.near(places, {"inside": place, "Close": [179.33, 411.67, 43, 20.33]})
+                else:
+                    self.assertAlmostEqual(places["inside"][1], button[1] + button[3] + 13 + 16, delta=1)
+                x, y, _, _ = places["inside"]
+                measured = [int(value) for value in log[-1].split()]
+                for one, other in zip(measured, (x - 16, y - 16, 77, 74.67)):
+                    self.assertAlmostEqual(one, other, delta=1.5)
+        for adaptation, style in (("automatic", "sheet"), ("sheet", "sheet"), ("fullScreenCover", "cover")):
+            with self.subTest(adaptation):
+                _, trees = self.exercise(source.replace("ADAPTATION", adaptation).replace("SPACER", ""), [["tap", "Open"], ["tap", "Close"]])
+                self.assertEqual(trees[1][0]["presentation"], style)
+
     def test_unsafe_presentation_is_refused(self):
         good = {"kind": "presentation", "presentation": "sheet", "backdrop": [], "children": []}
         list(layout.checked([good]))
