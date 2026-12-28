@@ -54,6 +54,7 @@ NEEDS = {
     "BackgroundTasks": re.compile(r"\bimport\s+(?:\w+\s+)?BackgroundTasks\b"),
     "EventKit": re.compile(r"\bimport\s+(?:\w+\s+)?EventKit\b"),
     "EventKitUI": re.compile(r"\bimport\s+(?:\w+\s+)?EventKitUI\b"),
+    "Photos": re.compile(r"\bimport\s+(?:\w+\s+)?Photos\b"),
     "WeatherKit": re.compile(r"\bimport\s+(?:\w+\s+)?WeatherKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
     "CoreBluetooth": re.compile(r"\bimport\s+(?:\w+\s+)?CoreBluetooth\b"),
@@ -64,6 +65,7 @@ NEEDS = {
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
+            "Photos": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "EventKit": ("CoreLocation", "CoreGraphics", "VPhoneAssets"),
             "EventKitUI": ("EventKit", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WeatherKit": ("CoreLocation",), "AuthenticationServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -104,6 +106,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "BackgroundTasks": "frameworks/BackgroundTasks/*.swift",
            "EventKit": "frameworks/EventKit/*.swift",
            "EventKitUI": "frameworks/EventKitUI/*.swift",
+           "Photos": "frameworks/Photos/*.swift",
            "WeatherKit": "frameworks/WeatherKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
            "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",
