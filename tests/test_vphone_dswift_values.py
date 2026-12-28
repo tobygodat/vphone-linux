@@ -9,6 +9,11 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from argparse import Namespace
+from contextlib import redirect_stderr
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -185,6 +190,7 @@ struct Root: View {
             ('Text(1.5, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))', "$1.50"),
             ('Text(Locale(identifier: "fr_FR").identifier)', "fr_FR"),
             ('Text("\\(Calendar(identifier: .hebrew).identifier)")', "hebrew"),
+            ('Text("TITLE".lowercased(with: .current))', "title"),
         ):
             before = set(self.base.glob("cache/vphone-swift-host/*/app"))
             self.exercise(root.format(text), [["expect", shown], *steps])
@@ -194,6 +200,39 @@ struct Root: View {
         self.assertTrue(needs[0].isdisjoint({"libFoundation", "libFoundationInternationalization"}), needs[0])
         for names in needs[1:]:
             self.assertIn("libFoundationInternationalization", names)
+
+    def test_the_linker_finds_what_the_words_miss(self):
+        self.enterContext(patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]))
+        loader = SourceFileLoader("host_run", str(ROOT / "swift-host/run"))
+        run = module_from_spec(spec_from_loader("host_run", loader))
+        loader.exec_module(run)
+        source = """import SwiftUI
+import Foundation
+@main struct Root: App { var body: some Scene { WindowGroup { Shown() } } }
+struct Shown: View { var body: some View { Text(%s) } }
+"""
+        for sources in (1, 2):
+            for text, expected, linked in (
+                ('"plain"', "plain", False),
+                ('"\\(Decimal(string: "1,5", locale: Locale(identifier: "de_DE"))!)"', "1.5", True),
+                ('TimeZone(identifier: "Asia/Tokyo")!.identifier', "Asia/Tokyo", True),
+                ('"\\(Calendar.current.firstWeekday > 0)"', "true", True),
+            ):
+                with self.subTest(text=text, sources=sources):
+                    work = Path(tempfile.mkdtemp(dir=self.base))
+                    files = [work / "Root.swift", work / "Other.swift"][:sources]
+                    files[0].write_text(source % text)
+                    if sources == 2:
+                        files[1].write_text("struct Other {}\n")
+                    options = Namespace(sources=files, view=None, swift_version="6", default_isolation="nonisolated")
+                    with patch.dict(os.environ, self.env), patch.object(run, "needs_icu", lambda text: False), redirect_stderr(StringIO()) as printed:
+                        app, _ = run.build(options)
+                    self.assertEqual(printed.getvalue(), "")
+                    listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
+                    self.assertEqual("libFoundationInternationalization" in listing, linked, listing)
+                    _, error = run.launch(app, work, [["expect", expected]], 20)
+                    self.assertIsNone(error)
+                    self.assertNotIn("failure", json.loads((work / "trace.json").read_text()))
 
     def test_apps_without_shapes_do_not_carry_them(self):
         self.exercise("""
