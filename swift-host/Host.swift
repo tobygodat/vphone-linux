@@ -351,11 +351,13 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "slide", "adjust", "pick"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
-                let failure = op == "swipe" || op == "move"
-                    ? root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
-                    : root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
+                let failure: String? = switch op {
+                case "scroll": root.windowing.map { $0.perform(step, on: root) } ?? "Nothing to scroll: this screen has no list"
+                case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
+                default: root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
+                }
                 if let failure {
                     guard op == "swipe", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first else {
                         trace.failure = failure
@@ -486,7 +488,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

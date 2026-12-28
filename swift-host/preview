@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from render import app_fonts, leaves, picture
+from lists import skips
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -117,7 +118,7 @@ def screen(trace, app, layout=None):
     last, typefaces = trace["frames"][-1], app_fonts(app.resolve().parent / "vphone-assets")
     sliders = itertools.count(1)
     result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "svg": picture(last, typefaces=typefaces),
-              "phone": picture(last, phone=True, typefaces=typefaces)}
+              "phone": picture(last, phone=True, typefaces=typefaces), "scrolls": skips(last["tree"])}
     if layout and "film" in last:
         import motion
 
