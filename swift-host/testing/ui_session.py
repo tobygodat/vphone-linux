@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maestro"))
 
+import icons  # noqa: E402
 import layout  # noqa: E402
 import lists  # noqa: E402
 from flow import Fatal, Session  # noqa: E402
@@ -180,7 +181,10 @@ class Screen:
         made = self.one(node, None)[0]
         if symbol := node.get("value"):
             made.values.setdefault("identifier", symbol)
-            made.children = [Element("image", identifier=symbol, label=SYMBOLS.get(symbol, symbol), leaf=made.leaf)]
+            shown = Element("image", identifier=symbol + ".fill" if symbol + ".fill" in icons.data()["sizes"] else symbol, label=SYMBOLS.get(symbol, symbol), leaf=made.leaf)
+            if box := self.boxes.get(node["place"]):
+                shown.box = box[0] + box[2] / 2 - 14, box[1] + 7, 28, 26
+            made.children = [shown]
         return made
 
     def stepper(self, node, group):
@@ -245,7 +249,7 @@ class Screen:
             if len(shown) > 1 and "opened" not in row.get("row", {}):
                 shown = [Element("other", children=shown)]
                 shown[0].box = card
-            cell = Element("cell", children=shown, identifier=row.get("identifier") if row.get("children") else None)
+            cell = Element("cell", children=shown)
             cell.box, cell.row = card, next((leaf for leaf in leaves([row]) if leaf.get("title")), None)
             found.append(cell)
         return found
@@ -320,7 +324,7 @@ class Screen:
             # XCUITest lists what SwiftUI shows from top to bottom. The bars around it keep their places.
             held = [child for child in element.children if child.box and child.type not in ("navigationBar", "tabBar", "toolbar", "keyboard")]
             if len(held) == len(element.children):
-                element.children.sort(key=lambda child: (round(child.box[1]), child.box[0]))
+                element.children.sort(key=lambda child: (child.values.get("identifier") == "chevron.forward", round(child.box[1]), child.box[0]))
 
     def hittable(self, element):
         if element.type in ("application", "window", "keyboard") or hasattr(element, "key"):
