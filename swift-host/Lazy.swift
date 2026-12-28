@@ -1,10 +1,13 @@
 import CoreFoundation
 
 /// A lazy stack or grid: how it places its views.
-final class LazyNote: Note {
+final class LazyNote: Note, RowMeasuring {
     let tracks: [GridItem]?
     let key: ScrollSpot
     init(_ tracks: [GridItem]?, key: ScrollSpot) { (self.tracks, self.key) = (tracks, key) }
+    @MainActor func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized {
+        LazyBox(node, self, face, in: measurer)
+    }
     override func json() -> String {
         guard let tracks else { return ",\"lazy\":true" }
         return ",\"lazy\":true,\"tracks\":[" + tracks.map(\.json).joined(separator: ",") + "]"
@@ -74,7 +77,7 @@ extension Node {
         let spot = tree.scrollSpot()
         let children = Windows.rows(in: tree, spot, isLazyStack: true) { tree.render(content) }
         var node = Node(kind: kind, children: children, gap: spacing.map { Double($0) } ?? 8, isSpaced: spacing != nil, ordered: true,
-                        list: LazyNote(tracks, key: spot))
+                        extras: NodeExtrasBox(NodeExtras(list: LazyNote(tracks, key: spot))))
         change(&node)
         return [node]
     }

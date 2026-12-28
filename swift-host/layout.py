@@ -2531,6 +2531,10 @@ def real(value, low=0, high=100_000):
     return type(value) in (int, float) and low <= value <= high
 
 
+def valid_touch(names):
+    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag") for name in names)
+
+
 def valid_symbol(box):
     if not isinstance(box, dict) or not (real(box.get("width")) and real(box.get("height"))):
         return False
@@ -2605,6 +2609,8 @@ def valid_node(node):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True
+        elif key == "touch":
+            good = valid_touch(value)
         elif key in ("disabled", "bold", "italic", "indicator"):
             good = type(value) is bool
         elif key in ("foreground", "tint", "background"):

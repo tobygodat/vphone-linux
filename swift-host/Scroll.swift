@@ -6,7 +6,7 @@ public struct ScrollView: View, Primitive {
         let content = content()
         body = Group { tree in
             let spot = tree.scrollSpot()
-            return [Node(kind: "scroll", children: tree.render(content), scrollAxes: axes, ordered: true, spot: spot)]
+            return [Node(kind: "scroll", children: tree.render(content), ordered: true, extras: NodeExtrasBox(NodeExtras(scrollAxes: axes, spot: spot)))]
         }
     }
 }
