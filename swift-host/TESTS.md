@@ -32,6 +32,8 @@ The results directory holds `summary.json`, which `--json` also prints, `swift-h
 
 After a crash, the rest runs in a new process that keeps the app's files. So does it after `--timeout` seconds without progress, 60 unless you set it.
 
+**After an edit, only what changed compiles again.** An edit to a test file compiles its target. An edit inside a function of the app compiles that file, and leaves the test targets alone. A new or changed declaration in the app compiles them too.
+
 Nothing reaches a network. A test that needs one fails or is skipped as its own code decides, or gets its answers from [`--responses`](RESOURCES.md#answer-requests-from-a-file).
 
 ## UI tests

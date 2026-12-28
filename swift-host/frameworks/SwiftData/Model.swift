@@ -4,7 +4,7 @@ import Observation
 
 @attached(member, names: named(_$backing), named(_properties), named(_unique), named(init))
 @attached(memberAttribute)
-@attached(extension, conformances: PersistentModel)
+@attached(extension, conformances: PersistentModel, Observable)
 public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "ModelMacro")
 
 @attached(accessor, names: named(init), named(get), named(set)) @attached(peer, names: prefixed(_))

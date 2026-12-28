@@ -69,43 +69,67 @@ class Tests:
         return [self.module, self.bundle, self.name, self.conditions, [[target.name, target.ui, target.module, target.conditions, target.language] for target in self.targets],
                 [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in [RUNNER, NAMES, PREDICATES, *AUTOMATION, Path(__file__), *files]]]
 
-    def compile(self, run, compiler, flags, includes, names, modules, cache, tmp, combine):
-        """Compile each target and the runner. Return their objects. A target that doesn't compile leaves the others to run."""
-        objects, listed, files = [], [], []
-        run([*flags, "-O", "-wmo", "-swift-version", "6", "-module-name", "XCUIAutomation", *includes, "-I", modules, *AUTOMATION,
-             "-emit-module", "-emit-module-path", modules / "XCUIAutomation.swiftmodule", "-emit-object", "-o", tmp / "automation.o"])
+    def compile(self, run, compiler, flags, includes, names, app, cache, tmp, combine, keep):
+        """Compile each target and the runner. Return their objects. A target that doesn't compile leaves the others to run.
+
+        `keep` gives back what an earlier build made of the same files. A test target is compiled again only if its files
+        change, or what the app's module declares."""
+        def automation(folder):
+            run([*flags, "-O", "-wmo", "-swift-version", "6", "-module-name", "XCUIAutomation", *includes, *AUTOMATION,
+                 "-emit-module", "-emit-module-path", folder / "XCUIAutomation.swiftmodule", "-emit-object", "-o", folder / "automation.o"])
+
+        ours = digests([Path(__file__), RUNNER, NAMES, PREDICATES])
+        # The module names the folder that it was built in. That is another one each time, and an earlier one if it was kept.
+        declared = hashlib.sha256(re.sub(re.escape(bytes(tmp.parent)) + rb"/tmp\w{8}", b"", app.read_bytes())).hexdigest()
+        beside = keep("automation", digests(AUTOMATION), automation)
+        seen = [*includes, "-I", beside, "-I", app.parent]
+        made, listed, listings = [], [], []
         for number, target in enumerate(self.targets):
-            work = tmp / f"tests-{number}"
-            work.mkdir()
+            def build(folder, target=target):
+                inputs = [*target.sources, *target.shims]
+                if joined := target.support.core_data(run, compiler, cache, folder):
+                    inputs.append(joined[0])
+                run([*flags, "-Onone", "-wmo", "-enable-testing", "-module-name", target.module, *target.language, *defines(target.conditions),
+                     *names, "-Xfrontend", "-import-module", "-Xfrontend", "XCUIAutomation", *target.support.flags, *target.support.overlay(folder), *seen, *inputs,
+                     "-emit-module", "-emit-module-path", folder / f"{target.module}.swiftmodule",
+                     "-emit-symbol-graph", "-emit-symbol-graph-dir", folder, "-symbol-graph-minimum-access-level", "internal",
+                     "-emit-object", "-o", folder / "tests.o"])
+                found = find(json.loads((folder / f"{target.module}.symbols.json").read_text()), target.module)
+                (folder / "found.json").write_text(json.dumps(found))
+
             record = {"name": target.name, "ui": target.ui, "module": target.module, "files": len(target.sources), "tests": []}
             listed.append(record)
-            inputs = [*target.sources, *target.shims]
-            if joined := target.support.core_data(run, compiler, cache, work):
-                inputs.append(joined[0])
+            parts = [ours, declared, digests(target.sources), beside.name, target.module, target.conditions, target.language, names, target.support.flags,
+                     target.support.identity(), target.support.chosen, [[str(path), text] for path, text in target.support.rewritten.items()]]
             try:
-                run([*flags, "-Onone", "-wmo", "-enable-testing", "-module-name", target.module, *target.language, *defines(target.conditions),
-                     *names, "-Xfrontend", "-import-module", "-Xfrontend", "XCUIAutomation", *target.support.flags, *target.support.overlay(work), *includes, "-I", modules, *inputs,
-                     "-emit-module", "-emit-module-path", modules / f"{target.module}.swiftmodule",
-                     "-emit-symbol-graph", "-emit-symbol-graph-dir", work, "-symbol-graph-minimum-access-level", "internal",
-                     "-emit-object", "-o", work / "tests.o"])
+                folder = keep(f"target-{number}", parts, build)
             except ValueError as error:
                 record["error"] = str(error)
                 continue
-            objects.append(work / "tests.o")
-            record["tests"] = find(json.loads((work / f"{target.module}.symbols.json").read_text()), target.module)
-            files.append(work / f"Listed{number}.swift")
-            files[-1].write_text(listing(number, target.module, record["tests"]))
-        if not objects:
+            made.append(folder)
+            record["tests"] = json.loads((folder / "found.json").read_text())
+            listings.append((number, listing(number, target.module, record["tests"])))
+        if not made:
             raise ValueError("\n".join(f"test target {record['name']!r} does not compile: {record['error']}" for record in listed))
-        numbers = [path.stem.removeprefix("Listed") for path in files]
-        files.append(tmp / "AllTests.swift")
-        files[-1].write_text("import XCTest\n@MainActor func allTests() -> [(String, XCTestCaseEntry)] {\n    "
-                             + " + ".join(f"tests{number}()" for number in numbers) + "\n}\n")
-        run([*flags, "-Onone", "-wmo", "-suppress-warnings", "-swift-version", "5", "-module-name", "VPhoneTestRunner", *includes, "-I", modules,
-             *defines([*(["VPHONE_COMBINE"] if combine else []), *(["VPHONE_SWIFT_TESTING"] if self.swift_testing else [])]),
-             RUNNER, *files, "-emit-object", "-o", tmp / "runner.o"])
+        listings.append(("All", "import XCTest\n@MainActor func allTests() -> [(String, XCTestCaseEntry)] {\n    "
+                         + " + ".join(f"tests{number}()" for number, _ in listings) + "\n}\n"))
+        chosen = defines([*(["VPHONE_COMBINE"] if combine else []), *(["VPHONE_SWIFT_TESTING"] if self.swift_testing else [])])
+
+        def runner(folder):
+            files = []
+            for number, text in listings:
+                files.append(folder / f"Listed{number}.swift")
+                files[-1].write_text(text)
+            run([*flags, "-Onone", "-wmo", "-suppress-warnings", "-swift-version", "5", "-module-name", "VPhoneTestRunner", *seen,
+                 *(option for place in made for option in ("-I", place)), *chosen, RUNNER, *files, "-emit-object", "-o", folder / "runner.o"])
+
+        started = keep("runner", [ours, listings, chosen, [folder.name for folder in made]], runner)
         (tmp / "tests.json").write_text(json.dumps({"targets": listed, "swift_testing": self.swift_testing, "bundle": self.bundle, "name": self.name}))
-        return [*objects, tmp / "automation.o", tmp / "runner.o", "-lXCTest", *(["-lTesting"] if self.swift_testing else [])]
+        return [*(folder / "tests.o" for folder in made), beside / "automation.o", started / "runner.o", "-lXCTest", *(["-lTesting"] if self.swift_testing else [])]
+
+
+def digests(paths):
+    return [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in paths]
 
 
 def on_main(text, isolated=False):

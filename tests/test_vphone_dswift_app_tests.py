@@ -2,12 +2,14 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/TestedApp"
@@ -93,6 +95,40 @@ class Runs(TestedApp):
         self.assertIn(f"PASS CartTests/testAdd (Tea ShopTests/CartTests.swift:{line})", self.printed)
         self.assertIn("SKIP CartTests/testSkipped", self.printed)
         self.assertIn("PASS TapTests/testAdd (Tea ShopUITests/TapTests.swift:4)", self.printed)
+
+    def test_only_what_changed_is_compiled_again(self):
+        wrapper, log = self.work / "bin/swiftc", self.work / "calls"
+        wrapper.parent.mkdir()
+        wrapper.write_text(f'#!/bin/bash\nprintf "%s\\n" "$*" >> "{log}"\nexec "{shutil.which("swiftc")}" "$@"\n')
+        wrapper.chmod(0o755)
+        environment = {"PATH": f"{wrapper.parent}:{os.environ['PATH']}", "XDG_CACHE_HOME": str(self.work / "cache")}
+        parts = {"Tea_ShopTests", "Tea_ShopUITests", "XCUIAutomation", "VPhoneTestRunner"}
+
+        def compiled(status):
+            log.write_text("")
+            _, tests = self.run_tests(status=status)
+            made = {re.search(r"-module-name (\S+)", line)[1] for line in log.read_text().splitlines() if "-emit-module" in line or "VPhoneTestRunner" in line}
+            return made & parts, tests[f"{CART}/testAdd"]["status"]
+
+        with patch.dict(os.environ, environment):
+            self.assertEqual(compiled(0), (parts, "passed"))
+            self.replace("Tea ShopTests/CartTests.swift", "        cart.add()\n        XCTAssertEqual(cart.cups, 1)", "        cart.add()\n        XCTAssertEqual(cart.cups, 3)")
+            self.assertEqual(compiled(1), ({"Tea_ShopTests", "VPhoneTestRunner"}, "failed"))
+            self.replace("Tea Shop/TeaShop.swift", "cups += 1", "cups += 3")
+            self.assertEqual(compiled(1), (set(), "passed"))
+            self.replace("Tea Shop/TeaShop.swift", "    func add() {", "    func empty() { cups = 0 }\n    func add() {")
+            self.assertEqual(compiled(1), ({"Tea_ShopTests", "Tea_ShopUITests", "VPhoneTestRunner"}, "passed"))
+
+    def test_a_view_edits_a_model_of_another_file(self):
+        # The compiler looks into the model for its kind before it gets to the view.
+        for name, text in {
+            "AKind": "extension Tea.Kind: @retroactive CustomStringConvertible { public var description: String { rawValue } }",
+            "ATeaView": 'struct TeaView: View { @Bindable var tea: Tea; var body: some View { TextField("Name", text: $tea.name) } }',
+            "Tea": '@Model final class Tea { enum Kind: String, Codable { case black }; var name = ""; var kind: Kind?; init(name: String) { self.name = name } }',
+        }.items():
+            (self.root / f"Tea Shop/{name}.swift").write_text(f"import SwiftData\nimport SwiftUI\n\n{text}\n")
+        report, _ = self.run_tests("--tests", "Tea ShopTests", status=0)
+        self.assertEqual(report["failed"], 0)
 
     def test_failures_name_their_line_and_change_the_exit_code(self):
         self.replace("Tea Shop/TeaShop.swift", "cups += 1", "cups += 2")

@@ -97,7 +97,9 @@ public struct ModelMacro: MemberMacro, MemberAttributeMacro, ExtensionMacro {
         of node: AttributeSyntax, attachedTo declaration: some DeclGroupSyntax, providingExtensionsOf type: some TypeSyntaxProtocol,
         conformingTo protocols: [TypeSyntax], in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
-        let extended: DeclSyntax = "extension \(raw: type.trimmedDescription): SwiftData.PersistentModel {}"
+        // A file that is compiled on its own finds only the conformances that the macro names, not those that follow from them.
+        if protocols.isEmpty { return [] }
+        let extended: DeclSyntax = "extension \(raw: type.trimmedDescription): \(raw: protocols.map(\.trimmedDescription).joined(separator: ", ")) {}"
         return [extended.cast(ExtensionDeclSyntax.self)]
     }
 }
