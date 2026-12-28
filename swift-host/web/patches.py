@@ -77,8 +77,25 @@ extension App {
      """\
         let app = _instance   // first, because its adaptor may register an object
         let windows = withObservationTracking { Body._windows(of: app.body) } onChange: {
-            MainActor.assumeIsolated { appPropertyNode.invalidate() }
+            _vphoneModelChange { appPropertyNode.invalidate() }
         }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ViewNode.swift", "import Observation\n", """\
+import Observation
+import Foundation
+
+func _vphoneModelChange(_ notify: @escaping @MainActor () -> Void) {
+    if Thread.isMainThread { MainActor.assumeIsolated(notify) } else { DispatchQueue.main.async(execute: notify) }
+}
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ViewNode.swift", """\
+        // Observation calls this from the property's `willSet`, on the mutating thread. State
+        // mutation is main-actor only in SwiftUI and here, so hop synchronously. The node is held
+        // weakly: a task finishing after its tree was torn down must not revive a dead node (whose
+        // runtime is unowned).
+        MainActor.assumeIsolated {
+""", """\
+        _vphoneModelChange { [weak node] in
 """),
     # Our icons, for the symbols that the engine has no drawing for.
     (f"{TEXT}/SystemSymbolGlyphs.swift", "    public var ink: SymbolInk? = nil\n",
