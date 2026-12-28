@@ -411,6 +411,33 @@ struct Root: View {
             self.assertEqual(send("reload").get("reload"), "restarted")
             self.assertTrue(send("expect", "0 plants, [], 0 starred")["ok"])
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_lock_taken_twice_stops_the_app(self):
+        self.source.write_text("""import os
+import SwiftUI
+@main struct Locks: App {
+    let lock = os_unfair_lock_t.allocate(capacity: 1)
+    init() { lock.initialize(to: os_unfair_lock()) }
+    var body: some Scene {
+        WindowGroup {
+            Button("Once") { os_unfair_lock_lock(lock); os_unfair_lock_unlock(lock) }
+            Button("Twice") { os_unfair_lock_lock(lock); os_unfair_lock_lock(lock) }
+            Button("Never") { os_unfair_lock_unlock(lock) }
+        }
+    }
+}
+""")
+        checks = self.work / "checks.json"
+        for name, message in (("Once", None), ("Twice", "already held by this thread"), ("Never", "not held by this thread")):
+            with self.subTest(name):
+                checks.write_text(json.dumps({"lock": [["tap", name], ["tap", name], ["expect", "Once"]]}))
+                result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--output", self.work / name],
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(json.loads(result.stdout)["ok"], message is None, result.stdout)
+                if message:
+                    self.assertNotIn("Timed out", result.stdout)
+                    self.assertIn(message, next((self.work / name).rglob("app.log")).read_text())
+
     def test_a_package_without_a_side_for_linux_is_built_for_a_phone(self):
         check = "#if os(iOS) || os(macOS)\nlet phone = true\n#elseif targetEnvironment(simulator)\n#endif\n"
         for more, expected in (("", check.replace("os(iOS)", "os(Linux)").replace("targetEnvironment(simulator)", "os(Linux)")),
