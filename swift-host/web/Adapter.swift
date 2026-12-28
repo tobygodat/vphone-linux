@@ -516,7 +516,7 @@ private final class AppFont: VphoneFont {
             return lock.withLock {
                 if let face = replacements[key] { return face }
                 if let (family, file, metrics) = substitutes[key],
-                   let face = AppFont(URL(fileURLWithPath: "/web/fonts/\(file)"), metrics) {
+                   let face = AppFont(URL(fileURLWithPath: "/web/additions/fonts/\(file)"), metrics) {
                     report("Font.custom", "\(family) in place of \(name)")
                     replacements[key] = face
                     return face

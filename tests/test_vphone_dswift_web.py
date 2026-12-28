@@ -92,6 +92,14 @@ class WebEngine(unittest.TestCase):
         subprocess.run([sys.executable, "-c", "import engine, symbols; engine.digest(*engine.patches.inputs())"],
                        cwd=self.work / "swift-host/web", check=True)
 
+    def test_linux_archive_includes_the_open_font_substitutes_and_licenses(self):
+        archive = self.work / "runner.tar.gz"
+        subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
+        subprocess.run(["tar", "xf", archive], cwd=self.work, check=True)
+        folder = Path("swift-host/web/additions/fonts")
+        for name in ("Jost.ttf", "BarlowCondensed-ExtraBold.ttf", "OFL-jost.txt", "OFL-barlowcondensed.txt"):
+            self.assertEqual((self.work / folder / name).read_bytes(), (ROOT / folder / name).read_bytes())
+
     def test_open_icons_supplement_the_engines_own_table(self):
         names = symbols.names("star|star|0\nstar.fill|star|1\n")
         self.assertNotIn("star", names)
@@ -900,7 +908,7 @@ struct Entities: View {
         direct = self.work / "Bundled.swift"
         direct.write_text(app.read_text().replace("Futura-CondensedExtraBold", "BarlowCondensed-ExtraBold")
                           .replace("Futura", "Jost-Regular"))
-        faces = ROOT / "swift-host/web/fonts"
+        faces = ROOT / "swift-host/web/additions/fonts"
         bundled = self.report(direct, *args, "--resources", faces / "Jost.ttf", "--resources", faces / "BarlowCondensed-ExtraBold.ttf")
         self.assertEqual(bundled["reached"], ["Font.custom: Inter in place of UnavailableSans"])
         first, second = (Path(report["output"], "0001") for report in (fallback, bundled))
