@@ -14,6 +14,10 @@
 @freestanding(declaration)
 public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> Group) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
+/// For a preview that prepares something and then returns its view.
+@freestanding(declaration)
+public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
+    #externalMacro(module: "VPhonePreviews", type: "Preview")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     @inline(__always) public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
@@ -276,6 +280,8 @@ class Note {
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
 @MainActor protocol Touching: AnyObject {
+    func picture(_ nodes: [Node]) -> [Node]
+    func cancel(on root: ViewTree) -> Bool
     /// Runs one step. Returns why it can't, or nil if no view with that name has a gesture.
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     /// Whether the text or control had a gesture and took the tap.
@@ -846,6 +852,7 @@ extension ViewTree {
             column.children = [row] + nodes
             column.navigationBar = mode ?? .automatic
             if row.ordered { column.ordered = true }
+            BarStyling.navigation?(&column)
         }
         if !slots.isEmpty { column.ordered = true }
         let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])

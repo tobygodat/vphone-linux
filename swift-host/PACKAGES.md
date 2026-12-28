@@ -24,4 +24,4 @@ Only what the app imports is fetched and built. An app that imports no package b
 
 Requests get their answers from [`--responses`](RESOURCES.md#answer-requests-from-a-file).
 
-These stop with a message: binary packages, macros, C and Objective-C sources, and packages with resources. Apps with packages can't be packed with `--pack` yet, and plain Swift files can't name packages.
+These stop with a message: binary packages, macros, C++ and Objective-C sources, and packages with resources. Apps with packages can't be packed with `--pack` yet, and plain Swift files can't name packages.
