@@ -160,6 +160,30 @@ struct Threads: View {
 }
 """
 
+BUSY = """import Foundation
+import Observation
+import SwiftUI
+
+@Observable final class Model: @unchecked Sendable { var count = 0; var isOver = false }
+
+struct Busy: View {
+    @State private var model = Model()
+    var body: some View {
+        Text("Count \\(model.count)")
+        Text(model.isOver ? "Over" : "Running")
+        Button("Start") {
+            let model = model
+            Thread.detachNewThread {
+                let end = Date().addingTimeInterval(0.5)
+                while Date() < end { model.count += 1 }
+                model.isOver = true
+            }
+        }
+        Button("Other") {}
+    }
+}
+"""
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Redraws(unittest.TestCase):
@@ -254,6 +278,10 @@ class Redraws(unittest.TestCase):
     def test_changes_on_other_threads_reach_the_screen(self):
         check = [["tap", "Start"], ["eventually", "Model 3000", "20000"], ["eventually", "Store 3000", "20000"]]
         self.run_app(THREADS, "Threads", {str(i): check for i in range(10)})
+
+    def test_another_thread_that_never_pauses_is_no_endless_loop(self):
+        check = [["tap", "Start"], ["tap", "Other"], ["expect", "Running"], ["eventually", "Over", "20000"]]
+        self.run_app(BUSY, "Busy", {str(i): check for i in range(5)})
 
 
 if __name__ == "__main__":
