@@ -87,6 +87,9 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
 
     /// The stored properties of a struct, or nil when the runtime can't list them all, as for an enum.
     static func members(of type: Any.Type, at offset: Int) -> [(offset: Int, type: Any.Type)]? {
+        // Asked for the fields of `any Protocol` or `any Protocol<Value>`, the runtime looks for a value and crashes.
+        let kind = unsafeBitCast(type, to: UnsafePointer<UInt>.self).pointee
+        guard kind != 0x303, kind != 0x307 else { return nil }
         var members: [(Int, Any.Type)] = []
         let isComplete = _forEachField(of: type) { _, inner, type, _ in
             members.append((offset + inner, type))
