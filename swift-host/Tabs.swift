@@ -66,7 +66,9 @@ public struct TabContent {
     fileprivate let group: Group
 }
 
-@preconcurrency @MainActor @resultBuilder public enum TabContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum TabContentBuilder<Selection: Hashable> {
+    /// With the type of the selection known, a tab's value can be written as `.home`.
+    public static func buildExpression(_ tab: Tab<Selection>) -> [TabContent] { [TabContent(group: tab.body)] }
     public static func buildExpression(_ view: some View) -> [TabContent] { [TabContent(group: view.group)] }
     public static func buildExpression(_ rows: ForEach) -> [TabContent] {
         rows.rows.enumerated().map { offset, row in
@@ -88,18 +90,19 @@ public struct TabContent {
 public struct TabView: View, Primitive {
     public let body: Group
 
-    public init(@TabContentBuilder content: () -> [TabContent]) {
+    public init(@TabContentBuilder<Never> content: () -> [TabContent]) {
         self.init(value: { nil }, set: { _ in }, content: content)
     }
 
-    public init<Selection: Hashable>(selection: Binding<Selection>, @TabContentBuilder content: () -> [TabContent]) {
+    public init<Selection: Hashable>(selection: Binding<Selection>, @TabContentBuilder<Selection> content: () -> [TabContent]) {
         self.init(value: { AnyHashable(selection.wrappedValue) }, set: { tag in
             // The tag of an optional selection may be given without the optional.
             if let value = tag.base as? Selection { selection.wrappedValue = value }
-        }, content: content)
+        }, typed: { ($0.base as? Selection).map { AnyHashable($0) } ?? $0 }, content: content)
     }
 
-    private init(value: @escaping () -> AnyHashable?, set: @escaping (AnyHashable) -> Void, content: () -> [TabContent]) {
+    /// `typed` gives a tag the type of the selection, because `Place.home` and an optional with it are not equal.
+    private init(value: @escaping () -> AnyHashable?, set: @escaping (AnyHashable) -> Void, typed: @escaping (AnyHashable) -> AnyHashable = { $0 }, content: () -> [TabContent]) {
         let children = content()
         body = Group { tree in
             tree.keep { (last: TabState?) in last ?? TabState() } _: { state in
@@ -112,7 +115,7 @@ public struct TabView: View, Primitive {
                     if let tag { set(tag) }
                 }
                 let selection = value()
-                let content = Self.build(children, state, selection, in: tree)
+                let content = Self.build(children, state, selection, typed, in: tree)
                 var column = Node(kind: "column", children: content)
                 column.ordered = true
                 var after: [Node] = []
@@ -121,6 +124,12 @@ public struct TabView: View, Primitive {
                 } else if !content.contains(where: { $0.hides(.tabBar) }) {
                     column.isTabs = true
                     var row = Node(kind: "row", children: (state.tabs.filter { !$0.isLast } + state.tabs.filter(\.isLast)).flatMap(\.button))
+                    let accessory: TabAccessory? = tree.environment[.tabAccessory, default: nil]
+                    if let accessory, accessory.level == ObjectIdentifier(tree.level) {
+                        var above = Node(kind: "row", children: tree.render(accessory.view, id: "accessory"))
+                        above.slot = "accessory"
+                        row.children!.append(above)
+                    }
                     BarStyling.tabs?(&row)
                     column.children!.append(row)
                 }
@@ -138,13 +147,13 @@ public struct TabView: View, Primitive {
         }
     }
 
-    private static func build(_ children: [TabContent], _ state: TabState, _ selection: AnyHashable?, in tree: ViewTree) -> [Node] {
+    private static func build(_ children: [TabContent], _ state: TabState, _ selection: AnyHashable?, _ typed: @escaping (AnyHashable) -> AnyHashable, in tree: ViewTree) -> [Node] {
         // Most tabs show their tag before they are built, so most selections without a tab are known at once.
-        let isUnknown = selection != nil && !children.contains { $0.group.tag == selection }
+        let isUnknown = selection != nil && !children.contains { $0.group.tag.map(typed) == selection }
             && (selection == state.unknown || children.allSatisfy { $0.group.tag != nil })
         let shown = state.shown
         (state.tabs, state.found) = ([], false)
-        state.isShown = { index, tag in selection == nil ? index == shown : tag == selection || isUnknown && index == 0 }
+        state.isShown = { index, tag in selection == nil ? index == shown : tag.map(typed) == selection || isUnknown && index == 0 }
         let outer = (tree.tabs, tree.tag, tree.badge)
         defer { (tree.tabs, tree.tag, tree.badge) = outer }
         return children.flatMap { child in
@@ -163,24 +172,30 @@ public struct TabView: View, Primitive {
 }
 
 /// A tab with its name, symbol and value, as iOS 18 writes it.
-public struct Tab: View, Primitive {
+public struct Tab<Value: Hashable>: View, Primitive {
     public let body: Group
+    init(_ body: Group) { self.body = body }
 
-    public init(@ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        body = Tab.make(content, nil, label())
+    public init(value: Value, @ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
+        self.init(TabParts.make(content, AnyHashable(value), label()))
     }
-    public init(value: some Hashable, @ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        body = Tab.make(content, AnyHashable(value), label())
+    @_disfavoredOverload public init(
+        _ title: some StringProtocol, systemImage: String, value: Value, @ViewBuilder content: @escaping () -> Group
+    ) {
+        self.init(value: value, content: content) { Label(title, systemImage: systemImage) }
+    }
+}
+
+extension Tab where Value == Never {
+    public init(@ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
+        self.init(TabParts.make(content, nil, label()))
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
         self.init(content: content) { Label(title, systemImage: systemImage) }
     }
-    @_disfavoredOverload public init(
-        _ title: some StringProtocol, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group
-    ) {
-        self.init(value: value, content: content) { Label(title, systemImage: systemImage) }
-    }
+}
 
+@MainActor enum TabParts {
     static func make(_ content: @escaping () -> Group, _ value: AnyHashable?, _ label: Group, isSearch: Bool = false) -> Group {
         var tab = Destination(content: content).tabItem { label }.group
         if isSearch {
@@ -192,7 +207,6 @@ public struct Tab: View, Primitive {
         }
         return value.map { tab.tag($0).group } ?? tab
     }
-    init(_ body: Group) { self.body = body }
 }
 
 extension View {
@@ -201,7 +215,9 @@ extension View {
         let (group, label) = (group, label())
         var result = Group { tree in
             guard let tabs = tree.tabs as? TabState else { return tree.render(beside: group) }
-            return tabs.add(tree.tag ?? group.tag, tree.badge ?? group.badge, item: label, content: { tree.render(beside: group) }, in: tree)
+            let level = ObjectIdentifier(tree.level)
+            let content = tabs.isSearch ? group : group.environment { $0[.tabLevel, default: ObjectIdentifier?.none] = level }
+            return tabs.add(tree.tag ?? group.tag, tree.badge ?? group.badge, item: label, content: { tree.render(beside: content) }, in: tree)
         }
         (result.tag, result.badge) = (group.tag, group.badge)
         return result

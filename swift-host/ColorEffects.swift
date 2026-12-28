@@ -6,6 +6,8 @@ extension View {
     public func contrast(_ amount: Double) -> some View { effect("contrast", [amount]) }
     public func grayscale(_ amount: Double) -> some View { effect("saturation", [1 - amount]) }
     public func hueRotation(_ angle: Angle) -> some View { effect("hue", [angle.degrees]) }
+    /// Black where the view is light, and clear where it is dark.
+    public func luminanceToAlpha() -> some View { effect("luminance", []) }
     public func colorInvert() -> some View { effect("contrast", [-1]) }
 
     public func rotation3DEffect(

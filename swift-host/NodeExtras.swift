@@ -12,7 +12,8 @@ struct NodeExtras {
     var titleDisplayMode: NavigationBarItem.TitleDisplayMode?
     var navigationBar: NavigationBarItem.TitleDisplayMode?
     var keyboardType: UIKeyboardType?
-    var textFieldStyle: RoundedBorderTextFieldStyle?
+    /// Whether a text field has a border. Naming the style here would bring its file into every app.
+    var hasBorder: Bool?
     var autocapitalization: UITextAutocapitalizationType?
     var maxWidth: Double?
     var maxHeight: Double?
@@ -114,9 +115,9 @@ extension Node {
         get { extras?.values.keyboardType }
         set { if extras != nil || newValue != nil { change { $0.keyboardType = newValue } } }
     }
-    var textFieldStyle: RoundedBorderTextFieldStyle? {
-        get { extras?.values.textFieldStyle }
-        set { if extras != nil || newValue != nil { change { $0.textFieldStyle = newValue } } }
+    var hasBorder: Bool? {
+        get { extras?.values.hasBorder }
+        set { if extras != nil || newValue != nil { change { $0.hasBorder = newValue } } }
     }
     var autocapitalization: UITextAutocapitalizationType? {
         get { extras?.values.autocapitalization }

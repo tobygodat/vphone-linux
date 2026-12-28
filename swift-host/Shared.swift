@@ -22,8 +22,8 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, menuMaker, toggleMaker, redaction, search, searchBar, hidesLabels
-        case pickerStyle, tabViewStyle, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules, refreshes
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, menuMaker, toggleMaker, fieldMaker, redaction, search, searchBar, searchScopes, hidesLabels
+        case pickerStyle, tabViewStyle, tabLevel, tabAccessory, accessoryPlacement, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules, refreshes, dismissesKeyboard
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -90,6 +90,10 @@ public struct EnvironmentValues {
     var toggleMaker: ToggleMaker? {
         get { self[.toggleMaker, default: nil] }
         set { self[.toggleMaker, default: nil] = newValue }
+    }
+    var fieldMaker: FieldMaker? {
+        get { self[.fieldMaker, default: nil] }
+        set { self[.fieldMaker, default: nil] = newValue }
     }
     var menuMaker: MenuMaker? {
         get { self[.menuMaker, default: nil] }
@@ -179,6 +183,10 @@ struct Badge {
 }
 
 /// Builds the toggles below a `.toggleStyle`.
+@MainActor final class FieldMaker {
+    let make: (@escaping () -> Node) -> Group
+    init(_ make: @escaping (@escaping () -> Node) -> Group) { self.make = make }
+}
 @MainActor final class ToggleMaker {
     let make: (Group, Binding<Bool>) -> Group
     init(_ make: @escaping (Group, Binding<Bool>) -> Group) { self.make = make }

@@ -31,7 +31,7 @@ public struct TextEditor: View, Primitive {
     }
 }
 
-extension TextField {
+extension TextField where Label == Text {
     public init(text: Binding<String>, prompt: Text?, label: () -> Text) {
         self.init(label().title, text: text, prompt: prompt)
     }

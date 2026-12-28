@@ -20,14 +20,73 @@ public let kCGImageSourceCreateThumbnailWithTransform: CFString = "kCGImageSourc
 public let kCGImageSourceThumbnailMaxPixelSize: CFString = "kCGImageSourceThumbnailMaxPixelSize"
 public let kCGImagePropertyPixelWidth: CFString = "PixelWidth"
 public let kCGImagePropertyPixelHeight: CFString = "PixelHeight"
+public let kCGImageSourceSubsampleFactor: CFString = "kCGImageSourceSubsampleFactor"
+/// A `UInt32`, the raw value of a `CGImagePropertyOrientation`.
+public let kCGImagePropertyOrientation: CFString = "Orientation"
+public let kCGImagePropertyPNGDictionary: CFString = "{PNG}"
+public let kCGImagePropertyHEICSDictionary: CFString = "{HEICS}"
 public let kCGImagePropertyGIFDictionary: CFString = "{GIF}"
 public let kCGImagePropertyGIFDelayTime: CFString = "DelayTime"
 public let kCGImagePropertyGIFUnclampedDelayTime: CFString = "UnclampedDelayTime"
 
 /// The one picture in PNG or JPEG data, or nothing in other data.
 public final class CGImageSource: @unchecked Sendable {
-    let picture: UIImage?
-    init(_ data: Data) { picture = UIImage(data: data) }
+    fileprivate(set) var picture: UIImage?
+    fileprivate(set) var status: CGImageSourceStatus
+    init() { status = .statusReadingHeader }
+    init(_ data: Data) {
+        picture = UIImage(data: data)
+        status = picture == nil ? .statusUnknownType : .statusComplete
+    }
+}
+
+public enum CGImageSourceStatus: Int32, Sendable {
+    case statusUnexpectedEOF = -5, statusInvalidData, statusUnknownType, statusReadingHeader, statusIncomplete, statusComplete
+}
+
+/// How the picture is turned, as its file says it.
+public enum CGImagePropertyOrientation: UInt32, Sendable {
+    case up = 1, upMirrored, down, downMirrored, leftMirrored, right, rightMirrored, left
+
+    init(_ orientation: UIImage.Orientation) {
+        self = switch orientation {
+        case .up: .up
+        case .upMirrored: .upMirrored
+        case .down: .down
+        case .downMirrored: .downMirrored
+        case .left: .left
+        case .leftMirrored: .leftMirrored
+        case .right: .right
+        case .rightMirrored: .rightMirrored
+        }
+    }
+}
+
+/// The bytes of a file or of data.
+public final class CGDataProvider: Sendable {
+    public let data: CFData?
+    public init?(data: CFData) { self.data = data }
+    public init?(url: CFURL) {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        self.data = data
+    }
+}
+
+/// A source that gets its data later. Each update holds all the data so far, and a picture shows once it is whole.
+public func CGImageSourceCreateIncremental(_ options: CFDictionary?) -> CGImageSource { CGImageSource() }
+public func CGImageSourceUpdateData(_ source: CGImageSource, _ data: CFData, _ final: Bool) {
+    guard final else { return }
+    let whole = CGImageSource(data)
+    (source.picture, source.status) = (whole.picture, whole.status)
+}
+public func CGImageSourceUpdateDataProvider(_ source: CGImageSource, _ provider: CGDataProvider, _ final: Bool) {
+    if let data = provider.data { CGImageSourceUpdateData(source, data, final) }
+}
+public func CGImageSourceGetStatus(_ source: CGImageSource) -> CGImageSourceStatus { source.status }
+public func CGImageSourceGetStatusAtIndex(_ source: CGImageSource, _ index: Int) -> CGImageSourceStatus { source.status }
+/// What holds for all pictures of the file. The host reads nothing of that.
+public func CGImageSourceCopyProperties(_ source: CGImageSource, _ options: CFDictionary?) -> CFDictionary? {
+    source.picture == nil ? nil : [:]
 }
 
 public func CGImageSourceCreateWithData(_ data: CFData, _ options: CFDictionary?) -> CGImageSource? { CGImageSource(data) }
@@ -41,8 +100,9 @@ public func CGImageSourceCreateImageAtIndex(_ source: CGImageSource, _ index: In
 }
 
 public func CGImageSourceCopyPropertiesAtIndex(_ source: CGImageSource, _ index: Int, _ options: CFDictionary?) -> CFDictionary? {
-    guard index == 0, let image = source.picture?.cgImage else { return nil }
-    return [kCGImagePropertyPixelWidth: image.width, kCGImagePropertyPixelHeight: image.height]
+    guard index == 0, let picture = source.picture, let image = picture.cgImage else { return nil }
+    return [kCGImagePropertyPixelWidth: image.width, kCGImagePropertyPixelHeight: image.height,
+            kCGImagePropertyOrientation: CGImagePropertyOrientation(picture.imageOrientation).rawValue]
 }
 
 /// The whole picture with the size of a thumbnail. It is drawn small, so it looks the same.

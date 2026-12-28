@@ -1,7 +1,7 @@
 import Foundation
 
 /// `onEditingChanged` runs only around a new value, and `onCommit` when a check presses Return.
-extension TextField {
+extension TextField where Label == Text {
     @_disfavoredOverload public init(
         _ title: some StringProtocol, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
     ) {

@@ -2,7 +2,7 @@ import struct Foundation.CGPoint
 import FoundationEssentials
 
 /// One line or curve of a path, with the way it points at some places along it.
-private struct Run {
+private struct Stretch {
     let spots: [(at: CGPoint, way: CGPoint)]
 
     init?(_ piece: Piece) {
@@ -15,7 +15,7 @@ private struct Run {
         if spots.isEmpty { return nil }
     }
     private init(_ spots: [(at: CGPoint, way: CGPoint)]) { self.spots = spots }
-    var reversed: Run { Run(spots.reversed().map { ($0.at, CGPoint(x: -$0.way.x, y: -$0.way.y)) }) }
+    var reversed: Stretch { Stretch(spots.reversed().map { ($0.at, CGPoint(x: -$0.way.x, y: -$0.way.y)) }) }
 }
 
 extension Path {
@@ -49,7 +49,7 @@ extension Path {
                 return [CGPoint(x: at.x + (n.x + m.x) / (1 + along) * half, y: at.y + (n.y + m.y) / (1 + along) * half)]
             }
         }
-        func side(_ edges: [Run], isClosed: Bool) -> [CGPoint] {
+        func side(_ edges: [Stretch], isClosed: Bool) -> [CGPoint] {
             var points: [CGPoint] = []
             for (index, edge) in edges.enumerated() {
                 points += edge.spots.map { CGPoint(x: $0.at.x + aside($0.way).x * half, y: $0.at.y + aside($0.way).y * half) }
@@ -73,7 +73,7 @@ extension Path {
             result.closeSubpath()
         }
         func draw(_ part: Path, isClosed: Bool) {
-            let edges = part.pieces.compactMap(Run.init)
+            let edges = part.pieces.compactMap(Stretch.init)
             guard let first = edges.first?.spots.first, let last = edges.last?.spots.last else {
                 if stroke.lineCap != .butt, part.elements.count > 1, let at = part.currentPoint {
                     let way = CGPoint(x: 1, y: 0)

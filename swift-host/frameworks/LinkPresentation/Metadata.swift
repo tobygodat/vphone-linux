@@ -1,22 +1,6 @@
 @_exported import Foundation
+@_exported import VPhoneDrops
 @_spi(Resources) import SwiftUI
-
-/// Holds one item with its type. Nothing else on this host offers items to an app.
-open class NSItemProvider: NSObject, @unchecked Sendable {
-    private let item: (any NSSecureCoding)?
-    private let type: String?
-    open var suggestedName: String?
-
-    public override init() { (item, type) = (nil, nil) }
-    public init(item: (any NSSecureCoding)?, typeIdentifier: String?) { (self.item, type) = (item, typeIdentifier) }
-
-    open var registeredTypeIdentifiers: [String] { type.map { [$0] } ?? [] }
-    open func hasItemConformingToTypeIdentifier(_ identifier: String) -> Bool { type == identifier }
-    open func loadItem(forTypeIdentifier identifier: String, options: [AnyHashable: Any]? = nil) async throws -> any NSSecureCoding {
-        guard type == identifier, let item else { throw CocoaError(.featureUnsupported) }
-        return item
-    }
-}
 
 /// What a link preview shows. An archive keeps the texts and links, not the pictures.
 open class LPLinkMetadata: NSObject, NSSecureCoding, @unchecked Sendable {

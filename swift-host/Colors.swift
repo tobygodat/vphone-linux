@@ -57,6 +57,8 @@ extension Color {
         self.init(hex: "#" + rgb.map(Self.byte).joined() + (Self.byte(opacity) == "ff" ? "" : Self.byte(opacity)))
     }
 
+    @_disfavoredOverload @_alwaysEmitIntoClient public init(_ color: Color) { self = color }
+
     public init(_ colorSpace: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) {
         self.init(colorSpace, red: white, green: white, blue: white, opacity: opacity)
     }

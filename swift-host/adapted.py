@@ -53,6 +53,22 @@ def unchanged(function, call):
     return ("ImageDrawing.swift", rf"^(    public func {function}\([^{{]*\{{\n).*?^    \}}\n", rf"\1        {call}\n    }}\n")
 
 
+NODE_TYPES = """\
+    cmark_gfm_core_extensions_ensure_registered()
+    let parser = cmark_parser_new(CMARK_OPT_DEFAULT)
+    for name in ["table", "strikethrough"] { cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name)) }
+    let text = "| a |\\\\n| - |\\\\n\\\\n~~a~~\\\\n"
+    cmark_parser_feed(parser, text, text.utf8.count)
+    let document = cmark_parser_finish(parser)
+    let table = cmark_node_first_child(document), row = cmark_node_first_child(table)
+    CMARK_NODE_TABLE = cmark_node_get_type(table)
+    CMARK_NODE_TABLE_ROW = cmark_node_get_type(row)
+    CMARK_NODE_TABLE_CELL = cmark_node_get_type(cmark_node_first_child(row))
+    CMARK_NODE_STRIKETHROUGH = cmark_node_get_type(cmark_node_first_child(cmark_node_next(table)))
+    cmark_node_free(document)
+    cmark_parser_free(parser)
+"""
+
 ADAPTED = {
     "Kingfisher": Adaptation(
         r"AVAssetImage|PHPicker|PhotosPicker|PHLive|\+LivePhoto"
@@ -79,4 +95,26 @@ ADAPTED = {
             ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
         ],
         {"Hash.swift": "sha256Text(", "Drawing.swift": "struct KingfisherWrapper"}),
+    # Its view takes a TupleView of its content and its placeholder.
+    "Request": Adaptation(
+        r"(?!)",
+        [
+            ("RequestView.swift", r"struct RequestView<Content, Placeholder> : View where Content: View, Placeholder: View", "struct RequestView: View"),
+            ("RequestView.swift", r"@ViewBuilder (content: @escaping \(\w+\?\) -> )TupleView<\(Content, Placeholder\)>", r"@PartsBuilder \1[Group]"),
+            ("RequestView.swift", r"TupleView<\(Content, Placeholder\)>", "[Group]"),
+            ("RequestView.swift", r"\.value\.([01])\b", r"[\1]"),
+        ],
+        {"Parts.swift": "struct RequestView"}),
+    # The host has no guides at the bars of a controller, and what Debugging.swift changes can't be changed on Linux.
+    "SnapKit": Adaptation(r"LayoutSupport|^Debugging\.swift$", [], {"Associated.swift": "objc_setAssociatedObject("}),
+    # It asks the linker for these, and an app here shows the linker none of its own names. A small text has them all.
+    "swift-markdown-ui": Adaptation(r"(?!)", [
+        ("MarkdownParser.swift", r"^    func findNodeType\(.*?^    dlclose\(handle\)\n", NODE_TYPES)], {}),
+    "FancyScrollView": Adaptation(r"^View\+(?:hideNavigationBar|navigationAllow)", [
+        # The host's GeometryReader takes what a ViewBuilder makes.
+        ("", r"(GeometryReader \{ geometry) -> (?:Text|AnyView) in$", r"\1 in"),
+        ("AppleMusicStyleScrollView.swift", r"^( +)DispatchQueue\.main\.async", r"\1let _: Void = DispatchQueue.main.async"),
+        ("AppleMusicStyleScrollView.swift", r"return Text\(\"\"\)", 'Text("")'),
+        ("HeaderScrollView.swift", r"return AnyView\($", "AnyView("),
+    ], {"Navigation.swift": "struct FancyScrollView"}),
 }
