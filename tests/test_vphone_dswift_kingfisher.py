@@ -30,15 +30,19 @@ struct Pictures: View {
         Text("small \(small.width)x\(small.height) same \(UIImage(cgImage: small).pngData() == data)")
         Text("copy \(Int(copy.size.width))x\(Int(copy.size.height)) of \(CGImageSourceGetCount(source))")
         Text("other \(CGImageSourceGetCount(CGImageSourceCreateWithData(Data([1, 2]), nil)!))")
+        let part = picture.cgImage!.cropping(to: CGRect(x: 60, y: 10, width: 40, height: 20))!
+        Text("part \(part.width)x\(part.height) drawn \(UIImage(cgImage: part).size.width) outside \(picture.cgImage!.cropping(to: CGRect(x: 90, y: 0, width: 5, height: 5)) == nil)")
         Image(uiImage: copy).resizable(capInsets: EdgeInsets()).frame(width: 30, height: 30)
     }
 }
 """
 LOADING = r"""import SwiftUI
 import Kingfisher
+@_spi(Resources) import CoreGraphics
 
 struct Pictures: View {
     @State private var log = "none"
+    @State private var changed = "none"
     var body: some View {
         VStack {
             KFImage(URL(string: "https://example.com/a.png"))
@@ -47,7 +51,11 @@ struct Pictures: View {
                 .resizable().scaledToFit().frame(width: 200, height: 100)
             KFImage(URL(string: "https://example.com/missing.png")).placeholder { Text("No picture") }
             KFImage(URL(string: "https://example.com/a.png")).setProcessor(BlurImageProcessor(blurRadius: 4))
+            KFImage(URL(string: "https://example.com/a.png"))
+                .setProcessor(CroppingImageProcessor(size: CGSize(width: 30, height: 20)) |> RoundCornerImageProcessor(cornerRadius: 8))
+                .onSuccess { changed = "changed \(Int($0.image.size.width))x\(Int($0.image.size.height)) drawn \($0.image.cgImage!.data.starts(with: Data("<svg".utf8)))" }
             Text(log)
+            Text(changed)
         }
     }
 }
@@ -83,7 +91,7 @@ class PictureTests(unittest.TestCase):
     def test_pictures_have_sizes_and_keep_their_bytes(self):
         (self.work / "App.swift").write_text(PICTURES)
         (self.work / "checks.json").write_text(json.dumps({"sizes": [["expect", text] for text in (
-            "pixels 80x40", "small 20x10 same true", "copy 80x40 of 1", "other 0")]}))
+            "pixels 80x40", "small 20x10 same true", "copy 80x40 of 1", "other 0", "part 20x20 drawn 20.0 outside true")]}))
         result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Pictures", "--resources", "a.png", "--checks", "checks.json",
                                  "--json", "--output", "out"], cwd=self.work, capture_output=True, text=True, check=False)
         self.assertTrue(json.loads(result.stdout)["ok"], result.stdout + result.stderr[-2000:])
@@ -107,12 +115,13 @@ class PictureTests(unittest.TestCase):
                 resources = self.work / f"resources-{commit}"
                 compile_resources([], resources, language="en", source="en", sources=[self.work / "App.swift"])
                 compile_responses(self.work / "answers.json", resources / "bundle")
-                (self.work / "checks.json").write_text('{"load": [["eventually", "size 80x40 none", "5000"], ["expect", "No picture"]]}')
+                (self.work / "checks.json").write_text('{"load": [["eventually", "size 80x40 none", "5000"], ["eventually", "changed 30x20 drawn true", "5000"], ["expect", "No picture"]]}')
                 result = subprocess.run([ROOT / "swift-host/run", "App.swift", "--view", "Pictures", "--checks", "checks.json", "--packages", "plan.json",
                                          "--resources", resources, "--output", f"out-{commit}"], cwd=self.work, capture_output=True, text=True, check=False)
                 summary = json.loads(result.stdout)
                 self.assertTrue(summary["ok"], result.stdout + result.stderr[-2000:])
                 self.assertTrue(any("Kingfisher blur" in call for call in summary["reached"]), summary)
+                self.assertFalse(any("round" in call or "crop" in call for call in summary["reached"]), summary)
 
 
 if __name__ == "__main__":
