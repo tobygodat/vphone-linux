@@ -402,6 +402,9 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
+| `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
+| `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |
+| `import simd` | Vectors of 2 to 4 numbers and their usual functions. No matrices or quaternions. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -845,6 +848,14 @@ An app that imports `UserNotifications` gets a stand-in. Other apps don't compil
 - **`["did", "notification", "Drink water"]` checks that an app scheduled one**, by its title, or by its text if it has no title. No notification is shown, so the delegate is never called.
 - Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
 - `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
+
+### Files and health data
+
+Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other apps don't compile or link them. A check that reaches a file browser or the health store prints a `Not real:` line.
+
+- **No file browser opens.** `fileImporter`, `fileExporter` and `fileMover` close at once, as if the person had tapped Cancel.
+- **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
+- Units, quantities, samples and workouts work as values. Predicates take everything. There are no workout sessions, live builders, characteristics or clinical records.
 
 ### Sheets, alerts and dialogs
 

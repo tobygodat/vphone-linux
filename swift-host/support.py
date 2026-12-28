@@ -38,10 +38,14 @@ NEEDS = {
     "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
     "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
     "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
+    "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
+    "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
+    "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
+    "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
-            "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
+            "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -58,7 +62,11 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift",
            "UserNotifications": "frameworks/UserNotifications/*.swift",
-           "LocalAuthentication": "frameworks/LocalAuthentication/*.swift"}
+           "LocalAuthentication": "frameworks/LocalAuthentication/*.swift",
+           "HealthKit": "frameworks/HealthKit/*.swift",
+           "UniformTypeIdentifiers": "frameworks/UniformTypeIdentifiers/*.swift",
+           "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
+           "simd": "frameworks/simd/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
