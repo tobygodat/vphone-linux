@@ -16,7 +16,7 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 /// For a preview that prepares something and then returns its view.
 @freestanding(declaration)
-public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
+public macro Preview(_ name: String? = nil, body: @MainActor () -> any View) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 /// Marks the state of a preview, which never runs here.
 @attached(peer)

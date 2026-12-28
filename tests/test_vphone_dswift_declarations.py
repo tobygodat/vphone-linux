@@ -41,6 +41,14 @@ struct Screen: View {
         Screen()
     }
 }
+
+#Preview("With a type of its own") {
+    struct Holder: View {
+        @State var page = 1
+        var body: some View { Screen() }
+    }
+    return Holder()
+}
 '''
 
 
