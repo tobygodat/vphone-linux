@@ -89,5 +89,13 @@ ADAPTED = {
             ("RequestView.swift", r"\.value\.([01])\b", r"[\1]"),
         ],
         {"Parts.swift": "struct RequestView"}),
-    "FancyScrollView": Adaptation(r"^View\+(?:hideNavigationBar|navigationAllow)", [], {"Navigation.swift": "struct FancyScrollView"}),
+    # The host has no guides at the bars of a controller, and what Debugging.swift changes can't be changed on Linux.
+    "SnapKit": Adaptation(r"LayoutSupport|^Debugging\.swift$", [], {"Associated.swift": "objc_setAssociatedObject("}),
+    "FancyScrollView": Adaptation(r"^View\+(?:hideNavigationBar|navigationAllow)", [
+        # The host's GeometryReader takes what a ViewBuilder makes.
+        ("", r"(GeometryReader \{ geometry) -> (?:Text|AnyView) in$", r"\1 in"),
+        ("AppleMusicStyleScrollView.swift", r"^( +)DispatchQueue\.main\.async", r"\1let _: Void = DispatchQueue.main.async"),
+        ("AppleMusicStyleScrollView.swift", r"return Text\(\"\"\)", 'Text("")'),
+        ("HeaderScrollView.swift", r"return AnyView\($", "AnyView("),
+    ], {"Navigation.swift": "struct FancyScrollView"}),
 }

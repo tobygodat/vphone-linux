@@ -451,7 +451,11 @@ public enum ContentMode: Sendable { case fit, fill }
 
 public enum AccessibilityChildBehavior: Hashable, Sendable { case ignore, contain, combine }
 
-public struct Image: View, Primitive {
+public struct Image: View, Primitive, Equatable {
+    public nonisolated static func == (a: Image, b: Image) -> Bool {
+        a.name == b.name && a.picture?.file == b.picture?.file && a.isResizable == b.isResizable
+    }
+
     public enum TemplateRenderingMode: Sendable { case template, original }
 
     fileprivate let name: String

@@ -23,7 +23,7 @@ NEEDS = {
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
-    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b|\.data\((?:from|for):\)"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "SwiftData": re.compile(r"\bimport\s+(?:\w+\s+)?SwiftData\b"),

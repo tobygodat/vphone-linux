@@ -14,6 +14,7 @@ public struct UNNotificationPresentationOptions: OptionSet, Sendable {
 }
 public enum UNAuthorizationStatus: Int, Sendable { case notDetermined, denied, authorized, provisional, ephemeral }
 public enum UNNotificationSetting: Int, Sendable { case notSupported, disabled, enabled }
+public enum UNShowPreviewsSetting: Int, Sendable { case always, whenAuthenticated, never }
 public enum UNAlertStyle: Int, Sendable { case none, banner, alert }
 
 open class UNNotificationSettings: NSObject, @unchecked Sendable {

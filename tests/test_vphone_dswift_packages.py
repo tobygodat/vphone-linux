@@ -266,6 +266,7 @@ public func word(_ n: Int) -> String {
 import Lottie
 import StoreKit
 import SwiftUI
+import UIKit
 
 struct Choice<Content: View>: View {
     let content: (Bool) -> Content
@@ -283,6 +284,16 @@ func name(_ state: SKPaymentTransactionState, _ unit: SKProduct.PeriodUnit) -> S
     @unknown default: "new"
     }
 }
+let load: (URL) async throws -> (Data, URLResponse) = URLSession.shared.data(from:)
+enum Loaded: Equatable { case image(Image, CGSize), none }
+@MainActor func tied() -> String {
+    let (parent, child) = (UIView(), UIView())
+    parent.addSubview(child)
+    let edge = NSLayoutConstraint(item: child, attribute: .leading, relatedBy: .equal, toItem: parent.safeAreaLayoutGuide, attribute: .leading, multiplier: 1, constant: 4)
+    let size = NSLayoutConstraint(item: child, attribute: .width, relatedBy: .equal, toItem: nil, attribute: .notAnAttribute, multiplier: 1, constant: 40)
+    NSLayoutConstraint.activate([edge, size])
+    return "\\(edge.firstItem === child) \\(edge.secondItem === parent) \\(edge.secondAttribute == .leading) \\(size.secondItem == nil) \\(child.constraints.count)"
+}
 @MainActor func play(_ view: LottieAnimationView) {
     view.play(fromProgress: 0, toProgress: 1, loopMode: .loop) { _ in }
 }
@@ -290,7 +301,9 @@ public func word(_ n: Int) -> String {
     let source = CGImageSourceCreateIncremental(nil)
     CGImageSourceUpdateData(source, Data([1, 2]), true)
     guard NSNumber(value: 1) < NSNumber(value: 2), !(NSNumber(value: 2) < NSNumber(value: 1)), name(.deferred, .year) == "4 3",
-          CGImageSourceGetStatus(source) == .statusUnknownType else { return "wrong" }
+          CGImageSourceGetStatus(source) == .statusUnknownType,
+          Loaded.image(Image(systemName: "star"), .zero) == .image(Image(systemName: "star"), .zero), Image(systemName: "star") != Image(systemName: "sun.max"),
+          MainActor.assumeIsolated({ tied() }) == "true true true true 2" else { return "wrong" }
     return "Hello \\(n)"
 }
 """})
