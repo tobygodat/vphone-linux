@@ -460,8 +460,8 @@ public protocol _GeneratedCoreDataModel {
     static var model: NSManagedObjectModel { get }
 }
 
-/// What swiftc calls the module of a program that is built without a module name.
-let _cdAppModule = "main"
+/// The host builds every program as `app`, which gives its module that name.
+let _cdAppModule = "app"
 
 /// The managed object classes of an app that have another name in `@objc`.
 public protocol _ObjCClassNames {

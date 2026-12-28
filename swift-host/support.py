@@ -138,7 +138,7 @@ class Support:
             if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text)) if "CoreData" in self.modules else ""
         named = re.findall(r"^@objc\((\w+)\)\s*(?:(?:public|open|internal|final)\s+)*class\s+(\w+)\s*:\s*NSManagedObject\b", text, re.M)
         if self.chosen and (named := {name: kind for name, kind in named if name != kind}):
-            self.chosen += ("enum _VPhoneClassNames: _ObjCClassNames {\n    static var classes: [String: NSManagedObject.Type] { ["
+            self.chosen += ("public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] { ["
                             + ", ".join(f'"{name}": {kind}.self' for name, kind in named.items()) + "] }\n}\n")
         self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
