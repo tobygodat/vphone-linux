@@ -131,14 +131,30 @@ def frame(app, steps, timeout):
     return screen(trace, app)
 
 
-def screen(trace, app, layout=None):
+class Drawn:
+    """The screen on the page, in the looks that it was asked for. A step that changes nothing is not drawn again."""
+
+    def __init__(self):
+        self.frame, self.pictures = {}, {}
+
+    def picture(self, frame, typefaces, phone=False):
+        if any(frame.get(key) != self.frame.get(key) for key in ("tree", "motion")):
+            self.frame, self.pictures = frame, {}
+        if phone not in self.pictures:
+            self.pictures[phone] = picture(frame, phone=phone, typefaces=typefaces)
+        return self.pictures[phone]
+
+
+def screen(trace, app, layout=None, drawn=None):
+    """What the page shows. A live page gets only the look that it has, and asks for the other one when someone switches."""
     last, typefaces = trace["frames"][-1], app_fonts(app.resolve().parent / "vphone-assets")
     sliders = itertools.count(1)
     result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "scrolls": skips(last["tree"])}
-    if layout != "follow-phone" or "failure" in trace:
-        result["svg"] = picture(last, typefaces=typefaces)
-    if layout != "follow-plain" or "failure" in trace:
-        result["phone"] = picture(last, phone=True, typefaces=typefaces)
+    drawn = drawn or Drawn()
+    if layout not in ("phone", "follow-phone") or "failure" in trace:
+        result["svg"] = drawn.picture(last, typefaces)
+    if layout not in ("plain", "follow-plain") or "failure" in trace:
+        result["phone"] = drawn.picture(last, typefaces, phone=True)
     if layout and "film" in last:
         import motion
 
@@ -191,6 +207,7 @@ class Live:
         self.ticket = secrets.token_hex(16)
         self.count = self.joined = 0
         self.last = None
+        self.drawn = Drawn()
         self.size = 2
         self.owner = Owner()
         if self.hot:
@@ -275,7 +292,12 @@ class Live:
         reply, _ = RUN["describe"](trace, self.count, [])
         if reply["step"] != self.count:
             raise ValueError("Unexpected live step.")
-        return screen(trace, self.server.app, self.layout)
+        return screen(trace, self.server.app, self.layout, self.drawn)
+
+    def look(self):
+        """The screen on the page in the look that it switched to."""
+        phone, typefaces = self.layout == "phone", app_fonts(self.server.app.resolve().parent / "vphone-assets")
+        return {"phone" if phone else "svg": self.drawn.picture(self.drawn.frame, typefaces, phone)}
 
     def read(self, client, pending, limit):
         line = bytearray()
@@ -376,6 +398,9 @@ class Live:
             elif time.monotonic() >= self.expires:
                 self.close()
                 return handler.reply(409, {"error": "Live session expired."})
+            if action == "/live/look":
+                self.expires = time.monotonic() + self.server.idle
+                return handler.reply(200, self.look())
             step = None
             if steps:
                 step = json.dumps(steps[0], separators=(",", ":"), ensure_ascii=False).encode()
@@ -657,7 +682,7 @@ class Preview(BaseHTTPRequestHandler):
 
     def do_POST(self):
         live = self.server.live
-        paths = ("/live/start", "/live/step", "/live/stop") if live else ("/frame",)
+        paths = ("/live/start", "/live/step", "/live/look", "/live/stop") if live else ("/frame",)
         steps = self.posted((*paths, "/live/reload") if self.server.hot else paths)
         if steps is None:
             return

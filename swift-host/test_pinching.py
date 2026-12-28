@@ -56,6 +56,7 @@ class PinchingTests(test_pointer.PointerTests):
         self.open_page(mode)
         if mode != "grid":
             self.page.locator("#phone").check()
+            expect(self.page.locator("#screen.phone svg")).to_be_visible()
         box = self.picture.locator("[data-pinch]").bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         self.mouse.move(x + 40, y)

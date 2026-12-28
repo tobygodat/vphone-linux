@@ -128,8 +128,27 @@ function draw(frame) {
   drawScreen(frame);
 }
 
-phone.onchange = () => {
+phone.onchange = async () => {
   stopFilm();
+  if (live && !(phone.checked ? lastFrame.phone : lastFrame.svg)) {
+    const {signal} = live.controller;
+    running = true;
+    disableTools();
+    clearTimeout(live.timer);
+    try {
+      const response = await postLive("look", revision, [], {signal});
+      const look = await response.json();
+      if (signal.aborted) return;
+      if (!response.ok) throw new Error(look.error);
+      Object.assign(lastFrame, look);
+    } catch (error) {
+      if (!signal.aborted) endLive("Session ended", error.message);
+      return;
+    }
+    drawScreen(lastFrame);
+    advance();
+    return;
+  }
   drawScreen(lastFrame);
 };
 
@@ -280,7 +299,7 @@ function displaySteps({failed, waited} = {}) {
 
 function disableTools() {
   const busy = running || touched() || (watch && !revision);
-  phone.disabled = busy || !lastFrame?.phone || !lastFrame.svg;
+  phone.disabled = busy || !(live && revision) && (!lastFrame?.phone || !lastFrame.svg);
   $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
