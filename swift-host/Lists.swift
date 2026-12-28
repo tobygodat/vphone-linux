@@ -275,38 +275,38 @@ public struct List: View, Primitive {
         self.init(selection.map { Picks($0) }, content())
     }
     public init<Data: RandomAccessCollection, Value: Hashable>(
-        _ data: Data, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, selection: Binding<Value?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) where Data.Element: Identifiable {
         self.init(selection: selection) { ForEach(data, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, Value: Hashable>(
-        _ data: Data, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) where Data.Element: Identifiable {
         self.init(selection: selection) { ForEach(data, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Value?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) {
         self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) {
         self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
     }
 
-    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
+    public init(_ data: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> Group) {
         self.init { ForEach(data, content: rowContent) }
     }
 
     public init<Data: RandomAccessCollection>(
-        _ data: Data, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) where Data.Element: Identifiable {
         self.init { ForEach(data, content: rowContent) }
     }
 
     public init<Data: RandomAccessCollection, ID: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) {
         self.init { ForEach(data, id: id, content: rowContent) }
     }

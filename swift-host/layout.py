@@ -759,7 +759,7 @@ class Paint(Wrapper):
         kind, *values = self.step
         if kind == "fill":
             color, radius, shadow = values
-            draw.rect(box, draw.color(color), radius, shadow)
+            draw.rect(box, draw.ink({"foreground": color}, box) if color == "groupBox" else draw.color(color), radius, shadow)
             if not (radius or shadow):
                 draw.spill(box, draw.color(color))
         if kind == "corners":
@@ -2322,7 +2322,7 @@ class Canvas:
     def ink(self, env, box, default="primary", spill=0):
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
-        if self.backing and style.get("color") == "background":
+        if self.backing and style.get("color") in ("background", "groupBox"):
             style = {**style, **self.backing, "opacity": style.get("opacity", 1) * self.backing.get("opacity", 1)}
         solid = self.solid(style, env)
         if style["kind"] == "mesh":
