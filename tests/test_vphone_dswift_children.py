@@ -128,7 +128,8 @@ struct Root: View {
 """)
 
     def test_duplicate_id_after_action(self):
-        failed, = self.check({"duplicate": [["expect", "Add"], ["tap", "Add"]]}, r"""
+        """As recorded on iOS 27.2 in the case RepeatedIDs, the first row shows again in place of the second."""
+        result, = self.check({"duplicate": [["expect", "Add"], ["tap", "Add"]]}, r"""
 struct Field: View {
     @State private var on = false
     var body: some View { Toggle("Visible", isOn: $on) }
@@ -140,9 +141,9 @@ struct Root: View {
         ForEach(ids, id: \.self) { _ in Field() }
     }
 }
-""", status=1)
-        self.assertEqual(failed["failed_step"], 2)
-        self.assertIn("duplicate", failed["error"].lower())
+""")
+        frames = json.loads((self.host / result["directory"] / "trace.json").read_text())["frames"]
+        self.assertEqual([json.dumps(frame["tree"]).count('"Visible"') for frame in frames], [1, 2])
 
 
 if __name__ == "__main__":
