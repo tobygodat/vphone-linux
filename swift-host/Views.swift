@@ -74,6 +74,9 @@ public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -
 }
 
 /// What a `ViewBuilder` has made of one or more views.
+/// What an `if` with an `else` makes. A package may name it, but here it is a Group like any other.
+public typealias _ConditionalContent<First: View, Second: View> = Group
+
 @preconcurrency @MainActor public protocol _BuiltPart { var _group: Group { get } }
 public struct _BuiltView<Content: View>: _BuiltPart {
     let view: Content

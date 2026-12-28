@@ -259,6 +259,84 @@ public func word(_ n: Int) -> String {
         built = self.run_app(plan, "asked")
         self.assertTrue(built["ok"], built)
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_names_what_the_host_has_under_another_name(self):
+        """NetworkImage, CustomDump, SwiftyJSON and url-image do this. Lottie is a binary target here, so its names are the host's."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import ImageIO
+import Lottie
+import StoreKit
+import SwiftUI
+
+struct Choice<Content: View>: View {
+    let content: (Bool) -> Content
+    init<A: View, B: View>(@ViewBuilder first: @escaping () -> A, @ViewBuilder second: @escaping () -> B)
+        where Content == _ConditionalContent<_ConditionalContent<A, B>, B> {
+        content = Self.choose { if $0 { first() } else { second() } }
+    }
+    static func choose(@ViewBuilder _ content: @escaping (Bool) -> Content) -> (Bool) -> Content { content }
+    var body: some View { content(true) }
+}
+func < (lhs: NSNumber, rhs: NSNumber) -> Bool { lhs.compare(rhs) == .orderedAscending }
+func name(_ state: SKPaymentTransactionState, _ unit: SKProduct.PeriodUnit) -> String {
+    switch state {
+    case .purchasing, .purchased, .failed, .restored, .deferred: "\\(state.rawValue) \\(unit.rawValue)"
+    @unknown default: "new"
+    }
+}
+@MainActor func play(_ view: LottieAnimationView) {
+    view.play(fromProgress: 0, toProgress: 1, loopMode: .loop) { _ in }
+}
+public func word(_ n: Int) -> String {
+    let source = CGImageSourceCreateIncremental(nil)
+    CGImageSourceUpdateData(source, Data([1, 2]), true)
+    guard NSNumber(value: 1) < NSNumber(value: 2), !(NSNumber(value: 2) < NSNumber(value: 1)), name(.deferred, .year) == "4 3",
+          CGImageSourceGetStatus(source) == .statusUnknownType else { return "wrong" }
+    return "Hello \\(n)"
+}
+"""})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": ["Lottie", None]}]
+        targets.append({"name": "Lottie", "type": "binary"})
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "names")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_request_view_keeps_its_content_and_placeholder_apart(self):
+        """The package Request asks for a TupleView of the two."""
+        plan = self.package(**{"Sources/Words/RequestView.swift": """import SwiftUI
+public struct RequestView<Content, Placeholder> : View where Content: View, Placeholder: View {
+    private let content: (Data?) -> TupleView<(Content, Placeholder)>
+    @State private var data: Data? = nil
+    public init(@ViewBuilder content: @escaping (Data?) -> TupleView<(Content, Placeholder)>) { self.content = content }
+    public var body: some View {
+        VStack {
+            if data == nil { AnyView(content(nil).value.1) } else { AnyView(content(data).value.0) }
+            Button("Load") { data = Data([7]) }
+        }
+    }
+}
+""", "Sources/Words/Words.swift": "import Foundation\n", "Sources/Greetings/One/Text.swift": "@_exported import Words\n"})
+        data = json.loads(plan.read_text())
+        data["packages"]["greetings"][1]["name"] = "Request"
+        plan.write_text(json.dumps(data))
+        self.source.write_text("""import SwiftUI
+import Greetings
+@main struct Hello: App {
+    var body: some Scene {
+        WindowGroup {
+            RequestView { data in
+                if let data { Text("Got \\(data[0])") }
+                Text("Loading")
+            }
+        }
+    }
+}
+""")
+        built = self.run_app(plan, "request", steps=[["expect", "Loading"], ["absent", "Got 7"], ["tap", "Load"], ["expect", "Got 7"], ["absent", "Loading"]])
+        self.assertTrue(built["ok"], built)
+
     def test_a_package_takes_its_way_without_security(self):
         self.source.write_text("#if canImport(Security) && canImport(Combine)\nimport Security\n#endif\n")
         self.assertEqual(thirdparty.portable(self.source), "#if false && canImport(Combine)\nimport Security\n#endif\n")

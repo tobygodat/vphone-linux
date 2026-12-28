@@ -26,6 +26,7 @@ from support import APPLE, SOURCES, Support, rewrite  # noqa: E402
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
 BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift", "Glibc"}
 OURS = {*BUILTIN, *APPLE, *SOURCES}
+NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Another package that needs one gets those.
 
 # Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
 RETYPED = [
@@ -175,7 +176,7 @@ class Packages(Builder):
         if self.targets[key]["type"] in ("macro", "binary"):
             raise Unusable(f"{key[1]} is a {self.targets[key]['type']} target")
         for needed in self.dependencies(key):
-            if self.targets[needed]["type"] != "plugin":
+            if self.targets[needed]["type"] != "plugin" and module(needed[1]) not in NAMED:
                 self.visit(needed)
         self.order.append(key)
 

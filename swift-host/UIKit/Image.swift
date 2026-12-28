@@ -261,4 +261,20 @@ struct Header {
 
 extension Image {
     public init(uiImage: UIImage) { self = uiImage.image }
+    public init(decorative image: CGImage, scale: CGFloat, orientation: Orientation = .up) {
+        let turned: UIImage.Orientation = switch orientation {
+        case .up: .up
+        case .upMirrored: .upMirrored
+        case .down: .down
+        case .downMirrored: .downMirrored
+        case .left: .left
+        case .leftMirrored: .leftMirrored
+        case .right: .right
+        case .rightMirrored: .rightMirrored
+        }
+        self.init(uiImage: UIImage(cgImage: image, scale: scale, orientation: turned))
+    }
+    public init(_ image: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
+        self.init(decorative: image, scale: scale, orientation: orientation)
+    }
 }

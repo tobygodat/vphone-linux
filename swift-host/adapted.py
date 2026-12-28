@@ -79,4 +79,14 @@ ADAPTED = {
             ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
         ],
         {"Hash.swift": "sha256Text(", "Drawing.swift": "struct KingfisherWrapper"}),
+    # Its view takes a TupleView of its content and its placeholder.
+    "Request": Adaptation(
+        r"(?!)",
+        [
+            ("RequestView.swift", r"struct RequestView<Content, Placeholder> : View where Content: View, Placeholder: View", "struct RequestView: View"),
+            ("RequestView.swift", r"@ViewBuilder (content: @escaping \(\w+\?\) -> )TupleView<\(Content, Placeholder\)>", r"@PartsBuilder \1[Group]"),
+            ("RequestView.swift", r"TupleView<\(Content, Placeholder\)>", "[Group]"),
+            ("RequestView.swift", r"\.value\.([01])\b", r"[\1]"),
+        ],
+        {"Parts.swift": "struct RequestView"}),
 }
