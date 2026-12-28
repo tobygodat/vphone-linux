@@ -360,6 +360,14 @@ class Redraws(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(log, first + bodies)
 
+    def test_a_control_shows_a_property_that_tells_nobody_and_the_rest_waits(self):
+        logs = self.run_app(PLAIN, "Fields", {"main": [
+            ["enter", "Name", "two"], ["value", "Name", "two"], ["expect", "Reads one on"], ["enter", "Tall", "a\nb"], ["value", "Tall", "a\nb"],
+            ["enter", "Secret", "hush"], ["value", "Secret", "hush"], ["tap", "Switch"], ["value", "Switch", "off"], ["expect", "Reads one on"],
+            ["tap", "Turn"], ["expect", "Reads two off"], ["value", "Name", "two"], ["value", "Switch", "off"],
+        ]})
+        self.assertEqual(logs, [["Fields", "Fields"]])
+
     def test_changes_on_other_threads_reach_the_screen(self):
         check = [["tap", "Start"], ["eventually", "Model 3,000", "20000"], ["eventually", "Store 3,000", "20000"]]
         self.run_app(THREADS, "Threads", {str(i): check for i in range(10)})
