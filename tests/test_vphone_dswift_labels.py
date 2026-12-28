@@ -256,6 +256,63 @@ class Labels(unittest.TestCase):
             self.assertTrue(found["Plain"][0].startswith(ink), found["Plain"])
             self.assertEqual(knobs, [("#fff", 0.5)])
 
+    def test_disabled_titles_have_the_recorded_colors(self):
+        """The `ink` colors that swiftui-reference recorded for DisabledMore, each over the color behind the title."""
+        lines = """
+            Button("Bordered") {}.buttonStyle(.bordered)
+            Button("Red") {}.buttonStyle(.bordered).tint(.red)
+            Button("Filled") {}.buttonStyle(.borderedProminent)
+            Button("Remove", role: .destructive) {}.buttonStyle(.bordered)
+            Menu("Menu") { Button("Hidden") {} }
+            Link("Link", destination: URL(string: "https://example.com")!)
+            Button("Teal") {}.foregroundStyle(.teal)
+            Button {} label: { Text("Faint").foregroundStyle(.secondary) }
+        """
+        rows = """
+            Button("Row") {}
+            Button("Erase", role: .destructive) {}
+            Button {} label: { Text("Black").foregroundStyle(Color.primary) }
+            Text("Words")
+        """
+        _, trees = self.exercise(f"""
+            struct Root: View {{
+                @State private var isList = false
+                var body: some View {{
+                    if isList {{ List {{ Section {{ {rows} }}.disabled(true) }} }}
+                    else {{ VStack {{ Button("Rows") {{ isList = true }}; VStack {{ {lines} }}.disabled(true) }} }}
+                }}
+            }}
+        """, [["tap", "Rows"], ["expect", "Words"]])
+        gray, plain, alone = dict.fromkeys(("Bordered", "Red", "Filled", "Remove"), ("c2c2c5", "525257")), ("000000", "ffffff"), ("c5c5c7", "464649")
+        views = {**gray, "Menu": alone, "Link": alone, "Teal": ("00c3d0", "00d2e0"), "Faint": ("8a8a8e", "8d8d93")}
+        cells = {"Row": ("bfbfbf", "555556"), "Erase": ("bfbfbf", "555556"), "Black": plain, "Words": plain}
+        behind = {**dict.fromkeys(gray, ("e9e9eb", "262629")), **dict.fromkeys(cells, ("ffffff", "1c1c1e"))}
+
+        def channels(color):
+            color = color.lstrip("#")
+            color = "".join(c * 2 for c in color) if len(color) in (3, 4) else color
+            return bytes.fromhex(color)
+
+        for tree, wanted in ((trees[0], views), (trees[1], cells)):
+            for dark in (0, 1):
+                tree[0]["dark"] = bool(dark)
+                found = {}
+                def look(node, opacity, fill):
+                    opacity, fill = opacity * float(node.get("opacity", 1)), node.get("fill", fill)
+                    if node.tag.endswith("}text"):
+                        found["".join(node.itertext()).strip()] = fill, opacity
+                    for child in node:
+                        look(child, opacity, fill)
+                look(ET.fromstring(render(tree, phone=True)), 1, "#000")
+                for name, recorded in wanted.items():
+                    fill, opacity = found[name]
+                    red, green, blue, *alpha = channels(fill)
+                    share = opacity * (alpha[0] / 255 if alpha else 1)
+                    under = channels(behind.get(name, ("ffffff", "000000"))[dark])
+                    drawn = [over * share + below * (1 - share) for over, below in zip((red, green, blue), under)]
+                    off = max(abs(a - b) for a, b in zip(drawn, channels(recorded[dark])))
+                    self.assertLess(off, 2, (name, "dark" if dark else "light", fill, opacity, drawn, recorded[dark]))
+
 
 if __name__ == "__main__":
     unittest.main()

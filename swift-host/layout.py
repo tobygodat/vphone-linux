@@ -25,7 +25,8 @@ SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
 CHROME = {"bordered", "borderedProminent"}
-DISABLED = "#3c3c434d|#ebebf54d"
+# The titles of disabled buttons, as recorded: on their own, on a gray button and in a row of a list.
+DISABLED, DISABLED_CHROME, DISABLED_ROW = "#3c3c434d|#ebebf54d", "#3c3c4339|#ebebf539", "#00000040|#ffffff40"
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
 
@@ -1440,7 +1441,7 @@ class Builder:
     def views(self, nodes, env, axis=None):
         """Outside of a list, a section is only the views in it."""
         return [view for node in nodes for view in
-                (self.views(node["children"], env, axis) if node.get("section") else [self.view(node, env, axis)])]
+                (self.views(node["children"], self.surroundings(node, env), axis) if node.get("section") else [self.view(node, env, axis)])]
 
     @staticmethod
     def surroundings(node, env):
@@ -1506,6 +1507,8 @@ class Builder:
         own = {key: value for key, value in own.items() if key != "foreground"}
         level = own["paint"].get("level")
         around = env.get("paint") or "foreground" in env and {"kind": "color", "color": env["foreground"]}
+        if around and around.get("color") in (DISABLED, DISABLED_CHROME, DISABLED_ROW):
+            around = None
         if level is None or not around or "level" in around:
             return own
         levels = around.get("levels", ())
@@ -1536,12 +1539,15 @@ class Builder:
             env = {"foreground": "primary", **env}
         elif node["kind"] == "button" and not node.get("gesture"):
             level = (env.get("paint") or {}).get("level")
-            tint = DISABLED if env.get("disabled") and not self.fades(node, env) else env.get("tint", "accentColor")
+            chrome, tint = env.get("style") in CHROME, env.get("tint", "accentColor")
+            off = env.get("disabled") and (chrome or not self.fades(node, env))
+            if off:
+                tint = DISABLED_CHROME if chrome else DISABLED_ROW if env.get("row") else DISABLED
             if env.get("style") == "borderedProminent":
-                env = {**env, "foreground": "secondary" if env.get("disabled") else "white", "paint": None}
+                env = {**env, "foreground": tint if off else "white", "paint": None}
             elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
-            elif level:
+            elif level and not off:
                 env = {**env, "paint": {"kind": "color", "color": tint, "opacity": paint.FADE[level]}}
             else:
                 env = {"foreground": tint, **env}
@@ -2196,14 +2202,15 @@ class Canvas:
         hit = self.seen(box)
         dim = ' opacity=".5"' if disabled and not chrome else ""
         self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"{dim}>')
+        fainter = disabled and chrome and "picker" in node
         if chrome:
             prominent = env["style"] == "borderedProminent" and not disabled
             fill = self.color(env.get("tint", "accentColor")) if prominent else self.shade("#76768029")
             self.rect(box, fill, env.get("buttonRadius", 8) if env.get("buttonShape") == "rounded" else box.h / 2)
-        if disabled and chrome:
+        if fainter:
             self.lines.append('<g opacity=".5">')
         yield
-        self.lines.append("</g></g>" if disabled and chrome else "</g>")
+        self.lines.append("</g></g>" if fainter else "</g>")
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
