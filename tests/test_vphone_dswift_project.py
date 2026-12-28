@@ -243,6 +243,69 @@ extension LapCount: View {
         self.assertIn("no Swift sources in app target: ", self.read(EXPLICIT.replace("path = LapBook.swift", "path = Gone.swift").replace(
             'path = "Lap Count.swift"', "path = Away.swift")))
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_the_projects_own_frameworks_are_built(self):
+        """Storage has the model, whose classes have names that the app uses for its own types. It needs Rules, which the app never imports."""
+        files = {
+            "Lap Book/LapBook.swift": """import Storage
+import SwiftUI
+struct Lap { let name: String }
+@main struct LapBook: App {
+    @State private var laps: [Lap] = []
+    var body: some Scene {
+        WindowGroup {
+            Text("Laps: \\(laps.map(\\.name).joined(separator: " "))")
+            Button("Finish lap") { laps = try! Store.shared.finish().map { Lap(name: $0.name) } }
+        }
+    }
+}
+""",
+            "Lap Book/Views/Lap Count.swift": "import Foundation\n",
+            "Storage/Store.swift": """import CoreData
+import Rules
+@objc(SPTLap) public class Lap: NSManagedObject { @NSManaged public var name: String }
+public final class Store {
+    public static let shared = Store()
+    let container: NSPersistentContainer
+    init() {
+        let model = NSManagedObjectModel(contentsOf: Bundle(for: Store.self).url(forResource: "Book", withExtension: "momd")!)!
+        container = NSPersistentContainer(name: "Book", managedObjectModel: model)
+        container.loadPersistentStores { _, _ in }
+    }
+    public func finish() throws -> [Lap] {
+        let laps = NSFetchRequest<Lap>(entityName: "Lap")
+        laps.sortDescriptors = [NSSortDescriptor(keyPath: \\Lap.name, ascending: true)]
+        let lap = Lap(context: container.viewContext)
+        lap.name = title(try container.viewContext.count(for: laps))
+        try container.viewContext.save()
+        return try container.viewContext.fetch(laps)
+    }
+}
+""",
+            "Storage/Book.xcdatamodeld/Book.xcdatamodel/contents": """<?xml version="1.0"?><model><entity name="Lap" representedClassName=".Lap">
+<attribute name="name" attributeType="String"/></entity></model>""",
+            "Rules/Rules.swift": 'public func title(_ n: Int) -> String { "No\\(n)" }\n',
+        }
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+        (self.root / "checks.json").write_text(json.dumps({"laps": [["tap", "Finish lap"], ["tap", "Finish lap"], ["expect", "Laps: No0 No1"]]}))
+        (self.root / METADATA).write_text(SYNC.replace("targets = (tests, app,)", "targets = (tests, app, storage, rules,)").replace(
+            "dependencies = ();", "dependencies = (waits,);", 1).replace("children = (book, specs)", "children = (book, specs, store, rule)").replace(
+            "        configs = {", """        waits = {isa = PBXTargetDependency; target = storage; };
+        waitsToo = {isa = PBXTargetDependency; target = rules; };
+        store = {isa = PBXFileSystemSynchronizedRootGroup; path = Storage; sourceTree = "<group>"; };
+        rule = {isa = PBXFileSystemSynchronizedRootGroup; path = Rules; sourceTree = "<group>"; };
+        storage = {isa = PBXNativeTarget; name = Storage; productType = "com.apple.product-type.framework"; fileSystemSynchronizedGroups = (store,);
+                   buildConfigurationList = five; dependencies = (waitsToo,); buildRules = (); buildPhases = (sources, resources); };
+        rules = {isa = PBXNativeTarget; name = Rules; productType = "com.apple.product-type.framework"; fileSystemSynchronizedGroups = (rule,);
+                 buildConfigurationList = five; dependencies = (); buildRules = (); buildPhases = (sources, resources); };
+        five = {isa = XCConfigurationList; buildConfigurations = (old,); };
+        old = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SWIFT_VERSION = 5.0; }; };
+        configs = {""", 1))
+        project = self.invoke(status=0)["project"]
+        self.assertEqual((project["frameworks"], project.get("left_out")), (["Rules", "Storage"], None))
+
     def test_what_is_left_out_is_named(self):
         def linking(path, tree):
             return SYNC.replace("PBXFrameworksBuildPhase; files = ()", "PBXFrameworksBuildPhase; files = (lib)").replace(

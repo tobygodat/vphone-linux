@@ -30,6 +30,7 @@ class Selection:
         self.info = self.fonts = None
         self.packages = None  # The plan that swift-host/thirdparty.py makes for an app that imports packages.
         self.project = None
+        self.frameworks = []  # The project's own, which are built like packages.
         self.source = "en"
 
     def visit(self, project, target):
@@ -40,17 +41,32 @@ class Selection:
         region = project.root.get("developmentRegion", "en")
         self.source = region if isinstance(region, str) else "en"
         plist = settings.get("INFOPLIST_FILE", "").replace("$(SRCROOT)/", "").replace("$(PROJECT_DIR)/", "")
-        for group in optional_refs(app, "fileSystemSynchronizedGroups"):
-            self.entries += self.synchronized(project.path_for(group, SYNC_GROUP), project.excluded(group, target), project.observe)
-        self.entries += self.phase(project, app)
-        for ref in project.models:
-            path = project.path_for(project.obj(ref)["fileRef"], "XCVersionGroup")
-            self.entries.append((path, path.name))
+        self.entries += self.owned(project, target, project.models)
+        self.frameworks = list(project.own.values())
+        for ref, made in project.own.items():
+            # Everything is linked into the app, so Bundle(for:) is the app's bundle.
+            taken = {name for _, name in self.entries if not name.endswith(".xcassets")}
+            for path, name in self.owned(project, ref, made["models"]):
+                if name in taken:
+                    self.missing.append(f"{name} of {made['name']}: the app has a file with this name")
+                else:
+                    self.entries.append((path, name))
         skip = project.base / plist if plist else None
         self.entries = [(path, name) for path, name in self.entries if path != skip]
         for path, _ in self.entries:
             project.observe(path)
         self.info = self.information(project, settings, plist)
+
+    def owned(self, project, target, models):
+        """What a target copies into its bundle."""
+        node, found = project.obj(target), []
+        for group in optional_refs(node, "fileSystemSynchronizedGroups"):
+            found += self.synchronized(project.path_for(group, SYNC_GROUP), project.excluded(group, target), project.observe)
+        found += self.phase(project, node)
+        for ref in models:
+            path = project.path_for(project.obj(ref)["fileRef"], "XCVersionGroup")
+            found.append((path, path.name))
+        return found
 
     def adopt(self, reader, info):
         """Take the resources that swift-host/web/project.py found."""
@@ -170,7 +186,7 @@ class Selection:
         if self.info is not None:
             listed = self.info.get("UIAppFonts")
             self.fonts = [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
-        if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in sources):
+        if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in [*sources, *(p for made in self.frameworks for p in made["sources"])]):
             self.info = None
         if self.project:
             if str(HOST) not in sys.path:
@@ -178,10 +194,10 @@ class Selection:
             from thirdparty import prepare
 
             self.packages = prepare(*self.project, sources, package_folder(), read_manifest,
-                                    update=getattr(self.args, "update_packages", False))
+                                    update=getattr(self.args, "update_packages", False), own=self.frameworks)
 
     def files(self):
-        found = [*self.folders, *watched(self.entries)]
+        found = [*self.folders, *watched(self.entries), *(path for made in self.frameworks for path in made["sources"])]
         if self.responses:
             from responses import files
 
