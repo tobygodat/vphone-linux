@@ -38,6 +38,13 @@ public struct StrokeStyle: Equatable, Sendable {
         guard lineCap != .butt || lineJoin != .miter || miterLimit != 10 || !dash.isEmpty else { return nil }
         return "[\"\(lineCap.rawValue)\",\"\(lineJoin.rawValue)\",\(miterLimit),\(dash),\(dashPhase)]"
     }
+    /// Swift converts one CGFloat to a Double by itself, but not an array of them.
+    @_disfavoredOverload @_alwaysEmitIntoClient public init(
+        lineWidth: Double = 1, lineCap: LineCap = .butt, lineJoin: LineJoin = .miter, miterLimit: Double = 10,
+        dash: [CGFloat], dashPhase: Double = 0
+    ) {
+        self.init(lineWidth: lineWidth, lineCap: lineCap, lineJoin: lineJoin, miterLimit: miterLimit, dash: dash.map { Double($0) }, dashPhase: dashPhase)
+    }
 }
 
 extension Shape {

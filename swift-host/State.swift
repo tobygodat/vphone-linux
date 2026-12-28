@@ -37,6 +37,9 @@ extension StateProperty {
         func set(_ new: Value) {
             MainThread.require(for: "@State was set")
             guard !Inputs.isSame(value, new) else { return }
+            #if VPHONE_EVENTUALLY
+            Motion.willChange()
+            #endif
             value = new
             if ownerReads, let owner, Reading.part == .result || Reading.record == nil || Reading.record !== owner.record {
                 Changes.shared.add(owner)
@@ -204,6 +207,13 @@ extension StateProperty {
         nonmutating set { setValue(newValue) }
     }
     public var projectedValue: Self { self }
+
+    #if VPHONE_EVENTUALLY
+    /// The same binding, with something around each change.
+    func setting(_ around: @escaping (() -> Void) -> Void) -> Self {
+        Self(get: getValue, set: { value in around { setValue(value) } }, source: source, path: path, seen: seen)
+    }
+    #endif
 
     public subscript<Subject>(dynamicMember path: WritableKeyPath<Value, Subject>) -> Binding<Subject> {
         // A path through an object can lead to other values while the object stays the same.
