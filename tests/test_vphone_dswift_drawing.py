@@ -5,6 +5,7 @@ every fifth pixel of each 100 by 100 point sample.
 """
 
 import json
+import math
 import os
 import re
 import shutil
@@ -305,6 +306,64 @@ class SwiftDrawing(unittest.TestCase):
         svg = ET.fromstring(render(tree, phone=True))
         self.assertEqual([text.get("fill") for text in svg.findall(".//{*}text")], ["#34c75980", "#3c3c4399", "#ff383c80"])
         self.assertIn("#ff383c80", [r.get("fill") for r in svg.findall(".//{*}rect")])
+
+    def test_color_effects_change_every_color_in_the_view(self):
+        def shown(color, kind, *values):
+            matrix = [float(v) for v in re.search('values="([^"]*)"', paint.recolor(kind, values))[1].split()]
+            rows = [matrix[i:i + 5] for i in range(0, 20, 5)]
+            return [round(min(1, max(0, sum(a * b for a, b in zip(row, [*color, 1, 1])))), 3) for row in rows]
+
+        orange = 0.8, 0.4, 0.2
+        self.assertEqual(shown(orange, "multiply", 127.5, 255, 0, 255), [0.4, 0.4, 0, 1])
+        self.assertEqual(shown(orange, "brightness", 0.3), [1, 0.7, 0.5, 1])
+        self.assertEqual(shown(orange, "contrast", 0.5), [0.65, 0.45, 0.35, 1])
+        self.assertEqual(shown(orange, "contrast", -1), [0.2, 0.6, 0.8, 1])
+        self.assertEqual(shown(orange, "saturation", 0), [0.471, 0.471, 0.471, 1])
+        self.assertEqual(shown(orange, "hue", 360), [0.8, 0.4, 0.2, 1])
+        trees = self.exercise("""
+            VStack {
+                Button("Press \\(count)") { count += 1 }.colorMultiply(.green).saturation(count == 0 ? 0 : 1)
+                Text("a").brightness(0.1).contrast(2).grayscale(1).hueRotation(.degrees(90)).colorInvert()
+            }
+        """, [["tap", "Press 0"], ["expect", "Press 1"]])
+        button, text = trees[-1][0]["children"]
+        self.assertEqual([step[0] for step in button["steps"]], ["multiply", "saturation"])
+        self.assertEqual([step[0] for step in text["steps"]], ["brightness", "contrast", "saturation", "hue", "contrast"])
+        list(layout.checked(trees[-1]))
+        self.assertEqual(len(ET.fromstring(render(trees[-1], phone=True)).findall(".//{*}feColorMatrix")), 7)
+        for wrong in (["multiply"], ["multiply", "no color"], ["saturation"], ["turn", 1]):
+            self.assertFalse(layout.valid_step(wrong), wrong)
+
+    def test_a_turn_in_space_follows_its_perspective(self):
+        box = layout.Rect(100, 200, 120, 80)
+        for values in ([50, 0, 1, 0, 0.5, 0.5, 0, 1], [60, 1, 0, 0, 0.5, 1, 0, 1], [40, 1, 1, 0, 0, 0, 10, 0.5]):
+            rows = paint.turn(values, box)
+            strips = paint.strips(rows, box)
+            direction = [part / math.hypot(*rows[2][:2]) for part in rows[2][:2]]
+            for x, y in ((x, y) for x in range(100, 221, 7) for y in range(200, 281, 8)):
+                left, top, far = (a * x + b * y + c for a, b, c in rows)
+                at = x * direction[0] + y * direction[1]
+                # Strips overlap a little, and the last one is on top.
+                *_, (_, (a, b, c, d, e, f)) = (strip for strip in strips if at >= min(
+                    float(px) * direction[0] + float(py) * direction[1] for px, py in re.findall(r"([-\d.e+]+) ([-\d.e+]+)", strip[0])))
+                self.assertAlmostEqual(a * x + c * y + e, left / far, delta=0.5)
+                self.assertAlmostEqual(b * x + d * y + f, top / far, delta=0.5)
+        # The far side is on the right for a turn about the y axis, and at the top for one about the x axis.
+        self.assertGreater(paint.turn([50, 0, 1, 0, 0.5, 0.5, 0, 1], box)[2][0], 0)
+        self.assertLess(paint.turn([50, 1, 0, 0, 0.5, 0.5, 0, 1], box)[2][1], 0)
+
+    def test_a_card_that_is_turned_over_is_mirrored_and_works(self):
+        trees = self.exercise("""
+            VStack {
+                Button("Press \\(count)") { count += 1 }.rotation3DEffect(.degrees(Double(count) * 180), axis: (x: 0, y: 1, z: 0))
+                Text("tilted").rotation3DEffect(.degrees(45), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.5)
+            }
+        """, [["tap", "Press 0"], ["expect", "Press 1"]])
+        list(layout.checked(trees[-1]))
+        svg = render(trees[-1], phone=True)
+        self.assertIn('transform="matrix(-1 0 0 1 402 0)"', svg)
+        self.assertEqual(len(ET.fromstring(svg).findall(".//{*}text")), 2)
+        self.assertGreater(svg.count("<use "), 8)
 
     def test_an_angular_gradient_covers_a_stroke_outside_the_frame(self):
         (tree,) = self.exercise("""

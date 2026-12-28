@@ -340,7 +340,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. Lists build all rows. |
 | [`ScrollView`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No scroll position, `ScrollViewReader`, lazy loading or `task`. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule and ellipse. No `Path`, own shapes or safe-area insets. |
-| [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `blur`, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
+| [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
@@ -400,7 +400,8 @@ Circle().trim(from: 0, to: 0.7)
 
 These work:
 
-- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
 - **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
 
@@ -412,7 +413,7 @@ The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fif
 - An effect never changes layout. An `offset` view leaves its old place empty.
 - Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
 
-An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid.
+An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.rotation3DEffect` draws a view that is not parallel to the screen in up to 150 thin strips. Its frame is an estimate, and so are the color effects until they are recorded. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid.
 
 ### Text and progress
 
