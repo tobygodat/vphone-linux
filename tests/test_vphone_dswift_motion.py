@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "swift-host"))
@@ -47,6 +48,7 @@ struct Root: View {
                 if isShown {
                     Text("guest").frame(width: 100).transition(.asymmetric(insertion: .move(edge: .leading), removal: .opacity))
                         .onDisappear { gone += 1 }
+                    Button {} label: { VStack { Text("door"); Text("knob") } }.transition(.opacity)
                 }
             }
             List { ForEach(short ? [1, 3] : [1, 2, 3], id: \\.self) { Text("row \\($0)") } }.frame(height: 220)
@@ -133,6 +135,13 @@ class SwiftMotion(unittest.TestCase):
         guest = dict(motion.positions(frames[2]["motion"]))["guest"]
         self.assertLess(guest[0], here)
         self.assertIn('opacity="0.75"', motion.draw(frames[6]["motion"]))
+
+    def test_every_picture_can_be_read(self):
+        pictures = list(self.base.glob("out/swift-host/*/*.svg"))
+        self.assertGreater(len(pictures), 20)
+        for picture in pictures:
+            with self.subTest(picture.relative_to(self.base)):
+                ElementTree.parse(picture)
 
     def test_rows_and_their_card_move_together(self):
         frames = self.frames("list")
