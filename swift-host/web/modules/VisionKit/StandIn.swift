@@ -15,7 +15,7 @@ public struct VNDocumentCameraScan {
     func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan)
 }
 
-@MainActor public class VNDocumentCameraViewController: UIViewController {
+@preconcurrency @MainActor public class VNDocumentCameraViewController: UIViewController {
     public static var isSupported: Bool {
         report("VNDocumentCameraViewController", "there is no document camera")
         return false
