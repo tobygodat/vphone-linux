@@ -1859,7 +1859,7 @@ class Canvas:
                 yield
             return
         if kind == "draw":
-            with self.leaf(), self.drawing(box, *values):
+            with self.leaf(), self.aside(), self.drawing(box, *values):
                 yield
             return
         if kind in ("opacity", "shadow"):
