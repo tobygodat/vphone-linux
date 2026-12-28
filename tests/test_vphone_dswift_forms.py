@@ -144,6 +144,58 @@ struct Root: View {
             ["tap", "Lock"], ["absent", "Done"], ["tap", "Lock"], ["absent", "Done"], ["value", "Cost", "$6.00"],
         ])
 
+    def test_one_focus_state_names_several_fields(self):
+        self.run_form(r"""
+enum Entry: Hashable { case name, note, extra }
+struct NoteField: View {
+    @Binding var note: String
+    @FocusState.Binding var focus: Entry?
+    var body: some View {
+        TextField("Note", text: $note).focused($focus, equals: .note)
+        if focus == .note { Text("Writing a note") }
+        Button("To name") { focus = .name }
+    }
+}
+struct NumberField: View {
+    @Binding var text: String
+    let focus: FocusState<Int?>.Binding
+    let number: Int
+    var body: some View { TextField("Number \(number)", text: $text).focused(focus, equals: number) }
+}
+struct Root: View {
+    @State private var name = ""
+    @State private var note = ""
+    @State private var extra = ""
+    @State private var numbers = ["", ""]
+    @State private var hasExtra = false
+    @State private var moves = 0
+    @FocusState private var focus: Entry?
+    @FocusState private var number: Int?
+    var body: some View {
+        VStack {
+            TextField("Name", text: $name).focused($focus, equals: .name)
+            NoteField(note: $note, focus: $focus)
+            if hasExtra { TextField("Extra", text: $extra).focused($focus, equals: .extra) }
+            ForEach(0..<2) { NumberField(text: $numbers[$0], focus: $number, number: $0) }
+            Text("In \(focus.map { "\($0)" } ?? "none"), \(number ?? -1), moved \(moves)")
+            Button("Next") { focus = focus == .name ? .note : .name }
+            Button("Add") { hasExtra = true; focus = .extra }
+            Button("Remove") { hasExtra = false }
+            Button("Second number") { number = 1 }
+            Button("Done") { focus = nil }
+        }.onChange(of: focus) { moves += 1 }
+    }
+}
+""", [
+            ["expect", "In none, -1, moved 0"], ["tap", "Name"], ["expect", "In name, -1, moved 1"],
+            ["enter", "Note", "a"], ["expect", "In note, -1, moved 2"], ["expect", "Writing a note"],
+            ["tap", "To name"], ["absent", "Writing a note"], ["expect", "In name, -1, moved 3"],
+            ["tap", "Next"], ["expect", "In note, -1, moved 4"], ["tap", "Second number"], ["expect", "In none, 1, moved 5"],
+            ["tap", "Done"], ["expect", "In none, 1, moved 5"], ["enter", "Number 0", "7"], ["expect", "In none, 0, moved 5"],
+            ["tap", "Add"], ["expect", "In extra, -1, moved 6"], ["tap", "Remove"], ["expect", "In none, -1, moved 7"],
+            ["tap", "Name"], ["tap", "Done"], ["expect", "In none, -1, moved 9"], ["value", "Note", "a"], ["value", "Number 0", "7"],
+        ])
+
     def test_picker_ids_and_navigation(self):
         frames = self.run_form(r"""
 struct Root: View {

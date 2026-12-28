@@ -351,8 +351,8 @@ private final class ViewRecord<V: View>: Record {
         didSet {
             guard oldValue !== focus else { return }
             oldValue?.draft = nil
-            oldValue?.changed()
-            focus?.changed()
+            oldValue?.state.changed()
+            focus?.state.changed()
             focusChange.changed()
         }
     }
