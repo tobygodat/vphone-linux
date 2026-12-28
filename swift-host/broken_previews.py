@@ -8,12 +8,14 @@ ERROR = re.compile(r"^(?:(?P<path>\S.*?):(?P<line>\d+):(?P<column>\d+): )?error:
 DRIVER = re.compile(r"\S+ command failed with exit code 1\b|fatalError$")
 # A #Preview at the top level, from its first character to its last token.
 BLOCK = re.compile(r"^  \(macro_expansion_decl \S+ range=\[.*:(\d+):(\d+) - line:(\d+):(\d+)\][^\n]* \"Preview\"", re.M)
+# The compiler doesn't list the previews inside these. Without the lines, everything between them is at the top level too.
+CONDITION = re.compile(rb"^[ \t]*#(?:if|elseif|else|endif)\b[^\n]*", re.M)
 
 
 def blocks(compiler, data, folder):
     """Where the compiler sees previews in a file, as pairs of offsets. None if it can't be parsed, as nothing then tells where a block ends."""
     copy = folder / "previews.swift"
-    copy.write_bytes(data)
+    copy.write_bytes(CONDITION.sub(lambda line: b" " * len(line[0]), data))
     parsed = subprocess.run([compiler, "-frontend", "-dump-parse", "-parse-as-library", copy], capture_output=True, check=False)
     copy.unlink()
     if parsed.returncode:
