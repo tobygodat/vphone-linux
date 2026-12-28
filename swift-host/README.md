@@ -812,6 +812,8 @@ The first time two values of a type differ in memory, Apple counts them as diffe
 
 **Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
 
+**A body can miss a change that another thread makes while it runs.** If it has already read a property of an `@Observable` model, and the change comes before it returns, the screen keeps the old value until the body runs again for another reason. iOS 27.2 did the same in all 15 recorded runs. Make a change that a check waits for on the main thread, for example in `DispatchQueue.main.async`.
+
 The host runs every body when you set `VPHONE_REBUILD=1`. If a check passes only that way, the screen depends on a value SwiftUI doesn't track.
 
 A list or lazy stack only builds the rows [near its visible part](#scrolling-and-appearing).
