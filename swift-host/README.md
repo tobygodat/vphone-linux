@@ -352,6 +352,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | Foundation through `import SwiftUI` | Linux Foundation. Apps that use only its basic types do not load the full library. |
 | [`Color`, `Font`](#colors-and-fonts) | Named, RGB, HSB and gray colors with opacity. Text styles, exact sizes, weights and designs. |
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
+| [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No keyboard events, coordinate hit testing, or accessibility service. |
@@ -464,6 +465,12 @@ The reader takes all the space its parent offers. When the parent leaves one dim
 To watch a size without taking more space, use `.onGeometryChange(for: CGSize.self, of: { $0.size }) { size in ... }`. The action runs on arrival and when the value changes. The two-argument form gets the old and new values. They start equal.
 
 The app uses the same Swift layout pass as [visible rows](#scrolling-and-appearing). It builds the reader's content after it knows the size, before appearance actions. Nested readers take another pass per level. Sizes always refer to the 402 × 874 point phone. The Swift text measurements omit kerning, so a reader beside text can disagree with the drawing. Rotation and scale do not change the reported frame.
+
+### Markdown in string literals
+
+`Text("**Ferry** at 55&deg;")` shows "**Ferry** at 55°", as on iOS. So do the titles of buttons, toggles, links, sections, alerts and other controls, and text from the app's string tables. A `String` variable and `Text(verbatim:)` show every character as written, and so does a value in `\(...)`. Checks see the text without the marks: `["expect", "Ferry at 55°"]`.
+
+This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, links, entities, lists (which stay as written) and values. The recording holds no styles, so those are checked only by text and width. Fields, pickers and navigation titles show their text without styles. A link has the accent color and does nothing when tapped. Of the named entities, the common ones of HTML 4 work; others, such as `&bigstar;`, stay as written. `&#9733;` always works.
 
 ### Scrolling and appearing
 

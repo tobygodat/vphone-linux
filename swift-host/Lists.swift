@@ -263,8 +263,8 @@ public struct Section: View, Primitive {
     }
 
     public init(@ViewBuilder content: () -> Group) { self.init(content()) }
-    @_disfavoredOverload public init(_ title: String?, @ViewBuilder content: () -> Group) {
-        self.init(content(), title.map { Text($0).body })
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Group) {
+        self.init(content(), Text(String(title)).body)
     }
     public init(_ title: Text, @ViewBuilder content: () -> Group) { self.init(content(), title.body) }
     public init(@ViewBuilder content: () -> Group, @ViewBuilder header: () -> Group) { self.init(content(), header()) }

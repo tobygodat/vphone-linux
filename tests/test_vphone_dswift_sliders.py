@@ -122,6 +122,20 @@ class Controls(unittest.TestCase):
             ["adjust", "Kids", "up"], ["value", "Kids", "1"], ["adjust", "Bits", "down"], ["value", "Bits", "251"],
         ])
 
+    def test_markdown_labels(self):
+        self.play("""
+            @State private var count = 1
+            @State private var date = Date(timeIntervalSince1970: 1_790_000_000)
+            @State private var color = Color.red
+        """, """
+            Stepper("**Guests**", value: $count)
+            DatePicker("*Day*", selection: $date, displayedComponents: .date)
+            ColorPicker("Hat &amp; scarf", selection: $color)
+        """, [
+            ["adjust", "Guests", "up"], ["value", "Guests", "2"], ["value", "Day", "Sep 21, 2026"],
+            ["pick", "Hat & scarf", "#00c853"], ["value", "Hat & scarf", "#00c853"],
+        ])
+
     def test_slider_with_end_labels_keeps_its_names(self):
         self.play("@State private var speed = 0.0", """
             Slider(value: $speed) { Text("Speed") } minimumValueLabel: { Text("Min") } maximumValueLabel: { Text("Max") }
