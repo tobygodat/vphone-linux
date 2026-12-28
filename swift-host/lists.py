@@ -29,7 +29,7 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
-        self.spots = {}
+        self.spots, self.top = {}, self.style.top
         builder.draw.lists.append(self)
 
     def row(self, node):
@@ -47,7 +47,7 @@ class Rows(View):
 
     def read(self, nodes):
         sections, loose = [], []
-        for node in [*nodes, None]:
+        for node in [*self.flat(nodes), None]:
             if node and not node.get("section"):
                 loose.append(node)
                 continue
@@ -56,10 +56,18 @@ class Rows(View):
                 loose = []
             if node:
                 parts = {"header": [], None: [], "footer": []}
-                for child in node["children"]:
+                for child in self.flat(node["children"]):
                     parts[child.get("row", {}).get("part")].append(child)
                 sections.append(Section(parts["header"], parts[None], parts["footer"], node.get("row", {})))
         return sections
+
+    def flat(self, nodes):
+        """The button and the views of a disclosure group are rows of their own."""
+        for node in nodes:
+            if node.get("disclosure") and "children" in node:
+                yield from self.flat(node["children"])
+            else:
+                yield node
 
     def names(self, nodes):
         """How many elements a screen reader finds. A single one stands for its whole row."""
@@ -99,7 +107,7 @@ class Rows(View):
         gap, footed = 0, False
         for number, section in enumerate(self.sections):
             if number == 0:
-                y += 0 if section.header else style.top
+                y += 0 if section.header else self.top
             elif style.cards:
                 y += gap * (2 - bool(section.header) - footed) / 2
             else:
