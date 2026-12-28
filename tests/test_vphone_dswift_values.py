@@ -176,6 +176,36 @@ struct Root: View {
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
         self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
 
+    def test_names_that_apps_set_or_only_mention(self):
+        trees = self.exercise("""
+struct Reader: View {
+    @Environment(\\.multilineTextAlignment) var alignment
+    @Environment(\\.isScrollEnabled) var scrolls
+    @Environment(\\.accessibilityReduceMotion) var still
+    var body: some View { Text("\\(alignment) \\(scrolls) \\(still)") }
+}
+struct Root: View {
+    @State private var on = false
+    @State private var animated = true
+    var body: some View {
+        VStack {
+            Reader()
+            Reader().environment(\\.multilineTextAlignment, .center).environment(\\.isScrollEnabled, false)
+                .environment(\\._accessibilityReduceMotion, true)
+            Text("fill").background(.fill.tertiary, in: Capsule())
+            Text("shadow").background(.shadow(.drop(color: .red, radius: 4, y: 2)))
+            Button("go") { withTransaction(\\.disablesAnimations, true) { on = true } }
+            if on { Text("gone") }
+        }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in animated = activity.webpageURL == nil }
+        .userActivity("reading") { $0.title = "b"; $0.addUserInfoEntries(from: ["page": 1]) }
+    }
+}
+""", [["expect", "leading true false"], ["expect", "center false true"], ["tap", "go"], ["expect", "gone"]])
+        text = json.dumps(trees)
+        self.assertIn("#7676801f", text)
+        self.assertIn('"shadow"', text)
+
     def test_apps_without_shapes_do_not_carry_them(self):
         self.exercise("""
 struct Root: View {
