@@ -16,6 +16,7 @@ from pathlib import Path
 import source
 
 HERE = Path(__file__).resolve().parent
+CGROUP = Path("/sys/fs/cgroup")
 ENGINE = Path("/engine")
 SOURCE = ENGINE / "src"
 PRODUCTS = ENGINE / "build/out/Products/Release-linux-x86_64"
@@ -30,9 +31,27 @@ MODULE_MAPS = [
 IMPLICIT = "Combine FoundationNetworking VphoneFoundation CoreGraphics Observation AudioToolbox ImageIO Security QuartzCore".split()
 
 
+def engine_jobs(group):
+    """Budget one whole-module Swift compilation per 4 GiB, including build-system overhead."""
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    for file in ("memory.max", "memory/memory.limit_in_bytes"):
+        try:
+            memory = min(memory, int((group / file).read_text()))
+        except (OSError, ValueError):
+            continue
+    return max(1, min(len(os.sched_getaffinity(0)), memory // (4 << 30)))
+
+
 def execute(command, action):
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if result.returncode:
+        if action == "Engine build":
+            try:
+                events = dict(line.split() for line in (CGROUP / "memory.events").read_text().splitlines())
+            except (OSError, ValueError):
+                events = {}
+            if int(events.get("oom_kill", 0)):
+                raise ValueError("The Swift compiler ran out of memory. Give Docker at least 4 GiB for the first web engine build.")
         raise ValueError(f"{action} exited {result.returncode}\n{result.stdout}")
 
 
@@ -60,8 +79,10 @@ def engine():
     import symbols
 
     symbols.install(SOURCE)
+    jobs = str(engine_jobs(CGROUP))
     for product in ("VphoneFrameworks", "CoreDataModelGen"):
-        execute(["swift", "build", "--package-path", str(SOURCE), "-c", "release", "--disable-automatic-resolution",
+        execute(["swift", "build", "-j", jobs, "-debug-info-format", "none", "--package-path", str(SOURCE),
+                 "-c", "release", "--disable-automatic-resolution",
                  "--scratch-path", str(ENGINE / "build"), "--product", product], "Engine build")
     LIBRARY.mkdir(exist_ok=True)
     shutil.copy("/host/icons/LICENSE.txt", LIBRARY / "Phosphor.txt")
