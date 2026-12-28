@@ -1,4 +1,4 @@
-import SwiftUI
+@_spi(Resources) import SwiftUI
 import UIKit
 
 // The host can't change pixels, so a blurred picture stays as it was.
