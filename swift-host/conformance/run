@@ -112,6 +112,8 @@ def plan(reference, recordings, record, pumps):
 
 def translated(step, before, after):
     """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped."""
+    if step[0] == "touch twice" and len(step) == 2:
+        return ["taps", step[1], "2"]
     if step[0] == "select" and before["nodes"] == after["nodes"]:
         return ["expect", step[1]]
     return ["tap", *step[1:]] if step[0] in ("touch", "select") and len(step) == 2 else step
