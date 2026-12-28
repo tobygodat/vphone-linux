@@ -29,7 +29,7 @@
     }
     #endif
 
-    func skip(_ ids: ArraySlice<AnyHashable>) -> Node { Node(kind: "skip", list: SkipNote(self, ids)) }
+    func skip(_ ids: ArraySlice<AnyHashable>) -> Node { Node(kind: "skip", extras: NodeExtrasBox(NodeExtras(list: SkipNote(self, ids)))) }
 
     func isSkipped(_ id: AnyHashable) -> Bool {
         guard !needsAll, !built.contains(id) else { return false }
@@ -383,7 +383,7 @@ private extension Node {
             if part == nil, let before = result.last?.list as? SkipNote, result.last?.row == nil, result.last?.kind == "skip" {
                 before.end = last.end
             } else {
-                result.append(Node(kind: "skip", row: part, list: SkipNote(from: first.start, to: last.end)))
+                result.append(Node(kind: "skip", extras: NodeExtrasBox(NodeExtras(row: part, list: SkipNote(from: first.start, to: last.end)))))
             }
         }
         for node in nodes {
