@@ -1385,6 +1385,14 @@ Run `./tests/run` from the repository root for `tests/test_*.py`, `swift-host/te
 
 By default, one class runs per CPU. Tests with tight time limits run alone at the end. Matching native builds share compiled host modules in `$XDG_CACHE_HOME/vphone-tests` (default `~/.cache/vphone-tests`). Use `--fresh` for an empty module store. The usual `unittest` switches apply: set `VPHONE_TEST_WEB_ENGINE=1` for the web engine or `VPHONE_TEST_SWIFT_DOCKER=1` for Docker builds. The real Arm guest run is separate.
 
+The `linux tests` workflow runs the same tests on GitHub's machines. It starts by hand, for a commit that has been pushed:
+
+```sh
+gh workflow run linux-tests.yml -f commit=$(git rev-parse HEAD) -f what=full
+```
+
+`what` is `full` (eight machines), `files` with `-f files="tests/test_vphone_dswift_frames.py"`, `docker` or `arm-guest`. Add `-f machine=arm64` for Arm machines, which skip the app size limits. The summary fails if any test has no result, and each machine's log is an artifact for 14 days. The web engine tests don't run there. Logs are public, so only this repository's own tests and examples belong in it.
+
 Run `./swift-host/conformance/run` to [compare the host with recordings of Apple's simulator](conformance/README.md).
 
 Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `python3 tests/test_vphone_dswift_declarations.py -v` for the packaged preview plugin through `./vphone swift`.
