@@ -336,7 +336,10 @@ let name = isTesting ? "Tests" : NSStringFromClass(Delegate.self)
 _ = UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, name)
 """)
         (self.root / "checks.json").write_text(json.dumps({"laps": [["expect", "Laps: No0"], ["tap", "Finish lap"], ["expect", "Laps: No1"]]}))
-        self.invoke(status=0)
+        for version in ("5.0", "6.0"):
+            with self.subTest(version=version):
+                (self.root / METADATA).write_text(SYNC.replace("buildSettings = {", f"buildSettings = {{SWIFT_VERSION = {version};"))
+                self.invoke(status=0)
 
     def test_what_is_left_out_is_named(self):
         def linking(path, tree):
