@@ -786,34 +786,31 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             emit("</g>")
 
 
-def leaves(tree, disabled=False, taps=False, touch=()):
+def leaves(tree, disabled=False, taps=False):
     """Every text and control with whether it is disabled, in drawing order. A text that can be tapped counts as a button."""
     for node in tree:
         if node.get("hidden"):
             continue
         blocked = disabled or node.get("disabled", False)
         steps, own = node.get("steps", []), taps or node.get("taps", False)
-        heard = tuple(dict.fromkeys((*node["touch"], *touch))) if "touch" in node else touch
         count = node.get("labelSteps", 0) if node.get("taps") else len(steps)
         for index, step in reversed([*enumerate(steps)]):
             if step[0] == "behind":
-                yield from leaves(step[2], blocked, own if index < count else taps, heard if index < count else touch)
+                yield from leaves(step[2], blocked, own if index < count else taps)
         if "children" in node:
-            yield from leaves(node["children"], blocked, own, heard)
+            yield from leaves(node["children"], blocked, own)
         elif node["kind"] == "slider" and "parts" in node:
             before, after = node["parts"]
-            yield from leaves(before, blocked, own, heard)
-            yield node, blocked
-            yield from leaves(after, blocked, own, heard)
+            yield from leaves(before, blocked, own)
+            yield node, blocked or node.get("touch") == []
+            yield from leaves(after, blocked, own)
         elif "title" in node:
-            if heard:
-                node = {**node, "touch": heard}
-                if node["kind"] == "text" or node.get("gesture"):
-                    blocked = False
-            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
+            hears = node.get("touch") and (node["kind"] == "text" or node.get("gesture"))
+            disabled_here = node.get("touch") == [] or blocked and not hears
+            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, disabled_here
         for index, step in enumerate(steps):
             if step[0] == "front":
-                yield from leaves(step[2], blocked, own if index < count else taps, heard if index < count else touch)
+                yield from leaves(step[2], blocked, own if index < count else taps)
 
 
 def render(tree, *, phone=False):

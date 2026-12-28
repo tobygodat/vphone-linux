@@ -404,29 +404,27 @@ def screen(tree):
 
     items = []
     controls = []
-    touches = {}
     matches, enabled = Counter(), Counter()
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
         if touch := [name for name in node.get("touch", ()) if name != "tap"]:
             item["touch"] = touch
-        if node["kind"] not in ("button", "toggle", "field", "slider") and "touch" not in node:
+        if node["kind"] not in ("button", "toggle", "field", "slider") and not node.get("touch"):
             continue
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
         keys = [node[k] for k in ("identifier", "label", "title") if k in node]
         candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
-        controls.append((item, candidates))
-        touches[id(item)] = node.get("touch", ())
+        controls.append((item, candidates, node["kind"] != "text" or "tap" in node["touch"]))
         aliases = set(candidates.values())
         matches.update(aliases)
         if not disabled:
             enabled.update(aliases)
 
     unnamed = 0
-    for item, candidates in controls:
+    for item, candidates, can_act in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
         action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
@@ -436,7 +434,7 @@ def screen(tree):
             unnamed += 1
             target = f"Slider {unnamed}"
         item["target"] = target
-        if target is not None and not item["disabled"] and (item["kind"] != "text" or len(item.get("touch", ())) < len(touches[id(item)])):
+        if target is not None and not item["disabled"] and can_act:
             item["action"] = action
     return items
 

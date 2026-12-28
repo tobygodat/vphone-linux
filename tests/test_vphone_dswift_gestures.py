@@ -3,11 +3,15 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import render
 
 FORMS = """
 func short(_ point: CGPoint) -> String { "\\(Int(point.x.rounded())),\\(Int(point.y.rounded()))" }
@@ -153,6 +157,22 @@ class Gestures(unittest.TestCase):
             Pad("three").gesture(TapGesture(count: 3).onEnded { print("three") })
         """, [["tap", "twice"], ["taps", "twice", "2"], ["taps", "twice", "4"], ["taps", "three", "3"]])
         self.assertEqual(log, [[], ["twice"], ["twice", "twice"], ["three"]])
+
+    def test_steps_suggested_for_overlays(self):
+        out = self.run_host("", """
+            Text("inside").onLongPressGesture { print("inner") }
+                .overlay(Text("between")).onTapGesture(count: 2) { print("outer") }
+                .background(Text("outside"))
+            VStack { Text("child") }.onLongPressGesture { print("stack") }
+            Button("blocked") {}.allowsHitTesting(false)
+        """, {"check": [["expect", "inside"], ["press", "inside", "1"], ["taps", "between", "2"], ["press", "child", "1"]]}) / "0001"
+        self.assertEqual((out / "app.log").read_text().splitlines(), ["inner", "outer", "stack"])
+        tree = json.loads((out / "trace.json").read_text())["frames"][0]["tree"]
+        heard = {node["title"]: (set(node.get("touch", [])), disabled) for node, disabled in render.leaves(tree)}
+        self.assertEqual(heard, {
+            "inside": ({"press", "taps"}, False), "between": ({"taps"}, False), "outside": (set(), False),
+            "child": ({"press"}, False), "blocked": (set(), True),
+        })
 
     def test_what_takes_no_touch(self):
         out = self.run_host("", """

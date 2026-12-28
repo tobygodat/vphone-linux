@@ -116,13 +116,6 @@ extension String {
         }
     }
 
-    /// Which steps a view hears because of its gestures.
-    mutating func appendTouches(_ node: Node) {
-        var names: [String] = []
-        for case .place(let mark) in node.steps { names += mark.touches.filter { !names.contains($0) } }
-        if !names.isEmpty { self += ",\"touch\":\(names)" }
-    }
-
     mutating func appendFont(_ node: Node) throws {
         if let font = node.font {
             self += ",\"font\":\"\(font.rawValue)\""

@@ -343,7 +343,10 @@ final class TouchMark: PlaceMark {
         marked = { [weak self] in self }
     }
 
-    override nonisolated var touches: [String] { rank == .blocks || !isEnabled ? [] : steps }
+    override nonisolated var touches: [String]? {
+        if rank == .blocks { return [] }
+        return isEnabled && !steps.isEmpty ? steps : nil
+    }
 
     /// The gesture, once it knows where the view is.
     func ready(_ play: Play, _ target: String?, in tree: ViewTree) -> (Play, Double) -> Outcome {

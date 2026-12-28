@@ -49,7 +49,7 @@ enum LayoutStep {
     var isReady = false
     weak var waiting: Record?
     /// The steps that a gesture on the view hears. See Touch.swift.
-    nonisolated var touches: [String] { [] }
+    nonisolated var touches: [String]? { nil }
 }
 @MainActor protocol Settling: AnyObject {
     /// Places the screen. Returns whether views have to be built again for it.

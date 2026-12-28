@@ -2058,7 +2058,7 @@ def real(value, low=0, high=100_000):
 
 
 def valid_touch(names):
-    return isinstance(names, list) and bool(names) and set(names) <= {"tap", "taps", "press", "drag"}
+    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag") for name in names)
 
 
 def valid_symbol(box):
