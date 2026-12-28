@@ -147,8 +147,8 @@ func wing() -> CGPath {
             "Path(CGPath(ellipseIn: box, transform: nil)) == Path(ellipseIn: box)",
         ], [
             "[false, true, false, true]", "[false, false, false, false]", "true", "[false, true, true, true]",
-            "CGRect(origin: Foundation.CGPoint(x: 0.0, y: 0.0), size: Foundation.CGSize(width: 10.0, height: 10.0))", "CGRect(origin: Foundation.CGPoint(x: -10.0, y: -10.0), size: Foundation.CGSize(width: 20.0, height: 20.0))",
-            "0 0 m 10 0 l 12 2 12 8 10 10 c 5 12 0 10 q h", "CGRect(origin: Foundation.CGPoint(x: 0.0, y: 0.0), size: Foundation.CGSize(width: 112.0, height: 11.0))", "0 0 m 8 0 l 8 8 l h", "true",
+            "(0.0, 0.0, 10.0, 10.0)", "(-10.0, -10.0, 20.0, 20.0)",
+            "0 0 m 10 0 l 12 2 12 8 10 10 c 5 12 0 10 q h", "(0.0, 0.0, 112.0, 11.0)", "0 0 m 8 0 l 8 8 l h", "true",
         ], helpers=helpers)
         for name, code in (("CoreGraphics", "import CoreGraphics\n"), ("SwiftUI", "import SwiftUI\n")):
             with self.subTest(name):

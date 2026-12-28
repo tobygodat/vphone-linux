@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transfer the ordinary and waiting SwiftUI hosts between trusted Linux workers."""
+"""Transfer the ordinary and waiting SwiftUI hosts, or the grid's shared library, between trusted Linux workers."""
 
 import argparse
 import fcntl
@@ -21,6 +21,10 @@ import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from support import module_files  # noqa: E402
+
 BUILD = runpy.run_path(str(HERE / "run"))["build"]
 VARIANTS = {"plain": False, "waits": True}
 NOTICES = {
@@ -30,6 +34,10 @@ NOTICES = {
     "notices/ICU.txt": HERE / "notices/ICU.txt",
     "notices/Inter.txt": HERE / "font/OFL.txt",
 }
+# The modules that most apps import or that take longest to compile.
+GRID_MODULES = ("VPhoneAssets", "VPhoneStrings", "VPhoneNumbers", "FoundationNetworking", "CoreData", "CoreGraphics", "UIKit", "CoreLocation", "MapKit")
+# The most bytes to download and to unpack, and the seconds to wait: first for the hosts, then for the grid's library.
+LIMITS = {False: (16 * 1024 * 1024, 128 * 1024 * 1024, 10), True: (32 * 1024 * 1024, 160 * 1024 * 1024, 30)}
 RELEASES = "https://github.com/tobygodat/vphone-linux/releases/download"
 
 
@@ -77,17 +85,57 @@ def libraries(mode):
     return {name: BUILD(args, eventual=waits, host_only=mode) for name, waits in VARIANTS.items()}
 
 
-def export(path, *, release=False):
+def grid_identity():
+    """The grid's library also holds Swift itself, so the archive names the static libraries that it is made of."""
+    import one_library
+
+    manifest = identity()
+    swift = one_library.swift_folder(shutil.which("swiftc"))
+    tools = [swift.parents[2] / "bin" / name for name in ("llvm-objcopy", "llvm-nm", "ld.lld")]
+    parts = [*(swift / f"lib{name}.a" for name in one_library.SWIFT), *swift.glob("*/swiftrt.o"), *(tool.resolve() for tool in tools)]
+    more = [*(HERE / "Combine").glob("*.swift"), *one_library.SOURCES, HERE / "support.py", *(path for name in GRID_MODULES for path in module_files(name))]
+    manifest["inputs"].update((str(path.relative_to(HERE)), digest(path)) for path in more)
+    stats = [path.stat() for path in parts]
+    return dict(manifest, format="grid 1", static=[tool_digest(path, stat.st_ino, stat.st_ctime_ns) for path, stat in zip(parts, stats, strict=True)])
+
+
+def grid_products():
+    """The files of the grid's library and of the support modules that many apps import, by folder."""
+    names = ("Combine", "FoundationModelNames", "SwiftUI")
+    files = {"library": ["libvphone.so", "launcher", *(f"include/{name}.swiftmodule" for name in names)]}
+    for name in GRID_MODULES:
+        sources = module_files(name)
+        files[name] = [f"{name}.o" if len(sources) == 1 else f"{name}.a", *([f"{name}.swiftmodule"] if sources[0].suffix != ".c" else [])]
+    return files
+
+
+def grid_folders(mode):
+    args = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated", modules=GRID_MODULES)
+    library, modules = BUILD(args, eventual=True, pooled=True, host_only=f"{mode} modules")
+    return {"library": library, **modules}
+
+
+def kind_of(grid):
+    """The manifest, the files by folder, and the folders themselves of one kind of archive."""
+    if grid:
+        return grid_identity, lambda manifest: grid_products(), grid_folders
+    return identity, lambda manifest: dict.fromkeys(VARIANTS, products(manifest)), libraries
+
+
+def export(path, *, release=False, grid=False):
     if path.exists() or path.is_symlink():
         raise ValueError(f"choose a new file: {path}")
-    manifest = identity()
-    folders = libraries("prepare")
+    identify, list_files, locate = kind_of(grid)
+    manifest = identify()
+    folders = locate("prepare")
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         pending = Path(temp) / "hosts"
-        with zipfile.ZipFile(pending, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        packing = {"compression": zipfile.ZIP_LZMA} if grid else {"compression": zipfile.ZIP_DEFLATED, "compresslevel": 1}
+        with zipfile.ZipFile(pending, "x", **packing) as z:
             checksums = {}
-            for variant, folder in folders.items():
-                for name in products(manifest):
+            for variant, files in list_files(manifest).items():
+                folder = folders[variant]
+                for name in files:
                     member = f"{variant}/{name}"
                     checksums[member] = digest(folder / name)
                     z.write(folder / name, member)
@@ -95,44 +143,49 @@ def export(path, *, release=False):
                 for name, source in NOTICES.items():
                     z.write(source, name)
             z.writestr("manifest.json", json.dumps(dict(manifest, files=checksums)))
-        if manifest != identity():
+        if manifest != identify():
             raise ValueError("host or compiler changed during export")
         pending.chmod(0o600)
         os.link(pending, path)
 
 
-def restore(path, *, release=False):
-    manifest = identity()
-    files = products(manifest)
-    modules = {f"{v}/{name}" for v in VARIANTS for name in files}
+def restore(path, *, release=False, grid=False):
+    identify, list_files, locate = kind_of(grid)
+    manifest = identify()
+    files = list_files(manifest)
+    modules = {f"{v}/{name}" for v in files for name in files[v]}
     names = {"manifest.json", *modules}
     if release:
         names.update(NOTICES)
     with zipfile.ZipFile(path) as z:
         if len(z.namelist()) != len(names) or set(z.namelist()) != names:
             raise ValueError("unexpected or missing host files")
-        if sum(i.file_size for i in z.infolist()) > 128 * 1024 * 1024:
+        if sum(i.file_size for i in z.infolist()) > LIMITS[grid][1]:
             raise ValueError("host archive too large")
         details = json.loads(z.read("manifest.json"))
         checksums = details.pop("files", None) if isinstance(details, dict) else None
         if details != manifest or not isinstance(checksums, dict) or set(checksums) != modules:
             raise ValueError("host sources, target, core mode or compiler do not match")
-        folders = libraries("locate")
-        cache = folders["plain"].parent
+        folders = locate("locate")
+        cache = next(iter(folders.values())).parent
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             for variant in folders:
                 work = Path(temp) / variant
                 (work / "include").mkdir(parents=True)
-                for name in files:
+                for name in files[variant]:
                     member = f"{variant}/{name}"
                     with z.open(member) as src, (work / name).open("xb") as dest:
                         shutil.copyfileobj(src, dest)
                     if digest(work / name) != checksums[member]:
                         raise ValueError(f"damaged host file: {member}")
+            if grid:
+                launcher = Path(temp) / "library/launcher"
+                launcher.chmod(0o755)
+                subprocess.run([launcher], check=True, capture_output=True, timeout=60)
             with (cache / "lock").open("a") as lock:
                 if not release:
                     fcntl.flock(lock, fcntl.LOCK_EX)
-                if manifest != identity():
+                if manifest != identify():
                     raise ValueError("host or compiler changed during import")
                 for variant, folder in folders.items():
                     if not folder.exists():
@@ -143,59 +196,62 @@ def fingerprint(manifest):
     return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
 
-def fetch(url, path):
-    deadline = time.monotonic() + 10
+def fetch(url, path, limit, seconds):
+    deadline = time.monotonic() + seconds
     with urllib.request.urlopen(url, timeout=5) as response, path.open("xb") as file:
         while chunk := response.read1(1024 * 1024):
-            if time.monotonic() > deadline or file.tell() + len(chunk) > 16 * 1024 * 1024:
+            if time.monotonic() > deadline or file.tell() + len(chunk) > limit:
                 raise ValueError("download limit exceeded")
             file.write(chunk)
 
 
-def prebuilt(library):
-    """Install both variants while the caller holds the build lock. Never trust a network-supplied digest."""
+def prebuilt(library, *, grid=False):
+    """Install one archive while the caller holds the build lock. Never trust a network-supplied digest."""
     reason = "no match"
     try:
         if os.getenv("VPHONE_HOST_DOWNLOAD") == "0":
             reason = "disabled"
             raise ValueError
         pins = json.loads((HERE / "prebuilt.json").read_bytes())
-        if not pins or library not in libraries("locate").values():
+        identify, _, locate = kind_of(grid)
+        if not pins or library not in locate("locate").values():
             raise ValueError
-        manifest = identity()
+        manifest = identify()
         target = manifest["target"]
-        pin = pins[target]
+        pin = pins[f"{target} grid" if grid else target]
         if (pin["identity"] != fingerprint(manifest)
                 or not re.fullmatch(r"[a-f0-9]{40}", pin["revision"])
                 or not re.fullmatch(r"[a-f0-9]{64}", pin["sha256"])
                 or target not in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")):
             raise ValueError
-        url = f"{RELEASES}/swift-host-{pin['revision']}/{target}.zip"
+        url = f"{RELEASES}/swift-host-{pin['revision']}/{target}{'-grid' if grid else ''}.zip"
         with tempfile.TemporaryDirectory(dir=library.parent) as temp:
             path = Path(temp) / "host.zip"
             reason = "download failed"
-            fetch(url, path)
+            fetch(url, path, LIMITS[grid][0], LIMITS[grid][2])
             reason = "SHA-256 mismatch"
             if digest(path) != pin["sha256"]:
                 raise ValueError
             reason = "import failed"
-            restore(path, release=True)
+            restore(path, release=True, grid=grid)
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, EOFError, subprocess.SubprocessError,
             http.client.HTTPException, zipfile.BadZipFile, zlib.error):
-        print(f"Swift host: {reason}; compiling locally", file=sys.stderr)
+        print(f"{'Shared library' if grid else 'Swift host'}: {reason}; compiling locally", file=sys.stderr)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog="Only import files you built and kept private. They contain native code.")
     parser.add_argument("action", choices=("export", "import"))
     parser.add_argument("file", type=Path)
+    parser.add_argument("--grid", action="store_true", help="the library and modules that the apps of a grid share")
     args = parser.parse_args()
     os.environ.pop("VPHONE_HOST_STORE", None)
     if args.action == "export":
-        export(args.file)
+        export(args.file, grid=args.grid)
     else:
-        restore(args.file)
-    print(f"{args.action}ed {len(VARIANTS)} hosts: {args.file} ({args.file.stat().st_size} bytes)")
+        restore(args.file, grid=args.grid)
+    what = "the shared library" if args.grid else f"{len(VARIANTS)} hosts"
+    print(f"{args.action}ed {what}: {args.file} ({args.file.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
