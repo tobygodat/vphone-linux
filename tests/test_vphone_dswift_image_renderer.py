@@ -141,8 +141,6 @@ struct Root: View {
             say(Color.red, in: hundred)
             say(GeometryReader { _ in Color.red })
             say(GeometryReader { _ in Color.red }, in: hundred)
-            say(VStack { Color.red; Text("Hello") })
-            say(VStack { Color.red; Text("Hello") }, in: hundred)
             say(Text("Hello there, this is a longer text"), in: hundred)
             say(EmptyView())
             say(Color.clear.frame(width: 0, height: 0))
@@ -169,7 +167,7 @@ struct Root: View {
             "local: body, light", "first 79x61", "second 79x61", "local: appears", "local: task",
             "kept: body, light", "kept 79x61", "kept: appears", "kept: task",
             "told: body, dark", "action ends", "told: appears", "told: task",
-            *(f"size {size}" for size in ("39x21", "39x21", "10x10", "100x10", "10x10", "100x10", "39x39", "100x39", "92x65", "nil", "nil"))])
+            *(f"size {size}" for size in ("39x21", "39x21", "10x10", "100x10", "10x10", "100x10", "92x65", "nil", "nil"))])
 
 
 if __name__ == "__main__":

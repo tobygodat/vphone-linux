@@ -364,6 +364,8 @@ protocol RowPlacement {}
         let above = anchor.y - 13 - screen.y, below = screen.y + screen.height - anchor.y - anchor.height - 13
         var size = root.size(nil, nil)
         if size.width > screen.width - 20 { size = root.size(screen.width - 20, nil) }
+        let own = size.height
+        size.height = max(own, 68)
         let middle = anchor.x + anchor.width / 2, edge = screen.width - 10
         var x = max(10, min(middle - size.width / 2, edge - size.width)), y: Double
         let right = anchor.x + anchor.width + 13, left = anchor.x - 13 - size.width
@@ -378,7 +380,8 @@ protocol RowPlacement {}
         }
         safe = Box(x: x, y: y, width: size.width, height: size.height)
         (roof, room, spaces, clip, length) = (safe.y, safe, [], Self.screen, (Self.screen.width, Self.screen.height))
-        root.put(safe.x, safe.y, size.width, size.height, in: self)
+        let high = min(own, size.height)
+        root.put(safe.x, safe.y + (size.height - high) / 2, size.width, high, in: self)
     }
 
     /// The box, continued to the edge of the screen where it touches the safe area.

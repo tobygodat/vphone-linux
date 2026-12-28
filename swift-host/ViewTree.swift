@@ -494,6 +494,12 @@ private final class ViewRecord<V: View>: Record {
         return screenNodes
     }
 
+    /// Runs what the views of a still tree do when they appear.
+    func appear() {
+        _ = runAppearing()
+        _ = nodes
+    }
+
     /// The screen with the rows that are built but out of view.
     var builtNodes: [Node] { root.nodes }
 

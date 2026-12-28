@@ -2936,8 +2936,8 @@ def over(canvas, top, style, covered):
 
 
 def pop(canvas, top, anchor):
-    """Draws a popover above the view it points at, or else below or beside it, as recorded in PopoverPlaces. How far its
-    arrow stays from a corner is a guess. `pop` in Measure.swift places it the same way."""
+    """Draws a popover above the view it points at, or else below or beside it, as recorded in PopoverPlaces. It is at
+    least 68 high. How far its arrow stays from a corner is a guess. `pop` in Measure.swift places it the same way."""
     builder, safe = canvas.builder(), canvas.safe
     views = builder.views(top["children"], {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
@@ -2946,6 +2946,7 @@ def pop(canvas, top, anchor):
     w, h = root.size(None, None)
     if w > safe.w - 20:
         w, h = root.size(safe.w - 20, None)
+    own, h = h, max(h, 68)
     middle = anchor.x + anchor.w / 2
     x = max(10, min(middle - w / 2, safe.w - w - 10))
     right, left = anchor.x + anchor.w + 13, anchor.x - 13 - w
@@ -2960,7 +2961,8 @@ def pop(canvas, top, anchor):
     radius = min(top.get("radius", 34), h / 2)
     canvas.rect(box, canvas.color(top["background"]) if "background" in top else canvas.shade("#fdfeff"), radius, 16)
     with canvas.clip(box, radius):
-        root.place(*box, canvas)
+        high = min(own, h)
+        root.place(box.x, box.y + (h - high) / 2, box.w, high, canvas)
 
 
 def content(canvas, nodes):

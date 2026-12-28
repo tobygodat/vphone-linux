@@ -27,9 +27,7 @@
     private static func appear() {
         guard !isDrawing else { return }
         while !waiting.isEmpty {
-            let tree = waiting.removeFirst().tree
-            tree.pass { _ in }
-            _ = tree.nodes
+            waiting.removeFirst().tree.appear()
         }
     }
 }

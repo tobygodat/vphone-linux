@@ -363,13 +363,13 @@ class Presentation(unittest.TestCase):
         ):
             with self.subTest(name):
                 shown = opener.replace("STYLE", "sheet" if name == "sheet" else "popover").replace("CONTENT", content).replace("KIND", kind)
-                log, trees = self.exercise(source.replace("SCREEN", screen.replace("OPENER", shown)), [["tap", "Open"], ["absent", "Open"]])
-                self.assertEqual(trees[1][0]["presentation"], "cover" if name == "sheet" else "popover")
+                log, trees = self.exercise(source.replace("SCREEN", screen.replace("OPENER", shown)), [["expect", "Open"], ["tap", "Open"], ["absent", "Open"]])
+                self.assertEqual(trees[2][0]["presentation"], "cover" if name == "sheet" else "popover")
                 told = [line for line in log if line.startswith("at ")]
                 for one, other in zip(told[-1].split()[1:], place, strict=True):
                     self.assertAlmostEqual(float(one), other, delta=1.1)
                 if "content" in content:
-                    text = self.places(trees[1])["content"]
+                    text = self.places(trees[2])["content"]
                     self.assertAlmostEqual(text[1] + text[3] / 2, place[1] + place[3] / 2, delta=1)
 
     def test_unsafe_presentation_is_refused(self):
