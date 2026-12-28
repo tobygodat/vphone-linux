@@ -109,11 +109,13 @@ def prepare():
 
 
 @contextmanager
-def project(reader, image):
+def project(reader, image, update=False):
     """Yield a file that names the app's packages and models, the folders it mentions, and the packages left out."""
-    from fetch import resolve
+    from fetch import Record, resolve
 
     folder = cache() / "packages"
+    if update:
+        Record(folder, str(reader.root)).forget()
     packages, problems = resolve(reader.packages(), folder, lambda package: [*container((package, "/package")), image])
     models = [reader.root / path for path in reader.members if path.endswith((".xcdatamodeld", ".xcdatamodel"))]
     with tempfile.TemporaryDirectory(prefix="swift-project-") as temp:

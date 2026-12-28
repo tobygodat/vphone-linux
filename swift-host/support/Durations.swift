@@ -46,7 +46,15 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
         let back = endDate < startDate
         let (from, to) = back ? (endDate, startDate) : (startDate, endDate)
         let parts = days.dateComponents(Set(units.map(\.component)), from: from, to: to)
-        let shown = kept(units.map { ($0, parts.value(for: $0.component) ?? 0) })
+        let all = units.map { ($0, parts.value(for: $0.component) ?? 0) }
+        var shown = limited(kept(all))
+        // Units that `maximumUnitCount` leaves out round the last one that stays. Parts of a second are cut off.
+        if maximumUnitCount > 0, let last = units.firstIndex(where: { $0.component == shown.last?.0.component }), all[(last + 1)...].contains(where: { $0.1 != 0 }),
+           let next = days.date(byAdding: units[last].component, value: 1, to: to) {
+            let rounded = to.addingTimeInterval(next.timeIntervalSince(to) / 2)
+            let parts = days.dateComponents(Set(units[...last].map(\.component)), from: from, to: rounded)
+            shown = limited(kept(units[...last].map { ($0, parts.value(for: $0.component) ?? 0) }))
+        }
         return unitsStyle == .positional ? digits(shown, back) : words(shown, back)
     }
 
@@ -85,15 +93,23 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
         let rule = !zeroFormattingBehavior.contains(.default) ? zeroFormattingBehavior
             : unitsStyle == .positional ? .dropLeading : .dropAll
         guard let first = all.firstIndex(where: { $0.1 != 0 }), let last = all.lastIndex(where: { $0.1 != 0 }) else {
-            return rule.isDisjoint(with: .dropAll) ? limited(all) : [all[all.count - 1]]
+            return rule.isDisjoint(with: .dropAll) ? all : [all[all.count - 1]]
         }
-        return limited(all.enumerated().filter { index, part in
-            part.1 != 0 || !rule.contains(index < first ? .dropLeading : index > last ? .dropTrailing : .dropMiddle)
-        }.map(\.element))
+        return all.enumerated().filter { index, part in
+            // As recorded, `dropMiddle` alone also drops zeros at the start, and those at the end but the very last.
+            part.1 != 0 || !(rule.contains(index < first ? .dropLeading : index > last ? .dropTrailing : .dropMiddle)
+                || rule.contains(.dropMiddle) && index < all.count - 1)
+        }.map(\.element)
     }
 
+    /// Zeros don't count: with one unit, ten minutes are "10:00".
     private func limited(_ parts: [(Unit, Int)]) -> [(Unit, Int)] {
-        maximumUnitCount > 0 ? Array(parts.prefix(maximumUnitCount)) : parts
+        guard maximumUnitCount > 0 else { return parts }
+        var room = maximumUnitCount
+        return Array(parts.prefix { part in
+            if part.1 != 0 { room -= 1 }
+            return room >= 0
+        })
     }
 
     /// Hours, minutes and seconds with colons, after any larger units in their shortest form.
@@ -101,11 +117,13 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
         let clock: Set<Calendar.Component> = [.hour, .minute, .second]
         let large = parts.filter { !clock.contains($0.0.component) }
         let small = parts.filter { clock.contains($0.0.component) }
+        // Colons can't show that the minutes are missing.
+        if small.count == 2, small[0].0.component == .hour, small[1].0.component == .second { return icu(parts, UAMEASFMT_WIDTH_NARROW, back) }
         let time = small.enumerated().map { index, part in
-            let text = String(part.1)
+            let text = index == 0 ? part.1.formatted(.number.locale(days.locale ?? .autoupdatingCurrent)) : String(part.1)
             return text.count < 2 && (index > 0 || zeroFormattingBehavior.contains(.pad)) ? "0" + text : text
         }.joined(separator: ":")
-        let sign = back && large.isEmpty ? "-" : ""
+        let sign = back && large.isEmpty && small.first?.1 != 0 ? "-" : ""
         return [large.isEmpty ? "" : icu(large, UAMEASFMT_WIDTH_NARROW, back), sign + time].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
