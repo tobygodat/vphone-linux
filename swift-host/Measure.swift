@@ -888,7 +888,7 @@ private final class LayersBox: Sized {
 /// A navigation or tool bar, and the rest of the screen centered below it.
 private final class ScreenBox: Sized {
     let bar: Double, drop: Double?, content: Sized
-    /// `drop` is how far the items of a navigation bar start below its top. It is different when other views are above the bar.
+    /// `drop` is how far the items of a navigation bar start below its top. With other views above the bar it is at least 10.
     init(bar: Double, drop: Double? = nil, isBelowTitle: Bool, _ content: Sized) {
         (self.bar, self.drop, self.content) = (bar, drop, content)
         var top = content
@@ -898,7 +898,7 @@ private final class ScreenBox: Sized {
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
         let outer = scene.room
-        let bar = if let drop, abs(y - outer.y) >= 0.5 { bar - drop + 10 } else { bar }
+        let bar = if let drop, abs(y - outer.y) >= 0.5 { bar + max(0, 10 - drop) } else { bar }
         let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
         if abs(y - outer.y) < 0.5 { scene.room = room }
         center(content, in: room, room.width, room.height, (0.5, 0.5), scene)

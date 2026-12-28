@@ -494,6 +494,7 @@ struct Root: View {
             ("searching", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), isPresented: .constant(true), placement: .navigationBarDrawer) }}'),
             ("low", 788, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant("")) }}'),
             ("lower", 840, f'VStack {{ Button("Top") {{}}; NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
+            ("lower sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ VStack {{ Button("Top") {{}}; NavigationStack {{ {rows}.navigationTitle("Title") }} }} }}'),
             ("sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
         ):
             with self.subTest(name):
@@ -508,24 +509,27 @@ struct Root: View {
         source = """import SwiftUI
 struct Root: View {
     @State private var path: [Int] = []
+    @State private var sheet = false
     var body: some View {
         TabView {
             VStack {
-                Button("Sheet") {}
+                Button("Sheet") { sheet = true }
                 NavigationStack(path: $path) {
                     VStack { Text("First root"); Button("Go 1") { path = [1] } }.navigationTitle("First")
                         .navigationDestination(for: Int.self) { VStack { Text("leaf"); Button("Add") {} }.navigationTitle("Leaf \\($0)") }
                 }
             }.tabItem { Label("One", systemImage: "star") }
         }
+        .sheet(isPresented: $sheet) { VStack { Button("Close") {}; NavigationStack { Text("Inner root").navigationTitle("Inner") } } }
     }
 }
 """
-        run = self.run_app(source, {"all": [["expect", "First root"], ["tap", "Go 1"], ["expect", "leaf"]]})["all"]
+        run = self.run_app(source, {"all": [["expect", "First root"], ["tap", "Go 1"], ["expect", "leaf"], ["tap", "Sheet"], ["expect", "Inner root"]]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
-        first, second = ({item["title"]: item["rect"][1] for item in layout.positions(run["trees"][index])} for index in (0, -1))
+        leaf = next(index for index, tree in enumerate(run["trees"]) if "leaf" in json.dumps(tree))
+        first, second, sheet = ({item["title"]: item["rect"][1] for item in layout.positions(run["trees"][index])} for index in (0, leaf, -1))
         for boxes, name, apple in ((first, "First", 160.67), (first, "First root", 478.67), (first, "Go 1", 501),
-                                   (second, "Back", 103), (second, "Leaf 1", 160.67), (second, "leaf", 478.67), (second, "Add", 501)):
+                                   (second, "Back", 103), (second, "Leaf 1", 160.67), (second, "leaf", 478.67), (second, "Add", 501), (sheet, "Inner", 166.67)):
             self.assertAlmostEqual(boxes[name], apple, delta=0.7, msg=name)
 
     def test_widths_match_those_that_are_drawn(self):
