@@ -380,7 +380,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `Grid`, `GridRow`, `ViewThatFits` | Places as recorded from Apple. |
 | `alignmentGuide`, `AlignmentID` | In stacks, `ZStack`, frames, overlays and backgrounds. Not in `Grid`, lazy stacks or list rows. |
 | `Layout`, `LayoutValueKey`, `AnyLayout`, `HStackLayout`, `VStackLayout`, `ZStackLayout`, `GridLayout` | The app's code runs while the app does. `sizeThatFits` is also asked for a width or height of 0, where iOS doesn't always ask. The cache is made anew after each change. No `explicitAlignment`. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own. |
+| `safeAreaInset`, `safeAreaBar`, `safeAreaPadding` | Places follow recordings from an iPhone simulator. A flexible bar takes its ideal size, which is a guess. No blur behind `safeAreaBar`. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
