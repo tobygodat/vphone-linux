@@ -63,6 +63,25 @@ struct Counter: View {
 """
 
 
+MOVES = """import SwiftUI
+@main struct Moves: App { var body: some Scene { WindowGroup { Root() } } }
+struct Root: View {
+    @State var on = false
+    @State var beats = false
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button("Go") { withAnimation(.linear(duration: 0.5)) { on.toggle() } }
+            Button("Beat") { beats = true }
+            Button("Nothing") {}
+            Color.red.frame(width: on ? 200 : 100, height: 20)
+            Circle().fill(.blue).frame(width: 20, height: 20).scaleEffect(beats ? 2 : 1)
+                .animation(.linear(duration: 0.2).repeatForever(), value: beats)
+        }.frame(width: 300, alignment: .leading)
+    }
+}
+"""
+
+
 class LivePreviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -364,6 +383,68 @@ runpy.run_path('preview')['main']()
             page.locator("#reset").click()
             expect(page.locator("#count")).to_have_text("0")
             expect(page.locator("#picture")).to_contain_text("Draft")
+            browser.close()
+
+    def moves(self):
+        source = self.work / "Moves.swift"
+        source.write_text(MOVES)
+        self.serve(source)
+
+    def test_a_movement_comes_once_with_what_changes(self):
+        self.moves()
+        initial = self.request("/initial")
+        start = self.request("/live/start", [], initial["live"], **{"X-Layout": "plain"})
+        self.assertNotIn("film", start)
+        same = self.request("/live/step", [["tap", "Nothing"]], start["revision"], **{"X-Layout": "plain"})
+        self.assertNotIn("film", same)
+        moved = self.request("/live/step", [["tap", "Go"]], same["revision"], **{"X-Layout": "plain"})
+        first, *later = moved["film"]["shots"]
+        self.assertAlmostEqual(len(later), 30, delta=1)
+        self.assertIsNone(moved["film"]["loop"])
+        self.assertLess(sum(map(len, later)), 2 * len(later))
+        for shot in later:
+            for index, line in shot.items():
+                first[int(index)] = line
+        self.assertEqual("\n".join(first), moved["svg"])
+        beating = self.request("/live/step", [["tap", "Beat"]], moved["revision"], **{"X-Layout": "phone"})
+        self.assertAlmostEqual(len(beating["film"]["shots"]) - beating["film"]["loop"], 25, delta=1)
+
+    def test_what_moves_by_itself_plays_from_the_start_and_repeats(self):
+        """Three phases of 0.4 seconds, a keyframe round of a second, and a clock, of which the preview gets four seconds."""
+        views = {
+            "phases": ('Color.red.frame(height: 20).phaseAnimator([50.0, 100, 150]) { view, width in view.frame(width: width) } '
+                       'animation: { _ in .linear(duration: 0.4) }', 72),
+            "keyframes": ('Color.red.frame(height: 20).keyframeAnimator(initialValue: 50.0) { view, width in view.frame(width: width) } '
+                          'keyframes: { _ in LinearKeyframe(150.0, duration: 1) }', 60),
+            "timeline": ('TimelineView(.animation) { context in Color.red.frame(width: 50 + context.date.timeIntervalSince(start) * 10, height: 20) }', 240),
+        }
+        for name, (view, length) in views.items():
+            with self.subTest(name):
+                source = self.work / f"{name}.swift"
+                source.write_text("import SwiftUI\n@main struct Moves: App { var body: some Scene { WindowGroup { Root() } } }\n"
+                                  "struct Root: View {\n    @State var start = Date()\n    var body: some View { VStack { " + view + ' }; Text("on") }\n}\n')
+                self.serve(source)
+                film = self.request("/live/start", [], self.request("/initial")["live"], **{"X-Layout": "phone"})["film"]
+                self.assertAlmostEqual(len(film["shots"]) - film["loop"], length, delta=2)
+                self.assertTrue(all(film["shots"][-length // 2:]))
+
+    @unittest.skipUnless(sync_playwright, "needs playwright")
+    def test_the_page_plays_it_and_ends_on_the_screen(self):
+        self.moves()
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(executable_path=shutil.which("chromium"))
+            page = browser.new_page()
+            page.goto(self.origin)
+            bar = "() => +[...document.querySelectorAll('#picture rect')].find(r => r.getAttribute('fill') === '#ff3b30' || r.getAttribute('height') === '20').getAttribute('width')"
+            page.get_by_role("button", name="Go", exact=True).click()
+            page.wait_for_function(f"() => {{ const w = ({bar})(); return w > 110 && w < 190; }}")
+            page.wait_for_function(f"() => ({bar})() === 200")
+            page.get_by_role("button", name="Beat", exact=True).click()
+            page.wait_for_timeout(1500)
+            looks = {page.evaluate("document.querySelector('#picture').innerHTML") for _ in range(5) if page.wait_for_timeout(40) is None}
+            self.assertGreater(len(looks), 1)
+            page.get_by_role("button", name="Go", exact=True).click()
+            page.wait_for_function(f"() => ({bar})() === 100")
             browser.close()
 
 

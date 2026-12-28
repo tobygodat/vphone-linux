@@ -40,6 +40,12 @@ A live check describes the running app, not a fresh test. The command above runs
 - A failed check ends the session. You can export the failed step. After a crash, timeout, or lost connection, only steps with a Swift response remain. An interrupted action may have run. The recorder never retries it or replays the prefix.
 - `--timeout` applies per live response. The same 128-step and 32 KiB limits apply to the recording. Use the default mode for **Undo** and **Replay**. Use `--watch` instead of `--live` to reload sources or import checks.
 
+### Watch animations
+
+After a tap, the live preview plays the app's animations and transitions at 60 frames a second. The app itself is already at the end, so you can tap again right away. The server sends each movement once, with only the parts of the picture that change. An endless animation, such as a pulsing dot, repeats its last round until your next action. A movement plays for at most 4 seconds, or 8 with an endless one. Nothing plays if your system asks for reduced motion.
+
+The recording doesn't change: exported checks go straight to the final screens. To check a moment in between, add [`pump`](README.md#animation) to them by hand.
+
 ### Edit while you record
 
 Add `--hot` to load your edits into the running app:
