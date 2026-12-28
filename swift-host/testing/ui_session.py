@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maestro"))
 
 import layout  # noqa: E402
+import lists  # noqa: E402
 from flow import Fatal, Session  # noqa: E402
 from render import app_fonts, render  # noqa: E402
 
@@ -26,6 +27,8 @@ TYPES = {name: number for number, name in enumerate(
 WIDTH, HEIGHT = 402, 874
 FIELDS = {"secure": "secureTextField", "editor": "textView", "search": "searchField"}
 SCROLLER = re.compile(r'<rect data-scroll="(\d+)" data-room="([^"]*)" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"')
+# What iOS says for a symbol without a label, as far as recorded. Others go by their own name here.
+SYMBOLS = {"gear": "Settings", "leaf": "Leaf", "star": "Favorite", "cart": "shopping cart", "ellipsis": "More"}
 # How much of an element's height or width a swipe scrolls, with the way it glides on. A guess.
 SWIPE = 0.75
 
@@ -84,13 +87,14 @@ def everything(nodes):
 class Screen:
     """One screen of the app as a tree of elements."""
 
-    def __init__(self, number, tree, focused, typefaces, name):
-        self.number, self.tree = number, tree
+    def __init__(self, number, tree, focused, typefaces, name, stacks):
+        self.number, self.tree, self.stacks, self.tab = number, tree, stacks, None
         for place, node in enumerate(everything(tree)):
             node["place"] = place
         canvas = layout.Canvas(True, typefaces=typefaces)
         layout.scene(canvas, tree)
         self.boxes = canvas.boxes
+        self.lists = {rows.node["place"]: rows for rows in canvas.lists if isinstance(rows, lists.Rows)}
         self.scrollers = {}
         for line in canvas.lines:
             for match in SCROLLER.finditer(line):
@@ -147,15 +151,17 @@ class Screen:
         children = node["children"]
         if node.get("tabs"):
             *shown, bar = children
-            return [*self.views(shown, group), Element("tabBar", label="Tab Bar", children=self.views(bar["children"], None))]
+            self.tab = next((tab.get("title") for tab in bar["children"] if tab.get("selected")), None)
+            made = Element("tabBar", label="Tab Bar", children=[self.tab_button(tab) for tab in bar["children"] if tab["kind"] == "button"])
+            made.box = 0, 791, WIDTH, 83
+            return [*self.views(shown, group), made]
         if node.get("docked"):
             *shown, bar = children
             return [*self.views(shown, group), Element("toolbar", identifier="Toolbar", children=self.views([bar], None))]
         if "navigationBar" in node:
             return self.navigation(node, group)
         if node.get("list"):
-            listed = Element("collectionView", node, self.rows(children, None), identifier=node.get("identifier"))
-            return [listed]
+            return [Element("collectionView", node, self.rows(node), identifier=node.get("identifier"))]
         if node.get("picker") == "segmented":
             return [Element("segmentedControl", identifier=group, children=self.views(children, None))]
         if node.get("picker") == "wheel":
@@ -169,6 +175,13 @@ class Screen:
         if not any(child["kind"] == "button" and child.get("label") in ("Date Picker", "Time Picker") for child in node["children"]):
             return None
         return [Element("datePicker", identifier=group, children=self.views(node["children"], None))]
+
+    def tab_button(self, node):
+        made = self.one(node, None)[0]
+        if symbol := node.get("value"):
+            made.values.setdefault("identifier", symbol)
+            made.children = [Element("image", identifier=symbol, label=SYMBOLS.get(symbol, symbol), leaf=made.leaf)]
+        return made
 
     def stepper(self, node, group):
         buttons = [leaf for leaf in leaves(node["children"]) if re.search(r", (?:In|De)crement$", leaf.get("label", ""))]
@@ -186,29 +199,54 @@ class Screen:
             parts.setdefault(child.get("slot"), []).append(child)
         first = [child for child in parts.get(None, ()) if child["kind"] == "button"]
         titles = [child for child in parts.get(None, ()) if child["kind"] != "button"]
-        shown = [*self.views(first, None), *self.views(parts.get("leading", ()), None), *self.views([*titles, *parts.get("title", ())], None),
-                 *self.views(parts.get("trailing", ()), None)]
+        shown = self.views([*first, *parts.get("leading", ()), *parts.get("trailing", ()), *titles, *parts.get("title", ())], None)
         name = next((child.get("title") for child in titles if child["kind"] == "text"), None) or next((one["navigationTitle"] for one in rest if "navigationTitle" in one), None)
-        others = [child for slot, group_ in parts.items() if slot not in (None, "leading", "title", "trailing") for child in group_]
-        return [Element("navigationBar", identifier=name, children=[*shown, *self.views(others, None)]), *self.views(rest, group)]
+        others = [child for slot, held in parts.items() if slot not in (None, "leading", "title", "trailing") for child in held]
+        made = Element("navigationBar", identifier=name, children=[*shown, *self.views(others, None)])
+        made.box = 0, 78 if self.presented == "sheet" else 62, WIDTH, 106 if node["navigationBar"] == "large" else 54
+        self.name_back(made, name)
+        content = self.views(rest, group)
+        if len(content) != 1 or not content[0].children:
+            content = [Element("other", children=content)]
+        tools = Element("toolbar", identifier="Toolbar", label="Toolbar")
+        tools.box = 0, 0, WIDTH, HEIGHT
+        return [made, *content, tools]
 
-    def rows(self, nodes, group):
-        found = []
-        for node in nodes:
-            if node.get("hidden") or node["kind"] == "skip":
+    def name_back(self, bar, name):
+        """The Back button is named after the screen before, which the tests came through."""
+        stack = self.stacks.setdefault((self.tab, self.presented), [])
+        back = next((one for one in bar.children if one.values.get("identifier") == "BackButton"), None)
+        if back is None:
+            stack[:] = [name]
+        elif name in stack:
+            del stack[stack.index(name) + 1:]
+        else:
+            stack.append(name)
+        if back is not None and len(stack) > 1 and stack[-2]:
+            back.values["label"] = stack[-2]
+
+    def rows(self, node):
+        """Rows, headers and footers are all cells, in the place where the list draws them."""
+        drawn = self.lists.get(node["place"])
+        if drawn is None:
+            return [Element("cell", children=[one]) for one in self.views(node["children"], None)]
+        box, found = drawn.shown, []
+        nodes = [row for section in drawn.sections for row in (*section.header, *(row for row, _ in section.rows), *section.footer)]
+        for row, spot in zip(nodes, drawn.layout(box.w)):
+            if row["kind"] == "skip" or row.get("hidden"):
                 continue
-            if node.get("section") or node["kind"] == "column" and not node.get("row") and any(child.get("section") for child in node.get("children", ())):
-                found += self.rows(node["children"], group)
-                continue
-            shown = self.view(node, group)
-            if not shown:
-                continue
-            row = node.get("row", {})
-            if "part" in row:
-                found.append(Element("other", children=shown))
-                continue
-            cell = Element("cell", children=shown, identifier=node.get("identifier") if "children" in node else None)
-            cell.row = next((leaf for leaf in leaves([node]) if leaf.get("title")), None)
+            shown = self.view(row, None)
+            card = box.x + drawn.before, box.y + spot.y - drawn.offset, max(0, box.w - drawn.before - drawn.after), spot.height
+            for one in shown:
+                if one.type == "button" and row.get("navigationLink"):
+                    chevron = Element("image", identifier="chevron.forward", leaf=one.leaf)
+                    chevron.box = card[0] + card[2] - 29.33, card[1] + card[3] / 2 - 6, 7, 12
+                    one.children.append(chevron)
+            if len(shown) > 1 and "opened" not in row.get("row", {}):
+                shown = [Element("other", children=shown)]
+                shown[0].box = card
+            cell = Element("cell", children=shown, identifier=row.get("identifier") if row.get("children") else None)
+            cell.box, cell.row = card, next((leaf for leaf in leaves([row]) if leaf.get("title")), None)
             found.append(cell)
         return found
 
@@ -224,7 +262,7 @@ class Screen:
         kind, title, value = node["kind"], node.get("title", ""), node.get("value")
         if kind == "text":
             if node.get("isSymbol"):
-                return [self.leaf("image", node, group or title)]
+                return [self.leaf("image", node, group or title, label=node.get("label") or SYMBOLS.get(title, title))]
             return [self.leaf("staticText", node, group)]
         if kind == "button":
             if node.get("gesture"):
@@ -237,6 +275,7 @@ class Screen:
                 more["label"] = f"{node.get('label') or title}, {value}"
             if node.get("isSymbol"):
                 more["identifier"] = node.get("identifier") or group or title
+                more["label"] = node.get("label") or SYMBOLS.get(title, title)
             if node.get("identifier") == "vphone.back":
                 more["identifier"] = "BackButton"
             made = self.leaf("link" if node.get("link") else "button", node, group, content, **more)
@@ -277,6 +316,11 @@ class Screen:
             element.box = tuple(self.boxes[node["place"]])
         if element.box is None:
             element.box = around([child.box for child in element.children if child.box])
+        if element.type in ("navigationBar", "button", "other", "scrollView"):
+            # XCUITest lists what SwiftUI shows from top to bottom. The bars around it keep their places.
+            held = [child for child in element.children if child.box and child.type not in ("navigationBar", "tabBar", "toolbar", "keyboard")]
+            if len(held) == len(element.children):
+                element.children.sort(key=lambda child: (round(child.box[1]), child.box[0]))
 
     def hittable(self, element):
         if element.type in ("application", "window", "keyboard") or hasattr(element, "key"):
@@ -335,6 +379,7 @@ class Phone:
         self.requests = self.replies = None
         self.pending, self.number = b"", 0
         self.screen = self.shown = self.ended = None
+        self.stacks = {}
 
     def connect(self):
         """New pipes for a new process with tests. Returns the ends that it gets."""
@@ -399,7 +444,7 @@ class Phone:
 
     def launch(self, arguments, environment):
         self.session.stop()
-        self.ended = None
+        self.ended, self.stacks = None, {}
         start = time.monotonic()
         # A page's number for each scroll view tells which of them a finger moves.
         self.take(self.session.start(arguments, **{**environment, "VPHONE_PAGE": "1"}))
@@ -424,7 +469,7 @@ class Phone:
 
     def look(self):
         if self.screen is None:
-            self.screen = Screen(self.number, self.tree(), self.shown[1], self.typefaces, self.name)
+            self.screen = Screen(self.number, self.tree(), self.shown[1], self.typefaces, self.name, self.stacks)
         return self.screen
 
     def tell(self):
