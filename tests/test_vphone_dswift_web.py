@@ -654,6 +654,12 @@ class RealEngine(WebEngine):
                 self.assertGreater(top, 778)
                 self.assertLessEqual(top + height, 840)
 
+    def test_local_reads_and_unsupported_uploads(self):
+        report = self.report(FIXTURE / "LocalFiles.swift", "--checks", FIXTURE / "local-files.json")
+        self.assertIn("MeasurementFormatter: units have English short names and are never converted", report["reached"])
+        self.assertIn("NSFileCoordinator: local reads only, no upload archives", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_labels_of_several_views_are_one_row(self):
         checks = self.work / "labels.json"
         checks.write_text(json.dumps({"a": [["expect", "sec"], ["expect", "1,234.5 Hz"]]}))
