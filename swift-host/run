@@ -215,7 +215,7 @@ def compile_incrementally(command, tmp, previous, files):
         outputs[source] = {"object": obj, "swift-dependencies": f"objects/{i}.swiftdeps"}
     (tmp / "outputs.json").write_text(json.dumps(outputs))
     try:
-        diagnostics = compile_source([*command, "app"], cwd=tmp, env=link_environment())
+        diagnostics = compile_source(command, cwd=tmp, env=link_environment())
     except ValueError as error:
         if not prior or re.search(r"^\S.*:\d+:\d+: error: ", str(error), re.MULTILINE):
             raise
@@ -277,9 +277,39 @@ def make_once(target, make):
     return made
 
 
-def build(args, *, eventual=False, portable=False, pooled=False, flow=False, host_only=None):
+def shared_library(args, eventual):
+    """The library from an archive that fits this checkout, if there is one, and whether this tried to download it."""
+    cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
+    pinned = b' grid"' in (HERE / "prebuilt.json").read_bytes()
+    if os.getenv("VPHONE_HOST_STORE") or not (pinned or any(cache.glob("*/archive"))):
+        return None, False
+    options = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated")
+    library, tried = build(options, eventual=True, pooled=True, host_only="locate"), False
+    if pinned and not library.exists() and not build(args, eventual=eventual, host_only="locate").exists():
+        import runpy
+
+        with (cache / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not library.exists():
+                tried = True
+                runpy.run_path(str(HERE / "cache"))["prebuilt"](library, grid=True)
+    return library if (library / "archive").exists() else None, tried
+
+
+def build(args, *, eventual=False, portable=False, pooled=False, flow=False, host_only=None, program=False):
+    """With program, the app is a program of its own that uses the shared library."""
     import hashlib
 
+    tried = False
+    if not (portable or pooled or flow or host_only or any(getattr(args, name, None) for name in ("hot_build", "hot_host", "prepare"))):
+        library, tried = shared_library(args, eventual)
+        if library:
+            from one_library import Unavailable, Unlinked
+
+            try:
+                return build(args, eventual=eventual, pooled=True, program=True)
+            except (Unavailable, Unlinked):
+                pass
     compiler = shutil.which("swiftc")
     if not compiler:
         raise ValueError("Install Swift for Linux and put swiftc on PATH")
@@ -334,7 +364,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         support.modules = [*dict.fromkeys(name for module in wanted for name in (module, *BUILT_ON.get(module, ())))]
     hot_host = getattr(args, "hot_host", False)
     app_flags = ["-swift-version", args.swift_version]
-    if portable or pooled or hot_host or getattr(args, "prepare", None):
+    if portable or pooled and not program or hot_host or getattr(args, "prepare", None):
         app_flags.append("-O")
     else:
         app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release", "-Xcc", "-Os"])
@@ -342,7 +372,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
         app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
-    incremental = not portable and not pooled and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
+    incremental = not portable and (not pooled or program) and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags.extend([
             "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
@@ -372,7 +402,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             app_flags.append("-use-ld=lld")
     if hot_host:
         host_flags.extend(["-D", "VPHONE_HOT"])
-    if eventual:
+    if eventual or pooled:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if flow:
         host_flags.extend(["-D", "VPHONE_FLOW"])
@@ -382,9 +412,11 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if support.view_locale:
         host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
-    if (eventual and not (pooled or flow or hot or hot_host) and "VPhoneResponses" not in support.modules
+    if (eventual and (program or not (pooled or flow or hot or hot_host)) and "VPhoneResponses" not in support.modules
             and timed_calls(texts, len(combine) > 1, [path.read_bytes() for path in support.inputs()],
                             packages.texts() if packages else [])):
+        if program:
+            raise one_library.Unlinked("Checks of this app jump to its next timer.")
         host_flags.extend(["-D", "VPHONE_TIMERS"])
         if len(combine) == 1:
             combine.append(HERE / "Combine/Clock.swift")
@@ -409,7 +441,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
+        config = [host, args.view, app_flags, *(["program"] if program else []), *support.identity(), *(packages.identity() if packages else ())]
         return cache / host, cache / key(files, config, version), files, stamps
 
     def compile_host(staging):
@@ -469,7 +501,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             raise ValueError("Source changed before compilation; rerun")
         if not host_only and (target / "app").is_file():
             return target / "app", "hit"
-        if not host_only and not library.exists() and not os.getenv("VPHONE_HOST_STORE"):
+        if not host_only and not tried and not library.exists() and not os.getenv("VPHONE_HOST_STORE"):
             import runpy
 
             runpy.run_path(str(HERE / "cache"))["prebuilt"](library)
@@ -526,15 +558,19 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             command = flags + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
-                one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
-                                 program=bool(hot_host), hot=bool(hot))
-            elif incremental:
+                command = flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else [])]
+                if not incremental:
+                    compile_source([*command, "-o", tmp / "app.o"])
+            if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 if support.rewritten:
                     files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
-                work = compile_incrementally(command, tmp, previous, files)
-            else:
+                work = compile_incrementally(command if pooled else [*command, "app"], tmp, previous, files)
+            if pooled:
+                objects = [work / f"{i}.o" for i in range(len(files))] if incremental else [tmp / "app.o"]
+                one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
+                                 objects, program=program or bool(hot_host), hot=bool(hot))
+            elif not incremental:
                 compile_source([*command, tmp / "app"], env=link_environment())
             if initial != entries():
                 raise ValueError("Source changed during compilation; rerun")

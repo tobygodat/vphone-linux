@@ -69,8 +69,8 @@ def make(run, compiler, clang, staging, objects, extra):
     shutil.rmtree(changed)
 
 
-def link(run, compiler, clang, work, library, modules, network, *, program=False, hot=False):
-    """Link work/app.o as a library that the launcher loads, or as a program of its own."""
+def link(run, compiler, clang, work, library, modules, network, objects, *, program=False, hot=False):
+    """Link the app's objects as a library that the launcher loads, or as a program of its own."""
     names = work / "names"
     asked = ("main", "swift_host_start", "swift_host_settle", "swift_host_note")
     names.write_text("{ global: " + "".join(f"{name}; " for name in asked) + "local: *; };\n")
@@ -81,13 +81,13 @@ def link(run, compiler, clang, work, library, modules, network, *, program=False
     else:
         shape = ["-shared", "-Wl,-Bsymbolic", f"-Wl,--version-script={names}", "-Wl,--undefined-version"]
     try:
-        run([clang, *shape, "-fuse-ld=lld", "-o", work / "app", next(swift_folder(compiler).glob("*/swiftrt.o")), work / "app.o",
+        run([clang, *shape, "-fuse-ld=lld", "-o", work / "app", next(swift_folder(compiler).glob("*/swiftrt.o")), *objects,
              *(part for part in modules if not str(part).startswith("-l")), library / "libvphone.so",
              *(["-Wl,--no-as-needed", "-lcurl"] if network else []), "-Wl,--as-needed", "-lstdc++", "-lm",
              "-Wl,--no-undefined", *([] if hot else ["-Wl,--gc-sections", "-Wl,-z,nostart-stop-gc"])])
     except ValueError as error:
         raise Unlinked(str(error)) from None
     names.unlink()
-    (work / "app.o").unlink()
+    (work / "app.o").unlink(missing_ok=True)
     if not program:
         (work / "launcher").symlink_to(library / "launcher")

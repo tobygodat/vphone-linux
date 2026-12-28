@@ -182,6 +182,7 @@ def restore(path, *, release=False, grid=False):
                 launcher = Path(temp) / "library/launcher"
                 launcher.chmod(0o755)
                 subprocess.run([launcher], check=True, capture_output=True, timeout=60)
+                (Path(temp) / "library/archive").touch()
             with (cache / "lock").open("a") as lock:
                 if not release:
                     fcntl.flock(lock, fcntl.LOCK_EX)
