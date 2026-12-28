@@ -8,6 +8,7 @@ new place, as recorded on iOS 27.2. Nothing here runs for other screens.
 import math
 from contextlib import contextmanager
 from functools import lru_cache
+from typing import NamedTuple
 
 import layout
 import lists
@@ -413,33 +414,47 @@ def left_through(springs):
     return place
 
 
-def handed_over(moves):
-    """For each move, how much of it is left and whether its spring takes over the place and speed of the spring before it."""
-    result, chain, rested = [], (), False
-    for index, (left, spring) in reversed([*enumerate(moves)]):
-        if not spring:
-            chain = ()
-            result.append((left, False))
+class Move(NamedTuple):
+    """How much of its own way an animation has left, and its spring with the time since it started. `stops` has what was left
+    when a later change started, by the build of that change."""
+    left: float
+    spring: tuple | None = None
+    build: int = 0
+    stops: dict = {}
+
+
+def shares(moves):
+    """How much of the way of each change is still to come. A spring takes over the place and speed of a spring before it. Any
+    other animation stops where it is when a spring starts, and goes on when another one does."""
+    result, scale, stop, late = [0] * len(moves), 1, None, 0
+    end = len(moves)
+    while end:
+        start = end - 1
+        left = moves[start].stops.get(stop, moves[start].left)
+        if not moves[start].spring:
+            result[start] = scale = scale * left
+            end = start
             continue
-        if not chain:
-            rested = left == 0
-        chain = (spring, *chain)
-        result.append((0 if rested else left if len(chain) == 1 else left_through(chain), index > 0 and bool(moves[index - 1][1])))
-    return result[::-1]
+        while start and moves[start - 1].spring:
+            start -= 1
+        for index in range(start, end):
+            if left and index < end - 1:
+                chain = tuple((*move.spring[:2], move.spring[2] - late) for move in moves[index:end])
+                result[index] = scale * left_through(chain)
+            else:
+                result[index] = scale * left
+        scale, stop, late, end = result[start], moves[start].build, moves[start].spring[2], start
+    return result
 
 
 def way(now, changes):
     """`now`, plus what is left of the ways from the first to the second value of each change. Lists move number by number."""
     if isinstance(now, (list, tuple)):
         changes = [change for change in changes if all(isinstance(end, (list, tuple)) and len(end) == len(now) for end in change[:2])]
-        return [way(part, [(a[i], b[i], left, joins) for a, b, left, joins in changes]) for i, part in enumerate(now)]
+        return [way(part, [(a[i], b[i], share) for a, b, share in changes]) for i, part in enumerate(now)]
     if type(now) not in (int, float):
         return now
-    rest = 0
-    for before, after, left, joins in changes:
-        if type(before) in (int, float) and type(after) in (int, float):
-            rest = rest + (before - after) * left if joins else (rest + before - after) * left
-    return now + rest
+    return now + sum((before - after) * share for before, after, share in changes if type(before) in (int, float) and type(after) in (int, float))
 
 
 class Between(Still):
@@ -448,9 +463,11 @@ class Between(Still):
     def __init__(self, phone, dark, updates, typefaces=None):
         super().__init__(phone, dark, typefaces)
         self.updates = updates
+        for index, update in enumerate(updates):
+            update.stops = {later.build: later.earlier[update.build] for later in updates[index + 1:] if update.build in later.earlier}
 
     def changes(self, place, name):
-        """What each change did to a value, how much of it is still to come, and whether one spring takes over from another."""
+        """What each change did to a value, and how much of that is still to come."""
         ends, moves = [], []
         for update in self.updates:
             before, after = getattr(update.before, name).get(place), getattr(update.after, name).get(place)
@@ -461,7 +478,7 @@ class Between(Still):
                 continue  # Without an animation, the ones that run go on around the new place.
             ends.append((before, after))
             moves.append(move)
-        return [(*end, *move) for end, move in zip(ends, handed_over(moves))]
+        return [(*end, share) for end, share in zip(ends, shares(moves))]
 
     def moved(self, place, animation, box):
         box = Rect(*way(tuple(box), list(self.changes(place, "spots"))))
@@ -560,7 +577,7 @@ class Between(Still):
         spot = self.moved(place, None, box)
         node, env, size = self.changed(view.node, view.env)
         own = view.font
-        old = next(((before[0], before[1], left) for before, after, left, _ in self.changes((*place, "text"), "seen_values")
+        old = next(((before[0], before[1], share) for before, after, share in self.changes((*place, "text"), "seen_values")
                     if before[0].title != after[0].title), None)
         if env is not view.env:
             view = type(view)(node, env, self, color=view.color, lines=view.limit)
@@ -589,16 +606,15 @@ class Between(Still):
 
     def looks(self, place):
         """The steps that show how far a view is from being away. Coming and going both move one number between 0 and 1."""
-        rest, transit, here, ends, moves = 0.0, None, False, [], []
+        transit, here, ends, moves = None, False, [], []
         for update in self.updates:
             old, new = (place in screen.members.get(place[:-1], {}) for screen in (update.before, update.after))
             here = new
             if old != new:
                 ends.append(old - new)
-                moves.append(update.passing(place, new) or (0, None))
+                moves.append(update.passing(place, new) or Move(0))
                 transit = (update.after if new else update.before).members[place[:-1]][place][1] or transit
-        for end, (left, joins) in zip(ends, handed_over(moves)):
-            rest = rest + end * left if joins else (rest + end) * left
+        rest = sum(end * share for end, share in zip(ends, shares(moves)))
         away = -rest if here else 1 - rest
         if abs(away) < 1e-9:
             return []
@@ -632,7 +648,7 @@ def part_of(look, away, box):
     if kind == "blur":
         return [["blur", max(0, values[0] * away)]]
     active, identity = values
-    return [[a[0], *(way(b, [(a, b, away, False)]) for a, b in zip(a[1:], b[1:]))] for a, b in zip(reversed(active), reversed(identity))
+    return [[a[0], *(way(b, [(a, b, away)]) for a, b in zip(a[1:], b[1:]))] for a, b in zip(reversed(active), reversed(identity))
             if a[0] == b[0] and a[0] in NUMBERS | {"offset"}]
 
 
@@ -653,18 +669,20 @@ class Update:
 
     def __init__(self, change, phone, parts, typefaces):
         self.parts, self.springs, self.time = parts, change["springs"], change.get("time", 0)
-        self.outside = change["outside"]
+        self.outside, self.build = change["outside"], change["build"]
+        self.earlier, self.stops = dict(change.get("earlier", ())), {}
         self.before = Screen(change["before"], phone, self.outside, change["build"], typefaces)
         self.after = Screen(change["after"], phone, self.outside, change["build"], typefaces)
         self.animations = {}
         gather(self.after.tree, self.animations)
 
     def rest(self, animation):
-        """How much of the way is left, and the spring that moves it with its time. None if nothing does."""
+        """The move of an animation of this change. None if nothing moves."""
         if animation is None:
             return None
         spring = self.springs[animation]
-        return 1 - self.parts[animation], spring and (*spring, self.time)
+        stops = {build: 1 - parts[animation] for build, parts in self.stops.items()}
+        return Move(1 - self.parts[animation], spring and (*spring, self.time), self.build, stops)
 
     def left(self, place):
         while place and place not in self.animations:
@@ -835,7 +853,10 @@ def checked(motion):
     if not 0 < len(motion["updates"]) <= 64:
         raise ValueError("Invalid animation")
     found = list(layout.checked(stripped(motion["now"], 1_000_000)))
+    counts = {update["build"]: len(update["parts"]) for update in motion["updates"]}
     for update in motion["updates"]:
+        if not all(whole(build) and paint.reals(parts, counts.get(build, len(parts)), -1e6, 1e6) for build, parts in update.get("earlier", ())):
+            raise ValueError("Invalid animation")
         parts, outside = update["parts"], update["outside"]
         if len(update["springs"]) != len(parts) or not all(spring is None or paint.reals(spring, 2, 0, 1e9) for spring in update["springs"]) or not paint.reals([update["time"]], 1, 0, 1e6) or not whole(update["build"]) or not paint.reals(parts, len(parts), -1e6, 1e6) or not (outside is None or whole(outside, len(parts) - 1)):
             raise ValueError("Invalid animation")

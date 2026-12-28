@@ -154,6 +154,7 @@ class SwiftMotion(unittest.TestCase):
         moment = self.frames("way")[3]["motion"]
         self.assertTrue(motion.checked(moment))
         for change in (lambda m: m["updates"].clear(), lambda m: m["updates"][0].update(outside=9),
+                       lambda m: m["updates"][0].update(earlier=[[1, ["1"]]]),
                        lambda m: m["updates"][0]["parts"].__setitem__(0, "1"),
                        lambda m: m["now"][0].update(transit=[[["url", "x"]], [], None, None])):
             broken = copy.deepcopy(moment)
@@ -393,6 +394,7 @@ struct Root: View {
             go("Bouncy", .bouncy(duration: 0.6))
             go("Physics", .interpolatingSpring(stiffness: 50, damping: 8))
             go("Linear", .linear(duration: 1))
+            go("Ease", .easeInOut(duration: 1))
             Color.gray.frame(width: 20, height: 20).accessibilityElement().accessibilityLabel("box").offset(x: on ? 300 : 0)
             Reader(x: on ? 300 : 0)
         }.frame(width: 320, alignment: .leading)
@@ -410,13 +412,16 @@ RECORDED = {
     ("Smooth", "Bouncy"): ([41, 109.33, 170, None, 138.33, 57.67, 9.33, -6.67, -6.33], 5),
     ("Physics", "Physics"): ([56.33, 162, 255, None, 253.33, 153.33, 49.67, -12.67], 0.5),
     ("Bouncy", "Linear"): ([102, 229.67, None, 266, 250, 217, 182.33], 0.5),
+    # From RealChange, whose animations run in real time. Pairs have the milliseconds before each place.
+    ("Ease", "Smooth"): ([(320, 62.5), (50, 84), None, (50, 80), (50, 73), (50, 63), (50, 53.5), (50, 44), (50, 36.5), (50, 29.5), (50, 24), (50, 19)], 3),
+    ("Linear", "Bouncy"): ([(380, 110.5), (20, None), None, (30, 112.5), (50, 93.5), (50, 66.5), (50, 40.5), (50, 20.5), (50, 7.5), (50, -0.5), (50, -4), (50, -5)], 6),
 }
 
 
 class Interrupted(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_an_animation_that_takes_over_moves_as_recorded(self):
-        checks = {" ".join(pair): [["tap", pair[0]], *(["pump", 100] if place is not None else ["tap", pair[1]] for place in places), ["expect", "Smooth"]]
+        checks = {" ".join(pair): [["tap", pair[0]], *(["tap", pair[1]] if place is None else ["pump", place[0] if isinstance(place, tuple) else 100] for place in places), ["expect", "Smooth"]]
                   for pair, (places, _) in RECORDED.items()}
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -431,6 +436,7 @@ class Interrupted(unittest.TestCase):
                 trace = json.loads((work / "out/swift-host" / saved["directory"] / "trace.json").read_text())
                 frames = {frame["step"]: frame for frame in trace["frames"]}
                 for step, place in enumerate(places, 2):
+                    place = place[1] if isinstance(place, tuple) else place
                     if place is None:
                         continue
                     with self.subTest(saved["name"], step=step):
