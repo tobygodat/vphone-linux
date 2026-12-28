@@ -296,7 +296,7 @@ class Support:
         changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
         return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
 
-    def macros(self, run, once, compiler, cache, folder):
+    def macros(self, run, once, compiler, identity, cache, folder):
         """The compiler plugin for @Model, compiled once with the SwiftSyntax that every Swift toolchain has."""
         if "SwiftData" not in self.modules:
             return []
@@ -310,7 +310,9 @@ class Support:
                  "-Xlinker", "-rpath", "-Xlinker", syntax, MACROS, "-o", made / "libSwiftDataMacros.so"])
             return made
 
-        plugin = once(cache / f"swiftdata-{hashlib.sha256(MACROS.read_bytes() + str(syntax).encode()).hexdigest()}", make) / "libSwiftDataMacros.so"
+        # Another toolchain may later stand under the same path.
+        name = hashlib.sha256(MACROS.read_bytes() + json.dumps([str(syntax), identity()]).encode()).hexdigest()
+        plugin = once(cache / f"swiftdata-{name}", make) / "libSwiftDataMacros.so"
         return ["-load-plugin-library", plugin]
 
     def core_data(self, run, compiler, cache, folder):
