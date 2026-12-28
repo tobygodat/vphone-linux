@@ -294,28 +294,28 @@ class SwiftLayout(unittest.TestCase):
             self.assertAlmostEqual((top.y + end.y + end.h) / 2, middle, delta=0.7)
             gaps = [boxes["a"].y - top.y, boxes["back"].y - boxes["a"].y]
             self.assertEqual([round(gap, 1) for gap in gaps], [22.3, 22.3])
-            self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.66)
-            self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43)
+            self.assertAlmostEqual(boxes["box"].y - boxes["back"].y - boxes["back"].h, 10.64, places=2)
+            self.assertAlmostEqual(end.y - boxes["box"].y - 60, 6.43, places=2)
 
     def test_default_gaps_follow_the_edges_of_views(self):
         """The gaps below a text, above a text, below a box and above a box, from the case EdgeSpacing on an iPhone 17 Pro with iOS 27.2.
         A button with a symbol and a title has those of a label in SymbolStacks."""
         box = "Rectangle().frame(width: 30, height: 30)"
         cases = (
-            ('Text("Word").padding()', 10.66, 6.43, 8, 8),
-            ('Text("Word").padding(.horizontal)', 2, 2, 6.43, 10.66),
+            ('Text("Word").padding()', 10.64, 6.43, 8, 8),
+            ('Text("Word").padding(.horizontal)', 2, 2, 6.43, 10.64),
             ('Text("Word").padding(.bottom)', 2, 6.43, 6.43, 8),
-            ('VStack { Text("Word"); Button("Word") {} }.padding()', 10.66, 6.43, 8, 8),
+            ('VStack { Text("Word"); Button("Word") {} }.padding()', 10.64, 6.43, 8, 8),
             ('VStack { Text("Word"); BOX }', 2, 6.43, 6.43, 8),
-            ('VStack { BOX; Text("Word") }', 10.66, 2, 8, 10.66),
-            ('HStack { Text("Word"); BOX }', 10.66, 6.43, 6.43, 10.66),
-            ('HStack { Text("Word"); Image(systemName: "star") }', 2, 2, 6.43, 10.66),
-            ('HStack { Image(systemName: "star"); BOX }', 10.66, 6.43, 2, 3),
-            ('ZStack { Text("Word"); BOX }', 10.66, 6.43, 6.43, 10.66),
-            ('Text("Word").frame(height: 40)', 10.66, 6.43, 8, 8),
-            ('Text("Word").frame(width: 80)', 2, 2, 6.43, 10.66),
-            ('Button("Word") {}.buttonStyle(.bordered)', 10.66, 6.43, 8, 8),
-            ('Button("Word", systemImage: "star") {}', 2, 2, 6.43, 10.66),
+            ('VStack { BOX; Text("Word") }', 10.64, 2, 8, 10.64),
+            ('HStack { Text("Word"); BOX }', 10.64, 6.43, 6.43, 10.64),
+            ('HStack { Text("Word"); Image(systemName: "star") }', 2, 2, 6.43, 10.64),
+            ('HStack { Image(systemName: "star"); BOX }', 10.64, 6.43, 2, 3),
+            ('ZStack { Text("Word"); BOX }', 10.64, 6.43, 6.43, 10.64),
+            ('Text("Word").frame(height: 40)', 10.64, 6.43, 8, 8),
+            ('Text("Word").frame(width: 80)', 2, 2, 6.43, 10.64),
+            ('Button("Word") {}.buttonStyle(.bordered)', 10.64, 6.43, 8, 8),
+            ('Button("Word", systemImage: "star") {}', 2, 2, 6.43, 10.64),
             ('VStack { Text("Word"); Spacer(minLength: 0) }', 2, 0, 6.43, 0),
         )
         stacks = [f'VStack {{ Text("Word"); {view}; Text("Word"); }}\nVStack {{ {box}; {view}; {box} }}'.replace("BOX", box) for view, *_ in cases]
@@ -326,6 +326,44 @@ class SwiftLayout(unittest.TestCase):
             with self.subTest(view):
                 ours = [gap for node in nodes[2 * index:2 * index + 2] for gap in layout.Builder(layout.Canvas(True)).view(node, {}).gaps]
                 self.assertEqual([round(gap, 2) for gap in ours], gaps)
+
+    def test_the_font_decides_the_default_gaps(self):
+        """The gaps below body text, above a box and below a box, from the case StyleGaps on an iPhone 17 Pro with iOS 27.2. The views are
+        measured once by the app itself and once for the drawing."""
+        word = 'Text("Word").font(%s)'
+        cases = (
+            (word % ".largeTitle", 0.67, 20.95, 12.53), (word % ".title", 0.67, 17.35, 10.42), (word % ".title2", 2, 13.42, 7.97),
+            (word % ".title3", 1.33, 12.44, 7.49), (word % ".headline", 2, 10.64, 6.43), (word % ".callout", 2, 9.82, 5.86),
+            (word % ".subheadline", 2.33, 9.33, 5.62), (word % ".footnote", 2.67, 8.02, 4.80), (word % ".caption", 2, 7.53, 4.56),
+            (word % ".caption2", 0, 6.71, 3.99), (word % ".system(size: 17)", 0, 10.64, 6.43), (word % ".system(size: 60)", 0, 36.66, 21.81),
+            ('Button("Word") {}.font(.largeTitle)', 0.67, 20.95, 12.53), ('HStack { Text("Word"); Text("Word").font(.title) }', 0.67, 17.35, 10.42),
+        )
+        box = "Rectangle().frame(width: 20, height: 8)"
+        stacks = [f'VStack {{ Text("Word"); {view} }}\nVStack {{ {view}; {box} }}\nVStack {{ {box}; {view} }}' for view, *_ in cases]
+        asks = [f'Gap(name: "{3 * index + place}") {{ {above}; {below}; VStack {{ {above}; {below} }} }}' for index, (view, *_) in enumerate(cases)
+                for place, (above, below) in enumerate((('Text("Word")', view), (view, box), (box, view)))]
+        rows = lambda lines: "\n".join("Group { " + "\n".join(lines[at:at + 7]) + " }" for at in range(0, len(lines), 7))
+        (tree,) = self.exercise('VStack { Text("end")\n' + rows([f"Group {{ {stack} }}" for stack in stacks]) + " }", [["expect", "end"]])
+        nodes = tree[0]["children"][1:]
+        self.assertEqual(len(nodes), 3 * len(cases))
+        for index, (view, *gaps) in enumerate(cases):
+            with self.subTest(view):
+                ours = [gap for node in nodes[3 * index:3 * index + 3] for gap in layout.Builder(layout.Canvas(True)).view(node, {}).gaps]
+                self.assertEqual([round(gap, 2) for gap in ours], gaps)
+        self.run_app("""import SwiftUI
+struct Gap: Layout {
+    let name: String
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let high = subviews.map { $0.sizeThatFits(.unspecified).height }
+        print("gap", name, ((high[2] - high[0] - high[1]) * 100).rounded() / 100)
+        return CGSize(width: 4, height: 4)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+}
+struct Root: View { var body: some View { VStack(spacing: 0) { Text("end")
+""" + rows(asks) + "\n} } }", "Root", [["expect", "end"]])
+        found = dict(line.split()[1:] for line in (self.work / "out/swift-host/0001/app.log").read_text().splitlines() if line.startswith("gap"))
+        self.assertEqual([float(found[str(index)]) for index in range(3 * len(cases))], [gap for _, *gaps in cases for gap in gaps])
 
     def test_disappear_runs_once_and_may_change_the_screen(self):
         tree = self.exercise("""

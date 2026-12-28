@@ -31,6 +31,9 @@ class Face:
             self.ascent, self.descent, self.gap = ascent / self.em, -descent / self.em, max(0, gap) / self.em
             self.italic = self.unpack(">i", post + 4)[0] != 0
             self.weight = self.short(self.table(b"OS/2") + 4) if b"OS/2" in self.tables else 400
+            # Only later versions of the table have the height of capital letters.
+            new = b"OS/2" in self.tables and self.short(self.table(b"OS/2")) > 1
+            self.cap = self.short(self.table(b"OS/2") + 88) / self.em if new else self.ascent - 0.27
             self.wide, self.metrics = self.short(hhea + 34), self.table(b"hmtx")
             if not self.wide:
                 raise ValueError("no widths")

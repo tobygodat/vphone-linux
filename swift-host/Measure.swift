@@ -80,6 +80,8 @@ struct Typeface {
     }
     private var ownPitch: Double { (scale == 1 ? measures.pitch : nil) ?? size * 1.19336 }
     func height(_ lines: Int) -> Double { roundedUp(size * 1.19336 + Double(lines - 1) * pitch) }
+    /// How much more than a line a style leaves between two texts.
+    var lead: Double { roundedUp(max(0, ownPitch - size * 1.19336)) }
 }
 
 private func roundedUp(_ value: Double) -> Double { ((value * 3 - 1e-6).rounded(.up)) / 3 }
@@ -181,23 +183,40 @@ final class Ruler {
 
 /// What stands at the top or bottom of a view, which decides the usual gap to the one above or below it. Views side by side can
 /// have several kinds, and a spacer has none.
-struct EdgeKind: OptionSet {
-    let rawValue: Int
-    /// `symbol` is one without a frame of its own.
-    static let text = EdgeKind(rawValue: 1), symbol = EdgeKind(rawValue: 2), box = EdgeKind(rawValue: 4)
+struct EdgeKind: Equatable, Sendable {
+    private var hasText = false, hasSymbol = false, hasBox = false
+    /// The size of the text, or of the largest one, and the gap that its style leaves to a text above it.
+    private var size = 0.0, lead = 0.0
 
-    /// The largest gap of a pair. Two boxes count only when there is no other pair.
-    static func gap(_ above: EdgeKind, _ below: EdgeKind) -> Double {
+    static let nothing = Self()
+    static let box = Self(hasBox: true)
+    /// A symbol without a frame of its own.
+    static let symbol = Self(hasSymbol: true)
+    static func text(_ face: Typeface) -> Self { Self(hasText: true, size: face.size, lead: face.lead) }
+
+    var isEmpty: Bool { self == .nothing }
+
+    mutating func formUnion(_ other: Self) {
+        if (other.size, other.lead) > (size, lead) { (size, lead) = (other.size, other.lead) }
+        (hasText, hasSymbol, hasBox) = (hasText || other.hasText, hasSymbol || other.hasSymbol, hasBox || other.hasBox)
+    }
+
+    /// The largest gap of a pair, as recorded in FontGaps, StyleGaps and SymbolStacks. Two boxes count only when there is no other pair.
+    static func gap(_ above: Self, _ below: Self) -> Double {
         if above.isEmpty || below.isEmpty { return 0 }
         if above == .box, below == .box { return 8 }
-        let pairs: [(EdgeKind, EdgeKind, Double)] = [
-            (.text, .box, 10.66), (.box, .text, 6.43), (.symbol, .box, 3), (.text, .text, 2), (.box, .symbol, 2),
-        ]
-        return pairs.first { above.contains($0.0) && below.contains($0.1) }?.2 ?? 0
+        /// Beside a box, a text adds a tenth of its line in whole pixels.
+        func beside(_ size: Double, _ share: Double) -> Double { share * size + roundedUp(size * 0.119336) }
+        return max(above.hasText && below.hasText ? below.lead : 0, above.hasText && below.hasBox ? beside(above.size, 0.48875) : 0,
+                   above.hasBox && below.hasText ? beside(below.size, 0.2412) : 0,
+                   above.hasSymbol && below.hasBox ? 3 : 0, above.hasBox && below.hasSymbol ? 2 : 0)
     }
     /// The top and bottom of views that stand side by side or on each other.
     @MainActor static func together(_ children: [Sized]) -> (EdgeKind, EdgeKind) {
-        children.isEmpty ? (.box, .box) : children.reduce(([], [])) { ($0.0.union($1.ends.0), $0.1.union($1.ends.1)) }
+        children.isEmpty ? (.box, .box) : children.reduce(into: (.nothing, .nothing)) {
+            $0.0.formUnion($1.ends.0)
+            $0.1.formUnion($1.ends.1)
+        }
     }
 }
 
@@ -415,7 +434,7 @@ private final class SpacerBox: Sized {
         (self.isRow, self.least) = (isRow, least)
         super.init()
         priority = -.infinity
-        ends = ([], [])
+        ends = (.nothing, .nothing)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         Size(width: isRow == false ? 0 : max(least, width ?? 0), height: isRow == true ? 0 : max(least, height ?? 0))
@@ -489,7 +508,7 @@ final class TextBox: Sized {
         largest.settings["lineSpacing"] = face.settings["lineSpacing"]
         self.face = largest
         super.init()
-        ends = (.text, .text)
+        ends = (.text(face), .text(face))
     }
 
     private func height(_ lines: Int, _ face: Typeface) -> Double {
@@ -556,7 +575,7 @@ private final class PairBox: Sized {
     init(_ label: Sized, _ icon: Size) {
         (self.label, self.icon) = (label, icon)
         super.init()
-        ends = (.text, .text)
+        ends = label.ends
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = label.size(width.map { max(0, $0 - icon.width - 8) }, height)
