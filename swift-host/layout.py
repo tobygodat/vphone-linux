@@ -674,6 +674,14 @@ class SafeArea(Wrapper):
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
 
 
+def default_gap(first, second):
+    """The default gap in a column, as recorded in EdgeSpacing and SymbolStacks. Two edges with several kinds take the largest gap
+    of a pair. Two boxes count only when there is no other pair."""
+    above, below = first.ends[1], second.ends[0]
+    gaps = [edge_gap(a, b) for a in above for b in below if (a, b) != ("box", "box")]
+    return max(gaps) if gaps else 8 if above and below else 0
+
+
 def together(children):
     """The top and bottom of views that stand side by side or on each other."""
     return tuple(frozenset().union(*(child.ends[i] for child in children)) for i in (0, 1))
@@ -692,13 +700,9 @@ class Stack(View):
             self.ends = (children[0].ends[0], children[-1].ends[1]) if axis else together(children)
 
     def spacing(self, first, second):
-        """The default gap, as recorded in EdgeSpacing and SymbolStacks. Two edges with several kinds take the largest gap of a pair.
-        Two boxes count only when there is no other pair."""
-        above, below = first.ends[1], second.ends[0]
         if self.axis == 0:
-            return 8 if above and below else 0
-        gaps = [edge_gap(a, b) for a in above for b in below if (a, b) != ("box", "box")]
-        return max(gaps) if gaps else 8 if above and below else 0
+            return 8 if first.ends[1] and second.ends[0] else 0
+        return default_gap(first, second)
 
     def split(self, size):
         return size if self.axis == 0 else size[::-1]
@@ -1211,17 +1215,17 @@ class TabBar(View):
 class Scroll(View):
     """Gives its content its ideal length along the scrolling axes and shows the start of it."""
 
-    def __init__(self, axes, children, draw):
+    def __init__(self, node, children, draw):
         super().__init__()
-        self.axes = axes
+        self.axes, self.offset = node["axes"], node.get("offset", (0, 0))
+        self.skips = lists.skips([node])
         self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
-        draw.lists.append(self)
 
     def inner(self, width, height):
         return tuple(None if scrolls else size for scrolls, size in zip(self.axes, (width, height)))
 
     def content(self, width):
-        return self.child.size(*self.inner(width, self.shown.h))[1] if self.axes[1] else 0
+        return self.child.size(*self.inner(width, self.shown.h))[1] - self.offset[1] if self.axes[1] else 0
 
     def measure(self, width, height):
         own = self.child.size(*self.inner(width, height))
@@ -1229,8 +1233,9 @@ class Scroll(View):
 
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
+        draw.lists.append(self)
         with draw.clip(draw.bleed(box), 0):
-            self.child.place(x, y, *self.inner(width, height), draw)
+            self.child.place(x - self.offset[0], y - self.offset[1], *self.inner(width, height), draw)
 
 
 class Anchor(Wrapper):
@@ -1517,14 +1522,18 @@ class Builder:
             return Spacer(axis, node.get("gap", 8))
         if kind == "divider":
             return Divider(axis)
+        if kind == "skip":
+            return lists.Skip(axis, node["length"])
         nodes = node["children"]
         alignment = node.get("alignment", ["center", "center"])
         if kind == "layers":
             return Layers(self.views(nodes, env), alignment)
         if kind == "scroll":
-            return Scroll(node["axes"], self.views(nodes, env, 1), self.draw)
+            return Scroll(node, self.views(nodes, env, 1), self.draw)
         if node.get("list"):
             return lists.Rows(node, self, env)
+        if node.get("lazy"):
+            return lists.Lazy(node, self, env)
         if node.get("picker") == "segmented":
             return Segments(self.options(node, env, fontSize=13, fontWeight=500), env)
         if node.get("picker") == "wheel":
@@ -2266,10 +2275,15 @@ class Canvas:
             )
 
     @alone
-    def switch(self, node, env, box):
-        on = node["value"] == "on"
-        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303848"), 14)
-        self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
+    def switch(self, node, env, box, share=None):
+        """`share` is how far the knob is on its way, for a moment in between."""
+        if share is None:
+            share = 1 if node["value"] == "on" else 0
+        if share < 1:
+            self.rect(box, self.shade("#30303848"), 14)
+        if share > 0:
+            self.rect(box, paint.fade(self.color(env.get("tint", "green")), share), 14)
+        self.rect(Rect(box.x + 2 + 22 * share, box.y + 2, 36, 24), "#fff", 12)
 
     @alone
     def back(self, node, x, y):
@@ -2290,6 +2304,16 @@ class Canvas:
             f'<path d="M{box.x + box.w - 14:g} {box.y + box.h / 2:g}l4.5 5 8 -11" fill="none" stroke="{self.color(env.get("tint", "accentColor"))}" '
             'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
         )
+
+    @alone
+    def rounded(self, mark, x, y, size):
+        """The sign before a row in edit mode, around a middle."""
+        if mark == "open":
+            self.lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="{size / 2 - 0.75:g}" fill="none" stroke="{self.shade("#c6c6c8")}" stroke-width="1.5"/>')
+            return
+        self.lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="{size / 2:g}" fill="{self.color("red" if mark == "remove" else "accentColor")}"/>')
+        path = f"M{x - 5:g} {y:g}h10" if mark == "remove" else f"M{x - 5:g} {y:g}l3.5 4 6.5 -8"
+        self.lines.append(f'<path d="{path}" fill="none" stroke="#fffffe" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
 
     @alone
     def arrows(self, x, y, env):
@@ -2327,6 +2351,12 @@ class Canvas:
             *self.lines,
             "</svg>",
         ])
+
+
+def more(view, phone):
+    """How much of a list or scroll view the picture leaves out. Phone layout shows what a phone does once rows are skipped."""
+    extra = view.content(view.shown.w) - view.shown.h
+    return extra if not view.skips else 0 if phone else min(extra, 874)
 
 
 def scene(canvas, nodes):
@@ -2401,7 +2431,7 @@ def content(canvas, nodes):
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
-    return max(0, ch - h, *(view.content(view.shown.w) - view.shown.h for view in canvas.lists if canvas.ends(view.shown)))
+    return max(0, ch - h, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
 
 
 def draw(tree, *, phone=False, typefaces=None):
@@ -2451,12 +2481,13 @@ def positions(tree, typefaces=None):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent",
-         "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
-    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "slider", "presentation"},
+    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
+             "slider", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
@@ -2581,6 +2612,12 @@ def valid_node(node):
             good = isinstance(value, str) and set(value.split(".")) <= SYMBOL_VARIANTS
         elif key == "axes":
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
+        elif key == "length":
+            good = node["kind"] == "skip" and real(value, high=1e9)
+        elif key == "offset":
+            good = isinstance(value, list) and len(value) == 2 and all(real(v, high=1e9) for v in value)
+        elif key == "tracks":
+            good = "lazy" in node and isinstance(value, list) and all(map(lists.valid_track, value))
         elif key == "listStyle":
             good = lists.valid_list(node)
         elif key in ("form", "bare", "rowSpacing", "sectionSpacing"):
@@ -2597,6 +2634,8 @@ def valid_node(node):
             good = key == "steps" and isinstance(value, list) and all(isinstance(s, list) and s and valid_step(s) for s in value)
         if not good:
             return False
+    if node["kind"] == "skip":
+        return "length" in node
     if node["kind"] == "presentation":
         return node.keys() >= {"presentation", "backdrop", "children"}
     if node["kind"] == "scroll":

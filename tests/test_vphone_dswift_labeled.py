@@ -145,7 +145,7 @@ class Labeled(unittest.TestCase):
         self.assertEqual(list(places), ["Top", "Low"])
         self.assertAlmostEqual(places["Low"][1] - places["Top"][1] - places["Top"][3], 200, delta=0.02)
 
-    def test_a_repeated_id_may_only_show_nothing(self):
+    def test_a_repeated_id_may_show_nothing(self):
         source = """
             struct Root: View {
                 let names: [String?] = ["Salt", nil, nil]
@@ -156,8 +156,9 @@ class Labeled(unittest.TestCase):
         """
         _, trees = self.exercise(source.replace("SHOWN", ""), [["expect", "Salt"]])
         self.assertEqual([node["title"] for node, _ in leaves(trees[0])], ["Salt"])
-        failure, _ = self.exercise(source.replace("SHOWN", 'else { Text("None") }'), [["expect", "Salt"]], status=1)
-        self.assertIn("duplicate or invalid ID", failure)
+        # A repeated ID shows the first of its rows again.
+        _, trees = self.exercise(source.replace("SHOWN", 'else { Text("None") }'), [["expect", "Salt"]])
+        self.assertEqual([node["title"] for node, _ in leaves(trees[0])], ["Salt", "None", "None"])
 
 
 if __name__ == "__main__":
