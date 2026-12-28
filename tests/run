@@ -255,11 +255,14 @@ def header(args, units):
     return "\n".join(lines) + "\n"
 
 
+SLEEP = "func pause() async throws { try await Task.sleep(nanoseconds: 1) }\n"
 WARM = {
     "plain": ("", "expect", []),
     "waits": ("", "eventually", []),
+    "timers": (SLEEP, "eventually", []),
     "Combine": ("import Combine\n", "expect", []),
     "Combine, waits": ("import Combine\n", "eventually", []),
+    "Combine, timers": ("import Combine\n" + SLEEP, "eventually", []),
     "Observation": ("import Observation\n", "expect", []),
     "Observation, waits": ("import Observation\n", "eventually", []),
     "packed": ("", "eventually", ["--portable"]),

@@ -27,6 +27,8 @@ public struct Text: View, Primitive {
     var style: TextStyle?
     /// The texts that `+` joined, each with its own style.
     var runs: [Text] = []
+    /// What this run shows instead of a title. See TextImages.swift.
+    var picture: (() -> Node)?
 
     @_disfavoredOverload public init(_ title: String) { self.title = title }
     @_disfavoredOverload public init<Title: StringProtocol>(_ title: Title) { self.title = String(title) }
@@ -57,7 +59,7 @@ public struct Text: View, Primitive {
     }
 
     var node: Node {
-        var node = Node(kind: "text", title: title)
+        var node = picture?() ?? Node(kind: "text", title: title)
         if let style {
             (node.font, node.bold, node.weight, node.foreground) = (style.font, style.bold, style.weight, style.color)
             (node.paint, node.text) = (style.paint, style.settings)

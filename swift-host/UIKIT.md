@@ -2,7 +2,7 @@
 
 Many SwiftUI apps use a few pieces of UIKit: a system color, a picture from bytes, the screen size, the pasteboard, a haptic. `import UIKit` works on the default host for these. As on Apple, `import SwiftUI` alone is enough too, and UIKit brings Foundation and `CGColor` with it.
 
-**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no `draw(_:)` of your own and no gesture recognizers, so code that uses them does not compile here.
+**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views and no `draw(_:)` of your own, so code that uses them does not compile here. [Gesture recognizers](#gesture-recognizers) hear only taps and long presses.
 
 Apps that name none of this are built and linked as before. Other apps link only the files of the module that they use.
 
@@ -71,7 +71,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIFont`, `UIFontDescriptor` | The system font by size, weight, design and text style, and `Font(uiFont)`. Any other font stops the app with a message. A name that neither iOS nor the app has gives nil. |
 | `UIImage` | PNG and JPEG from `data:`, `contentsOfFile:` and the asset catalog, `size`, `scale`, `imageOrientation`, `withRenderingMode`, `cgImage`, `Image(uiImage:)` and `#imageLiteral`, which stops the app if the picture is missing. |
 | `UIBezierPath`, `CGPath` | Lines, curves, arcs, rounded corners and `contains`. `Path(path.cgPath)` works in a shape. |
-| `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext` | [Drawings](#draw-a-picture) that views can show. |
+| `UIGraphicsImageRenderer`, `UIGraphicsBeginImageContextWithOptions`, `CGContext`, `ImageRenderer` | [Drawings](#draw-a-picture) that views can show. |
 | `UIScreen.main` | 402 by 874 points at 3x, the size of Phone layout. |
 | `UIDevice.current` | An iPhone with iOS 27.2. The battery is unknown. So is the orientation, until the app calls `beginGeneratingDeviceOrientationNotifications()`, which makes it portrait. `identifierForVendor` is the same in every run. |
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
@@ -83,9 +83,17 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
 | `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
 | `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
+| `modalPresentationStyle`, `modalTransitionStyle`, `isModalInPresentation`, `popoverPresentationController` | A controller keeps them, but `present` stops the app with a message. |
+| `preferredStatusBarStyle`, `prefersStatusBarHidden` | An app can override them. The host draws no status bar. |
 | `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
+
+## Gesture recognizers
+
+`UITapGestureRecognizer` and `UILongPressGestureRecognizer` with one finger work on a view like SwiftUI's own gestures. `location(in:)` gives the middle of the view, because the host doesn't know where the finger is.
+
+Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an app's own recognizer compile, but no gesture reaches them. The command says so under `Not real:`. `touchesBegan` and the like are never called. A recognizer added to a window hears nothing either.
 
 ## Draw a picture
 
@@ -97,6 +105,8 @@ Some calls leave the screen. The host records them, and a check can ask for them
 - `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
+
+`ImageRenderer` makes a picture of a SwiftUI view. It needs no `import UIKit`, and has `cgImage`, `uiImage`, `render`, `scale`, `proposedSize` and `isOpaque`. The picture holds the view's layout, which the host draws where the picture shows, so it looks like the same view on the screen. As with drawings, nothing can read its pixels. The view in it has state of its own, is always light, and none of its actions run. That it is light and runs no `onAppear` was not compared with a recording. The web engine can't draw these pictures yet.
 
 There is no drawing of text into a picture, no `CGLayer`, no PDF and no pattern colors. The pixels are not compared with a recording from iOS.
 
@@ -144,11 +154,12 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 | `UITabBar` `backgroundColor` | A strip behind the tab bar |
 | `UITabBar` `stackedLayoutAppearance.selected.iconColor` | The chosen tab |
 
-Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
+Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `tintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
 
 Differences from Apple:
 
 - The background of `standardAppearance` alone shows on an iPhone once content is scrolled under the bar. The host never shows it.
+- `barTintColor` shows on an iPhone once content is scrolled under a bar with `isTranslucent = false`. The host never shows it.
 - A setting changes the bars from their next build on. On an iPhone it reaches only bars made later.
 - `UICollectionView.appearance()` does not exist.
 

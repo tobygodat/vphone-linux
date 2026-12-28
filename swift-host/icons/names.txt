@@ -108,10 +108,10 @@ arrow.up.message chat-circle
 arrow.merge arrows-merge
 arrow.branch arrows-split
 arrow.down.heart heart>arrow.down
-arrowshape.turn.up.left arrow-bend-up-left
-arrowshape.turn.up.right arrow-bend-up-right
-arrowshape.turn.up.backward arrow-bend-up-left
-arrowshape.turn.up.forward arrow-bend-up-right
+arrowshape.turn.up.left share-fat@x
+arrowshape.turn.up.right share-fat
+arrowshape.turn.up.backward share-fat@x
+arrowshape.turn.up.forward share-fat
 arrowshape.turn.up.left.2 arrow-bend-double-up-left
 arrowshape.backward arrow-fat-left
 arrowshape.forward arrow-fat-right

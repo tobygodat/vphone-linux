@@ -631,12 +631,14 @@ open class NSPersistentContainer: @unchecked Sendable {
 
     /// Runs the block with a new background context (at once, here).
     open func performBackgroundTask(_ block: @escaping (NSManagedObjectContext) -> Void) {
-        block(newBackgroundContext())
+        let context = newBackgroundContext()
+        context.performAndWait { block(context) }
     }
 
     /// Runs the block with a new background context and returns its value.
     nonisolated(nonsending) public func performBackgroundTask<T>(_ block: @escaping (NSManagedObjectContext) throws -> T) async rethrows -> T {
-        try block(newBackgroundContext())
+        let context = newBackgroundContext()
+        return try context.performAndWait { try block(context) }
     }
 }
 

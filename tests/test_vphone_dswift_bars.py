@@ -42,6 +42,23 @@ class Bars(unittest.TestCase):
         list(layout.checked(tree))
         return {item["title"]: item["rect"] for item in layout.positions(tree)}
 
+    def test_an_item_that_shows_nothing_gets_no_glass(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var count = 0
+                var body: some View {
+                    NavigationStack {
+                        Text("Books").navigationTitle("Library").toolbar {
+                            ToolbarItem(placement: .topBarLeading) { if count > 0 { Text("Count") } }
+                            ToolbarItem(placement: .topBarTrailing) { Button("Add") { count += 1 } }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Add"], ["expect", "Count"]])
+        self.assertEqual([[item["slot"] for item in trees[step][0]["children"][0]["children"] if "slot" in item] for step in (0, 1)],
+                         [["trailing"], ["leading", "trailing"]])
+
     def test_a_visible_background_colors_the_bar_as_recorded(self):
         """Colors of the bar and its title from the recordings BarFills and TabFills."""
         _, trees = self.exercise("""

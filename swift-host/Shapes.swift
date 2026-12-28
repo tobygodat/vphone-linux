@@ -2,7 +2,8 @@ import FoundationEssentials
 import struct Foundation.CGRect
 import struct Foundation.CGSize
 
-public protocol Shape: View, Sendable {
+public protocol Shape: View, Animatable, Sendable {
+    nonisolated var animatableData: AnimatableData { get set }
     nonisolated func path(in rect: CGRect) -> Path
     nonisolated var _look: _Look { get }
 }
@@ -219,6 +220,14 @@ public struct UnevenRoundedRectangle: InsettableShape, Primitive {
 public struct Circle: InsettableShape, Primitive {
     nonisolated public init() {}
     nonisolated public var _look: _Look { _Look(Outline(kind: .circle)) }
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
+    nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
+}
+
+/// A rectangle, as on iOS outside of a widget and without `containerShape`, which the host does not have.
+public struct ContainerRelativeShape: InsettableShape, Primitive {
+    nonisolated public init() {}
+    nonisolated public var _look: _Look { Rectangle()._look }
     nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
     nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }

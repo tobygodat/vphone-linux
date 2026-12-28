@@ -48,7 +48,7 @@ struct Root: View {
                 ShareLink(items: ["One", "Two"]) { Text("Both") }
                 ShareLink(item: "Hi", preview: SharePreview("Hello")) { Label("Mine", systemImage: "star") }
                 Button("Rate") { requestReview() }
-                ScrollView { Text("Rows") }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDisabled(true).onHover { _ in }
+                ScrollView { Text("Rows") }.scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .top).scrollClipDisabled().scrollBounceBehavior(.basedOnSize).scrollDisabled(true).onHover { _ in }
             }
         }
     }
@@ -124,8 +124,82 @@ struct Screen: View {
         ContentUnavailableView("Nothing for \(name)", systemImage: "tray")
     }
 }
-""", [["expect", "Seen 11,000, limit 7"], ["tap", "Add"], ["expect", "Seen 12,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
+""", [["expect", "Seen 61,000, limit 7"], ["tap", "Add"], ["expect", "Seen 62,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
+
+    def test_the_app_becomes_active_after_its_first_screen(self):
+        """The log is the one in the LaunchPhase recording."""
+        self.run_app(r"""
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var log: [String] = []
+    @State private var late = false
+    var body: some View {
+        Text("Log " + log.joined(separator: " "))
+        Text("Now \(name(phase))")
+        Button("Next") { log.append("tap"); late = true }
+        if late { Inside() }
+        Text("Watch")
+            .onAppear { log.append("appear-" + name(phase)) }
+            .onChange(of: phase, initial: true) { old, new in log.append(name(old) + ">" + name(new)) }
+    }
+}
+struct Inside: View {
+    @Environment(\.scenePhase) private var phase
+    var body: some View { Text("Inside \(name(phase))") }
+}
+func name(_ phase: ScenePhase) -> String { phase == .active ? "active" : phase == .inactive ? "inactive" : "background" }
+""", [["expect", "Log appear-inactive inactive>inactive inactive>active"], ["expect", "Now active"], ["tap", "Next"],
+              ["expect", "Log appear-inactive inactive>inactive inactive>active tap"], ["expect", "Inside active"]], "--view", "Root")
+
+    def test_an_app_hears_of_its_scene_before_the_views_do(self):
+        """The lines are those of the PhaseStart recording."""
+        self.run_app(r"""
+@MainActor @Observable final class Log { static let shared = Log(); var lines: [String] = [] }
+@MainActor func note(_ line: String) { Log.shared.lines.append(line) }
+@main struct PhaseStart: App {
+    @Environment(\.scenePhase) private var phase
+    var body: some Scene {
+        WindowGroup {
+            Root().onChange(of: phase) { old, new in note("app, on the view: \(name(old)) to \(name(new))") }
+        }
+        .onChange(of: phase) { old, new in note("app, on the scene: \(name(old)) to \(name(new))") }
+    }
+}
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var sheet = false
+    @State private var late = false
+    @State private var shown: [String] = []
+    var body: some View {
+        VStack {
+            Button("Show") { shown = Log.shared.lines; Log.shared.lines = [] }
+            Button("Late") { late = true }
+            Button("Sheet") { sheet = true }
+            Text(shown.joined(separator: "\n"))
+            if late { Inside(place: "late") }
+        }
+        .onAppear { note("view appears \(name(phase))") }
+        .task { note("view task \(name(phase))") }
+        .onChange(of: phase) { old, new in note("view: \(name(old)) to \(name(new))") }
+        .sheet(isPresented: $sheet) { Inside(place: "sheet") }
+    }
+}
+struct Inside: View {
+    let place: String
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        Text("\(place) \(name(phase))")
+            .onAppear { note("\(place) appears \(name(phase))") }
+            .onChange(of: phase, initial: true) { old, new in note("\(place): \(name(old)) to \(name(new))") }
+    }
+}
+func name(_ phase: ScenePhase) -> String { phase == .active ? "active" : phase == .inactive ? "inactive" : "background" }
+""", [["tap", "Show"], ["expect", "\n".join((
+                "app, on the scene: background to inactive", "view appears inactive", "view task inactive",
+                "app, on the scene: inactive to active", "view: inactive to active", "app, on the view: inactive to active"))],
+              ["tap", "Late"], ["tap", "Show"], ["expect", "late appears active\nlate: active to active"],
+              ["tap", "Sheet"], ["expect", "sheet active"]])
 
     def test_values_that_apple_converts(self):
         """Swift alone doesn't choose between UIColor and CGColor, and doesn't convert an optional or an array of CGFloat."""

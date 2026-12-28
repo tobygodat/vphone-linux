@@ -24,6 +24,7 @@ struct Show: UIViewRepresentable {
 }
 final class Turned: UIViewController {
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 }
 struct Root: View {
     @State private var box = Box()
@@ -35,7 +36,18 @@ struct Root: View {
         alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in })
         return "\(alert.title ?? "") \(alert.actions.count) \(alert.textFields?.count ?? 0)"
     }
+    private var popover: String {
+        let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        let before = sheet.popoverPresentationController == nil
+        sheet.isModalInPresentation = true
+        sheet.modalPresentationStyle = UIModalPresentationStyle.popover
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: 5, y: 0, width: 0, height: 0)
+        sheet.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        let kept = sheet.popoverPresentationController
+        return "\(before) \(kept?.sourceRect.minX ?? 0) \(kept?.permittedArrowDirections.rawValue ?? 0) \(Turned().preferredStatusBarStyle.rawValue)"
+    }
     var body: some View { VStack {
+        Text(popover)
         Show(box: box).frame(width: 100, height: 100)
         Text(state)
         Text(turn)
@@ -54,7 +66,7 @@ struct Root: View {
 @unittest.skipUnless(shutil.which("swiftc") and sys.platform == "linux", "Swift on Linux")
 class Names(unittest.TestCase):
     def test_an_app_that_uses_them(self):
-        steps = [["expect", "T 1 1"], ["expect", "true false 1"], ["tap", "Turn"], ["eventually", "refused", "5000"],
+        steps = [["expect", "T 1 1"], ["expect", "true false 1"], ["expect", "true 5.0 3 1"], ["tap", "Turn"], ["eventually", "refused", "5000"],
                  ["tap", "Fade"], ["pump", 500], ["expect", "start"], ["eventually", "done true", "5000"]]
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
@@ -65,7 +77,7 @@ class Names(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             frames = json.loads((temp / "out/swift-host/0001/trace.json").read_text())["frames"]
         self.assertIn("NSDataAsset: the data set gif was not found", result.stdout + result.stderr)
-        halfway = next(frame for frame in frames if frame["step"] == 6)
+        halfway = next(frame for frame in frames if frame["step"] == 7)
         self.assertIn("motion", halfway, [sorted(frame) for frame in frames])
         with_picture = sys.path[:]
         try:

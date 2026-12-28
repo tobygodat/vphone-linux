@@ -65,7 +65,7 @@ open class UINavigationBar: UIView {
     open var titleTextAttributes: [NSAttributedString.Key: Any]? { didSet { took(titleTextAttributes, "titleTextAttributes") } }
     open var largeTitleTextAttributes: [NSAttributedString.Key: Any]? { didSet { took(largeTitleTextAttributes, "largeTitleTextAttributes") } }
     open override var backgroundColor: UIColor? { didSet { restyle() } }
-    open var barTintColor: UIColor? { didSet { said("barTintColor", asOnApple: true) } }
+    open var barTintColor: UIColor? { didSet { said("barTintColor (iOS shows it only while content is scrolled under a bar that isn't translucent)") } }
     open override var tintColor: UIColor! { didSet { said("tintColor", asOnApple: true) } }
     open var isTranslucent = true { didSet { restyle() } }
     open var prefersLargeTitles = false { didSet { said("prefersLargeTitles") } }

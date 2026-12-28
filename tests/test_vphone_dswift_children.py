@@ -92,6 +92,37 @@ struct Root: View {
 }
 """)
 
+    def test_one_view_value_shows_in_several_places_and_again(self):
+        result, = self.check({"all": [
+            ["tap", "add"], ["expect", "left 1 1"], ["expect", "right 0 0"], ["tap", "Hide"], ["absent", "left 1 1"],
+            ["tap", "Hide"], ["expect", "left 0 0"], ["expect", "right 0 0"],
+        ]}, """
+final class Model: ObservableObject { @Published var count = 0 }
+struct Counter: View {
+    var name = ""
+    @State private var count = 0
+    @StateObject private var model = Model()
+    var body: some View {
+        Text("\\(name) \\(count) \\(model.count)")
+        Button(name == "left" ? "add" : "other") { count += 1; model.count += 1 }
+    }
+}
+struct Root: View {
+    private let counter = Counter()
+    @State private var hides = false
+    var body: some View {
+        if !hides { named("left"); named("right") }
+        Button("Hide") { hides.toggle() }
+    }
+    private func named(_ name: String) -> some View {
+        var copy = counter
+        copy.name = name
+        return copy
+    }
+}
+""")
+        self.assertTrue(result["ok"], result.get("error"))
+
     def test_nested_key_scopes_and_multiple_fields(self):
         self.check({"groups": [
             ["enter", "a1", "left"], ["enter", "b1", "right"], ["enter", "b1-extra", "more"],

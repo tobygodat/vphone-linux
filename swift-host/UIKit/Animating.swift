@@ -26,10 +26,15 @@ extension UIView {
         }
     }
 
+    /// Whether animations of UIKit views move. SwiftUI's own always do, as on an iPhone.
+    public class func setAnimationsEnabled(_ enabled: Bool) { moves = enabled }
+    public class var areAnimationsEnabled: Bool { moves }
+    private static var moves = true
+
     /// Moves what the views show by themselves, such as their alpha and frame, as `withAnimation` does.
     private static func animate(_ animation: Animation, after delay: TimeInterval, for duration: TimeInterval, _ animations: () -> Void,
                                 _ completion: ((Bool) -> Void)?) {
-        withAnimation(duration + delay > 0 ? animation.delay(delay) : nil) {
+        withAnimation(areAnimationsEnabled && duration + delay > 0 ? animation.delay(delay) : nil) {
             Hosted.willChange()
             let outer = isAnimating
             isAnimating = true

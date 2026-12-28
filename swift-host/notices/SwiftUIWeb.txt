@@ -15,6 +15,14 @@ Changed here:
 swift-host/frameworks/StoreKit is adapted from Sources/StoreKit of commit cf16e9001b56. It builds on this host's SwiftUI and UIKit.
 Offers, billing plans and the older products and payment queue are left out. Updates never end.
 
+swift-host/frameworks/EventKit is adapted from Sources/EventKit of commit cf16e9001b56. Access is asked for before it is refused.
+
+swift-host/frameworks/Network is adapted from Packages/Shadows/Sources/Network of commit cf16e9001b56. The path is always Wi-Fi, and
+NWBrowser and NWTXTRecord are new.
+
+swift-host/frameworks/WeatherKit is adapted from Sources/WeatherKit of commit cf16e9001b56. It builds on this host's SwiftUI and
+Foundation for Linux.
+
 swift-host/support/Measurements.swift and FileCoordination.swift are adapted from Packages/WebGraphics of commit cf16e9001b56.
 Attributed measurements are left out, and minutes are told apart from meters.
 
