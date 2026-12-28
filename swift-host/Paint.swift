@@ -62,13 +62,6 @@ extension ShapeStyle where Self == HierarchicalShapeStyle {
     public static var quinary: Self { .quinary }
 }
 
-extension ShapeStyle {
-    public var secondary: some ShapeStyle { opacity(0.5) }
-    public var tertiary: some ShapeStyle { opacity(0.25) }
-    public var quaternary: some ShapeStyle { opacity(0.18) }
-    public var quinary: some ShapeStyle { opacity(0.18) }
-}
-
 extension Node {
     /// Paints this node and what is in it, unless something inside already chose a style.
     mutating func style(_ paint: _Paint) {
