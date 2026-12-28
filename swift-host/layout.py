@@ -1423,6 +1423,11 @@ def alone(draw):
     return drawn
 
 
+def unnamed(line):
+    """The line with texts that stand for no element of their own."""
+    return re.sub('<text (?!data-aside)', '<text data-aside="" ', line)
+
+
 class Canvas:
     """Turns placed views into SVG."""
 
@@ -1786,7 +1791,7 @@ class Canvas:
         """Marks text that is no element of its own. The preview page expects one other `<text>` for each element."""
         start = len(self.lines)
         yield
-        self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
+        self.lines[start:] = [unnamed(line) for line in self.lines[start:]]
 
     @contextmanager
     def untitled(self):
@@ -1798,7 +1803,7 @@ class Canvas:
             if title is None and depth == 0 and line.startswith("<text ") and 'xml:space="preserve"' in line:
                 title = index
             else:
-                self.lines[index] = line.replace("<text ", '<text data-aside="" ')
+                self.lines[index] = unnamed(line)
             depth += len(re.findall(r"<g[ >]", line)) - line.count("</g>")
         if title is None:
             self.lines.append("<text />")
@@ -1817,7 +1822,7 @@ class Canvas:
         yield
         found = [index for index in range(start, len(self.lines)) if "<text " in self.lines[index]]
         for index in found[titled:]:
-            self.lines[index] = self.lines[index].replace("<text ", '<text data-aside="" ')
+            self.lines[index] = unnamed(self.lines[index])
         if titled and not found:
             self.lines.append("<text />")
 
