@@ -40,6 +40,26 @@ class SwiftCommand(unittest.TestCase):
         self.assertIn("--demo", self.invoke("--demo", "Wrong.swift", status=2).stderr)
         self.assertFalse((self.work / "runs").exists())
 
+    def test_native_check_starts_python_once(self):
+        python = self.work / "python3"
+        python.write_text(f'#!/bin/sh\necho "${{1##*/}}" >> starts\nexec "{shutil.which("python3")}" "$@"\n')
+        python.chmod(0o755)
+        (self.work / "swiftc").symlink_to(shutil.which("false"))
+        self.env["PATH"] = str(self.work) + os.pathsep + self.env["PATH"]
+        failure = self.invoke("--demo", "--jobs", "0", "--output", "bad jobs", "--json", status=2)
+        summary = json.loads(failure.stdout)
+        self.assertIn("1–64 jobs", summary["error"])
+        self.assertEqual(summary, json.loads((self.work / "bad jobs/summary.json").read_text()))
+        self.assertEqual((self.work / "starts").read_text().splitlines(), ["vphone_swift.py"])
+
+    def test_invalid_host_argument_still_returns_json(self):
+        (self.work / "swiftc").symlink_to(shutil.which("false"))
+        self.env["PATH"] = str(self.work) + os.pathsep + self.env["PATH"]
+        examples = ROOT / "swift-host/examples"
+        failure = self.invoke(examples / "Market.swift", "--checks", examples / "market.json",
+                              "--view=-Name", "--json", status=2)
+        self.assertIn("without a Swift host result", json.loads(failure.stdout)["error"])
+
     def test_linux_archive(self):
         archive = self.work / "runner.tar.gz"
         subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
