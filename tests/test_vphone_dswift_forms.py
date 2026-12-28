@@ -22,7 +22,7 @@ class SwiftForms(unittest.TestCase):
             proc = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json",
                  "--output", "out", "--jobs", "1"],
-                cwd=work, env=dict(os.environ, LC_ALL=locale, TZ="UTC"), capture_output=True, text=True, timeout=60,
+                cwd=work, env=dict(os.environ, LC_ALL=locale, LANG="", TZ="UTC"), capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(proc.returncode, 1 if failure else 0, proc.stdout + proc.stderr)
             run = work / "out/swift-host/0001"
@@ -34,7 +34,7 @@ class SwiftForms(unittest.TestCase):
             self.assertEqual(trace["completed"], len(steps))
             frames = trace["frames"]
             self.assertEqual([f["step"] for f in frames], [
-                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit")],
+                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit", "pump")],
             ])
             for frame in frames:
                 svg = ET.parse(run / f"{frame['step']:03}.svg")
@@ -175,8 +175,79 @@ struct Root: View {
         }
     }
 }
-""", [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hours, 23 minutes"], ["expect", "-1 day"],
+""", [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hr, 23 min"], ["expect", "+1 day"],
               ["expect", "27:46:45"], ["expect", "1:05"]])
+
+    def test_texts_that_count(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var start: Date?
+    var body: some View {
+        VStack {
+            Button("Start") { start = Date() }
+            if let start {
+                Text(start - 45.5, style: .relative)
+                Text(start - 45.5, style: .offset)
+                Text(start + 8_583.5, style: .relative)
+                Text(start + 8_583.5, style: .timer)
+                Text(start - 40_000_000, style: .relative)
+            }
+        }
+    }
+}
+""", [["tap", "Start"], ["expect", "45 sec"], ["expect", "+45 seconds"], ["expect", "2 hr, 23 min"], ["expect", "2:23:03"],
+              ["expect", "1 yr, 3 mths"],
+              ["pump", "3000"], ["expect", "48 sec"], ["expect", "+48 seconds"], ["expect", "2:23:00"],
+              ["pump", "3000"], ["expect", "51 sec"], ["expect", "2 hr, 22 min"]])
+
+    def test_timers_read_as_recorded(self):
+        """TimerTexts in swiftui-reference: what each text reads 0.5 and 3.5 seconds after it appears."""
+        rows = [
+            ("Text(timerInterval: from...to)", "1:06:40", "1:06:37"),
+            ("Text(timerInterval: from...to, countsDown: false)", "0:10", "0:13"),
+            ("Text(timerInterval: from...to, showsHours: false)", "66:40", "66:37"),
+            ("Text(timerInterval: (start - 7_500)...to, countsDown: false, showsHours: false)", "125:00", "125:03"),
+            ("Text(timerInterval: from...to, pauseTime: start - 4)", "1:06:40", "1:06:37"),
+            ("Text(timerInterval: from...to, pauseTime: start - 4, countsDown: false)", "0:06", "0:06"),
+            ("Text(timerInterval: (start - 60)...(start - 20))", "0:00", "0:00"),
+            ("Text(timerInterval: (start - 60)...(start - 20), countsDown: false)", "0:40", "0:40"),
+            ("Text(timerInterval: (start + 20)...(start + 60))", "0:40", "0:40"),
+            ("Text(timerInterval: (start + 20)...(start + 60), countsDown: false)", "0:00", "0:00"),
+            ("Text(timerInterval: from...(start + 2))", "0:02", "0:00"),
+            ("Text(start - 10 * 86_400, style: .relative)", "10 days", "10 days"),
+            ("Text(start - 800 * 86_400, style: .relative)", "2 yrs, 2 mths", "2 yrs, 2 mths"),
+            ("Text(start - 2 * 86_400 - 60, style: .relative)", "2 days", "2 days"),
+            ("Text(start - 125, style: .relative)", "2 min, 5 sec", "2 min, 8 sec"),
+            ("Text(start + 2, style: .relative)", "1 sec", "1 sec"),
+            ("Text(start + 2, style: .offset)", "\u22121 second", "+1 second"),
+            ("Text(start - 10 * 86_400, style: .offset)", "+10 days", "+10 days"),
+            ("Text(start + 2, style: .timer)", "0:01", "0:01"),
+        ]
+        views = "\n".join(row[0] for row in rows)
+        source = f"""
+struct Root: View {{
+    @State private var start: Date?
+    var body: some View {{
+        VStack {{
+            Button("Start") {{ start = Date() - 0.5 }}
+            if let start {{ clocks(start, start - 10, start + 4_000) }}
+        }}
+    }}
+    @ViewBuilder func clocks(_ start: Date, _ from: Date, _ to: Date) -> some View {{
+        ScrollView {{ VStack {{ {views} }} }}
+    }}
+}}
+"""
+        def texts(nodes):
+            for node in nodes:
+                if node["kind"] == "text":
+                    yield node["title"]
+                yield from texts(node.get("children") or [])
+
+        frames = self.run_form(source, [["tap", "Start"], ["expect", "10 days"], ["pump", "3000"]])
+        for frame, column in ((frames[1], 1), (frames[2], 2)):
+            shown = list(texts(frame["tree"]))
+            self.assertEqual(shown, [row[column] for row in rows])
 
     def test_toggle_styles(self):
         frames = self.run_form(r"""
@@ -275,6 +346,33 @@ struct Root: View {
     }
 }
 """, [["tap", "Add"], ["expect", "Count 1"], ["did", "haptic", "notification success"], ["did", "haptic", "impact light"]])
+
+    def test_device_region(self):
+        source = """
+@MainActor let money: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    return formatter
+}()
+struct Root: View {
+    private let day = Date(timeIntervalSince1970: 1_790_000_000)
+    @State private var price = 5.0
+    var body: some View {
+        VStack {
+            Text(verbatim: "\\(Locale.current.identifier) \\(Locale.autoupdatingCurrent.identifier) \\(Calendar.current.firstWeekday)")
+            Text(verbatim: money.string(from: 1234.5) ?? "none")
+            Text(verbatim: "\\(day.formatted(date: .numeric, time: .omitted)), \\(12.5.formatted(.currency(code: "USD")))")
+            Text(verbatim: 12.5.formatted(.currency(code: "EUR").locale(Locale(identifier: "de_DE"))))
+            TextField("Price", value: $price, formatter: money)
+        }
+    }
+}
+"""
+        for locale in ("", "C.UTF-8"):
+            self.run_form(source, [["expect", "en_US en_US 1"], ["expect", "$1,234.50"], ["expect", "9/21/2026, $12.50"], ["expect", "12,50\u00a0€"],
+                                   ["value", "Price", "$5.00"]], locale=locale)
+        self.run_form(source, [["expect", "de_DE de_DE 2"], ["expect", "1.234,50\u00a0€"], ["expect", "21.9.2026, 12,50\u00a0$"],
+                               ["value", "Price", "5,00\u00a0€"]], locale="de_DE.UTF-8")
 
     def test_relative_dates(self):
         self.run_form(r"""

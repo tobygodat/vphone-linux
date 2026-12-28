@@ -24,7 +24,7 @@ TOTAL_LIMIT = 512 * MIB
 COUNT_LIMIT = 20000
 IMAGE_SIDE = 16384
 OWN_FONT = re.compile(r"\bcustom\b")
-OWN_FILES = {"app", "vphone-assets", "vphone-assets.json", "vphone-strings.json", "vphone-responses", "vphone-responses.json"}
+OWN_FILES = {"app", "vphone-accent", "vphone-assets", "vphone-assets.json", "vphone-strings.json", "vphone-responses", "vphone-responses.json"}
 CODE = {
     ".swift", ".h", ".m", ".mm", ".c", ".cpp", ".metal", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel",
     ".entitlements", ".xcconfig", ".xcprivacy", ".mlmodel", ".intentdefinition",
@@ -625,9 +625,10 @@ def save_fonts(bundle, names, wanted, sources):
     return skipped
 
 
-def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=(), pdf=False):
+def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=(), pdf=False, accent=None):
     """Write out/bundle, the files beside the executable, and out/AssetSymbols.swift. Report what was left out.
-    `fonts` names the font files that Info.plist lists. Without an Info.plist, every font file counts."""
+    `fonts` names the font files that Info.plist lists. Without an Info.plist, every font file counts.
+    `accent` names the color that controls without a tint are drawn in."""
     bundle = out / "bundle"
     bundle.mkdir(parents=True)
     catalogs, strings = Catalogs(bundle, dark, pdf), Strings(language, source)
@@ -680,6 +681,8 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
     skipped += save_fonts(bundle, [name for name in seen if name.lower().endswith((".ttf", ".otf"))], fonts, sources)
     if info and "Info.plist" not in seen:
         (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+    if catalogs.colors.get(accent, "blue") != "blue":
+        (bundle / "vphone-accent").write_text(catalogs.colors[accent])
     problems = {kind: found for kind, found in catalogs.problems.items() if found}
     if catalogs.colors or catalogs.images or problems:
         write_json(bundle / "vphone-assets.json",

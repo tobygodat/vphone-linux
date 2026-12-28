@@ -13,6 +13,7 @@
     public var wrappedValue: ID { ID(number: place.number?.value ?? 0) }
 
     func isSame(as other: Namespace) -> Bool { true }
+    func fresh() -> Namespace { Namespace() }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         if previous == nil { Self.last += 1 }

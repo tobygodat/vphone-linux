@@ -53,6 +53,11 @@ public struct GroupedFormStyle: FormStyle { public init() {} }
 extension FormStyle where Self == AutomaticFormStyle { public static var automatic: Self { Self() } }
 extension FormStyle where Self == GroupedFormStyle { public static var grouped: Self { Self() } }
 
+public struct ScrollEdgeEffectStyle: Hashable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), hard = Self(name: "hard"), soft = Self(name: "soft")
+}
+
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
 
 extension View {
@@ -66,6 +71,13 @@ extension View {
     public func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { self }
     public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { self }
     public func scrollDisabled(_ disabled: Bool) -> some View { self }
+    /// Content is always cut off at the edge of its scroll view.
+    public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
+    /// The host lays everything out from left to right.
+    public func flipsForRightToLeftLayoutDirection(_ enabled: Bool) -> some View { self }
+    /// How content fades out under a bar.
+    public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View { self }
+    public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View { self }
     /// On an iPhone, a form is grouped anyway.
     public func formStyle(_ style: some FormStyle) -> some View { self }
     public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { navigationBarTitleDisplayMode(mode.mode) }

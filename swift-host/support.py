@@ -16,7 +16,8 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
-    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\("),
+    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b"
+                              r"|\.value\(\s*forKey\s*:|\.setValue\("),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
@@ -28,7 +29,7 @@ NEEDS = {
     "SwiftData": re.compile(r"\bimport\s+(?:\w+\s+)?SwiftData\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+                        r"|\bui(?:Color|Image)\s*:|\bImageRenderer\b|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b"),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
@@ -60,7 +61,20 @@ NEEDS = {
     "MediaPlayer": re.compile(r"\bimport\s+(?:\w+\s+)?MediaPlayer\b"),
     "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
+    "AuthenticationServices": re.compile(r"\bimport\s+(?:\w+\s+)?AuthenticationServices\b"),
+    "BackgroundTasks": re.compile(r"\bimport\s+(?:\w+\s+)?BackgroundTasks\b"),
+    "EventKit": re.compile(r"\bimport\s+(?:\w+\s+)?EventKit\b"),
+    "EventKitUI": re.compile(r"\bimport\s+(?:\w+\s+)?EventKitUI\b"),
+    "Photos": re.compile(r"\bimport\s+(?:\w+\s+)?Photos\b"),
+    "Network": re.compile(r"\bimport\s+(?:\w+\s+)?Network\b"),
+    "WeatherKit": re.compile(r"\bimport\s+(?:\w+\s+)?WeatherKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
+    "CoreSpotlight": re.compile(r"\bimport\s+(?:\w+\s+)?CoreSpotlight\b"),
+    "CloudKit": re.compile(r"\bimport\s+(?:\w+\s+)?CloudKit\b"),
+    "AppIntents": re.compile(r"\bimport\s+(?:\w+\s+)?AppIntents\b"),
+    "CoreBluetooth": re.compile(r"\bimport\s+(?:\w+\s+)?CoreBluetooth\b"),
+    "MessageUI": re.compile(r"\bimport\s+(?:\w+\s+)?MessageUI\b"),
+    "MultipeerConnectivity": re.compile(r"\bimport\s+(?:\w+\s+)?MultipeerConnectivity\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
@@ -70,18 +84,26 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
             "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"), "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "ImageIO": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
+            "Photos": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "EventKit": ("CoreLocation", "CoreGraphics", "VPhoneAssets"),
+            "EventKitUI": ("EventKit", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "WeatherKit": ("CoreLocation",), "AuthenticationServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "MediaPlayer": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "MessageUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "MultipeerConnectivity": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "CoreSpotlight": ("UniformTypeIdentifiers",), "AppIntents": ("CoreSpotlight", "UniformTypeIdentifiers", "VPhoneStrings"),
+            "CloudKit": ("CoreData", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift", "VPhoneXML": "support/XML.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift", "VPhoneXML": "support/XML.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
@@ -105,7 +127,19 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MediaPlayer": "frameworks/MediaPlayer/*.swift",
            "Compression": "frameworks/Compression/*.swift",
            "CryptoKit": "frameworks/CryptoKit/*.swift",
+           "AuthenticationServices": "frameworks/AuthenticationServices/*.swift",
+           "BackgroundTasks": "frameworks/BackgroundTasks/*.swift",
+           "EventKit": "frameworks/EventKit/*.swift",
+           "EventKitUI": "frameworks/EventKitUI/*.swift",
+           "Photos": "frameworks/Photos/*.swift",
+           "Network": "frameworks/Network/*.swift",
+           "WeatherKit": "frameworks/WeatherKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
+           "CoreSpotlight": "frameworks/CoreSpotlight/*.swift", "AppIntents": "frameworks/AppIntents/*.swift",
+           "CloudKit": "frameworks/CloudKit/*.swift",
+           "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",
+           "MessageUI": "web/modules/MessageUI/*.swift",
+           "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
@@ -152,6 +186,9 @@ REWRITES = [
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+# The host stands for an iPhone simulator. Packages choose their own way on Linux, so this is only for an app's files.
+CONDITION = re.compile(r"^[ \t]*#(?:if|elseif)\b.*", re.M)
+PLATFORM = re.compile(r"\b(?:os|targetEnvironment)\(\s*(iOS|Linux|simulator)\s*\)")
 
 
 def managed(text):
@@ -198,14 +235,18 @@ def bought(text):
     return re.sub(r"^(\s*(?:@\w+\s+)?import StoreKit)\b(?!\.)", r"\1; import struct StoreKit.Transaction", text, count=1, flags=re.M)
 
 
-def rewrite(text):
-    """The source as Linux can compile it, or the same text if nothing in it needs that."""
+def rewrite(text, phone=False):
+    """The source as Linux can compile it, or the same text if nothing in it needs that. With `phone`, `#if` sees an iPhone simulator."""
     text = bought(managed(text))
-    if not any(pattern.search(text) for pattern, _ in REWRITES):
+    if not any(pattern.search(text) for pattern, _ in REWRITES) and not (phone and PLATFORM.search(text)):
         return text
     masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)
     parts, end = [], 0
-    for start, stop, new in sorted((m.start(), m.end(), new) for pattern, new in REWRITES for m in pattern.finditer(masked)):
+    edits = [(m.start(), m.end(), new) for pattern, new in REWRITES for m in pattern.finditer(masked)]
+    if phone:
+        edits += [(line.start() + m.start(), line.start() + m.end(), "false" if m[1] == "Linux" else "true")
+                  for line in CONDITION.finditer(masked) for m in PLATFORM.finditer(line[0])]
+    for start, stop, new in sorted(edits):
         gap = re.sub(r"[^\n]", " ", text[start + len(new):stop])
         parts += [text[end:start], new, gap]
         end = stop
@@ -248,7 +289,8 @@ class Support:
     def __init__(self, sources, compiled=None, package=None):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
-        self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
+        self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old, phone=True)) != old}
+        self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
@@ -257,11 +299,11 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
-        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
-            self.modules.remove("VPhoneNumbers")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
         if package:
             # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
             for names in (self.modules, package.modules):
@@ -317,10 +359,9 @@ class Support:
             files.append(("modelgen", HERE / "CoreData/ModelGen/main.swift"))
         if "SwiftData" in self.modules:
             files.append(("macros", MACROS))
-        changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
-        return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
+        return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + list(self.rewritten_digests.items())
 
-    def macros(self, run, once, compiler, cache, folder):
+    def macros(self, run, once, compiler, identity, cache, folder):
         """The compiler plugin for @Model, compiled once with the SwiftSyntax that every Swift toolchain has."""
         if "SwiftData" not in self.modules:
             return []
@@ -334,7 +375,9 @@ class Support:
                  "-Xlinker", "-rpath", "-Xlinker", syntax, MACROS, "-o", made / "libSwiftDataMacros.so"])
             return made
 
-        plugin = once(cache / f"swiftdata-{hashlib.sha256(MACROS.read_bytes() + str(syntax).encode()).hexdigest()}", make) / "libSwiftDataMacros.so"
+        # Another toolchain may later stand under the same path.
+        name = hashlib.sha256(MACROS.read_bytes() + json.dumps([str(syntax), identity()]).encode()).hexdigest()
+        plugin = once(cache / f"swiftdata-{name}", make) / "libSwiftDataMacros.so"
         return ["-load-plugin-library", plugin]
 
     def core_data(self, run, compiler, cache, folder):
@@ -357,7 +400,7 @@ class Support:
         path.write_text(text, encoding="utf-8")
         return path, hashlib.sha256(text.encode()).hexdigest()
 
-    def overlay(self, folder):
+    def overlay(self, folder, *, relative=False):
         """Have the compiler read the rewritten text in place of the app's files. The files themselves stay as they are."""
         if not self.rewritten:
             return []
@@ -366,8 +409,9 @@ class Support:
             copy = folder / f"rewritten-{index}.swift"
             copy.write_text(text, encoding="utf-8")
             roots.append({"type": "file", "name": str(path), "external-contents": str(copy)})
-        (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
-        return ["-vfsoverlay", folder / "overlay.json"]
+        overlay = folder / "overlay.json"
+        overlay.write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
+        return ["-vfsoverlay", overlay.name if relative else overlay]
 
     def build(self, name, files, run, flags, clang, library, work, built):
         """Compile one of the small modules that this app imports, once for all apps that import it."""
@@ -429,8 +473,20 @@ def copy_images(app, trace, directory):
             target.parent.mkdir(exist_ok=True)
             part = target.with_name(f"{name}.{os.getpid()}.{id(trace)}")
             made = directory / "vphone-assets" / name
-            shutil.copyfile(made if made.is_file() else Path(app).resolve().parent / "vphone-assets" / name, part)
+            own = Path(app).resolve().parent / "vphone-assets"
+            if name.endswith(".svg") and made.is_file():
+                part.write_bytes(drawn(made.read_bytes(), [made.parent, own]))
+            else:
+                shutil.copyfile(made if made.is_file() else own / name, part)
             part.rename(target)
+
+
+def drawn(picture, folders):
+    """A picture that the app drew, with the views of an `ImageRenderer` in it."""
+    from render import app_fonts
+    from rendered import drawn
+
+    return drawn(picture, folders, app_fonts(folders[-1]))
 
 
 def copy_fonts(typefaces, directory):
