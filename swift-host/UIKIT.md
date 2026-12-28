@@ -53,6 +53,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UINavigationController` | Its top screen, without a bar |
 | `UIPageViewController` | One page at a time. `["swipe", "Welcome", "left"]` asks the data source for the next page and calls the delegate. Each page keeps its state. The dots show if the data source counts the pages. Pages are never curled, and `spineLocation` and `interPageSpacing` change nothing. |
 | `UIActivityViewController`, `UIImagePickerController`, `SFSafariViewController` | A placeholder that names it, with a button that closes it |
+| `UIDocumentPickerViewController` | The same placeholder, for opening and for exporting. No file browser opens and nothing is saved, so a person can only cancel, which calls `documentPickerWasCancelled` and closes it. `didPickDocumentsAt` is never called. |
 | `PhotosPicker` and `photosPicker`, with `import PhotosUI` | The same placeholder. There are no photos, so the selection never changes. |
 | `LottieAnimationView` and `AnimationView`, with `import Lottie` | An empty view with the size of the animation file. It draws nothing. An animation that ends calls `completion` at once. |
 
