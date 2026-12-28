@@ -181,31 +181,32 @@ final class Ruler {
     }
 }
 
-/// What a view shows to the one above or below it, which decides the usual gap between them.
-enum EdgeKind {
-    /// `glyph` is a symbol without a frame of its own.
-    case text, glyph, box
+/// What stands at the top or bottom of a view, which decides the usual gap to the one above or below it. Views side by side can
+/// have several kinds, and a spacer has none.
+struct EdgeKind: OptionSet {
+    let rawValue: Int
+    /// `symbol` is one without a frame of its own.
+    static let text = EdgeKind(rawValue: 1), symbol = EdgeKind(rawValue: 2), box = EdgeKind(rawValue: 4)
 
-    static func gap(_ first: EdgeKind, _ second: EdgeKind) -> Double {
-        switch (first, second) {
-        case (.glyph, .box): 3
-        case (.box, .glyph): 2
-        case (.glyph, _), (_, .glyph): 0
-        case (.text, .text): 2
-        case (.text, .box): 10.66
-        case (.box, .text): 6.43
-        case (.box, .box): 8
-        }
+    /// The largest gap of a pair. Two boxes count only when there is no other pair.
+    static func gap(_ above: EdgeKind, _ below: EdgeKind) -> Double {
+        if above.isEmpty || below.isEmpty { return 0 }
+        if above == .box, below == .box { return 8 }
+        let pairs: [(EdgeKind, EdgeKind, Double)] = [
+            (.text, .box, 10.66), (.box, .text, 6.43), (.symbol, .box, 3), (.text, .text, 2), (.box, .symbol, 2),
+        ]
+        return pairs.first { above.contains($0.0) && below.contains($0.1) }?.2 ?? 0
     }
-    @MainActor static func all(_ children: [Sized]) -> EdgeKind {
-        children.isEmpty || children.contains { $0.edge == .box } ? .box : children.contains { $0.edge == .text } ? .text : .glyph
+    /// The top and bottom of views that stand side by side or on each other.
+    @MainActor static func together(_ children: [Sized]) -> (EdgeKind, EdgeKind) {
+        children.isEmpty ? (.box, .box) : children.reduce(([], [])) { ($0.0.union($1.ends.0), $0.1.union($1.ends.1)) }
     }
 }
 
 /// A view with a size for each proposal. nil in a proposal asks for the ideal size.
 @MainActor class Sized {
     var priority = 0.0
-    var edge = EdgeKind.box
+    var ends = (EdgeKind.box, EdgeKind.box)
     private var known: [[Double?]: Size] = [:]
 
     func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 10, height: height ?? 10) }
@@ -291,6 +292,7 @@ private final class SpacerBox: Sized {
         (self.isRow, self.least) = (isRow, least)
         super.init()
         priority = -.infinity
+        ends = ([], [])
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         Size(width: isRow == false ? 0 : max(least, width ?? 0), height: isRow == true ? 0 : max(least, height ?? 0))
@@ -317,7 +319,7 @@ private final class ImageBox: Sized {
     init(_ own: Size, stretches: Bool, base: Double? = nil, edge: EdgeKind = .box) {
         (self.own, self.stretches, self.base) = (own, stretches, base)
         super.init()
-        self.edge = edge
+        ends = (edge, edge)
     }
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? { base }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -342,7 +344,7 @@ final class TextBox: Sized {
         largest.settings["lineSpacing"] = face.settings["lineSpacing"]
         self.face = largest
         super.init()
-        edge = .text
+        ends = (.text, .text)
     }
 
     private func height(_ lines: Int, _ face: Typeface) -> Double { face.height(lines) + lift + drop }
@@ -398,7 +400,7 @@ private final class PairBox: Sized {
     init(_ label: Sized, _ icon: Size) {
         (self.label, self.icon) = (label, icon)
         super.init()
-        edge = .text
+        ends = (.text, .text)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = label.size(width.map { max(0, $0 - icon.width - 8) }, height)
@@ -441,7 +443,7 @@ private class Around: Sized {
     init(_ child: Sized) {
         self.child = child
         super.init()
-        (priority, edge) = (child.priority, child.edge)
+        (priority, ends) = (child.priority, child.ends)
     }
     func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (width, height) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -468,6 +470,8 @@ private final class PaddingBox: Around {
     init(_ child: Sized, _ edges: [Double]) {
         (top, leading, bottom, trailing) = (edges[0], edges[1], edges[2], edges[3])
         super.init(child)
+        if top != 0 { ends.0 = .box }
+        if bottom != 0 { ends.1 = .box }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
         (width.map { max(0, $0 - leading - trailing) }, height.map { max(0, $0 - top - bottom) })
@@ -489,7 +493,7 @@ private final class FrameBox: Around {
         (self.width, self.height) = (width, height)
         super.init(child)
         self.alignment = alignment.part
-        if height != nil { edge = .box }
+        if height != nil { ends = (.box, .box) }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (self.width ?? width, self.height ?? height) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -553,6 +557,7 @@ private final class ButtonBox: Around {
         (self.isBordered, self.isFull) = (isBordered, isFull)
         super.init(child)
         alignment = (0.5, 0.5)
+        if isBordered { ends = (.box, .box) }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
         isBordered ? (width.map { max(0, $0 - 24) }, height.map { max(0, $0 - 14) }) : (isFull ? width.map { max(0, $0 - 20) } : width, height)
@@ -573,11 +578,10 @@ final class StackBox: Sized {
     init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil) {
         (self.isRow, self.children, self.alignment, self.last) = (isRow, children, alignment, last)
         gaps = zip(children, children.dropFirst()).map { first, second in
-            gap ?? (isRow ? 8 : EdgeKind.gap(first.edge, second.edge))
+            gap ?? (isRow ? 8 : EdgeKind.gap(first.ends.1, second.ends.0))
         }
         super.init()
-        // A spacer in a row says nothing about the row.
-        edge = EdgeKind.all(isRow ? children.filter { !($0 is SpacerBox) } : children)
+        ends = isRow ? EdgeKind.together(children) : (children.first?.ends.0 ?? .box, children.last?.ends.1 ?? .box)
     }
 
     private func ask(_ child: Sized, _ along: Double?, _ across: Double?) -> (Double, Double) {
@@ -664,7 +668,7 @@ private final class LayersBox: Sized {
     init(_ children: [Sized], _ alignment: Alignment) {
         (self.children, self.alignment) = (children, alignment.part)
         super.init()
-        edge = EdgeKind.all(children)
+        ends = EdgeKind.together(children)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         children.reduce(Size(width: 0, height: 0)) {
@@ -850,7 +854,7 @@ extension Alignment {
             return ImageBox(isFile ? Size(width: width, height: height) : SymbolSizes.size(node.title ?? "", face, isResizable: true), stretches: true)
         }
         let own = icon(node, node.title, face)
-        return ImageBox(own, stretches: false, base: isFile ? own.height : own.height / 2 + 0.352 * face.size, edge: isFile ? .box : .glyph)
+        return ImageBox(own, stretches: false, base: isFile ? own.height : own.height / 2 + 0.352 * face.size, edge: isFile ? .box : .symbol)
     }
 
     private func icon(_ node: Node, _ name: String?, _ face: Typeface) -> Size {
