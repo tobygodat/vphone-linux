@@ -220,6 +220,12 @@ class Measured(unittest.TestCase):
         self.assertEqual({form: verdict[0] for form, verdict in status.items()},
                          {**dict.fromkeys(self.FORMS, "works"), "Image(_:)": "partial"})
 
+    def test_probes_have_values_to_run_with(self):
+        self.FORMS = ["LazyVGrid(columns:, spacing:) {}", ".strikethrough(_:, color:)", ".redacted(reason:)", ".clipShape(.rect(cornerRadius:))",
+                      ".environment(_: \\.layoutDirection, _:)", "TimelineView(_:) {1}", "TimelineView(.periodic(from:, by:))", "Text(_:)"]
+        for form, verdict in self.measure(ROOT / "swift-host")[0]["status"].items():
+            self.assertNotEqual(verdict[0], "missing", (form, verdict))
+
     def test_a_batch_the_compiler_abandons_is_finished(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
