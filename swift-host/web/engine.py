@@ -87,7 +87,7 @@ def prepare():
             fetch(root / "src")
             step("Dependency fetch", [*container(engine, network=True), image, "swift", "package", "--package-path", "/engine/src",
                                       "--scratch-path", "/engine/build", "resolve"])
-            step("Engine build", [*container(engine), image, "python3", "/web/build.py", "engine"])
+            step("Engine build", [*container(engine, (HERE.parent, "/host")), image, "python3", "/web/build.py", "engine"])
             (root / "engine").touch()
         stamp = root / "adapter"
         if not stamp.exists() or stamp.read_text() != adapter:
