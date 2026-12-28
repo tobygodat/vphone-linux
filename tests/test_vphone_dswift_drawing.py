@@ -490,7 +490,7 @@ struct Demo: View {
         title = {"kind": "text", "title": "A wrapped title long enough for three lines of this label"}
         for style, extra, centered in (({}, {}, True), ({"style": "plain"}, {}, False), ({"style": "plain"}, {"textAlignment": "center"}, True)):
             with self.subTest(style=style, extra=extra):
-                button = {"kind": "button", "title": "x", "content": [{**title, **extra}], "steps": [["frame", 220, None, "center"]], **style}
+                button = {"kind": "button", "title": "x", "content": [{**title, **extra}], "steps": [["frame", 220, None, ["center", "center"]]], **style}
                 drawing = render([{"kind": "column", "ordered": True, "children": [button]}], phone=True)
                 starts = {float(x) for x in re.findall(r'<tspan x="([\d.]+)"', drawing)}
                 self.assertEqual(len(starts) > 1, centered, starts)
