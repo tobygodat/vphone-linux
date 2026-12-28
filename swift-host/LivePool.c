@@ -36,8 +36,9 @@ static void prepare(int *fds, pid_t parent, char **argv) {
     snprintf(argv[4], 11, "%010d", parent);
 }
 
-/* Gives back what only the last screen needed: free heap pages, and stack below this call. */
-void swift_host_idle(void) {
+/* Gives back what only the last screen needed: free heap pages, and stack below this call. Inlined into a function
+   with a larger frame, it would clear that function's own stack. */
+__attribute__((noinline)) void swift_host_idle(void) {
     if (!pooled) return;
     malloc_trim(0);
     uintptr_t end = ((uintptr_t)__builtin_frame_address(0) - 4096) & -4096ul;
