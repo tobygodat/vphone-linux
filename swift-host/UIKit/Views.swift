@@ -256,6 +256,10 @@
     open func viewDidLayoutSubviews() {}
     open func loadViewIfNeeded() { _ = view }
 
+    open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
+    open var shouldAutorotate: Bool { true }
+    open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
+
     open func addChild(_ child: UIViewController) {
         child.removeFromParent()
         children.append(child)

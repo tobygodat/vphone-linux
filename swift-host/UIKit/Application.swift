@@ -33,6 +33,8 @@ public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
     public static let invalid = UIBackgroundTaskIdentifier(rawValue: 0)
 }
 
+public enum UIBackgroundFetchResult: UInt, Sendable { case newData, noData, failed }
+
 @preconcurrency @MainActor open class UIApplication: UIResponder {
     public enum State: Int, Sendable { case active, inactive, background }
     public struct OpenExternalURLOptionsKey: RawRepresentable, Hashable, Sendable {
