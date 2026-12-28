@@ -64,6 +64,10 @@ class GridTests(unittest.TestCase):
         (cls.folder / "Main.swift").write_text(
             "import SwiftUI\n@main struct Pair: App { var body: some Scene { WindowGroup { Other() } } }\n")
         (cls.folder / "Other.swift").write_text('import SwiftUI\nstruct Other: View { var body: some View { Text("Second file") } }\n')
+        cls.edited = cls.root / "Edited.swift"
+        cls.edited.write_text(SOURCE.replace("count += 1", "count += count == 1 ? 2 : 1"))
+        cls.fragile = cls.root / "Fragile.swift"
+        cls.fragile.write_text(SOURCE.replace("count += 1", 'count += 1; if count == 2 { fatalError("Out of film") }'))
         cls.broken = cls.root / "Broken.swift"
         cls.broken.write_text("import SwiftUI\nlet x: Int = missing\n")
 
@@ -86,7 +90,7 @@ class GridTests(unittest.TestCase):
         connection = http.client.HTTPConnection(self.origin[7:], timeout=20)
         fields = {"Origin": self.origin, "Content-Type": "application/json", **headers}
         try:
-            connection.request("GET" if body is None else "POST", path, body and json.dumps(body), fields)
+            connection.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), fields)
             response = connection.getresponse()
             result = json.load(response)
             self.assertEqual(response.status, status, result)
@@ -191,6 +195,75 @@ class GridTests(unittest.TestCase):
         self.assertEqual(self.titles(self.request("/screens/5")), ["Second file"])
         self.finish()
 
+    def comparison(self):
+        """What the page would hear now about the last run."""
+        connection = http.client.HTTPConnection(self.origin[7:], timeout=20)
+        try:
+            connection.request("GET", "/events", headers={"Accept": "text/event-stream"})
+            line = connection.getresponse().readline()
+            return json.loads(line.removeprefix(b"data: ")).get("comparison")
+        finally:
+            connection.close()
+
+    def compare(self, *steps):
+        self.request("/compare", {"steps": steps})
+        return self.until(lambda: (result := self.comparison())["state"] != "running" and result)
+
+    def test_restart_and_open_at_a_step(self):
+        self.serve(self.source, "--sessions", "3")
+        self.settled()
+        others = set(self.ledger.read_text().split())
+        self.step(1, "tap", "Add")
+        self.step(2, "tap", "Add")
+        crashed = self.step(1, "tap", "Crash", revision=2)["sessions"][0]
+        self.assertEqual((crashed["state"], crashed["step"]), ("failed", 2))
+        again = self.request("/open", {"session": 1, "steps": []})
+        self.assertEqual((again["sessions"][0]["state"], again["sessions"][0]["step"]), ("running", 0))
+        self.assertIn("Count 0", self.titles(again))
+        self.assertIn("Count 1", self.titles(self.request("/screens/2")))
+        self.assertEqual(len(set(self.ledger.read_text().split()) - others), 1)
+
+        steps = [["tap", "Add"], ["enter", "Note", "é"], ["tap", "Add"]]
+        titles = self.titles(self.request("/open", {"session": 2, "steps": steps}))
+        self.assertIn("Count 2", titles)
+        self.assertIn("Reads é", titles)
+        self.assertEqual(self.request("/steps/2"), steps)
+        failed = self.request("/open", {"session": 3, "steps": [["tap", "Add"], ["expect", "Count 9"], ["tap", "Add"]]})
+        self.assertRegex(failed["sessions"][0]["error"], "^Step 2: ")
+        self.request("/stop", {"session": 2})
+        self.assertIn("Count 0", self.titles(self.request("/open", {"session": 2, "steps": []})))
+        for body in [{"session": 9, "steps": []}, {"session": 1}, {"session": 1, "steps": [["tap"]]}, {"session": 1, "steps": [["tap", "Add"]] * 129}]:
+            self.request("/open", body, 400)
+        self.finish()
+
+    def test_same_steps_stop_at_the_first_difference(self):
+        self.serve(self.source, self.edited, self.fragile, self.broken, "--sessions", "8", "--timeout", "3")
+        self.settled()
+        self.step(1, "tap", "Add")
+        result = self.compare(["tap", "Late"], ["tap", "Add"], ["expect", "Count 1"])
+        self.assertEqual((result["state"], result["step"], result["different"]), ("same", 3, {}))
+
+        result = self.compare(["tap", "Add"], ["enter", "Note", "x"], ["tap", "Add"], ["tap", "Late"])
+        self.assertEqual((result["state"], result["step"], result["steps"]), ("different", 3, 4))
+        self.assertEqual(result["different"].keys(), {"3", "4", "5", "6"})
+        self.assertEqual(result["different"]["3"], "Shows “Count 3” instead of “Count 2”.")
+        self.assertIn("Out of film", result["different"]["5"])
+        self.assertEqual([len(self.request(f"/steps/{number}")) for number in range(1, 7)], [3] * 6)
+        self.assertIn("Count 2", self.titles(self.request("/screens/1")))
+
+        result = self.compare(["tap", "Add"], ["expect", "Count 7"], ["tap", "Add"])
+        self.assertEqual((result["state"], result["step"]), ("failed", 2))
+        self.assertIn("Count 7", result["error"])
+
+        self.request("/compare", {"steps": [["tap", "Block"], ["tap", "Add"]]})
+        self.until(lambda: len(self.request("/steps/1")) == 1)
+        self.assertIn("same steps", self.step(1, "tap", "Add", status=409)["error"])
+        self.request("/open", {"session": 1, "steps": []}, 409)
+        self.request("/compare", {"steps": []}, 409)
+        self.request("/cancel", {})
+        self.assertEqual(self.until(lambda: (r := self.comparison())["state"] != "running" and r)["state"], "cancelled")
+        self.finish()
+
     def test_input_errors(self):
         for args, message in [
             ([], "one source per app"), ([self.source, "--sessions", "0"], "--sessions"),
@@ -245,19 +318,76 @@ class GridTests(unittest.TestCase):
             expect(tiles.nth(1)).to_contain_text("Count 1")
             expect(tiles.nth(0)).to_contain_text("Count 0")
 
+            # An answer that a later step overtakes must not leave the tile on the older screen.
+            overtaken = []
+
+            def overtake(route):
+                if overtaken:
+                    return route.continue_()
+                overtaken.append(route)
+                answer = route.fetch()
+                self.step(3, "tap", "Add", revision=2)
+                time.sleep(0.5)
+                route.fulfill(response=answer)
+            page.route("**/screens/*", overtake)
+            self.step(3, "tap", "Add")
+            expect(tiles.nth(2)).to_contain_text("Count 2")
+
             other = browser.new_page()
             other.goto(self.origin + "/#2")
             expect(other.locator("#screen")).to_contain_text("Reads Night ferry")
-            other.get_by_role("button", name="Add").click()
+            other.locator("#screen").get_by_role("button", name="Add").click()
             expect(tiles.nth(1)).to_contain_text("Count 2")
-            other.get_by_role("button", name="Crash").click()
+            other.locator("#screen").get_by_role("button", name="Crash").click()
             expect(other.locator("#error")).to_contain_text("Paper jam")
             expect(page.locator("#states")).to_have_text("39 running · 1 failed")
             expect(tiles.nth(1)).to_contain_text("Paper jam")
-            other.goto(self.origin + "/#3")
+            other.goto(self.origin + "/#30")
             other.reload()
             other.get_by_role("button", name="Stop app").click()
             expect(page.locator("#states")).to_have_text("38 running · 1 stopped · 1 failed")
+            self.assertEqual(problems, [])
+            browser.close()
+        self.finish()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_compare_and_go_back_in_a_browser(self):
+        checks = self.root / "compare.json"
+        checks.write_text(json.dumps({"Two boxes": [["tap", "Add"], ["enter", "Note", "x"], ["tap", "Add"], ["expect", "Count 2"]]}))
+        self.serve(self.source, self.edited, "--sessions", "5", "--checks", checks)
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page(viewport={"width": 1200, "height": 900})
+            problems = []
+            page.on("pageerror", lambda error: problems.append(str(error)))
+            page.goto(self.origin)
+            page.get_by_role("button", name="Run in all apps", exact=True).click()
+            expect(page.locator("#result")).to_have_text("Step 3 of 4: different in 4, 5")
+            tiles = page.locator(".tile")
+            expect(tiles.nth(3)).to_contain_text("Shows “Count 3” instead of “Count 2”.")
+            for number in range(3):
+                expect(tiles.nth(number)).to_contain_text("Count 2")
+                expect(tiles.nth(number)).not_to_contain_text("instead of")
+            page.locator("#result").get_by_role("link", name="4").click()
+            expect(page.locator("#difference")).to_contain_text("Differs at step 3.")
+            steps = page.locator("#steps button")
+            expect(steps).to_have_count(4)
+            steps.nth(1).click()
+            expect(page.locator("#screen")).to_contain_text("Count 1")
+            expect(steps.nth(1)).to_have_attribute("aria-current", "step")
+            expect(steps).to_have_count(4)
+            steps.nth(3).click()
+            expect(page.locator("#screen")).to_contain_text("Count 3")
+            steps.nth(1).click()
+            expect(steps.nth(1)).to_have_attribute("aria-current", "step")
+            page.locator("#screen").get_by_role("switch", name="Late").click()
+            expect(steps).to_have_count(3)
+            page.get_by_role("button", name="Run these steps in all apps").click()
+            expect(page.locator("#result")).to_have_text("All screens were the same after each of the 2 steps.")
+            expect(page.locator(".different")).to_have_count(0)
+            tiles.nth(0).click()
+            page.get_by_role("button", name="Restart").click()
+            expect(page.locator("#screen")).to_contain_text("Count 0")
             self.assertEqual(problems, [])
             browser.close()
         self.finish()

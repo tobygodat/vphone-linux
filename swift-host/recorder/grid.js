@@ -7,6 +7,7 @@ const names = {starting: "Starting…", running: "Running", stopped: "Stopped", 
 let current;
 let loading = false;
 let comparison;
+let listing = 0;
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -80,8 +81,9 @@ const busy = () => comparison?.state === "running";
 
 /** Lists the steps of the open session. Going back to one keeps those after it, so that you can go forward again. */
 async function listSteps(session) {
+  const turn = ++listing;
   const steps = await (await fetch(`/steps/${session.number}`)).json();
-  if (session !== current) return;
+  if (turn !== listing || session !== current) return;
   const kept = session.recording ?? [];
   if (!steps.every((step, i) => JSON.stringify(step) === JSON.stringify(kept[i]))) session.recording = steps;
   else session.recording = kept;
@@ -156,10 +158,12 @@ function count() {
     .map(state => `${totals[state]} ${names[state].toLowerCase()}`).join(" · ");
 }
 
-function apply({session: number, revision, state, error, step}) {
+function apply({session: number, change, revision, state, error, step}) {
   const session = sessions.get(number);
   if (!session) return location.reload();
-  Object.assign(session, {revision, state, error, step});
+  // An answer can be older than an event that overtook it.
+  if (change < session.change) return;
+  Object.assign(session, {change, revision, state, error, step});
   if (state !== "running") session.queue.length = 0;
   describe(session);
 }
@@ -359,7 +363,10 @@ async function start() {
     count();
     load();
   };
+  let lost = false;
+  events.onopen = () => lost && location.reload();
   events.onerror = () => {
+    lost = true;
     $("#states").className = "error";
     $("#states").textContent = "Disconnected. The server stopped or can't be reached.";
   };
