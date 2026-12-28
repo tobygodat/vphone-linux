@@ -34,6 +34,11 @@ struct Root: View {
                 Button("button \\(count)") {}
                 Toggle("toggle \\(slider)", isOn: $on)
                 TextField("field \\(count)", text: $note)
+                TextField("tall \\(count)", text: $note, axis: .vertical)
+                SecureField("secure \\(count)", text: $note)
+                Button("delete \\(count)", role: .destructive) {}
+                Menu("menu \\(count)") {}
+                Link("link \\(count)", destination: URL(string: "https://example.com")!)
             }
             .navigationTitle("title \\(count)")
         }
@@ -41,7 +46,8 @@ struct Root: View {
 }
 """
 SHOWN = ["title 1,234,567", "0.250000", "1,790,000,000.000000", "1,234,567 -98,765 999", "0.2 1,234,567 00,042 1,234,567 -∞", "Optional(1500)", "1234567 0.25",
-         "1234567 0.25", "button 1,234,567", "toggle 0.250000", "field 1,234,567"]
+         "1234567 0.25", "button 1,234,567", "toggle 0.250000", "field 1,234,567",
+         "tall 1,234,567", "secure 1,234,567", "delete 1,234,567", "menu 1,234,567", "link 1,234,567"]
 
 
 def titles(nodes):
