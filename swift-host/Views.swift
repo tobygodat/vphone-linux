@@ -241,7 +241,27 @@ final class AppearMark {
 final class ScrollSpot {
     var x = 0.0, y = 0.0
     var rules: ScrollRuling?
+    #if VPHONE_EVENTUALLY
+    /// Its number on a page, from 1. See Pan.swift.
+    var number = 0
+    var isFixed = false
+    var refresh: Refreshing?
+    #endif
 }
+
+@MainActor protocol Refreshing: AnyObject { func pull(_ running: RunningTasks) }
+
+#if VPHONE_EVENTUALLY
+@MainActor protocol Panning: AnyObject {
+    /// Gives the scroll views of the screen in front their numbers.
+    func number(_ tree: [Node])
+    func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?
+    /// Starts to scroll what is around the view with the mark. Returns false if nothing there scrolls that way.
+    func drag(around mark: PlaceMark, _ x: Double, _ y: Double, in tree: [Node], on root: ViewTree) -> Bool
+    @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool
+    func end(speed: (x: Double, y: Double), on root: ViewTree)
+}
+#endif
 
 /// Where a scroll view comes to rest, and who hears of it. See ScrollTargets.swift.
 @MainActor protocol ScrollRuling: AnyObject {

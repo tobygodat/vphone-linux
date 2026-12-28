@@ -87,7 +87,7 @@ class Launcher:
             return
         self.close()
         self.pool = self.resources.enter_context(compact_pool(
-            self.program, self.timeout, self.count, log=True, VPHONE_FILM="ask", LD_BIND_NOW=""))
+            self.program, self.timeout, self.count, log=True, VPHONE_PAGE="1", VPHONE_FILM="ask", LD_BIND_NOW=""))
 
     def launch(self, number, app=None):
         """The caller holds the lock."""
@@ -133,6 +133,7 @@ class Session:
         self.revision = 0
         self.change = 0
         self.steps = []
+        self.joined = 0
         self.tree = None
         self.film = None
         self.process = None
@@ -144,7 +145,7 @@ class Session:
         with self.lock:
             if self.stopping or self.app.error or self.grid.closing:
                 return
-            self.steps = []
+            self.steps, self.joined = [], 0
             self.update("starting")
             try:
                 with self.app.launcher.lock:
@@ -177,6 +178,7 @@ class Session:
             elif events:
                 pending = pending[os.write(self.send.fileno(), pending):]
         trace = json.loads(line)
+        PREVIEW["renumber"](trace, self.joined)
         reply, trees = RUN["describe"](trace, len(self.steps), [])
         if b'"file":"' in line:
             PREVIEW["collect_images"](Path(self.process.folder))
@@ -204,7 +206,11 @@ class Session:
         with self.lock:
             if self.state != "running":
                 return
-            self.steps.append(step)
+            if whole := self.steps and RUN["joined"](self.steps[-1], step):
+                self.steps[-1] = whole
+                self.joined += 1
+            else:
+                self.steps.append(step)
             try:
                 self.exchange(json.dumps(["film", *step] if film else step, ensure_ascii=False).encode() + b"\n")
             except BAD_REPLY as error:

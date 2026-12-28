@@ -19,7 +19,10 @@ let live;
 let changed = false;
 let playing;
 let sent = 0;
+let known = [];
 const pointer = trackPointer($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record);
+const scroll = trackScroll($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record, pointer);
+const touched = () => pointer.active || scroll.active;
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -38,19 +41,26 @@ for (const tab of tabs) {
   tab.onclick = () => selectPane(tab.getAttribute("aria-controls"));
 }
 
+/** What the app already has of the last step, which can grow while a finger or wheel moves. */
+function started(step) {
+  const before = known[pending.length - 1];
+  return before && step[0] === before[0] && step[1] === before[1] && `${step[2]} `.startsWith(`${before[2]} `) ? before : undefined;
+}
+
 function record(step) {
   if (moving(step) && pending.length > sent && moving(pending.at(-1))) pending = pending.slice(0, -1);
-  if (following(step) && pending.length >= 127) {
+  const joined = (!live || pending.length > sent) && join(pending.at(-1), step, live ? undefined : started(pending.at(-1)));
+  if (!joined && following(step) && pending.length >= 127) {
     setStatus("Recording full", "Leave room for release. Start a new recording.");
     return;
   }
   if (live) {
     if (!revision || lastFrame?.failed) return;
-    if (pending.length >= 128) {
+    if (!joined && pending.length >= 128) {
       endLive("Recording full", "You can record up to 128 steps.");
       return;
     }
-    pending = [...pending, step];
+    pending = joined ? [...pending.slice(0, -1), joined] : [...pending, step];
     if (!running) advance();
     return;
   }
@@ -58,6 +68,10 @@ function record(step) {
     const corrected = steps.slice();
     corrected[lastFrame.failed - 1] = step;
     run(corrected);
+    return;
+  }
+  if (joined) {
+    run([...pending.slice(0, -1), joined]);
     return;
   }
   const previous = pending.at(-1);
@@ -264,12 +278,12 @@ function displaySteps({failed, waited} = {}) {
 }
 
 function disableTools() {
-  const busy = running || pointer.active || (watch && !revision);
+  const busy = running || touched() || (watch && !revision);
   phone.disabled = busy || !lastFrame?.phone || !lastFrame.svg;
   $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
-  $("#export").disabled = running || pointer.active || !checks();
+  $("#export").disabled = running || touched() || !checks();
   if (live) {
     $("#stop").disabled = !revision;
     $("#reset").disabled = running || !!revision;
@@ -364,7 +378,7 @@ function idle() {
 }
 
 function stillAvailable(before, after, [op, target]) {
-  if (isCheck(op) || op === "scroll" || op === "pointer") return true;
+  if (isCheck(op) || op === "scroll" || op === "pointer" || op === "pan") return true;
   const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
   const previous = matches(before);
   const current = matches(after);
@@ -399,6 +413,12 @@ async function advance() {
       if (!response.ok && !frame.failed) throw new Error(frame.error);
       revision = frame.revision;
       steps = pending.slice(0, steps.length + 1);
+      const whole = steps.length > 1 && !frame.failed && join(steps.at(-2), step, steps.at(-2));
+      if (whole) {
+        steps = [...steps.slice(0, -2), whole];
+        pending = [...steps, ...pending.slice(steps.length + 1)];
+        sent = steps.length;
+      }
       frame.waited = {...lastFrame.waited, ...frame.waited};
       lastFrame = frame;
       if (frame.failed) {
@@ -419,6 +439,7 @@ async function advance() {
 
 async function reload() {
   pointer.cancel();
+  scroll.cancel();
   changed = true;
   if (running || !revision) return;
   changed = false;
@@ -523,6 +544,7 @@ async function run(next, replay = false) {
   while (!watch || revision) {
     const attempt = pending;
     sent = attempt.length;
+    known = attempt;
     const requested = revision;
     const waits = attempt.filter(([op]) => op === "eventually");
     if (waits.length) {
@@ -536,7 +558,7 @@ async function run(next, replay = false) {
     try {
       const start = performance.now();
       const headers = {"Content-Type": "application/json"};
-      const tracking = pointer.active && following(attempt.at(-1));
+      const tracking = touched() && following(attempt.at(-1));
       if (watch) headers["X-Revision"] = revision;
       if (!watch && tracking) headers["X-Layout"] = phone.checked ? "follow-phone" : "follow-plain";
       if (lastFrame?.contact) headers["X-Contact"] = lastFrame.contact;

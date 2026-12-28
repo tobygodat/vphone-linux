@@ -157,7 +157,7 @@ const message = $("#message");
 const image = $("img");
 const layout = $("#phone");
 const verbs = {appearance: "Switch the phone to", swipe: "Swipe", move: "Move", scroll: "Scroll to", tap: "Tap", submit: "Press Return in", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
-               taps: "Tap", press: "Press", drag: "Drag", pointer: "Pointer",
+               taps: "Tap", press: "Press", drag: "Drag", pointer: "Pointer", pan: "Scroll view",
                slide: "Slide", adjust: "Adjust", pick: "Set",
                expect: "Expect", absent: "Expect absent", eventually: "Wait for", pump: "Move the clock by", did: "Check that the app did"};
 let current, selected, last, layouts, variants;
@@ -179,6 +179,13 @@ function describe(i) {
   if (op === "pointer") {
     const [phase, x, y, ms] = value.split(" ");
     return `${verbs[op]} ${phase} at (${x}, ${y}) · ${ms} ms`;
+  }
+  if (op === "pan") {
+    const [phase, ...points] = value.split(" ");
+    if (phase === "end") return `${verbs[op]} ${target} let go`;
+    let [x, y] = points.slice(-2).map(Number);
+    if (phase === "by") [x, y] = [0, 1].map(axis => points.reduce((sum, way, i) => i % 2 === axis ? sum + Number(way) : sum, 0));
+    return `${verbs[op]} ${target} moved by (${Math.round(x)}, ${Math.round(y)}) points`;
   }
   let label = `${verbs[op]} ${target}`;
   if (op === "taps") return value === "1" ? label : `${label} ${value} times`;

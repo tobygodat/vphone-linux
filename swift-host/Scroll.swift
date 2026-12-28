@@ -8,6 +8,9 @@ public struct ScrollView: View, Primitive {
             let spot = tree.scrollSpot()
             spot.rules = tree.environment[.scrollRules, default: nil]
             spot.rules?.claim(spot)
+            #if VPHONE_EVENTUALLY
+            Panner.watch(spot, in: tree)
+            #endif
             return [Node(kind: "scroll", children: tree.render(content), ordered: true, extras: NodeExtrasBox(NodeExtras(scrollAxes: axes, spot: spot)))]
         }
     }

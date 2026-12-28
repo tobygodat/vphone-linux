@@ -99,6 +99,9 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            #if VPHONE_EVENTUALLY
+            if let spot = node.spot, spot.number > 0 { self += ",\"pan\":[\(spot.number),\(spot.refresh != nil)]" }
+            #endif
             if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }

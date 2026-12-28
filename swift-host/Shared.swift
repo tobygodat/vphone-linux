@@ -23,7 +23,7 @@ public struct EnvironmentValues {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
         case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker, redaction, search, searchBar, hidesLabels
-        case pickerStyle, tabViewStyle, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules
+        case pickerStyle, tabViewStyle, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules, refreshes
     }
 
     /// Never changes, so two values with the same storage are equal.

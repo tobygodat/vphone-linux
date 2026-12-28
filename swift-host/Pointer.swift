@@ -1,10 +1,15 @@
 extension Toucher {
     struct Pointer {
         let target: String
-        let listeners: [Listener]
+        var listeners: [Listener]
         var play: Play
         var time = -1.0
         var elapsed = 0.0
+        #if VPHONE_EVENTUALLY
+        /// Whether the finger scrolls, once it moved far enough to tell, and how far that was.
+        var scrolls: Bool?
+        var slack = (x: 0.0, y: 0.0)
+        #endif
     }
 
     func picture(_ nodes: [Node]) -> [Node] {
@@ -62,8 +67,37 @@ extension Toucher {
         active.play.touches[0].cancelled = true
         active.play.touches[0].up = active.time.nextUp
         playRound(active.play, from: 0, listeners: active.listeners, on: root, after: active.time)
+        #if VPHONE_EVENTUALLY
+        if active.scrolls == true { root.panning?.end(speed: (0, 0), on: root) }
+        #endif
         return true
     }
+
+    #if VPHONE_EVENTUALLY
+    /// Moves the scroll view around if no gesture took the finger by the time it left its place.
+    private func scroll(_ active: inout Pointer, _ mark: TouchMark, _ x: Double, _ y: Double, at now: Double, in tree: [Node], on root: ViewTree) {
+        guard let panning = root.panning, active.scrolls != false else { return }
+        if active.scrolls == true {
+            panning.move(active.slack.x - x, active.slack.y - y, isTotal: true, on: root)
+            return
+        }
+        let distance = (x * x + y * y).squareRoot()
+        guard distance >= 10 else { return }
+        let ranked = active.listeners.filter { $0.rank != .simultaneous }
+        active.scrolls = false
+        guard !ranked.contains(where: { $0.hears(active.play, 0).success != nil }) else { return }
+        let slack = (x: x * 10 / distance, y: y * 10 / distance)
+        // The direction counts even if the finger has only just left.
+        guard panning.drag(around: mark, -x, -y, in: tree, on: root) else { return }
+        panning.move(slack.x - x, slack.y - y, isTotal: true, on: root)
+        (active.scrolls, active.slack) = (true, slack)
+        var play = active.play
+        play.touches[0].cancelled = true
+        play.touches[0].up = now.nextUp
+        if !ranked.isEmpty { playRound(play, from: 0, listeners: ranked, on: root, after: active.time) }
+        active.listeners.removeAll { $0.rank != .simultaneous }
+    }
+    #endif
 
     func update(_ step: [String], in tree: [Node], on root: ViewTree) -> String? {
         let event = step[2].split(separator: " ")
@@ -97,7 +131,16 @@ extension Toucher {
         let last = active.play.touches[0].place(at: now)
         if dx != last.x || dy != last.y { active.play.touches[0].moves.append((now, dx, dy)) }
         if phase == "end" { active.play.touches[0].up = now.nextUp }
+        #if VPHONE_EVENTUALLY
+        scroll(&active, origin.mark, dx, dy, at: now, in: tree, on: root)
+        #endif
         playRound(active.play, from: 0, listeners: active.listeners, on: root, after: active.time, through: phase == "end" ? .infinity : now)
+        #if VPHONE_EVENTUALLY
+        if phase == "end", active.scrolls == true {
+            let touch = active.play.touches[0], before = touch.place(at: now - 0.1), after = touch.place(at: now), time = min(0.1, max(0.001, now))
+            root.panning?.end(speed: ((before.x - after.x) / time, (before.y - after.y) / time), on: root)
+        }
+        #endif
         active.time = now
         active.elapsed = ms
         pointer = phase == "end" ? nil : active
