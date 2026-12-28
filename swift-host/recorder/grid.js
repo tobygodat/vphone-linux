@@ -3,7 +3,7 @@ const dialog = $("#open");
 const controls = $("#controls");
 const sessions = new Map();
 const visible = new Set();
-const names = {starting: "Starting…", running: "Running", stopped: "Stopped", failed: "Failed"};
+const names = {building: "Building…", starting: "Starting…", running: "Running", stopped: "Stopped", failed: "Failed"};
 let current;
 let loading = false;
 let comparison;

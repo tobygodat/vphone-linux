@@ -39,7 +39,7 @@ The page shows what Linux reports now. If you pass more than one app, they share
 
 The server draws a screen when a tile in view needs it, and only once for all sessions that show the same screen.
 
-The first run takes longer than with `./vphone swift`, because the grid has builds of its own. They are kept, and runs without `grid` don't use them. The library is built once for all apps and takes about 90 MB of disk space. If it can't be built or loaded on your machine, or an app can't use it, the grid says so and gives each app its own copy.
+The first run takes longer than with `./vphone swift`, because the grid has builds of its own. They are kept, and runs without `grid` don't use them. The library is built once for all apps and takes about 90 MB of disk space. After that the page opens as soon as the first app is ready, and the other tiles say **Building…** until theirs is. With two CPUs and enough free memory, two apps are built at a time, the smallest first. If it can't be built or loaded on your machine, or an app can't use it, the grid says so and gives each app its own copy.
 
 Every session is still a process of its own, so a crash in one app or a setting it changes doesn't reach the others. If the launcher itself stops, all its apps stop with it. The tiles say so, and **Restart** starts the app again with a new launcher.
 

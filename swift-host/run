@@ -230,6 +230,14 @@ def toolchain(compiler, clang):
     return identity
 
 
+@contextmanager
+def alone(target):
+    """Let only one build at a time make this folder."""
+    with target.with_name(target.name + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def make_once(target, make):
     """Only the test runner shares immutable modules across otherwise independent caches."""
     store = os.getenv("VPHONE_HOST_STORE")
@@ -406,7 +414,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     if host_only == "locate":
         return entries()[0]
     with (cache / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        # Apps of a grid compile side by side. What they have in common is locked piece by piece.
+        fcntl.flock(lock, fcntl.LOCK_SH if pooled and not host_only else fcntl.LOCK_EX)
         initial = entries()
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
@@ -419,7 +428,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             runpy.run_path(str(HERE / "cache"))["prebuilt"](library)
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
-            library = make_once(library, lambda: compile_host(tmp / "module"))
+            with alone(library):
+                library = make_once(library, lambda: compile_host(tmp / "module"))
             if host_only == "prepare":
                 return library
             inputs = sources.copy()
@@ -451,8 +461,9 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             for name, module_files in support.built():
                 names = [built[other].name for other in BUILT_ON.get(name, ())]
                 place = cache / ("support-" + key(fingerprints(module_files), [name, *names], library.name))
-                built[name] = make_once(place, lambda: support.build(
-                    name, module_files, compile_source, flags, clang, library, tmp / f"support-{name}", built))
+                with alone(place):
+                    built[name] = make_once(place, lambda: support.build(
+                        name, module_files, compile_source, flags, clang, library, tmp / f"support-{name}", built))
             shared = [folder.name for folder in built.values()]
             modules = support.link(built, whole=bool(hot))
             if hot:
@@ -477,7 +488,9 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 work.rename(previous)
             if support:
                 support.install(tmp)
-            tmp.rename(target)
+            with alone(target):
+                if not target.exists():
+                    tmp.rename(target)
         return target / "app", "built"
 
 
