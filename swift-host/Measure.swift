@@ -203,6 +203,23 @@ struct EdgeKind: OptionSet {
     }
 }
 
+extension Optional where Wrapped == Cell {
+    func has(_ id: AnyHashable) -> Bool {
+        var cell = self
+        while let found = cell {
+            if found.id == id { return true }
+            cell = found.outer
+        }
+        return false
+    }
+}
+
+protocol RowMeasuring {
+    @MainActor func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized
+}
+
+protocol RowPlacement {}
+
 /// A view with a size for each proposal. nil in a proposal asks for the ideal size.
 @MainActor class Sized {
     var priority = 0.0
@@ -245,20 +262,29 @@ struct EdgeKind: OptionSet {
     /// The screen of an iPhone 17 Pro, and what its bars leave.
     static let screen = Box(x: 0, y: 0, width: 402, height: 874)
     fileprivate(set) var safe = Box(x: 0, y: 62, width: 402, height: 778)
+    /// The safe area without the bars of the screen.
+    fileprivate(set) var room = Box(x: 0, y: 62, width: 402, height: 778)
+    /// The views with a name around the one being placed.
+    var spaces: [(name: AnyHashable, box: Box)] = []
+    /// Whether a view that wants to know its place has another one than before.
+    var hasMoved = false
 
     fileprivate(set) var clip = screen
     /// The length of the scroll view around, by which a lazy stack builds more on each side.
     fileprivate(set) var length = (width: screen.width, height: screen.height)
     var scrolls: [ScrollBox] = []
-    var holdings: [Holding] = []
+    var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
     var target: (scroll: ScrollBox, box: Box, isExact: Bool)?
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
-    private var roof = 0.0
+    private(set) var roof = 0.0
 
-    init(_ nodes: [Node], finding id: AnyHashable?) {
-        sought = id
+    /// Whether views hear where they are. Scrolling places the screen several times before it is right.
+    fileprivate let tells: Bool
+
+    init(_ nodes: [Node], finding id: AnyHashable?, tells: Bool = false) {
+        (sought, self.tells) = (id, tells)
         show(nodes)
     }
 
@@ -271,6 +297,7 @@ struct EdgeKind: OptionSet {
                 roof = Self.screen.height - min(812, nodes[0].sheetOptions?.detent?.height ?? 812)
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
+            (room, spaces) = (safe, [])
             let size = root.size(safe.width, safe.height)
             root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, safe.width, safe.height, in: self)
         }
@@ -600,6 +627,85 @@ private final class FixedBox: Around {
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (self.width ? nil : width, self.height ? nil : height) }
 }
 
+/// A step that tells an object where the view is, or changes `spaces` for the views inside.
+@MainActor class Placing: PlaceMark {
+    func place(_ box: Box, in scene: Scenery) {}
+}
+
+/// The name of the space of every scroll view.
+struct ScrollSpace: Hashable {}
+
+private final class MarkBox: Around {
+    let mark: Placing
+    init(_ child: Sized, _ mark: Placing) {
+        self.mark = mark
+        super.init(child)
+    }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        guard scene.tells else { return child.put(x, y, width, height, in: scene) }
+        let (own, count) = (size(width, height), scene.spaces.count)
+        mark.place(Box(x: x, y: y, width: own.width, height: own.height), in: scene)
+        child.put(x, y, width, height, in: scene)
+        scene.spaces.removeLast(scene.spaces.count - count)
+    }
+}
+
+/// A view with others in front of it or behind it, which take its size. Lists among those build all their rows.
+private final class BesideBox: Around {
+    let other: Sized, isBehind: Bool
+    init(_ child: Sized, _ other: Sized, _ alignment: Alignment, isBehind: Bool) {
+        (self.other, self.isBehind) = (other, isBehind)
+        super.init(child)
+        self.alignment = alignment.part
+    }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height)
+        func placeOther() {
+            let outer = (scene.scrolls, scene.holdings)
+            center(other, in: Box(x: x, y: y, width: own.width, height: own.height), own.width, own.height, alignment, scene)
+            (scene.scrolls, scene.holdings) = outer
+        }
+        if isBehind { placeOther() }
+        child.put(x, y, width, height, in: scene)
+        if !isBehind { placeOther() }
+    }
+}
+
+private final class EdgeBox: Around {
+    let edges: Edge.Set
+    init(_ child: Sized, _ edges: Edge.Set) {
+        self.edges = edges
+        super.init(child)
+    }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height), box = Box(x: x, y: y, width: own.width, height: own.height), grown = scene.bleed(box)
+        let top = edges.contains(.top) ? grown.y : y
+        let bottom = edges.contains(.bottom) ? grown.y + grown.height : y + own.height
+        if top == y, bottom == y + own.height { return child.put(x, y, width, height, in: scene) }
+        child.put(x, top, own.width, bottom - top, in: scene)
+    }
+}
+
+/// `offset` and `position`. Other effects leave the view in its place.
+private final class MovedBox: Around {
+    let isOffset: Bool, x, y: Double
+    init?(_ child: Sized, _ json: String) {
+        let parts = json.dropFirst().dropLast().split(separator: ",")
+        guard parts.count == 3, parts[0] == "\"offset\"" || parts[0] == "\"position\"", let x = Double(parts[1]), let y = Double(parts[2]) else { return nil }
+        (isOffset, self.x, self.y) = (parts[0] == "\"offset\"", x, y)
+        super.init(child)
+    }
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let own = super.measure(width, height)
+        return isOffset ? own : Size(width: width ?? own.width, height: height ?? own.height)
+    }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        if isOffset { return child.put(x + self.x, y + self.y, width, height, in: scene) }
+        let own = child.size(width, height)
+        child.put(x + self.x - own.width / 2, y + self.y - own.height / 2, width, height, in: scene)
+    }
+}
+
 /// A UIKit view.
 private final class OwnBox: Around {
     let grows, shrinks: (width: Bool, height: Bool)
@@ -786,12 +892,15 @@ private final class ScreenBox: Sized {
         (self.bar, self.content) = (bar, content)
         var top = content
         while let inside = (top as? StackBox)?.children ?? (top as? LayersBox)?.children, inside.count == 1 { top = inside[0] }
-        if isBelowTitle { (top as? ListBox)?.isBelowTitle = true }
+        if isBelowTitle { (top as? ScrollBox)?.isBelowTitle = true }
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
         let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
+        let outer = scene.room
+        if abs(y - outer.y) < 0.5 { scene.room = room }
         center(content, in: room, room.width, room.height, (0.5, 0.5), scene)
+        scene.room = outer
     }
 }
 
@@ -813,6 +922,8 @@ private final class DockBox: Sized {
 /// A list or scroll view. Its content keeps its ideal length along the scrolling axes.
 @MainActor class ScrollBox: Sized {
     let spot: ScrollSpot
+    /// Whether it follows a large title or a search field, which no space parts from the first card.
+    var isBelowTitle = false
     private(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     private(set) var isPlacing = false
 
@@ -831,6 +942,8 @@ private final class DockBox: Sized {
         scene.clip = scene.clip.intersection(scene.bleed(box))
         scene.length = (own.width, own.height)
         isPlacing = true
+        scene.spaces.append((AnyHashable(ScrollSpace()), box))
+        defer { scene.spaces.removeLast() }
         placeContent(x - spot.x, y - spot.y, in: scene)
         isPlacing = false
         (scene.clip, scene.length) = outer
@@ -942,9 +1055,9 @@ extension Alignment {
                 return BadgedBox(unnamed(node, outer, isRow: isRow), badge!)
             }
         }
-        guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...]) }
+        guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...], face) }
         let count = min(node.labelSteps ?? 0, node.steps.count)
-        var label = steps(label(node, face), node.steps[..<count])
+        var label = steps(label(node, face), node.steps[..<count], face)
         if let badge { label = BadgedBox(label, badge) }
         let isBordered = !node.isGesture && node.picker == nil && (face.style == .bordered || face.style == .borderedProminent)
         let control: Sized = switch node.kind {
@@ -952,7 +1065,7 @@ extension Alignment {
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
         default: ButtonBox(label, isBordered: isBordered, isCircle: face.name("buttonShape") == "circle", isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
         }
-        return steps(control, node.steps[count...])
+        return steps(control, node.steps[count...], face)
     }
 
     private func image(_ node: Node, _ face: Typeface) -> Sized {
@@ -1045,8 +1158,7 @@ extension Alignment {
         if node.turnPage != nil { return PageBox(stack(children.filter { $0.kind != "dots" }, face)) }
         if node.kind == "layers" { return LayersBox(views(children, face), node.layerAlignment ?? .center) }
         if node.kind == "scroll" { return ScrollViewBox(node, stack(children, face)) }
-        if node.isList { return ListBox(node, face, in: self) }
-        if let lazy = node.list as? LazyNote { return LazyBox(node, lazy, face, in: self) }
+        if let rows = node.list as? RowMeasuring { return rows.box(node, face, in: self) }
         if node.kind == "skip" { return Sized() }
         if node.isTabs || node.isDocked {
             let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true
@@ -1074,7 +1186,7 @@ extension Alignment {
         return children.count == 1 ? children[0] : StackBox(isRow: false, children, gap: nil, alignment: 0.5)
     }
 
-    private func steps(_ view: Sized, _ steps: ArraySlice<LayoutStep>) -> Sized {
+    private func steps(_ view: Sized, _ steps: ArraySlice<LayoutStep>, _ face: Typeface) -> Sized {
         steps.reduce(view) { view, step in
             switch step {
             case .padding(let edges): return PaddingBox(view, edges)
@@ -1087,7 +1199,13 @@ extension Alignment {
                 let view = Around(view)
                 view.priority = value
                 return view
-            case .fill, .border, .corners, .behind, .front, .mask, .safeArea, .effect: return view
+            case .place(let mark): return (mark as? Placing).map { MarkBox(view, $0) } ?? view
+            case .behind(let nodes, let alignment): return BesideBox(view, LayersBox(views(nodes, face), alignment), alignment, isBehind: true)
+            case .front(let nodes, let alignment), .mask(let nodes, let alignment):
+                return BesideBox(view, LayersBox(views(nodes, face), alignment), alignment, isBehind: false)
+            case .safeArea(let edges): return EdgeBox(view, edges)
+            case .effect(let json): return MovedBox(view, json) ?? view
+            case .fill, .border, .corners: return view
             }
         }
     }
