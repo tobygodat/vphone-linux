@@ -59,8 +59,19 @@ def pins(root):
     return found
 
 
+def between(low, high=None):
+    """The versions from `low` up to, but without, `high`."""
+    return {"range": [{"lowerBound": low, "upperBound": high}]}
+
+
+def raised(version, place):
+    """The version where the number at `place` is one higher: 1.2.3 at 1 is 1.3."""
+    parts = numbers(version)[:place + 1]
+    return ".".join(map(str, [*parts[:-1], parts[-1] + 1]))
+
+
 def pods(root):
-    """The pods the project names, each with its recorded version or, without a Podfile.lock, what the Podfile asks for."""
+    """The pods the project names, each with the versions it allows: from the first number up to the second, or one if they are the same."""
     named, problems = {}, {}
     lock, podfile = root / "Podfile.lock", root / "Podfile"
     if lock.exists():
@@ -72,15 +83,26 @@ def pods(root):
             if "from `" in rest:
                 problems[name] = "comes from outside the CocoaPods list"
             elif name in versions:
-                named[name] = versions[name], True
+                named[name] = versions[name], versions[name]
     elif podfile.exists():
         text = podfile.read_text(encoding="utf-8", errors="replace")
-        for name, asked in re.findall(r"""^\s*pod\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""", text, re.M):
-            name, number = name.split("/")[0], re.search(r"\d[\w.-]*", asked)
-            if number and "<" not in asked:
-                named[name] = number[0], asked.strip() == number[0]
-            else:
-                problems[name] = "has no version in the Podfile, and there is no Podfile.lock"
+        for name, rest in re.findall(r"""^\s*pod\s+['"]([^'"]+)['"](.*)$""", text, re.M):
+            name = name.split("/")[0]
+            if re.search(r":(git|path|podspec)\b|\b(git|path|podspec):", rest):
+                problems[name] = "comes from outside the CocoaPods list"
+                continue
+            low, high = "0", None
+            for sign, version in re.findall(r"""['"]\s*(~>|>=|<=|>|<|=|)\s*(\d[\w.-]*)\s*['"]""", rest):
+                if sign in ("", "="):
+                    low = high = version
+                    break
+                if sign in ("~>", ">=", ">"):
+                    low = max(low, version, key=order)
+                limit = {"~>": lambda: raised(version, max(0, version.split("-")[0].count(".") - 1)), "<": lambda: version,
+                         "<=": lambda: ".".join(map(str, [*numbers(version)[:3], 1]))}.get(sign)
+                if limit:
+                    high = min((item for item in (high, limit()) if item), key=order)
+            named[name] = low, high
     return [(name, *asked) for name, asked in named.items() if name not in problems], problems
 
 
@@ -91,13 +113,18 @@ def carthage(root):
     text = file.read_text(encoding="utf-8", errors="replace") if file else ""
     for kind, place, asked in re.findall(r'^(github|git|binary)\s+"([^"]+)"[ \t]*([^#\n]*)', text, re.M):
         url = normal(place if "://" in place or place.startswith("git@") else f"https://github.com/{place}")
-        name, version = url.rsplit("/", 1)[-1].lower().removesuffix(".json"), re.search(r'^[~>=\s]*"?(v?\d[\w.-]*)|"([^"]+)"', asked)
+        name, rule = url.rsplit("/", 1)[-1].lower().removesuffix(".json"), re.search(r'^(~>|>=|==|)\s*"?(v?\d[\w.-]*)|"([^"]+)"', asked)
         if kind == "binary":
             problems[name] = "is a binary"
-        elif not version:
-            problems[name] = "has no version in the Cartfile, and there is no Cartfile.resolved"
+        elif not rule:
+            found.append({"url": url, "requirement": between("0")})
+        elif rule[3]:
+            found.append({"url": url, "requirement": {"branch": rule[3]}})
+        elif rule[1] in ("~>", ">="):
+            high = raised(rule[2], 0 if numbers(rule[2])[0] else 1) if rule[1] == "~>" else None
+            found.append({"url": url, "requirement": between(rule[2], high)})
         else:
-            found.append({"url": url, "requirement": {"version": version[1]} if version[1] else {"branch": version[2]}})
+            found.append({"url": url, "requirement": {"version": rule[2]}})
     return found, problems
 
 
@@ -108,7 +135,7 @@ def named(root, references):
     local = [path.parent for path in sorted(root.rglob("Package.swift")) if not VENDORED & set(path.relative_to(root).parts)]
     listed, problems = pods(root)
     carts, refused = carthage(root)
-    return {"remote": remote + carts, "local": local, "pods": listed, "pins": pins(root), "problems": {**problems, **refused}}
+    return {"root": str(root), "remote": remote + carts, "local": local, "pods": listed, "pins": pins(root), "problems": {**problems, **refused}}
 
 
 def git(*arguments, cwd=None):
@@ -127,24 +154,80 @@ def first(value):
     return value[0] if isinstance(value, list) else value
 
 
-def revision(url, requirement):
-    """The commit of a requirement that no Package.resolved records: the lowest version it allows."""
+def span(requirement):
+    """The lowest version a rule allows and the first one it doesn't, or None for a rule about something else."""
+    if given := first(requirement.get("range")):
+        return given["lowerBound"], given["upperBound"]
+    if not (low := requirement.get("minimumVersion")):
+        return None
+    return low, requirement.get("maximumVersion") or raised(low, 1 if requirement.get("kind") == "upToNextMinorVersion" else 0)
+
+
+def allows(low, high, version):
+    """Whether a version is in the span. Prereleases are only for a rule that names one."""
+    return (order(version) >= order(low) and (not high or numbers(version)[:4] < numbers(high)[:4])
+            and ("-" not in version or "-" in low))
+
+
+class Record:
+    """The versions this command chose for a project, because no Package.resolved, Podfile.lock or Cartfile.resolved does.
+
+    They stay as they are until `forget`, and need no network."""
+
+    def __init__(self, cache, root):
+        self.path = cache / f"versions-{sha256(root.encode()).hexdigest()[:24]}.json" if root else None
+        self.chosen = json.loads(self.path.read_text()) if self.path and self.path.exists() else {}
+
+    def get(self, name, rule):
+        entry = self.chosen.get(name)
+        return entry["is"] if entry and entry["rule"] == rule else None
+
+    def put(self, name, rule, chosen, say=None):
+        self.chosen[name] = {"rule": rule, "is": chosen}
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self.chosen, indent=1))
+            if say:
+                print(f"Package: {say}. Later runs keep it. --update-packages chooses again", file=sys.stderr)
+        return chosen
+
+    def forget(self):
+        self.chosen = {}
+        if self.path:
+            self.path.unlink(missing_ok=True)
+
+
+def revision(url, requirement, record=None):
+    """The commit of a requirement that no Package.resolved records: the newest version it allows."""
     if exact := first(requirement.get("revision")):
         return exact
-    listing = git("ls-remote", "--", address(url))
+    address(url)
+    record = record or Record(None, None)
+    if known := record.get(url.lower(), requirement):
+        return known["commit"]
+    listing = git("ls-remote", "--", url)
     if listing.returncode:
         raise Unusable("cannot be read: " + listing.stderr.strip()[-200:])
     refs = dict(reversed(line.split("\t")) for line in listing.stdout.splitlines())
+    name = url.rsplit("/", 1)[-1]
+
+    def take(ref, version=None, say=None):
+        commit = refs.get(f"{ref}^{{}}") or refs.get(ref)
+        return commit and record.put(url.lower(), requirement, {"version": version, "commit": commit}, say and f"{say}, {commit[:12]}")["commit"]
+
     if branch := first(requirement.get("branch")):
-        return refs.get(f"refs/heads/{branch}")
-    version = requirement.get("minimumVersion") or requirement.get("version") or first(requirement.get("exact"))
-    if span := first(requirement.get("range")):
-        version = span["lowerBound"]
-    if version:
-        named = version
-        version = ".".join((version.split(".") + ["0", "0"])[:3])
-        for tag in (named, version, f"v{version}", version.removesuffix(".0"), "v" + version.removesuffix(".0")):
-            if commit := refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}"):
+        # A Cartfile gives branches and tags alike.
+        return take(f"refs/heads/{branch}", say=f"{name} is at the end of its branch {branch}") or take(f"refs/tags/{branch}", branch)
+    if limits := span(requirement):
+        tags = {match[1]: ref for ref in refs if (match := re.fullmatch(r"refs/tags/v?(\d+(?:\.\d+){0,2}(?:-[\w.-]+)?)", ref))}
+        if not (fitting := [version for version in tags if allows(*limits, version)]):
+            return None
+        version = max(fitting, key=order)
+        return take(tags[version], version, f"{name} {version} is the newest from {limits[0]}{f' up to {limits[1]}' if limits[1] else ''}")
+    if version := requirement.get("version") or first(requirement.get("exact")):
+        full = ".".join((version.split(".") + ["0", "0"])[:3])
+        for tag in (version, full, f"v{full}", full.removesuffix(".0"), "v" + full.removesuffix(".0")):
+            if commit := take(f"refs/tags/{tag}", version):
                 return commit
     return None
 
@@ -212,19 +295,30 @@ def numbers(version):
     return [int(part) for part in re.findall(r"\d+", version.split("-")[0])] + [0] * 4
 
 
-def pod(name, version, exact, cache):
-    """What CocoaPods says about a version of a pod, or about the lowest one the project allows."""
+def order(version):
+    """A key that sorts versions, with 2.0-beta.2 before 2.0-beta.10 before 2.0."""
+    _, dash, rest = version.partition("-")
+    return numbers(version)[:4], not dash, [(not part.isdigit(), int(part) if part.isdigit() else 0, part) for part in rest.split(".")]
+
+
+def pod(name, version, limit, cache, record=None):
+    """What CocoaPods says about a version of a pod, or about the newest one before the limit."""
     if GOOGLE.match(name):
         raise Unusable(UNUSABLE["firebase-ios-sdk"])
     if not all(re.fullmatch(r"\w[\w.+-]*", text) for text in (name, version)):
         raise Unusable("has a name or version that CocoaPods doesn't allow")
     place = "/".join(md5(name.encode(), usedforsecurity=False).hexdigest()[:3])
-    if not exact:
+    record = record or Record(None, None)
+    if version != limit and (known := record.get(f"pod {name}", [version, limit])):
+        version = known
+    elif version != limit:
         listing = re.search(rf"^{re.escape(name)}/(.*)$", read(f"{PODS}/all_pods_versions_{place.replace('/', '_')}.txt"), re.M)
-        known = [item for item in (listing[1].split("/") if listing else ()) if "-" not in item and numbers(item) >= numbers(version)]
+        known = [item for item in (listing[1].split("/") if listing else ()) if allows(version, limit, item)]
         if not known:
             raise Unusable(f"has no version from {version} on CocoaPods")
-        version = min(known, key=numbers)
+        newest = max(known, key=order)
+        version = record.put(f"pod {name}", [version, limit], newest,
+                             f"{name} {newest} is the newest from {version}{f' up to {limit}' if limit else ''}")
     saved = cache / f"pod-{module(name)}-{version}.json"
     if not saved.exists():
         saved.write_text(read(f"{PODS}/Specs/{place}/{name}/{version}/{name}.podspec.json"))
@@ -271,7 +365,7 @@ def choices(pattern):
 def resolve(wanted, cache, container):
     """Fetch the packages and what they need. Return their folders and manifests, and why others can't be used."""
     cache.mkdir(parents=True, exist_ok=True)
-    packages, problems = {}, dict(wanted["problems"])
+    packages, problems, record = {}, dict(wanted["problems"]), Record(cache, wanted.get("root"))
     for folder in wanted["local"]:
         saved = cache / f"local-{sha256((folder / 'Package.swift').read_bytes()).hexdigest()[:16]}.json"
         try:
@@ -279,9 +373,9 @@ def resolve(wanted, cache, container):
         except Unusable as error:
             problems[folder.name] = str(error)
     asked = []
-    for name, version, exact in wanted.get("pods", ()):
+    for name, version, limit in wanted.get("pods", ()):
         try:
-            asked.append(pod(name, version, exact, cache))
+            asked.append(pod(name, version, limit, cache, record))
         except Unusable as error:
             problems[name] = str(error)
     pending = [*wanted["remote"], *asked, *(item for _, data in packages.values() for item in dependencies(data))]
@@ -295,7 +389,7 @@ def resolve(wanted, cache, container):
         try:
             if name in UNUSABLE:
                 raise Unusable(UNUSABLE[name])
-            commit = wanted["pins"].get(item["url"].lower()) or revision(item["url"], item["requirement"])
+            commit = wanted["pins"].get(item["url"].lower()) or revision(item["url"], item["requirement"], record)
             if not commit:
                 raise Unusable("has no version that matches the project")
             folder = checkout(cache, item["url"], commit)

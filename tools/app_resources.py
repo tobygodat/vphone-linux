@@ -177,7 +177,8 @@ class Selection:
                 sys.path.insert(0, str(HOST))
             from thirdparty import prepare
 
-            self.packages = prepare(*self.project, sources, package_folder(), read_manifest)
+            self.packages = prepare(*self.project, sources, package_folder(), read_manifest,
+                                    update=getattr(self.args, "update_packages", False))
 
     def files(self):
         found = [*self.folders, *watched(self.entries)]

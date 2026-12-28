@@ -1,5 +1,7 @@
 """Swift packages on the default host: which version is built, what is refused, and an app that uses one."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -93,7 +95,8 @@ class PackageTests(unittest.TestCase):
 
     def test_an_old_alamofire_is_replaced_and_said(self):
         least, commit = thirdparty.LINUX["alamofire"]
-        for given, recorded in ((wanted(remote=[remote(minimumVersion="5.0.0")]), {}), (wanted(pods=[("Alamofire", "5.1", False)]), {}),
+        for given, recorded in ((wanted(remote=[remote(kind="upToNextMinorVersion", minimumVersion="5.0.0")]), {}),
+                                (wanted(pods=[("Alamofire", "5.1", "5.2")]), {}),
                                 (wanted(remote=[remote(minimumVersion="5.0.0")], pins={remote()["url"].lower(): "a" * 40}),
                                  {remote()["url"].lower(): "5.4.3"})):
             with self.subTest(given):
@@ -101,11 +104,47 @@ class PackageTests(unittest.TestCase):
                 item = chosen["remote"][0]
                 self.assertEqual(chosen["pins"].get(item["url"].lower()) or item["requirement"].get("revision"), commit)
                 self.assertRegex(notes[0], rf"^Alamofire {least} in place of 5\.")
-        kept = wanted(remote=[remote(minimumVersion="5.9.1")], pods=[("Other", "0.1", True)])
+        kept = wanted(remote=[remote(minimumVersion="5.0.0")], pods=[("Other", "0.1", "0.1"), ("Alamofire", "5.1", "6")])
         self.assertEqual(thirdparty.newer(kept, {}), (kept, []))
-        chosen, notes = thirdparty.newer(wanted(pods=[("Alamofire", "4.9.0", True)]), {})
+        chosen, notes = thirdparty.newer(wanted(pods=[("Alamofire", "4.9.0", "4.9.0")]), {})
         self.assertEqual((chosen["pods"], chosen["remote"], notes), ([], [], []))
         self.assertIn("4.9.0 does not compile on Linux", chosen["problems"]["Alamofire"])
+
+    def test_the_newest_allowed_version_is_chosen_once(self):
+        tags = {f"refs/tags/{tag}": f"{number:040x}" for number, tag in enumerate(
+            ["1.9.0", "v1.10.0", "1.11.0-beta.2", "1.11.0-beta.10", "2.0.0", "2.1.0", "nightly"], 1)}
+        listing = mock.Mock(returncode=0, stdout="".join(f"{commit}\t{ref}\n" for ref, commit in {**tags, "refs/heads/main": "f" * 40}.items()))
+        url, major = "https://example.com/Kit", {"kind": "upToNextMajorVersion", "minimumVersion": "1.2.0"}
+
+        def choose(requirement, record=None):
+            commit = fetch.revision(url, requirement, record)
+            return next((ref.removeprefix("refs/tags/") for ref, known in tags.items() if known == commit), commit)
+
+        with mock.patch.object(fetch, "git", return_value=listing) as git:
+            for requirement, expected in (
+                (major, "v1.10.0"), ({"kind": "upToNextMinorVersion", "minimumVersion": "1.9.0"}, "1.9.0"),
+                ({"kind": "upToNextMajorVersion", "minimumVersion": "1.11.0-beta.1"}, "1.11.0-beta.10"),
+                ({"kind": "versionRange", "minimumVersion": "1.0.0", "maximumVersion": "2.1.0"}, "2.0.0"),
+                (fetch.between("1.0"), "2.1.0"), ({"range": [{"lowerBound": "1.0.0", "upperBound": "2.0.0"}]}, "v1.10.0"),
+                ({"kind": "exactVersion", "version": "1.10.0"}, "v1.10.0"), ({"exact": ["2.0.0"]}, "2.0.0"),
+                ({"kind": "branch", "branch": "main"}, "f" * 40), ({"kind": "upToNextMajorVersion", "minimumVersion": "3.0.0"}, None),
+            ):
+                with self.subTest(requirement):
+                    self.assertEqual(choose(requirement), expected)
+            cache, said = self.work / "cache", io.StringIO()
+            with contextlib.redirect_stderr(said):
+                choose(major, fetch.Record(cache, "/apps/one"))
+                choose({"kind": "exactVersion", "version": "2.0.0"}, fetch.Record(cache, "/apps/two"))
+            self.assertRegex(said.getvalue(), r"\APackage: Kit 1\.10\.0 is the newest from 1\.2\.0 up to 2, 0{12}\. Later runs keep it\..*\n\Z")
+            tags["refs/tags/1.12.0"] = "e" * 40
+            listing.stdout += f"{'e' * 40}\trefs/tags/1.12.0\n"
+            git.reset_mock()
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "v1.10.0")
+                git.assert_not_called()
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/three")), "1.12.0")
+                fetch.Record(cache, "/apps/one").forget()
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "1.12.0")
 
     def test_an_app_without_packages_fetches_nothing(self):
         (self.work / "Podfile").write_text("pod 'Alamofire', '~> 5.1'\n")
