@@ -34,6 +34,7 @@ FILES = {
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "HealthQueries.swift": "Sources/HealthKit",
     "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
@@ -848,6 +849,7 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
      '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKit", package: "UIKitWeb")],'),
     ("Sources/LinkPresentation/LinkPresentation.swift", "    var _summary: String?\n    public override init() { super.init() }\n",
      "    var _summary: String?\n    public override init() { super.init() }\n    public required init?(coder: NSCoder) {\n        super.init()\n        _read(coder)\n    }\n"),
+    ("Package.swift", '.target(name: "HealthKit", dependencies: [', '.target(name: "HealthKit", dependencies: ["CoreLocation", '),
     # Nothing plays, but a graph of audio nodes knows its connections.
     ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
      "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
