@@ -597,7 +597,9 @@ struct Root: View {
                 run = self.run_app(source, {"all": [["expect", "r0"], ["scroll", "300"]]})["all"]
                 self.assertTrue(run["ok"], run.get("error"))
                 for tree in run["trees"]:
-                    for box in [item["rect"] for item in layout.positions(tree) if item.get("label", "").startswith("r")]:
+                    boxes = [item["rect"] for item in layout.positions(tree) if item.get("label", "").startswith("r")]
+                    self.assertGreater(len(boxes), 5)
+                    for box in boxes:
                         # The recording has a row's whole cell.
                         self.assertAlmostEqual(box[0], sides[0], delta=0.5)
                         self.assertAlmostEqual(box[0] + box[2], sides[1], delta=0.5)
