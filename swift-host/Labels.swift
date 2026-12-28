@@ -10,7 +10,9 @@ public struct Label: View, Primitive {
     /// The label that a style was given, in the style outside of that one.
     public init(_ configuration: LabelStyleConfiguration) {
         body = Group { tree in
-            guard let chosen = tree.environment[ChosenLabelStyle.self] else { return tree.render(configuration.row) }
+            guard let chosen = tree.environment[ChosenLabelStyle.self] else {
+                return tree.render(tree.isInBar ? IconOnlyLabelStyle().group(configuration) : configuration.row)
+            }
             return tree.render(chosen.style.group(configuration).environment { $0[ChosenLabelStyle.self] = chosen.outer }, at: .beside)
         }
     }
@@ -48,7 +50,9 @@ public struct TitleAndIconLabelStyle: LabelStyle {
 }
 public struct DefaultLabelStyle: LabelStyle {
     public init() {}
-    public func makeBody(configuration: Configuration) -> some View { configuration.row }
+    public func makeBody(configuration: Configuration) -> some View {
+        Group { tree in tree.render(tree.isInBar ? IconOnlyLabelStyle().group(configuration) : configuration.row) }
+    }
 }
 public struct TitleOnlyLabelStyle: LabelStyle {
     public init() {}
