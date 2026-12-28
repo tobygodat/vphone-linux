@@ -3,8 +3,7 @@
     /// The view's own size within the proposed one, and what `rendered.py` draws it from. Its actions don't run, and it is
     /// always light, whatever the screen is. Nil if it has no size.
     public static func draw(_ view: some View, width: Double?, height: Double?) -> (width: Double, height: Double, tree: String)? {
-        let tree = ViewTree(view)
-        tree.use(.light)
+        let tree = ViewTree(view, isStill: true)
         let offer = Scenery.offer
         Scenery.offer = (width, height)
         defer { Scenery.offer = offer }

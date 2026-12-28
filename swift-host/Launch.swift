@@ -5,14 +5,7 @@
     /// Runs once the first screen is built.
     public static var shown: [() -> Void] = []
 
-    static func root(_ view: any View) -> any View { begin.map { begin in building { begin()(view) } } ?? view }
-
-    /// Views made before the first screen can have state, like an App's own.
-    private static func building<Result>(_ make: () -> Result) -> Result {
-        Host.buildingRoot = true
-        defer { Host.buildingRoot = false }
-        return make()
-    }
+    static func root(_ view: any View) -> any View { begin?()(view) ?? view }
 
     static func finish(_ root: ViewTree) {
         guard !shown.isEmpty else { return }
@@ -23,7 +16,7 @@
     /// Starts the host with a view that UIKit code made.
     public static func run(_ view: () -> any View) throws {
         Host.start()
-        try Host.run(building(view))
+        try Host.run(view())
     }
 
     /// The text field with the focus gives it up. Returns whether there was one.

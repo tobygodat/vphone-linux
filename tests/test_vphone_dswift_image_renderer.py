@@ -22,6 +22,20 @@ struct Card: View {
         }.onAppear { print("appeared") }.accessibilityHint("\(count)")
     }
 }
+/// Makes a picture of itself. On the screen it keeps its state.
+struct Own: View {
+    @State private var count = 1
+    @Environment(\.colorScheme) private var scheme
+    @State private var wide = 0
+    var body: some View {
+        Text("own \(count) \(scheme == .dark ? "dark" : "light") \(wide)").frame(width: scheme == .dark ? 300 : CGFloat(count * 100))
+        Button("Add") { count += 1 }
+        Button("Own") {
+            let renderer = ImageRenderer(content: self)
+            wide = Int(renderer.uiImage!.size.width) + renderer.cgImage!.width
+        }
+    }
+}
 struct Root: View {
     @State private var made: [UIImage] = []
     @State private var sizes = "none"
@@ -31,7 +45,7 @@ struct Root: View {
             Button("Render") {
                 let first = ImageRenderer(content: Card())
                 first.scale = 2
-                let second = ImageRenderer(content: Color(red: 0, green: 1, blue: 0).padding(25))
+                let second = ImageRenderer(content: Color(red: 0, green: 1, blue: 0).padding(20))
                 second.proposedSize = ProposedViewSize(width: 100, height: 100)
                 second.isOpaque = true
                 let third = ImageRenderer(content: HStack(spacing: 0) { Image(uiImage: first.uiImage!).resizable().frame(width: 50, height: 100); Color.clear.frame(width: 50, height: 100) })
@@ -39,6 +53,7 @@ struct Root: View {
                 made = [first.uiImage!, second.uiImage!, third.uiImage!]
                 sizes = "\(Int(first.uiImage!.size.width)) \(first.cgImage!.width) \(second.cgImage!.height) \(text.uiImage!.size.width > 200) \(ImageRenderer(content: EmptyView()).cgImage == nil)"
             }
+            Own()
             ForEach(made, id: \.self) { Image(uiImage: $0) }
         }
     }
@@ -64,7 +79,10 @@ class ImageRenderer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             (work / "Root.swift").write_text(SOURCE)
-            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes none"], ["tap", "Render"], ["expect", "sizes 100 200 100 true true"]]}))
+            (work / "check.json").write_text(json.dumps({
+                "a": [["expect", "sizes none"], ["tap", "Render"], ["expect", "sizes 100 200 100 true true"]],
+                "b": [["appearance", "dark"], ["tap", "Add"], ["expect", "own 2 dark 0"], ["tap", "Own"], ["expect", "own 2 dark 200"], ["tap", "Add"], ["expect", "own 3 dark 200"]],
+            }))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
                 cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
@@ -81,7 +99,7 @@ class ImageRenderer(unittest.TestCase):
         pixels = re.search(r"<pre>([0-9a-f |]+)</pre>", dom)
         self.assertTrue(pixels, dom[-500:])
         red, blue, green, black, clear = "ff0000ff", "0000ffff", "00ff00ff", "000000ff", "00000000"
-        expected = [[red, blue, red, clear, red], [green, green, green, green, black], [red, clear, red, clear, red]]
+        expected = [[red, blue, red, clear, red], [green, green, green, green, black], [blue, clear, clear, clear, red]]
         self.assertEqual([part.split() for part in pixels[1].split("|")], expected)
 
 
