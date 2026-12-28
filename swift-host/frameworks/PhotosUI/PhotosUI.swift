@@ -1,4 +1,4 @@
-@_exported import UIKit
+@_exported @_spi(Resources) import UIKit
 @_spi(Resources) import SwiftUI
 
 /// A photo that a person chose. The host has none, so an app never gets one.
@@ -9,7 +9,7 @@ public struct PhotosPickerItem: Hashable, Sendable {
     @discardableResult
     public func loadTransferable<T: Sendable>(type: T.Type, completionHandler: @escaping @Sendable (Result<T?, any Error>) -> Void) -> Progress {
         completionHandler(.success(nil))
-        return Progress()
+        return Progress(totalUnitCount: 0)
     }
 }
 
