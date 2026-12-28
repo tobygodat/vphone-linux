@@ -404,7 +404,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
-| [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | `defaultScrollAnchor` sets where one starts and stays. No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
+| [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | `defaultScrollAnchor` sets where one starts and stays. `scrollPosition` follows and sets the place, and `scrollTargetBehavior` says where one rests. No pinned headers. |
 | [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`, shapes of your own and `Canvas`](#paths). |
 | `safeAreaInset`, `safeAreaBar`, `safeAreaPadding` | Places follow recordings from an iPhone simulator. A flexible bar takes its ideal size, which is a guess. No blur behind `safeAreaBar`. |
@@ -674,6 +674,8 @@ The closure of a `ForEach` also runs only for these rows, and once for each run 
 - iOS guesses the length of sections it has not shown in a lazy stack. After a jump past them, their rows can be at other places here.
 
 `ScrollViewReader` finds rows that are not built yet, by the `ForEach` ID or `.id`. `proxy.scrollTo(id, anchor:)` puts the anchor of the row at the same anchor of the view. Without an anchor it moves as little as shows the row.
+
+`.scrollPosition($position)` with a `ScrollPosition` goes to a view, an edge or a point. After a scroll by hand, `isPositionedByUser` is true and `viewID` names the first view of the `scrollTargetLayout`. `.onScrollGeometryChange` and `.onScrollPhaseChange` report the numbers and phases recorded on iOS 27.2: margins and bars count as `contentInsets`, so the offset at the start is negative with them. A `scroll` step runs all phases at once and has no velocity, and a scroll that the app asks for has no `animating` phase. `.containerRelativeFrame` follows the scroll view around, or the screen without its bars.
 
 `.defaultScrollAnchor(.bottom)` starts a scroll view at its end and keeps it there while its content grows, until a check scrolls away. With `.center` or `for: .initialOffset` it goes back to that anchor too, whenever its content changes its length before the first scroll. Content shorter than the scroll view stands at the anchor too. The form with `for:` sets the anchor for one of these roles. These places are those recorded on iOS 27.2. After a finger or `scrollTo` has moved it, it stays where it is, unless it is at its anchor for changes of size, as recorded.
 

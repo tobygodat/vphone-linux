@@ -1,0 +1,43 @@
+{
+ "plain": [
+  [["expect", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "To 10"], ["offset 0.0 300.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 300.0 500.0", "id 10 edge nil y nil by user false row 10"]],
+  [["tap", "To y 95"], ["offset 0.0 95.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 95.0 295.0", "id -1 edge nil y 95.0 by user false row 10"]],
+  [["tap", "To end"], ["offset 0.0 700.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 700.0 900.0", "id -1 edge bottom y nil by user false row 10"]]
+ ],
+ "margins": [
+  [["expect", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 -20.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible -20.0 180.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "To 10"], ["offset 0.0 280.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible 280.0 480.0", "id 10 edge nil y nil by user false row 10"]],
+  [["tap", "To y 95"], ["offset 0.0 75.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible 75.0 275.0", "id -1 edge nil y 95.0 by user false row 10"]],
+  [["tap", "To end"], ["offset 0.0 720.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible 720.0 920.0", "id -1 edge bottom y nil by user false row 10"]]
+ ],
+ "inset": [
+  [["expect", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 -20.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible -20.0 180.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 40.0 0.0 container 402.0 160.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "To 10"], ["offset 0.0 300.0 content 402.0 900.0 insets 0.0 0.0 40.0 0.0 container 402.0 160.0 visible 300.0 500.0", "id 10 edge nil y nil by user false row 10"]],
+  [["tap", "To y 95"], ["offset 0.0 95.0 content 402.0 900.0 insets 0.0 0.0 40.0 0.0 container 402.0 160.0 visible 95.0 295.0", "id -1 edge nil y 95.0 by user false row 10"]],
+  [["tap", "To end"], ["offset 0.0 740.0 content 402.0 900.0 insets 0.0 0.0 40.0 0.0 container 402.0 160.0 visible 740.0 940.0", "id -1 edge bottom y nil by user false row 10"]]
+ ],
+ "anchors": [
+  [["expect", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 -20.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible -20.0 180.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 40.0 0.0 container 402.0 160.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 700.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 700.0 900.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 350.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 350.0 550.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 814.0 20.3 insets 0.0 0.0 0.0 0.0 container 402.0 20.3 visible 0.0 20.3", "id -1 edge nil y nil by user false row -1"]]
+ ],
+ "ids": [
+  [["expect", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 -20.0 content 402.0 900.0 insets 20.0 0.0 20.0 0.0 container 402.0 160.0 visible -20.0 180.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 40.0 0.0 container 402.0 160.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 700.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 700.0 900.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 350.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 350.0 550.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "Next"], ["offset 0.0 0.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 0.0 200.0", "id -1 edge nil y nil by user false row -1"]],
+  [["tap", "To 10"], ["offset 0.0 130.0 content 402.0 900.0 insets 0.0 0.0 0.0 0.0 container 402.0 200.0 visible 130.0 330.0", "id 10 edge nil y nil by user false row 10"]]
+ ]
+}

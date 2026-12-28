@@ -1,11 +1,13 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "tests/fixtures/scrolling"
 
 APP = '''import SwiftUI
 
@@ -76,6 +78,20 @@ struct Shelves: View {
         .scrollPosition(id: place)
     }
 }
+
+struct Left: View {
+    @State private var position = ScrollPosition(edge: .bottom)
+    var body: some View {
+        VStack {
+            Button("Up") { position.scrollTo(edge: .top) }
+            Text(verbatim: "edge \\(position.edge.map { "\\($0)" } ?? "none"), by hand \\(position.isPositionedByUser)")
+            ScrollView { VStack { ForEach(0..<30, id: \\.self) { Text("l \\($0)").frame(height: 40) } } }
+                .scrollPosition($position)
+                .onScrollPhaseChange { old, new in print("\\(old) to \\(new)") }
+                .frame(height: 300)
+        }
+    }
+}
 '''
 
 
@@ -105,6 +121,24 @@ class ScrollTargets(unittest.TestCase):
             if node.get("kind") == "scroll":
                 yield [round(value, 3) for value in node.get("offset", [0, 0])]
             yield from self.spots(node.get("children") or [])
+
+    def test_what_a_scroll_view_reports_is_what_apple_recorded(self):
+        """A person's scroll is left out: the recorder moved the content itself, and a check's `scroll` stands for a finger.
+        So is the one text whose width our font misses by a point."""
+        shutil.copy(FIXTURES / "ScrollNumbers.swift", self.work)
+        recorded = json.loads((FIXTURES / "numbers.json").read_text())
+        checks = {name: [step for action, texts in steps for step in [action, *(["expect", text] for text in texts)]] for name, steps in recorded.items()}
+        (self.work / "numbers.json").write_text(json.dumps(checks))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "ScrollNumbers.swift", "--view", "ScrollNumbers", "--checks", "numbers.json", "--output", "numbers"],
+            cwd=self.work, env=dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache")), capture_output=True, text=True, timeout=300,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_scroll_by_hand_has_phases_and_leaves_the_position(self):
+        _, log = self.run_view("Left", ["expect", "edge bottom, by hand false"], ["scroll", "-200"], ["expect", "edge none, by hand true"],
+                               ["tap", "Up"], ["expect", "edge top, by hand false"])
+        self.assertEqual(log, ["idle to idle", "idle to interacting", "interacting to decelerating", "decelerating to idle"])
 
     def test_a_short_swipe_turns_one_page(self):
         places, _ = self.run_view("Paging", ["scroll", "60"], ["scroll", "900"], ["scroll", "-60"], ["expect", "s 4"])
