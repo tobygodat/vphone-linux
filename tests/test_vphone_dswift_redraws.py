@@ -192,7 +192,7 @@ class Redraws(unittest.TestCase):
                 struct Root: View {
                     @Environment(\\.openURL) private var open
                     @AppStorage("n") private var n = 0
-                    var body: some View { 
+                    var body: some View {
                         TabView { Picker("p", selection: $n) { Text("b").tag(0) }.pickerStyle(.wheel) }.tabViewStyle(.page)
                             .task {}.onPreferenceChange(Sum.self) { _ in }
                     }
