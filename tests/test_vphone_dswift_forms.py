@@ -234,6 +234,45 @@ struct Root: View {
 }
 """, [["expect", words] for words in ("1 hour ago", "in 1 hr.", "yesterday", "3w ago", "in 0 seconds", "five minutes ago", "in three days")])
 
+    def test_durations(self):
+        """The words come from ICU, as on Apple. Which units stay is by Apple's documentation, not yet by a recording."""
+        cases = [
+            ("5", "5"), ("65", "1:05"), ("3605", "1:00:05"), ("0", "0"), ("-3665", "-1:01:05"),
+            ("65, zeros: .pad", "00:01:05"), ("65, zeros: []", "0:01:05"),
+            ("34890, .abbreviated", "9h 41m 30s"), ("34890, .short", "9 hr, 41 min, 30 sec"), ("34890, .brief", "9hr 41min 30sec"),
+            ("34890, .full", "9 hours, 41 minutes, 30 seconds"), ("34890, .spellOut", "nine hours, forty-one minutes, thirty seconds"),
+            ("3605, .full", "1 hour, 5 seconds"), ("3605, .full, zeros: .pad", "1 hour, 0 minutes, 5 seconds"), ("0, .full", "0 seconds"),
+            ("34890, .full, most: 1", "9 hours"), ("34890, .full, language: \"fr_FR\"", "9\u00a0heures, 41 minutes et 30\u00a0secondes"),
+        ]
+        shown = "\n".join(f"Text(verbatim: words({call}))" for call, _ in cases)
+        self.run_form(r"""
+@MainActor func words(
+    _ seconds: Double, _ style: DateComponentsFormatter.UnitsStyle = .positional,
+    zeros: DateComponentsFormatter.ZeroFormattingBehavior = .default, most: Int = 0, language: String = "en_US"
+) -> String {
+    let formatter = DateComponentsFormatter()
+    (formatter.allowedUnits, formatter.unitsStyle) = ([.hour, .minute, .second], style)
+    (formatter.zeroFormattingBehavior, formatter.maximumUnitCount) = (zeros, most)
+    formatter.calendar?.locale = Locale(identifier: language)
+    return formatter.string(from: seconds) ?? "none"
+}
+struct Root: View {
+    private var between: String {
+        let formatter = DateComponentsFormatter()
+        (formatter.allowedUnits, formatter.unitsStyle) = ([.day, .month, .year], .full)
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        return formatter.string(from: start, to: Calendar.current.date(byAdding: DateComponents(month: 14, day: 2), to: start)!) ?? "none"
+    }
+    var body: some View {
+        ScrollView {
+            Group { SHOWN }
+            Text(verbatim: between)
+            Text(verbatim: DateComponentsFormatter.localizedString(from: DateComponents(minute: 90), unitsStyle: .full)!)
+        }
+    }
+}
+""".replace("SHOWN", shown), [["expect", words] for words in [*(w for _, w in cases), "1 year, 2 months, 2 days", "1 hour, 30 minutes"]])
+
     def test_drafts_follow_focus_not_the_model(self):
         frames = self.run_form(r"""
 struct Root: View {
