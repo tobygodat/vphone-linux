@@ -1,0 +1,82 @@
+"""Changes that let a package written for iOS compile for the default host. A package that isn't listed is built as it is."""
+
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent / "packages"
+if str(HERE.parent / "web") not in sys.path:
+    sys.path.append(str(HERE.parent / "web"))
+
+from packages import PATCHES  # noqa: E402
+
+IMPORT = re.compile(r"^([ \t]*)(?:@\w+[ \t]+)*import[ \t]+(?:(?:struct|class|enum|func|protocol)[ \t]+)?(\w+)[^\n;]*(?:;[ \t]*)?", re.M)
+
+
+class Adaptation:
+    def __init__(self, left_out, edits, added):
+        """`left_out` matches names of files whose Apple types the host lacks; an app that calls them doesn't compile.
+        `added` maps one of our files to a declaration that the package must have for the file to be needed."""
+        self.left_out, self.edits, self.added = re.compile(left_out), edits, added
+
+    def keeps(self, path):
+        return not self.left_out.search(path.name)
+
+    def apply(self, path, name, text, modules):
+        """The text of one of the package's files, with iOS's side of each condition. Lines may move."""
+        text = phone(text)
+        for pattern, new in PATCHES.get(name, ()):
+            text = re.sub(pattern, new, text)
+        for file, pattern, new in self.edits:
+            if file in ("", path.name):
+                text = re.sub(pattern, new, text, flags=re.S | re.M)
+        return IMPORT.sub(lambda match: match[0] if match[2] in modules else match[1], text)
+
+    def files(self, name, texts):
+        """Our own files that the package needs besides."""
+        whole = "\n".join(texts)
+        return [HERE / name / file for file, sign in self.added.items() if sign in whole]
+
+
+def phone(text):
+    """The text with iOS's side of each condition, for Linux."""
+    return re.sub(r"^[ \t]*#(?:if|elseif)\b.*$", ios, text, flags=re.M)
+
+
+def ios(line):
+    text = re.sub(r"\bos\(\s*(iOS|Linux)\s*\)", lambda match: "os(Linux)" if match[1] == "iOS" else "os(iOS)", line[0])
+    return re.sub(r"\btargetEnvironment\(\s*simulator\s*\)", "os(Linux)", text)
+
+
+def unchanged(function, call):
+    """An edit that gives a function in ImageDrawing.swift a body the host can do."""
+    return ("ImageDrawing.swift", rf"^(    public func {function}\([^{{]*\{{\n).*?^    \}}\n", rf"\1        {call}\n    }}\n")
+
+
+ADAPTED = {
+    "Kingfisher": Adaptation(
+        r"AVAssetImage|PHPicker|PhotosPicker|PHLive|\+LivePhoto"
+        r"|^(Deprecated|Filter|AnimatedImageView|DisplayLink|Runtime"
+        r"|(TVMonogramView|NSButton|WKInterfaceImage|CPListItem)\+Kingfisher)\.swift$",
+        [
+            ("", r"let selector = \w+\(\"sharedApplication\"\)\s*guard .*?as\? UIApplication", "return UIApplication.shared"),
+            # The host has the photo picker, but no live photos.
+            ("", r"\bcanImport\(PhotosUI\)", "false"),
+            # Foundation on Linux marks these unavailable.
+            ("", r"\bNSURLAuthenticationMethodServerTrust\b", "_vphoneServerTrustMethod"),
+            ("", r"\bprotectionSpace\.serverTrust\b", "protectionSpace._vphoneServerTrust"),
+            # The browser that draws a picture turns it as its data says.
+            ("Image.swift", r"(public var normalized: \w+ \{\n).*?\n    \}", r"\1        return base\n    }"),
+            ("Image.swift", r"    func fixOrientation\(in context.*?\n    \}\n", ""),
+            unchanged("blurred", 'unchanged(base, "blur")'),
+            unchanged("tinted", 'unchanged(base, "tint")'),
+            unchanged("adjusted", 'unchanged(base, "color control")'),
+            # Nothing is decoded ahead of time here, so the picture is ready as it is.
+            unchanged("decoded", "base"),
+            ("ImageDrawing.swift", r"(static func create\(ref: CGImage\) -> CGImage\? \{\n).*?\n    \}\n", r"\1        return ref\n    }\n"),
+            ("HasImageComponent+Kingfisher.swift", r"^(?:@available[^\n]*\n)?extension (?:UIAction|UICommand|UIBarItem)\s*:[^\n]*\n", ""),
+            ("KFImageOptions.swift", r"    @available[^\n]*\n    public func loadTransition<T: Transition>.*?\n    \}\n", ""),
+            ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
+        ],
+        {"Hash.swift": "sha256Text(", "Drawing.swift": "struct KingfisherWrapper"}),
+}

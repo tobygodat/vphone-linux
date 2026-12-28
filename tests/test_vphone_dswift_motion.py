@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -447,6 +448,66 @@ class Interrupted(unittest.TestCase):
                         self.assertAlmostEqual(number, left["box"] - left["Smooth"], delta=0.6)
 
 
+WEDGE = """
+import SwiftUI
+struct Wedge: Shape {
+    var part: Double
+    var animatableData: Double {
+        get { part }
+        set { part = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * part, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+struct Root: View {
+    @State private var on = false
+    var body: some View {
+        VStack {
+            Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } }
+            Button("Jump") { on.toggle() }
+            Wedge(part: on ? 1 : 0.2).fill(.blue).frame(width: on ? 200 : 100, height: 100)
+            Wedge(part: on ? 1 : 0.2).scale(0.5).stroke(.red, lineWidth: 2).frame(width: 200, height: 50)
+            Text("clip").frame(width: 100, height: 40).background(.green).clipShape(Wedge(part: on ? 1 : 0.2))
+        }
+    }
+}
+"""
+
+
+class OwnShapes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_the_numbers_of_an_own_shape_move(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(WEDGE)
+            (work / "checks.json").write_text(json.dumps({
+                "way": [["expect", "clip"], ["tap", "Go"], ["pump", 0], ["pump", 500], ["pump", 500], ["expect", "clip"]],
+                "still": [["expect", "clip"], ["tap", "Jump"], ["pump", 0], ["expect", "clip"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            folders = {saved["name"]: work / "out/swift-host" / saved["directory"] for saved in json.loads((work / "out/swift-host/report.json").read_text())["results"]}
+
+            def widths(name, picture):
+                """How far the top edge of each wedge goes, in the order of the screen."""
+                paths = [path.get("d") for path in ElementTree.parse(folders[name] / picture).iter("{http://www.w3.org/2000/svg}path")]
+                corners = [[float(number) for number in re.findall(r"-?\d+(?:\.\d+)?", path)] for path in paths if path.count("L") == 3]
+                return sorted(round(numbers[2] - numbers[0], 1) for numbers in corners)
+
+            # The first one also gets wider, from 100 to 200, so halfway it goes to 0.6 of 150.
+            self.assertEqual(widths("way", "003.svg"), [20, 20, 20])
+            self.assertEqual(widths("way", "004.svg"), [60, 60, 90])
+            self.assertEqual(widths("way", "005.svg"), [100, 100, 200])
+            self.assertEqual(widths("still", "003.svg"), [100, 100, 200])
+
+
 class UnusedCode(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_an_app_without_animations_holds_none_of_this(self):
@@ -458,6 +519,85 @@ class UnusedCode(unittest.TestCase):
             app, = Path(temp).glob("vphone-swift-host/*/app")
             for name in (b"UnitCurve", b"AnyTransition", b"libFoundation.so"):
                 self.assertNotIn(name, app.read_bytes())
+
+
+ROLL = """
+import SwiftUI
+struct Root: View {
+    @State private var count = 1
+    var body: some View {
+        VStack {
+            Button("Go") { withAnimation(.linear(duration: 0.1)) { count = 7 } }
+            Button("Jump") { count = 7 }
+            Button("Slow") { withAnimation(.linear(duration: 2)) { count = 7 } }
+            Text("\\(count)").contentTransition(.numericText()).font(.system(size: 60, weight: .bold))
+            Text("a\\(count)").contentTransition(.numericText(countsDown: true))
+            Text("b\\(120 + count)").contentTransition(.numericText(value: Double(-count)))
+            VStack { Text("c\\(count)").contentTransition(.opacity) }.contentTransition(.numericText())
+        }
+    }
+}
+"""
+
+
+class Digits(unittest.TestCase):
+    def test_which_characters_change(self):
+        self.assertEqual(motion.pairs("1", "7"), [(0, "7", "1")])
+        self.assertEqual(motion.pairs("$199", "$200"), [(0, "$", None), (1, "2", "1"), (2, "0", "9"), (3, "0", "9")])
+        self.assertEqual(motion.pairs("99", "100"), [(0, "1", " "), (1, "0", "9"), (2, "0", "9")])
+        self.assertEqual(motion.pairs("100", "99"), [(0, "", "1"), (0, "9", "0"), (1, "9", "0")])
+
+    def test_the_spring_swings_past_its_place_as_filmed(self):
+        # The film: about 15 points of 36 left after 125 ms, past the end at 300 ms, back at 400 ms, still after 0.8 s.
+        for time, low, high in ((0, 1, 1), (0.1, 0.3, 0.5), (0.27, -0.13, -0.04), (0.8, -0.01, 0.01)):
+            self.assertTrue(low <= motion.recoil(time, 0.42, 0.57) <= high, time)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_digits_roll_whatever_the_animation_is(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            (base / "Root.swift").write_text(ROLL)
+            (base / "checks.json").write_text(json.dumps({
+                "roll": [["tap", "Go"], ["pump", 125], ["expect", "7"], ["pump", 800]], "jump": [["tap", "Jump"], ["pump", 125], ["expect", "7"]],
+                "rest": [["tap", "Go"], ["expect", "7"]],
+                "slow": [["tap", "Slow"], ["pump", 1000], ["expect", "7"]]}))
+            result = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                                    cwd=base, env=dict(os.environ, XDG_CACHE_HOME=temp), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads((base / "out/swift-host/report.json").read_text())
+            frames = {}
+            for saved in report["results"]:
+                trace = json.loads((base / "out/swift-host" / saved["directory"] / "trace.json").read_text())
+                frames[saved["name"]] = {frame["step"]: frame for frame in trace["frames"]}
+        moment = frames["roll"][2]["motion"]
+        self.assertTrue(motion.checked(moment))
+        self.assertIn("7", dict(motion.positions(moment)))
+        picture = ElementTree.fromstring(motion.draw(moment))
+        texts = {}
+
+        def walk(element, groups):
+            if element.tag.endswith("tspan"):
+                texts.setdefault(element.text, []).append((float(element.get("y")), groups))
+            for child in element:
+                walk(child, groups + [child.attrib] if child.tag.endswith("}g") else groups)
+
+        walk(picture, [])
+        # In the first two texts, a new digit comes from below or above and the old one goes the other way.
+        (up_new, _), (down_new, _), (value_new, _), *_ = texts["7"]
+        (up_old, _), (down_old, _), (value_old, _), *_ = texts["1"]
+        self.assertGreater(up_new, up_old)
+        self.assertLess(down_new, down_old)
+        self.assertLess(value_new, value_old)
+        self.assertEqual(len(texts["b12"]), 1)
+        self.assertIn("c7", texts)  # It is over, because its own transition fades in 0.1 seconds.
+        self.assertIn("feGaussianBlur", motion.draw(moment))
+        self.assertNotIn("motion", frames["roll"][4])
+        self.assertNotIn("motion", frames["jump"][2])
+        # After a second, the digits are in place, and only the text that fades with the animation still shows both.
+        slow = motion.draw(frames["slow"][2]["motion"])
+        self.assertNotIn(">1</tspan>", slow)
+        self.assertIn(">7</tspan>", slow)
+        self.assertIn(">c1</tspan>", slow)
 
 
 class PumpStep(unittest.TestCase):

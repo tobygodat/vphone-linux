@@ -146,10 +146,6 @@ class WebEngine(unittest.TestCase):
         self.assertEqual((packages["remote"], [path.name for path in packages["local"]]), ([], ["Prices"]))
         with self.assertRaisesRegex(ValueError, "Widget"):
             project.read(bundle, "Widget")
-        refused = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", bundle, "--checks", FIXTURE / "orders.json"],
-                                 capture_output=True, text=True, check=False)
-        self.assertEqual(refused.returncode, 2)
-        self.assertIn("package Prices has resources", refused.stderr)
 
     def test_prepares_sources_for_linux(self):
         text = """import UIKit
@@ -687,6 +683,10 @@ class RealEngine(WebEngine):
 
     def test_fetch_requests_follow_only_their_own_results(self):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
+        self.assertNotIn("lenient_steps", report)
+
+    def test_fetch_requests_run_in_the_context_of_their_block(self):
+        report = self.report(FIXTURE / "Running.swift", "--checks", FIXTURE / "running.json")
         self.assertNotIn("lenient_steps", report)
 
     def test_horizontal_grid_fits_its_buttons_in_an_unbounded_row(self):

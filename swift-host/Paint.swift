@@ -65,6 +65,7 @@ extension ShapeStyle where Self == HierarchicalShapeStyle {
 extension Node {
     /// Paints this node and what is in it, unless something inside already chose a style.
     mutating func style(_ paint: _Paint) {
+        changeLayers { $0.style(paint) }
         guard foreground == nil, self.paint == nil else { return }
         switch paint {
         case .color(let color): foreground = color
@@ -83,11 +84,13 @@ extension View {
 
     /// The older drawing has one shade for each of these two, and the ordered layout derives them from the style around.
     public func foregroundStyle(_ style: HierarchicalShapeStyle) -> some View {
-        let paint = style._paint.json
-        return modify {
-            guard $0.foreground == nil, $0.paint == nil else { return }
-            $0.paint = paint
-            if style.level > 2 { $0.ordered = true } else { $0.foreground = style.level == 1 ? .primary : .secondary }
+        let (paint, level) = (style._paint.json, style.level)
+        func shade(_ node: inout Node) {
+            node.changeLayers(shade)
+            guard node.foreground == nil, node.paint == nil else { return }
+            node.paint = paint
+            if level > 2 { node.ordered = true } else { node.foreground = level == 1 ? .primary : .secondary }
         }
+        return modify(shade)
     }
 }

@@ -2,7 +2,8 @@ import FoundationEssentials
 import struct Foundation.CGRect
 import struct Foundation.CGSize
 
-public protocol Shape: View, Sendable {
+public protocol Shape: View, Animatable, Sendable {
+    nonisolated var animatableData: AnimatableData { get set }
     nonisolated func path(in rect: CGRect) -> Path
     nonisolated var _look: _Look { get }
 }
