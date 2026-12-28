@@ -735,7 +735,7 @@ Pass `--dark` to start a run, `explore` or the preview in dark mode. A check can
 - `.colorScheme` and `.environment(\.colorScheme, .dark)` change what the views inside read and how they are drawn. The inner one wins.
 - Named colors, [`UIColor`s](UIKIT.md), catalog colors and images, controls, lists and materials all have a dark look, in Phone layout. The default layout draws everything in light mode.
 
-What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. The dark shades of sheets, alerts, text fields, materials and a switch that is off are estimates.
+What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. In Phone layout the colors of alerts, dialogs, sheets and switches that are off come from light and dark recordings. Panels use fixed colors rather than glass that changes with the view behind it. The dark shades of text fields and materials are estimates.
 
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
 
