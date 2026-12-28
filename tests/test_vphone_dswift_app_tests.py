@@ -108,6 +108,27 @@ class Runs(TestedApp):
         self.assertEqual(counts["status"], "failed")
         self.assertEqual(Path(counts["failures"][0]["file"]).name, "MenuTests.swift")
 
+    def test_a_target_that_does_not_compile_leaves_the_others_to_run(self):
+        project = "Tea Shop.xcodeproj/project.pbxproj"
+        text = (self.root / project).read_text()
+        units = text[text.index("        units = {"):text.index("        screens = {")]
+        self.replace(project, units, units + units.replace("units =", "late =").replace("Tea ShopTests", "Late").replace("(specs)", "(extra)"))
+        self.replace(project, "(app, units, screens)", "(app, units, late, screens)")
+        self.replace(project, "        taps = {", '        extra = {isa = PBXFileSystemSynchronizedRootGroup; path = Late; sourceTree = "<group>"; };\n        taps = {')
+        self.replace(project, "(shop, specs, taps)", "(shop, specs, extra, taps)")
+        (self.root / "Late").mkdir()
+        (self.root / "Late/LateTests.swift").write_text("import XCTest\nclass LateTests: XCTestCase { func testLate() { missing() } }\n")
+        report, tests = self.run_tests(status=1)
+        self.assertEqual((report["ok"], report["passed"], report["failed"], report["skipped"]), (False, 15, 0, 2))
+        self.assertEqual([target["target"] for target in report["not_compiled"]], ["Late"])
+        self.assertIn("LateTests.swift:2", report["not_compiled"][0]["error"])
+        self.assertIn("FAIL test target 'Late' does not compile", self.printed)
+        only = subprocess.run([ROOT / "vphone", "swift", "test", self.root, "--tests", "Late", "--output", self.work / "late"],
+                              cwd=self.work, env=dict(os.environ, XDG_CACHE_HOME=os.getenv("XDG_CACHE_HOME") or str(self.work / "cache")),
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(only.returncode, 2, only.stdout + only.stderr)
+        self.assertIn("test target 'Late' does not compile", only.stderr)
+
     def test_a_crash_and_a_hang_fail_only_their_own_tests(self):
         self.replace("Tea ShopTests/CartTests.swift", "        cart.add()\n        XCTAssertEqual(cart.cups, 1)",
                      '        fatalError("spilled")')
