@@ -13,13 +13,12 @@ function morph(node, next) {
 
 /**
  * Plays a movement in `holder`, 60 shots a second, and puts the picture `end` there afterwards. What repeats goes on until
- * the returned function stops it. `prepare` gets each picture before it is shown. See `film` in motion.py for the format.
+ * the returned function stops it. See `film` in motion.py for the format. The page also needs screen.js.
  */
-function playFilm(holder, {shots, loop}, end, prepare = () => {}) {
+function playFilm(holder, {shots, loop}, end) {
   if (shots.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
   const parse = lines => {
-    const picture = new DOMParser().parseFromString(lines.join("\n"), "image/svg+xml").documentElement;
-    prepare(picture);
+    const picture = parsePicture(lines.join("\n"));
     picture.style.pointerEvents = "none";
     return picture;
   };

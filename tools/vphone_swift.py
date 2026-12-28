@@ -139,6 +139,7 @@ def options(worker):
   ./vphone swift --demo --docker
   ./vphone swift explore App.swift --record checks.json  # JSON lines, local Swift
   ./vphone swift explore App.swift --live --record new.json --verify results
+  ./vphone swift grid App.swift --sessions 16  # many live apps in one local page
   ./vphone swift --demo --docker --pack runs/market.tar.xz
   ./vphone swift Store.xcodeproj --checks checkout.json
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
@@ -527,11 +528,11 @@ def execute(args, worker, resources=None, report=None):
     return status, summary
 
 
-def build(args, runner):
+def build(args, runner, **options):
     with compiled(args) as (args.resources, report):
         for problem in report["skipped"] if report else ():
             print("Not loaded:", problem, file=sys.stderr)
-        return runner["build"](args, eventual=True)[0]
+        return runner["build"](args, eventual=True, **options)[0]
 
 
 def evidence(results, failure):
@@ -588,6 +589,11 @@ def show(summary):
 def main(worker=None):
     if sys.argv[1:2] == ["explore"]:
         return explore(worker)
+    if sys.argv[1:2] == ["grid"] and not worker:
+        sys.path.insert(0, str(HOST))
+        from grid import main as grid
+
+        return grid(sys.argv[2:])
     args = options(worker)
     choose_scheme(args)
     args.project = None

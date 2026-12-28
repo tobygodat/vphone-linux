@@ -59,7 +59,8 @@ class SwiftBundle(unittest.TestCase):
                  "swift-host/font/fitted.json", "swift-host/font/Inter.woff2",
                  "preview", "replay", "swift-host/preview", "swift-host/replay", "swift-host/replay.html",
                  "swift-host/recorder/index.html", "swift-host/recorder/preview.css",
-                 "swift-host/recorder/film.js", "swift-host/recorder/preview.js"}
+                 "swift-host/recorder/film.js", "swift-host/recorder/preview.js",
+                 "swift-host/recorder/screen.js"}
         self.assertEqual(set(manifest["files_sha256"]), paths)
         files = {str(p.relative_to(bundle)) for p in bundle.rglob("*") if p.is_file()}
         self.assertEqual(files, paths | {"manifest.json"})
