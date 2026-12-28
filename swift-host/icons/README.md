@@ -8,6 +8,7 @@ Apple's symbols may not be used outside of Apple's platforms, so nothing here co
 | `frames.txt` | The frame of 1,450 names at 17 points on iOS 27.2, from the case `SymbolSizes` of [swiftui-reference](https://github.com/tobygodat/swiftui-reference). 29 of them are not symbols there |
 | `icons.json` | The paths of those icons and the frames, made by `make.py` |
 | `make.py` | Makes `icons.json` from both lists and Phosphor at commit `2b75f3a`, after checking its hash |
+| `swift_sizes.py` | Copies the frames to [../SymbolTable.swift](../SymbolTable.swift), with which an app measures its own rows to find those in view |
 | `LICENSE.txt` | Phosphor's MIT licence |
 
 ## How an icon is drawn
@@ -36,6 +37,6 @@ A pack takes only the icons whose names can come from the app's sources and data
 
 ## Adding a name
 
-Add a line to `names.txt`, then run `make.py` as its first lines say. It needs `fonttools`. `tests/test_vphone_dswift_icons.py` checks that every name draws.
+Add a line to `names.txt`, then run `make.py` as its first lines say. If frames changed, run `python3 swift_sizes.py` too. It needs `fonttools`. `tests/test_vphone_dswift_icons.py` checks that every name draws.
 
 `applelogo` has a size but no icon on purpose. It is Apple's trademark, so it stays a plate with its name.
