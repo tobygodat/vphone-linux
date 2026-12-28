@@ -39,6 +39,10 @@ def source_options(parser):
     parser.add_argument("sources", nargs="*", type=Path, metavar="SOURCE",
                         help="Swift files or one local .xcodeproj (app sources only, not an Xcode build)")
     parser.add_argument("--view", help="root View type for sources without an @main App")
+    parser.add_argument("--target", metavar="NAME", help="the app target of an .xcodeproj with several "
+                        "(default: the only iPhone app; with --engine web, the iOS app with the most Swift files)")
+    parser.add_argument("--update-packages", action="store_true", help="choose again among the Swift package versions "
+                        "that the project allows, where it records none")
     parser.add_argument("--resources", dest="resource_paths", action="append", type=Path, default=[], metavar="PATH",
                         help="asset catalog, strings, data file or folder for plain Swift files (repeatable)")
     parser.add_argument("--responses", type=Path, metavar="FILE.json",
@@ -98,7 +102,10 @@ def select_sources(args):
     args.swift_version, args.default_isolation = "6", "nonisolated"
     if not args.sources:
         raise ValueError("Pass Swift files, one .xcodeproj or --demo")
+    target = getattr(args, "target", None)
     if all(path.suffix == ".swift" for path in args.sources):
+        if target:
+            raise ValueError("--target names an app target of an .xcodeproj, not of Swift files")
         return None
     if len(args.sources) != 1 or args.sources[0].suffix != ".xcodeproj" or args.view is not None:
         raise ValueError("pass only Swift files or one .xcodeproj without --view")
@@ -109,13 +116,13 @@ def select_sources(args):
         sys.path.insert(0, str(HOST / "web"))
         import project
 
-        args.reader, info, args.project = project.read(bundle, args.target)
+        args.reader, info, args.project = project.read(bundle, target)
         args.sources = [args.reader.root / name for name in args.reader.sources]
         args.selection.adopt(args.reader, info)
     else:
         from xcode_sources import resolve
 
-        args.sources, args.project = resolve(bundle, visit=args.selection.visit)
+        args.sources, args.project = resolve(bundle, target=target, visit=args.selection.visit)
     args.swift_version = args.project["swift_version"]
     args.default_isolation = args.project["default_isolation"]
     return bundle
@@ -160,8 +167,6 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.4.4 (pulls 1.35 GB if missing)")
     parser.add_argument("--engine", choices=("host", "web"), default="host",
                         help="web: draw with pinned swiftui-web in Docker, for apps the default host can't compile")
-    parser.add_argument("--target", metavar="NAME", help="with --engine web, the app target of an .xcodeproj "
-                        "(default: the iOS app with the most Swift files)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
                         help="build a private Linux worker for this machine's processor instead of running the suite")
     run_options(parser)
@@ -172,8 +177,6 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         parser.error("pass --dark to the extracted worker, not --pack")
     if args.engine == "web" and (args.pack or args.docker):
         parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
-    if args.target and args.engine != "web":
-        parser.error("--target needs --engine web; the default host accepts projects with one app target")
     if args.demo:
         if args.sources or args.checks or args.view:
             parser.error("--demo supplies the sources, app entry point and checks")
@@ -241,7 +244,7 @@ def explore(worker):
         if bundle:
             from xcode_sources import resolve
 
-            if resolve(bundle)[0] != inputs:
+            if resolve(bundle, target=getattr(args, "target", None))[0] != inputs:
                 raise ValueError("Stale input: app sources changed. Restart exploration.")
             paths = [*paths, bundle / "project.pbxproj"]
         return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, paths)]
@@ -417,6 +420,17 @@ def docker(inputs, output):
     return [*command, *mount(cache.resolve(), target="/cache"), *mount(output), IMAGE]
 
 
+def package_plan(args):
+    """The packages the app imports, or None, after noting what the user should know about them."""
+    path = args.selection.packages if getattr(args, "selection", None) else None
+    if not path:
+        return None, []
+    data = json.loads(path.read_text())
+    args.package_notes = data["notes"]
+    args.problems = [*getattr(args, "problems", ()), *(f"package {name}: {why}" for name, why in data["problems"].items())]
+    return (path if data["modules"] else None), [path, *(Path(folder) for folder, _ in data["packages"].values())]
+
+
 def host_command(args, output, resources, project=None):
     sources = [p.resolve(strict=True) for p in args.sources]
     flow = args.flow_file != args.checks
@@ -426,6 +440,9 @@ def host_command(args, output, resources, project=None):
             raise ValueError(f"expected a file: {path}")
     command = []
     engine = []
+    plan, folders = (None, []) if args.engine == "web" else package_plan(args)
+    if plan and args.pack:
+        raise ValueError("apps that use Swift packages can't be packed yet")
     if args.engine == "web":
         sys.path.insert(0, str(HOST / "web"))
         import engine as web
@@ -441,7 +458,7 @@ def host_command(args, output, resources, project=None):
         command = [*web.container((root, "/engine")), *mount(apps, target="/cache"), *mount(HOST, readonly=True)]
         inputs = [*sources, checks, *([resources] if resources else [])]
         if args.project:
-            file, folders, problems = project.enter_context(web.project(args.reader, image))
+            file, folders, problems = project.enter_context(web.project(args.reader, image, update=args.update_packages))
             args.problems += [f"package {name}: {why}" for name, why in problems.items()]
             inputs += folders
             engine = ["--web-project", file]
@@ -452,7 +469,7 @@ def host_command(args, output, resources, project=None):
         engine += ["--web", web.NAME]
     elif args.docker:
         extra = [HOST.parent / "LICENSE", Path(__file__).resolve()] if args.pack else []
-        command = docker([*sources, checks, *extra, *([resources] if resources else [])], output)
+        command = docker([*sources, checks, *extra, *folders, *([resources] if resources else [])], output)
     elif not shutil.which("swiftc"):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
     command.extend([HOST / "run", *sources, *engine, "--checks", checks,
@@ -463,6 +480,8 @@ def host_command(args, output, resources, project=None):
         command.extend(["--view", args.view])
     if resources:
         command.extend(["--resources", resources])
+    if plan:
+        command.extend(["--packages", plan])
     return command
 
 
@@ -527,12 +546,19 @@ def execute(args, worker, resources=None, report=None):
         ], args.project, report)
     if args.problems:
         summary["left_out"] = args.problems
+    if notes := getattr(args, "package_notes", None):
+        summary["replaced_packages"] = notes
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return status, summary
 
 
 def build(args, runner, **options):
     with compiled(args) as (args.resources, report):
+        args.packages, _ = package_plan(args)
+        for note in getattr(args, "package_notes", ()):
+            print("Package:", note, file=sys.stderr)
+        for problem in getattr(args, "problems", ()):
+            print("Not used:", problem, file=sys.stderr)
         for problem in report["skipped"] if report else ():
             print("Not loaded:", problem, file=sys.stderr)
         return runner["build"](args, eventual=True, **options)[0]
@@ -545,6 +571,8 @@ def evidence(results, failure):
 def show(summary):
     if project := summary.get("project"):
         print(f"Target {project['target']!r}: {len(project['sources'])} Swift files only (not an Xcode build)")
+        for item in project.get("left_out", ()):
+            print("Left out:", item)
     if resources := summary.get("resources"):
         from app_resources import summary as describe
 
@@ -553,6 +581,8 @@ def show(summary):
             print("Not loaded:", problem)
     for problem in summary.get("left_out", ()):
         print("Not used:", problem)
+    for note in summary.get("replaced_packages", ()):
+        print("Package:", note)
     if modules := summary.get("stand_ins"):
         print("Compiled, but nothing real behind them:", ", ".join(modules))
     if "error" in summary:

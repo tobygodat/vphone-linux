@@ -499,7 +499,7 @@ extension View {
     public func scrollContentBackground(_ visibility: Visibility) -> some View {
         lists { $0.hidesBackground = $0.hidesBackground || visibility == .hidden }
     }
-    public func listRowSpacing(_ spacing: Double?) -> some View { lists { $0.rowSpacing = $0.rowSpacing ?? spacing } }
+    public func listRowSpacing(_ spacing: CGFloat?) -> some View { lists { $0.rowSpacing = $0.rowSpacing ?? spacing.map { Double($0) } } }
 
     /// The margin nearest to the list or scroll view counts. The host draws no scroll indicators, so theirs change nothing.
     public func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: ContentMarginPlacement = .automatic) -> some View {
@@ -528,10 +528,10 @@ extension View {
             row.insets = [insets.top, insets.leading, insets.bottom, insets.trailing]
         }
     }
-    public func listRowInsets(_ edges: Edge.Set = .all, _ length: Double?) -> some View {
+    public func listRowInsets(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
         rows { row in
             for (index, edge) in [Edge.top, .leading, .bottom, .trailing].enumerated() where edges.contains(edge) {
-                row.insets[index] = row.insets[index] ?? length
+                row.insets[index] = row.insets[index] ?? length.map { Double($0) }
             }
         }
     }

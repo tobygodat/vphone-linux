@@ -268,7 +268,14 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     if flow:
         module.append(HERE / "maestro/Flow.swift")
     texts = [p.read_bytes() for p in sources]
-    combine = combine_sources(b"\n".join(texts))
+    packages = None
+    if plan := getattr(args, "packages", None):
+        from thirdparty import Packages
+
+        packages = Packages(plan)
+    # The app and its packages share one host.
+    shared_texts = [*texts, *(packages.texts() if packages else ())]
+    combine = combine_sources(b"\n".join(shared_texts))
     names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
     models = [names, "Observation" if any(map(needs_observation, texts)) else None]
     batch = HERE / "Batch.c"
@@ -286,7 +293,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import Support
 
-    support = Support(sources, getattr(args, "resources", None))
+    support = Support(sources, getattr(args, "resources", None), packages.support.modules if packages else ())
     app_flags = ["-swift-version", args.swift_version, "-O"]
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
@@ -301,7 +308,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     else:
         app_flags.append("-wmo")
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
-    if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
+    packaged = packages.texts() if packages else []
+    if any(needs_icu(text) for text in [*texts, *packaged, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
         app_flags.extend(LINK_ICU)
     else:
         for name in ASKS_ICU:
@@ -321,7 +329,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
-    if any(map(observes, texts)):
+    if any(map(observes, shared_texts)):
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
@@ -341,7 +349,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         config = ["SwiftUI", host_flags, object_flags, host_objects, names]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        config = [host, args.view, app_flags, *support.identity()]
+        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
         return cache / host, cache / key(files, config, version), files, stamps
 
     def compile_host(staging):
@@ -425,15 +433,18 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             shared, modules = [], []
             if support.inputs():
-                shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
-                modules = support.link(built, whole=bool(hot))
+                name = "support-" + key(fingerprints(support.inputs()), [], library.name)
+                shared = [make_once(cache / name, lambda: support.build(compile_source, flags, clang, library, tmp / "support"))]
+                modules = support.link(shared[0], whole=bool(hot))
+            built = packages.build(compile_source, make_once, flags, library, shared, cache, tmp) if packages else []
+            if packages:
+                modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:
-                includes = [library / "include", *([built] if shared else [])]
+                includes = [library / "include", *shared, *built]
                 objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
-                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
+                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"], env=link_environment())
@@ -856,6 +867,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--web", metavar="ENGINE", help=argparse.SUPPRESS)
     parser.add_argument("--web-project", type=Path, help=argparse.SUPPRESS)

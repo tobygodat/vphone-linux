@@ -1,7 +1,9 @@
 """Find the resources of an app: --resources paths, or what an Xcode project copies into its app target."""
 
+import os
 import plistlib
 import re
+import shutil
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -26,21 +28,20 @@ class Selection:
         self.folders = [f for path in args.resource_paths if path.is_dir() for f in (path, *path.rglob("*")) if f.is_dir()]
         self.missing = []
         self.info = self.fonts = None
+        self.packages = None  # The plan that swift-host/thirdparty.py makes for an app that imports packages.
+        self.project = None
         self.source = "en"
 
     def visit(self, project, target):
         """Read the target's resources from an already checked project."""
+        self.project = project.base, project.packages
         app = project.obj(target)
         settings = self.settings(project, app)
         region = project.root.get("developmentRegion", "en")
         self.source = region if isinstance(region, str) else "en"
         plist = settings.get("INFOPLIST_FILE", "").replace("$(SRCROOT)/", "").replace("$(PROJECT_DIR)/", "")
-        groups = optional_refs(app, "fileSystemSynchronizedGroups")
-        if groups:
-            root = project.path_for(groups[0], SYNC_GROUP)
-            excluded = {root / name for ref in optional_refs(project.obj(groups[0]), "exceptions")
-                        for name in field(project.obj(ref), "membershipExceptions", list)}
-            self.entries += self.synchronized(root, excluded, project.observe)
+        for group in optional_refs(app, "fileSystemSynchronizedGroups"):
+            self.entries += self.synchronized(project.path_for(group, SYNC_GROUP), project.excluded(group, target), project.observe)
         self.entries += self.phase(project, app)
         for ref in project.models:
             path = project.path_for(project.obj(ref)["fileRef"], "XCVersionGroup")
@@ -72,7 +73,7 @@ class Selection:
         observe(directory)
         self.folders.append(directory)
         for path in sorted(directory.iterdir()):
-            if path in excluded or path.name.startswith(".") or path.suffix in CODE and path.suffix not in MODELS:
+            if path in excluded or path.name.startswith(".") or path.suffix == ".icon" or path.suffix in CODE and path.suffix not in MODELS:
                 continue
             if not path.is_dir() or path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, prefix + path.name
@@ -171,6 +172,13 @@ class Selection:
             self.fonts = [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
         if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in sources):
             self.info = None
+        if self.project:
+            if str(HOST) not in sys.path:
+                sys.path.insert(0, str(HOST))
+            from thirdparty import prepare
+
+            self.packages = prepare(*self.project, sources, package_folder(), read_manifest,
+                                    update=getattr(self.args, "update_packages", False))
 
     def files(self):
         found = [*self.folders, *watched(self.entries)]
@@ -199,6 +207,21 @@ class Selection:
 
                 report["responses"] = compile_responses(self.responses, out / "bundle")
             yield out if any((out / "bundle").iterdir()) or (out / "models").exists() else None, report
+
+
+def package_folder():
+    return Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-packages"
+
+
+def read_manifest(package):
+    """A Package.swift is a program, so it runs without a network or anything of the user's to read."""
+    if not shutil.which("docker"):
+        raise ValueError("this app uses Swift packages. Reading a package's manifest needs a local Docker engine")
+    from vphone_swift import IMAGE, mount
+
+    return ["docker", "run", "--rm", "--init", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
+            "--tmpfs", "/tmp:exec", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
+            *mount(package, target="/package", readonly=True), IMAGE]
 
 
 def summary(report):
