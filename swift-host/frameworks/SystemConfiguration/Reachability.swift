@@ -1,4 +1,5 @@
 @_exported import Foundation
+@_exported import VPhoneNames
 
 // Requests get local answers, so every address is reachable, over Wi-Fi, and stays so.
 
@@ -59,23 +60,3 @@ public func SCNetworkReachabilityGetFlags(_ target: SCNetworkReachability, _ fla
 
 public let kSCStatusOK: Int32 = 0
 public func SCError() -> Int32 { kSCStatusOK }
-
-extension sockaddr {
-    /// Linux addresses don't hold their length.
-    public var sa_len: UInt8 {
-        get { UInt8(MemoryLayout<sockaddr>.size) }
-        set {}
-    }
-}
-extension sockaddr_in {
-    public var sin_len: UInt8 {
-        get { UInt8(MemoryLayout<sockaddr_in>.size) }
-        set {}
-    }
-}
-extension sockaddr_in6 {
-    public var sin6_len: UInt8 {
-        get { UInt8(MemoryLayout<sockaddr_in6>.size) }
-        set {}
-    }
-}
