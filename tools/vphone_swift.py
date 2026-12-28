@@ -422,6 +422,17 @@ def docker(inputs, output):
     return [*command, *mount(cache.resolve(), target="/cache"), *mount(output), IMAGE]
 
 
+def package_plan(args):
+    """The packages the app imports, or None, after noting what the user should know about them."""
+    path = args.selection.packages if getattr(args, "selection", None) else None
+    if not path:
+        return None, []
+    data = json.loads(path.read_text())
+    args.package_notes = data["notes"]
+    args.problems = [*getattr(args, "problems", ()), *(f"package {name}: {why}" for name, why in data["problems"].items())]
+    return (path if data["modules"] else None), [path, *(Path(folder) for folder, _ in data["packages"].values())]
+
+
 def host_command(args, output, resources, project=None):
     sources = [p.resolve(strict=True) for p in args.sources]
     flow = args.flow_file != args.checks
@@ -431,6 +442,9 @@ def host_command(args, output, resources, project=None):
             raise ValueError(f"expected a file: {path}")
     command = []
     engine = []
+    plan, folders = (None, []) if args.engine == "web" else package_plan(args)
+    if plan and args.pack:
+        raise ValueError("apps that use Swift packages can't be packed yet")
     if args.engine == "web":
         sys.path.insert(0, str(HOST / "web"))
         import engine as web
@@ -457,7 +471,7 @@ def host_command(args, output, resources, project=None):
         engine += ["--web", web.NAME]
     elif args.docker:
         extra = [HOST.parent / "LICENSE", Path(__file__).resolve()] if args.pack else []
-        command = docker([*sources, checks, *extra, *([resources] if resources else [])], output)
+        command = docker([*sources, checks, *extra, *folders, *([resources] if resources else [])], output)
     elif not shutil.which("swiftc"):
         raise ValueError("swiftc not found on PATH. Install Swift for Linux or rerun with --docker.")
     command.extend([HOST / "run", *sources, *engine, "--checks", checks,
@@ -468,6 +482,8 @@ def host_command(args, output, resources, project=None):
         command.extend(["--view", args.view])
     if resources:
         command.extend(["--resources", resources])
+    if plan:
+        command.extend(["--packages", plan])
     return command
 
 
@@ -539,12 +555,19 @@ def execute(args, worker, resources=None, report=None):
         ], args.project, report)
     if args.problems:
         summary["left_out"] = args.problems
+    if notes := getattr(args, "package_notes", None):
+        summary["replaced_packages"] = notes
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return status, summary
 
 
 def build(args, runner, **options):
     with compiled(args) as (args.resources, report):
+        args.packages, _ = package_plan(args)
+        for note in getattr(args, "package_notes", ()):
+            print("Package:", note, file=sys.stderr)
+        for problem in getattr(args, "problems", ()):
+            print("Not used:", problem, file=sys.stderr)
         for problem in report["skipped"] if report else ():
             print("Not loaded:", problem, file=sys.stderr)
         return runner["build"](args, eventual=True, **options)[0]
@@ -565,6 +588,8 @@ def show(summary):
             print("Not loaded:", problem)
     for problem in summary.get("left_out", ()):
         print("Not used:", problem)
+    for note in summary.get("replaced_packages", ()):
+        print("Package:", note)
     if modules := summary.get("stand_ins"):
         print("Compiled, but nothing real behind them:", ", ".join(modules))
     if "error" in summary:

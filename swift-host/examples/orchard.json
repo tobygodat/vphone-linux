@@ -1,0 +1,14 @@
+{
+  "friday": [
+    ["expect", "98 crates"],
+    ["value", "Thu Apples", "21 crates"],
+    ["tap", "Add Friday"],
+    ["expect", "132 crates"],
+    ["value", "Fri Apples", "26 crates"]
+  ],
+  "goal": [
+    ["expect", "Goal 25"],
+    ["adjust", "Goal", "up"],
+    ["expect", "Goal 30"]
+  ]
+}
