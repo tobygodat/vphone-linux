@@ -229,7 +229,7 @@ class Measured(unittest.TestCase):
     def test_a_batch_the_compiler_abandons_is_finished(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            abandoned = '@MainActor enum A { @ViewBuilder var b: some View { Text("a").background(.shadow(hole())) } }'
+            abandoned = '@MainActor enum A { @ViewBuilder var b: some View { Text("a").background(.blur(hole())) } }'
             (folder / "shared.swift").write_text(probes.PRELUDE)
             (folder / "p0000v0.swift").write_text("import SwiftUI\n" + abandoned)
             for number in range(1, 9):
