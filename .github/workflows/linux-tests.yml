@@ -1,0 +1,157 @@
+name: linux tests
+
+# Runs the headless tests of one commit on GitHub's machines. The logs are public: only this repository's own tests and examples run here.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of a commit in this repository
+        required: true
+      what:
+        description: What to run
+        type: choice
+        options: [full, files, docker, arm-guest]
+        default: full
+      files:
+        description: "With files: test files or patterns, separated by spaces"
+        default: ""
+      machine:
+        description: Processor of the machines (arm-guest always uses x86-64)
+        type: choice
+        options: [x86-64, arm64]
+        default: x86-64
+
+permissions:
+  contents: read
+
+run-name: ${{ inputs.what }} on ${{ inputs.machine }}, ${{ inputs.commit }}
+
+concurrency:
+  group: linux-tests-${{ inputs.commit }}-${{ inputs.what }}-${{ inputs.machine }}-${{ inputs.files }}
+  cancel-in-progress: true
+
+env:
+  COMMIT: ${{ inputs.commit }}
+  WHAT: ${{ inputs.what }}
+  FILES: ${{ inputs.files }}
+
+jobs:
+  plan:
+    if: inputs.what != 'arm-guest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the full SHA of a commit"; exit 1; }
+          if [ "$WHAT" = files ]; then [ -n "$FILES" ] || { echo "Name the test files"; exit 1; }; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          sparse-checkout: .github/linux-tests
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: vphone-linux
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - id: plan
+        run: |
+          set -f
+          # shellcheck disable=SC2086
+          parts=$(python3 tools/.github/linux-tests/parts.py plan vphone-linux "$WHAT" $FILES)
+          python3 -m json.tool <<<"$parts"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    name: machine ${{ matrix.part.part }}
+    runs-on: ${{ inputs.machine == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      PART: ${{ toJSON(matrix.part.files) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          sparse-checkout: .github/linux-tests
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: vphone-linux
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Build the test image
+        run: docker build -q --build-arg USER_ID="$(id -u)" -t linux-tests - < tools/.github/linux-tests/Dockerfile
+      - name: Run the tests
+        run: bash tools/.github/linux-tests/run "$WHAT" "$GITHUB_WORKSPACE/vphone-linux" "$RUNNER_TEMP/out/part-${{ matrix.part.part }}"
+      - name: Disk left
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ inputs.what }}-${{ inputs.machine }}-${{ matrix.part.part }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  summary:
+    needs: [plan, test]
+    if: always() && inputs.what != 'arm-guest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PARTS: ${{ needs.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          sparse-checkout: .github/linux-tests
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.what }}-${{ inputs.machine }}-*
+          path: parts
+          merge-multiple: true
+      - name: Count every test
+        run: |
+          [ -n "$PARTS" ] || { echo "There is no plan"; exit 1; }
+          status=0
+          python3 tools/.github/linux-tests/parts.py summary "$PARTS" parts > summary.txt || status=$?
+          cat summary.txt
+          { echo "$WHAT, \`$COMMIT\`"; echo '```'; head -c 900000 summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  arm-guest:
+    if: inputs.what == 'arm-guest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check the commit
+        run: '[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the full SHA of a commit"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          sparse-checkout: .github/linux-tests
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: vphone-linux
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Build the test image
+        run: docker build -q --build-arg USER_ID="$(id -u)" -t linux-tests - < tools/.github/linux-tests/Dockerfile
+      - name: Compare Market in Arm guests with native runs
+        run: bash tools/.github/linux-tests/run arm-guest "$GITHUB_WORKSPACE/vphone-linux" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: arm-guest
+          path: ${{ runner.temp }}/out
+          retention-days: 14
