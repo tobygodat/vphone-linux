@@ -1,0 +1,3 @@
+{
+  "validation": [["expect", "Accepted"], ["expect", "Rejected"], ["expect", "Ready"]]
+}

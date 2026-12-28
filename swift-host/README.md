@@ -1112,7 +1112,7 @@ After that, a changed app of a few files takes about two seconds. You get the sa
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
-For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. An unknown name or a missing character falls back to the system font.
+For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. It reports missing named fonts under `reached`. When the app doesn't supply Futura or Futura-CondensedExtraBold, it measures and draws with the open fonts Jost or Barlow Condensed ExtraBold respectively. Other unknown names and missing characters fall back to the system font.
 
 ### Xcode projects
 
@@ -1130,7 +1130,9 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 **Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. `reached` lists the calls a check actually made to them and what the app got instead, such as `NWPathMonitor: the network always reads as offline`. If the app stops, the same lines are in its `app.log`. Mail and message composers report that they can't send, and stop the app if it opens one anyway.
 
-Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data. A local answer doesn't make a network reachability check report that the device is online.
+Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data.
+
+By default, reachability checks still report offline. If the app checks for a connection before requesting data, set `VPHONE_WEB_REACHABILITY=local` alongside `--responses`. `NWPathMonitor` and `SCNetworkReachability` then report a simulated path for all targets. This opens no network connections. Only matching requests get answers, and the report marks the simulated path under `reached`.
 
 For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"GET https://gallery.example/photo": {"file": "photo.png"}`. The web engine also draws PNG data passed to `UIImage`. Both paths accept up to 16,777,216 pixels. Without `--responses`, `AsyncImage` stays in its loading phase.
 
@@ -1152,6 +1154,8 @@ If the app changes `@State` on a background thread, the web engine stores the va
 ### Differences between the engines
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
+
+`CLLocationManager` normally reports no location. To test a screen with a fixed position, set `VPHONE_WEB_LOCATION=48.5,-2.25` (latitude,longitude in decimal degrees). The web engine simulates when-in-use authorization, caches that position and sends it once per request or watch. The report marks the simulated location. Use test coordinates: the app can read them. There is no device location, route or geocoding service.
 
 SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appearance()` and `UITabBar.appearance()`. A background set by the active tab with `toolbarBackground` takes precedence. Only the standard appearance and explicit colors are read, not a separate scroll-edge appearance, a transparent-background preset or settings limited to a particular container.
 
