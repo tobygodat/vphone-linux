@@ -42,7 +42,9 @@ public final class OSLog: Sendable {
 
     /// Standard error, so that a check of what the app prints doesn't see it.
     func write(_ text: String, _ type: OSLogType) {
-        if writes { fputs("[\(category.isEmpty ? "" : category + " ")\(type.name)] \(text)\n", stderr) }
+        guard writes else { return }
+        let line = "[\(category.isEmpty ? "" : category + " ")\(type.name)] \(text)\n"
+        _ = Array(line.utf8).withUnsafeBytes { Glibc.write(2, $0.baseAddress, $0.count) }
     }
 }
 
