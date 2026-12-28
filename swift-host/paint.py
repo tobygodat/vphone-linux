@@ -9,6 +9,7 @@ FADE = {1: 1, 2: 0.5, 3: 0.25, 4: 0.2, 5: 0.15}
 LABELS = {1: "primary", 2: "secondary", 3: "#3c3c434d", 4: "#3c3c432e", 5: "#3c3c4316"}
 SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven", "path"}
 KINDS = {
+    "material": {"material", "color"},
     "color": {"color"}, "soft": {"color"}, "level": {"level"}, "tint": set(),
     "linear": {"stops", "from", "to"}, "radial": {"stops", "center", "radii"},
     "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
@@ -269,6 +270,22 @@ def gradient(paint, stops, name, box, spill=0):
             f'viewBox="{x:g} {y:g} {w:g} {h:g}">{"".join(pieces)}</pattern>')
 
 
+def shade_at(paint, stops, box, x, y):
+    """The color of a gradient at one point, or None for one that turns."""
+    if paint["kind"] == "linear":
+        (x1, y1), (x2, y2) = [(box.x + px * box.w, box.y + py * box.h) for px, py in (paint["from"], paint["to"])]
+        length = (x2 - x1) ** 2 + (y2 - y1) ** 2
+        at = ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / length if length else 1
+    elif paint["kind"] in ("radial", "elliptical"):
+        across, down = (box.w or 1, box.h or 1) if paint["kind"] == "elliptical" else (1, 1)
+        far = math.hypot((x - box.x - paint["center"][0] * box.w) / across, (y - box.y - paint["center"][1] * box.h) / down)
+        start, end = paint["radii"]
+        at = (far - start) / (end - start) if end != start else 1
+    else:
+        return None
+    return color_at(even(stops), min(1, max(0, at)))
+
+
 def real(value, low=-1e6, high=1e6):
     return type(value) in (int, float) and low <= value <= high
 
@@ -292,6 +309,8 @@ def valid_paint(paint, colors, depth=0):
             good = True
         elif key == "color":
             good = color(value)
+        elif key == "material":
+            good = value in ("ultraThin", "thin", "regular", "thick", "bar")
         elif key == "level":
             good = type(value) is int and value in FADE
         elif key == "opacity":
