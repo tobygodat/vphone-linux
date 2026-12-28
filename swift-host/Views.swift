@@ -367,7 +367,14 @@ extension View {
     @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
     public func accessibilityHint(_ hint: Text) -> some View { self }
     /// Every view is in the trace either way, so this changes nothing there.
-    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
+    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View {
+        #if VPHONE_TESTS
+        // A UI test finds one element for these views.
+        return modify { $0.text.set("element", "\"\(children)\"") }
+        #else
+        return self
+        #endif
+    }
     public func disabled(_ flag: Bool) -> some View {
         group.environment { $0.isEnabled = $0.isEnabled && !flag }.modify { $0.disabled = flag || $0.disabled == true }
     }

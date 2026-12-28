@@ -100,11 +100,13 @@ public class XCUIElement: XCUIElementTypeQueryProvider, CustomStringConvertible,
     public func press(forDuration duration: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
         act("press", ["op": "press", "seconds": duration], file: file, line: line)
     }
-    public func swipeUp(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("up", file, line) }
-    public func swipeDown(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("down", file, line) }
-    public func swipeLeft(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("left", file, line) }
-    public func swipeRight(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("right", file, line) }
-    private func swipe(_ way: String, _ file: StaticString, _ line: UInt) { act("swipe \(way)", ["op": "swipe", "way": way], file: file, line: line) }
+    public func swipeUp(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("up", velocity, file, line) }
+    public func swipeDown(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("down", velocity, file, line) }
+    public func swipeLeft(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("left", velocity, file, line) }
+    public func swipeRight(velocity: XCUIGestureVelocity = .default, file: StaticString = #filePath, line: UInt = #line) { swipe("right", velocity, file, line) }
+    private func swipe(_ way: String, _ velocity: XCUIGestureVelocity, _ file: StaticString, _ line: UInt) {
+        act("swipe \(way)", ["op": "swipe", "way": way, "velocity": Double(velocity.rawValue)], file: file, line: line)
+    }
 
     public func typeText(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
         act("type \(text.debugDescription) into", ["op": "type", "text": text], file: file, line: line)

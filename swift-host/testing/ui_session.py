@@ -30,16 +30,16 @@ FIELDS = {"secure": "secureTextField", "editor": "textView", "search": "searchFi
 SCROLLER = re.compile(r'<rect data-scroll="(\d+)" data-room="([^"]*)" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"')
 # What iOS 27.2 calls each symbol that has no label. It gives the others their own name.
 SYMBOLS = json.loads(Path(__file__).with_name("symbols.json").read_text())
-# How much of an element's height or width a swipe scrolls, with the way it glides on. A guess.
-SWIPE = 0.75
+# How far a swipe scrolls at each speed in points a second, as a share of the scroll view. Recorded for a swipe up over a whole screen.
+SWIPES = (500, 0.72), (1000, 0.92), (2000, 1.11)
 
 
 class Element:
     def __init__(self, type, node=None, children=(), leaf=None, **values):
         self.type, self.node, self.children, self.leaf = type, node or {}, list(children), leaf
         self.values = {key: value for key, value in values.items() if value not in (None, "")}
-        self.box = self.scroller = self.row = None
-        self.enabled = True
+        self.box = self.scroller = self.row = self.clip = None
+        self.enabled, self.covered = True, False
 
     def walk(self):
         yield self
@@ -81,7 +81,7 @@ def everything(nodes):
     for node in nodes:
         yield node
         row = node.get("row", {}).get("background", ())
-        for part in (*inside(node), *node.get("parts", ()), node.get("content", ()), row):
+        for part in (*inside(node), *node.get("parts", ()), node.get("content", ()), row, node.get("backdrop", ())):
             yield from everything(part)
 
 
@@ -94,7 +94,12 @@ class Canvas(layout.Canvas):
 
     def __init__(self, typefaces):
         self.insides, self.switches = {}, {}
+        self.lists, self.drawn = [], []
         super().__init__(True, typefaces=typefaces)
+
+    def open(self):
+        self.drawn += self.lists
+        super().open()
 
     def mark(self, node, box):
         if "place" in node:
@@ -122,11 +127,12 @@ class Screen:
         canvas = Canvas(typefaces)
         layout.scene(canvas, tree)
         self.boxes, self.insides, self.switches = canvas.boxes, canvas.insides, canvas.switches
-        self.lists = {rows.node["place"]: rows for rows in canvas.lists if isinstance(rows, lists.Rows)}
+        self.lists = {rows.node["place"]: rows for rows in canvas.drawn + canvas.lists if isinstance(rows, lists.Rows)}
         self.scrollers = {}
         for line in canvas.lines:
             for match in SCROLLER.finditer(line):
                 self.scrollers[int(match[1])] = [float(value) for value in match.groups()[2:]], [float(value) for value in match[2].split()]
+        self.wide = lambda text: layout.Label({"kind": "text", "title": text}, {}, canvas).size(None, None)[0]
         self.leaves = [leaf for leaf in leaves(tree)]
         self.named = {}
         seen = {}
@@ -136,16 +142,32 @@ class Screen:
             seen[key] = seen.get(key, 0) + 1
         fields = [leaf for leaf in self.leaves if leaf["kind"] == "field" and ("title" in leaf or "label" in leaf)]
         self.focused = fields[focused]["place"] if focused is not None and focused < len(fields) else None
-        self.presented = tree[0].get("presentation") if tree and tree[0]["kind"] == "presentation" else None
-        found = self.presentation(tree[0]) if self.presented else self.views(tree, None)
+        found = self.shown(tree)
         if self.focused is not None:
             found.append(self.keyboard())
-        self.root = Element("application", label=name, children=[Element("window", children=[Element("other", children=found)])])
+        window = Element("window", children=[Element("other", children=found)])
+        self.root = Element("application", label=name, children=[window])
         self.place(self.root, None, None)
-        self.root.box = self.root.children[0].box = self.root.children[0].children[0].box = (0, 0, WIDTH, HEIGHT)
+        self.root.box = window.box = window.children[0].box = 0, 0, WIDTH, HEIGHT
+        presented = self.presented
+        while self.presented in ("alert", "sheet", "cover"):
+            # iOS 27.2 still finds what these three cover, after the screen in front.
+            tree = tree[0]["backdrop"]
+            covered = Element("other", children=self.shown(tree))
+            self.place(covered, None, (0, 0, WIDTH, HEIGHT))
+            covered.box = 0, 0, WIDTH, HEIGHT
+            for one in covered.walk():
+                one.leaf, one.covered = None, True
+            window.children.append(covered)
+        self.presented = presented
         self.all = list(self.root.walk())
 
     # Elements
+
+    def shown(self, nodes):
+        top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
+        self.presented = top and top["presentation"]
+        return self.presentation(top) if top else self.views(nodes, None)
 
     def presentation(self, node):
         style, children = node["presentation"], node["children"]
@@ -175,8 +197,22 @@ class Screen:
         front = [one for step in steps if step[0] == "front" for one in self.views(step[2], group)]
         return [*behind, *(self.container(node, group) if "children" in node else self.one(node, group)), *front]
 
+    def joined(self, node):
+        """Views that the app reads out as one element. It holds theirs, which keep their own names."""
+        children = self.views(node["children"], None)
+        label, type = node.get("label"), "other"
+        if node["element"] == "combine":
+            named = [one for one in children if one.type != "image"]
+            label = label or ", ".join(one.values["label"] for one in named if "label" in one.values)
+            type = "button" if any(one.type == "button" for one in named) else "staticText"
+        if node.get("trait"):
+            type = node["trait"]
+        return [Element(type, node, children, identifier=node.get("identifier"), label=label, value=node.get("value"))]
+
     def container(self, node, group):
         children = node["children"]
+        if "element" in node:
+            return self.joined(node)
         if node.get("tabs"):
             *shown, bar = children
             self.tab = next((tab.get("title") for tab in bar["children"] if tab.get("selected")), None)
@@ -278,9 +314,10 @@ class Screen:
                     chevron.box, chevron.enabled = (card[0] + card[2] - 29.33, card[1] + card[3] / 2 - 6, 7, 12), one.enabled
                     one.children.append(chevron)
                 if row.get("picker") == "menu" and one.type == "button":
-                    one.children = [Element("staticText", label=text, leaf=one.leaf) for text in (row.get("value"), row.get("title"))]
-                    for child in one.children:
-                        child.box = self.insides.get(row["place"])
+                    value, title = (Element("staticText", label=text, leaf=one.leaf) for text in (row.get("value"), row.get("title")))
+                    one.children = [value]
+                    value.box = title.box = self.insides.get(row["place"])
+                    shown = [one, title]
             if len(shown) > 1 and "opened" not in row.get("row", {}):
                 shown = [Element("other", children=shown)]
                 shown[0].box = card
@@ -302,10 +339,10 @@ class Screen:
         if kind == "text":
             if node.get("isSymbol"):
                 return [self.leaf("image", node, group or title, label=node.get("label") or SYMBOLS.get(title, title))]
-            return [self.leaf("staticText", node, group)]
+            return [self.leaf(node.get("trait", "staticText"), node, group)]
         if kind == "button":
             if node.get("gesture"):
-                return [self.leaf("staticText", node, group)]
+                return [self.leaf(node.get("trait", "staticText"), node, group)]
             content = self.views(node.get("content", ()), None)
             for child in (deep for one in content for deep in one.walk()):
                 child.enabled = child.enabled and not node.get("disabled")
@@ -369,6 +406,8 @@ class Screen:
                 element.children.sort(key=lambda child: (child.values.get("identifier") == "chevron.forward", round(child.box[1]), child.box[0]))
 
     def hittable(self, element):
+        if element.covered:
+            return False
         if element.type in ("application", "window", "keyboard") or hasattr(element, "key"):
             return True
         if not element.box or element.box[2] <= 0 or element.box[3] <= 0:
@@ -379,10 +418,19 @@ class Screen:
     def told(self, element):
         x, y, w, h = element.box or (0, 0, 0, 0)
         told = {"type": TYPES[element.type], "enabled": element.enabled, "hittable": self.hittable(element), "frame": [round(v, 2) for v in (x, y, w, h)],
-                "focus": self.focused is not None and element.leaf == self.focused, **element.values}
+                "focus": self.focused is not None and element.leaf == self.focused, **element.values, **({"covered": True} if element.covered else {})}
         if element.children:
             told["children"] = [self.told(child) for child in element.children]
         return told
+
+    def word(self, element, x):
+        """What a double tap selects in a field: the word under the finger, or everything if the text ends before that."""
+        text, start = element.node.get("value") or "", (element.box or (0,))[0]
+        if element.type in ("textField", "searchField") and x <= start + self.wide(text):
+            for word in re.finditer(r"\S+", text):
+                if x <= start + self.wide(text[:word.end()]):
+                    return [word.start(), word.end()]
+        return [0, len(text)]
 
     def under(self, x, y):
         """The leaf at a point, the smallest first, or None."""
@@ -407,6 +455,14 @@ def around(boxes):
         return None
     x, y = min(box[0] for box in boxes), min(box[1] for box in boxes)
     return x, y, max(box[0] + box[2] for box in boxes) - x, max(box[1] + box[3] for box in boxes) - y
+
+
+def share(speed):
+    """The share for a speed. 0 is the usual one, which scrolls as far as 1000."""
+    speed = min(max(speed or 1000, SWIPES[0][0]), SWIPES[-1][0])
+    for (low, near), (high, far) in zip(SWIPES, SWIPES[1:]):
+        if speed <= high:
+            return near + (far - near) * (speed - low) / (high - low)
 
 
 class Failed(Exception):
@@ -554,7 +610,7 @@ class Phone:
         if hasattr(element, "key"):
             return self.ask(op="write", text=element.key)
         if op == "swipe":
-            return self.swipe(request["way"], element, screen)
+            return self.swipe(request["way"], request["velocity"], element, screen)
         if op in ("slide", "wheel"):
             return self.ask(op="slide" if op == "slide" else "pick", leaf=self.leaf(element), text=str(request.get("position", request.get("text"))))
         point = middle((x, y, w, h))
@@ -571,14 +627,19 @@ class Phone:
             return None
         if op == "press":
             return self.ask(wait=request["seconds"] * 1000, op="press", leaf=self.leaf(hit), seconds=request["seconds"])
-        return self.ask(op="twice" if op == "doubleTap" else "touch", leaf=self.leaf(hit))
+        if op == "doubleTap":
+            chosen = {"characters": screen.word(hit, point[0])} if hit.node.get("kind") == "field" else {}
+            return self.ask(op="twice", leaf=self.leaf(hit), **chosen)
+        return self.ask(op="touch", leaf=self.leaf(hit))
 
     def leaf(self, element):
         return self.look().named[element.leaf]
 
-    def swipe(self, way, element, screen):
+    def swipe(self, way, speed, element, screen):
         """A finger drags what is under it: a gesture of the app, a row with actions, a scroll view or a page."""
         box = element.box or (0, 0, WIDTH, HEIGHT)
+        if not meets(box, (0, 0, WIDTH, HEIGHT)) or element.clip and not meets(box, element.clip):
+            raise Failed("visible frame is empty, which may happen if the element is offscreen")
         x, y = middle(box)
         hit = element if element.leaf is not None else screen.under(x, y)
         far = {"up": (0, -box[3] / 2), "down": (0, box[3] / 2), "left": (-box[2] / 2, 0), "right": (box[2] / 2, 0)}[way]
@@ -596,7 +657,7 @@ class Phone:
             return self.ask(op="dismiss")
         if number is not None:
             place = screen.scrollers[number][0]
-            high, wide = min(box[3], place[3]) * SWIPE, min(box[2], place[2]) * SWIPE
+            high, wide = min(box[3], place[3]) * share(speed), min(box[2], place[2]) * share(speed)
             return self.ask(op="pan", place=number, way={"up": f"0 {high:g}", "down": f"0 {-high:g}", "left": f"{wide:g} 0", "right": f"{-wide:g} 0"}[way])
         if hit is not None and way in ("left", "right"):
             return self.ask(op="page", leaf=self.leaf(hit), way=way)

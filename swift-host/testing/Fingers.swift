@@ -12,7 +12,7 @@ struct LeafName: Decodable {
 /// What a UI test does. ui_session.py has found the element, and names the leaf that is under the finger there.
 extension Flow {
     func play(_ request: FlowRequest) throws -> Outcome {
-        if !["idle", "change", "write"].contains(request.op) { selected = 0 }
+        if !["idle", "change", "write"].contains(request.op) { selected = 0..<0 }
         switch request.op {
         case "idle":
             rest()
@@ -47,7 +47,7 @@ extension Flow {
         case "twice":
             if leaf.kind == "field" {
                 if case .field(let place) = focusedField(tree), place == self.place(of: leaf, name) {} else { touch(leaf) }
-                selected = Self.lastWord(of: leaf.value ?? "")
+                if let range = request.characters, range.count == 2 { selected = range[0]..<range[1] }
                 return finish(nil)
             }
             if let failure = root.touching?.perform(["taps", called, "2"], in: tree, on: root), failure == nil { return finish(nil) }
@@ -121,27 +121,26 @@ extension Flow {
         if leaf.kind != "field" { root.rowActions?.close(); tree = Host.settled(root) }
     }
 
-    private static func lastWord(of text: String) -> Int {
-        text.count - (text.lastIndex(of: " ").map { text.distance(from: text.startIndex, to: $0) + 1 } ?? 0)
-    }
-
     /// Types into the field with the focus. A return submits, or starts a line where text has several.
     private func write(_ text: String) -> Outcome {
         var run = ""
         func flush() -> Outcome {
             defer { run = "" }
             if run.isEmpty { return .done() }
-            var erased = selected
-            selected = 0
+            let range = selected
+            selected = 0..<0
             return edit { text in
-                var text = text
+                // What was typed goes where the selection was, and otherwise at the end.
+                var isSelected = !range.isEmpty && range.upperBound <= text.count
+                var before = isSelected ? String(text.prefix(range.lowerBound)) : text
+                let after = isSelected ? text.dropFirst(range.upperBound) : ""
                 for letter in run {
                     let isDelete = letter == "\u{8}"
-                    if erased > 0 { text.removeLast(erased) } else if isDelete { _ = text.popLast() }
-                    erased = 0
-                    if !isDelete { text.append(letter) }
+                    if isDelete, !isSelected { _ = before.popLast() }
+                    isSelected = false
+                    if !isDelete { before.append(letter) }
                 }
-                return text
+                return before + after
             }
         }
         for letter in text {

@@ -25,6 +25,8 @@ struct FlowRequest: Decodable {
     var place: Int?
     var way: String?
     var seconds: Double?
+    /// The first character to select, and the one after the last.
+    var characters: [Int]?
     #endif
 }
 
@@ -89,8 +91,8 @@ private struct Pattern {
     var tree: [Node]
     var focus: Focus?
     #if VPHONE_TESTS
-    /// How many characters at the end of the field with the focus are selected. The next text replaces them.
-    var selected = 0
+    /// The characters of the field with the focus that are selected. The next text replaces them.
+    var selected = 0..<0
     #endif
 
     private init(_ root: ViewTree) {

@@ -119,6 +119,8 @@ struct Found {
     var hasFocus: Bool
     var isHittable: Bool
     var frame: CGRect
+    /// The screen under an alert, a sheet or a cover. A snapshot leaves it out.
+    var isCovered = false
     /// The place after its last descendant.
     var end = 0
     var parent: Int?
@@ -153,7 +155,7 @@ struct Screen {
         all.append(Found(type: (json["type"] as? Int).flatMap { .init(rawValue: UInt($0)) } ?? .other, identifier: text("identifier") ?? "", label: text("label") ?? "",
                          title: text("title") ?? "", value: text("value"), placeholder: text("placeholder"), isEnabled: flag("enabled", true),
                          isSelected: flag("selected"), hasFocus: flag("focus"), isHittable: flag("hittable"),
-                         frame: frame.count == 4 ? CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]) : .zero, parent: parent))
+                         frame: frame.count == 4 ? CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]) : .zero, isCovered: flag("covered"), parent: parent))
         for child in json["children"] as? [[String: Any]] ?? [] { add(child, in: place) }
         all[place].end = all.count
     }
@@ -190,7 +192,7 @@ struct Snapshot: XCUIElementSnapshot {
     var placeholderValue: String? { one.placeholder }
     var isSelected: Bool { one.isSelected }
     var hasFocus: Bool { one.hasFocus }
-    var children: [any XCUIElementSnapshot] { screen.descendants(of: place).filter { screen.all[$0].parent == place }.map { Snapshot(screen: screen, place: $0) } }
+    var children: [any XCUIElementSnapshot] { screen.descendants(of: place).filter { screen.all[$0].parent == place && !screen.all[$0].isCovered }.map { Snapshot(screen: screen, place: $0) } }
 }
 
 /// The places of what matches, in the order of the screen.

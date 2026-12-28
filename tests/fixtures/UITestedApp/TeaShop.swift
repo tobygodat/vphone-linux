@@ -22,7 +22,7 @@ struct Teas: View {
             List {
                 Section("Black") {
                     ForEach(teas, id: \.self) { tea in
-                        NavigationLink(tea) { Text("About \(tea)").navigationTitle(tea) }
+                        NavigationLink(tea) { About(tea: tea) }
                             .swipeActions { Button("Delete", role: .destructive) { leaving = tea } }
                     }
                 }
@@ -42,6 +42,20 @@ struct Teas: View {
                 isLate = true
             }
         }
+    }
+}
+
+struct About: View {
+    let tea: String
+    @State private var isBrewing = false
+    var body: some View {
+        VStack {
+            Text(isBrewing ? "Brewing" : "Dry").onTapGesture { isBrewing = true }.accessibilityAddTraits(.isButton)
+            HStack { Image(systemName: "leaf"); Text("Black"); Text("Loose") }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("kind")
+            HStack { Text("4"); Text("min") }.accessibilityElement(children: .ignore).accessibilityLabel("Four minutes")
+        }
+        .navigationTitle(tea)
     }
 }
 

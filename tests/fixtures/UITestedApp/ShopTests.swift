@@ -55,6 +55,10 @@ import XCTest
         app.buttons["Darjeeling"].tap()
         XCTAssertTrue(app.navigationBars["Darjeeling"].exists)
         XCTAssertEqual(app.navigationBars.buttons.element(boundBy: 0).label, "Teas")
+        XCTAssertEqual(app.staticTexts["kind"].label, "Black, Loose")
+        XCTAssertTrue(app.otherElements["Four minutes"].exists)
+        app.buttons["Dry"].tap()
+        XCTAssertTrue(app.buttons["Brewing"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Teas"].exists)
     }
@@ -83,11 +87,18 @@ import XCTest
         let name = app.textFields["Name"]
         XCTAssertEqual(name.value as? String, "Name")
         name.tap()
-        name.typeText("Earl Grey")
+        // The covered screen is still there, but out of reach.
+        XCTAssertTrue(app.navigationBars["Teas"].exists)
+        XCTAssertFalse(app.buttons["Assam"].isHittable)
+        name.typeText("Black")
         name.doubleTap()
-        name.typeText("Green")
-        XCTAssertEqual(name.value as? String, "Earl Green")
+        name.typeText("Lady with a long name that fills the row")
+        name.doubleTap()
+        name.typeText("word")
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).doubleTap()
+        name.typeText("Earl")
+        XCTAssertEqual(name.value as? String, "Earl with a long word that fills the row")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.buttons["Earl Green"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Earl with a long word that fills the row"].waitForExistence(timeout: 2))
     }
 }
