@@ -78,7 +78,7 @@ SAMPLES = {
                       "anchor": ".center", "x": "1", "y": "1", "_": ".opacity"},
     # Modifiers
     ".help": {"_": '"b"'}, ".sensoryFeedback": {"_": ".success", "trigger": "1", "condition": "{ _, _ in true }"},
-    ".colorMultiply": {"_": COLOR}, ".saturation": {"_": "0"}, ".brightness": {"_": "0.5"}, ".contrast": {"_": "2"},
+    ".buttonBorderShape": {"_": ".capsule"}, ".colorMultiply": {"_": COLOR}, ".saturation": {"_": "0"}, ".brightness": {"_": "0.5"}, ".contrast": {"_": "2"},
     ".grayscale": {"_": "1"}, ".hueRotation": {"_": ".degrees(90)"}, ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
     ".font": {"_": "Font.title"}, ".fontWeight": {"_": "Font.Weight.bold"},
     ".padding": {"_": [NUMBER, NUMBER]}, ".foregroundColor": {"_": COLOR}, ".foregroundStyle": {"_": COLOR}, ".tint": {"_": COLOR},

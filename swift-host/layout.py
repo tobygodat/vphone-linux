@@ -20,7 +20,7 @@ from render import (
 )
 
 INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
-             "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
+             "progressStyle", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 CHROME = {"bordered", "borderedProminent"}
@@ -320,11 +320,13 @@ class Control(Wrapper):
         return [None if v is None else max(0, v - p) for v, p in zip((width, height), pad)]
 
     def above(self, width, height):
-        return self.chrome[1]
+        return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) / 2 if self.chrome[1] else 0
 
     def measure(self, width, height):
         w, h = self.child.size(*self.inner(width, height))
         w, h = w + 2 * self.chrome[0], h + 2 * self.chrome[1]
+        if self.chrome[0] and self.env.get("buttonShape") == "circle":
+            w = h = max(w, h)
         return max(w + 20, width or 0) if self.full else w, h
 
     def place(self, x, y, width, height, draw):
@@ -334,7 +336,9 @@ class Control(Wrapper):
             draw.cell, box = None, Rect(x, y - 7, box.w, box.h + 14)
         with draw.control(self.node, self.env, box, bool(self.chrome[0])):
             with draw.untitled() if "content" in self.node else nullcontext():
-                self.child.place(x + self.chrome[0], y + self.chrome[1], *self.inner(width, height), draw)
+                inner = self.inner(width, height)
+                w, h = self.child.size(*inner)
+                self.child.place(x + (box.w - w) / 2 if self.chrome[0] else x, y + (box.h - h) / 2 if self.chrome[1] else y, *inner, draw)
             if self.full and (self.node.get("navigationLink") or self.node.get("selected")):
                 draw.chevron(box) if self.node.get("navigationLink") else draw.check(box, self.env)
 
@@ -464,7 +468,7 @@ EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
     "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
     "multiply": (0, 0, 0), "saturation": (1, -1e6, 1e6), "brightness": (1, -1e6, 1e6), "contrast": (1, -1e6, 1e6), "hue": (1, -1e6, 1e6),
-    "turn": (8, -1e6, 1e6),
+    "turn": (8, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0),
 }
 
 
@@ -1657,6 +1661,11 @@ class Canvas:
             yield
             self.around = self.around[:-1]
             return
+        if kind == "blend":
+            self.around = [*self.around, f'<g style="mix-blend-mode:{values[0]}">']
+            yield
+            self.around = self.around[:-1]
+            return
         with self.leaf(), self.group(kind, values, box):
             yield
 
@@ -1666,6 +1675,8 @@ class Canvas:
         if kind == "clip":
             name = self.name()
             self.lines.append(f'<clipPath id="{name}"><path d="{paint.path(values[0], box)}"/></clipPath><g clip-path="url(#{name})">')
+        elif kind == "group":
+            self.lines.append('<g style="isolation:isolate">')
         else:
             self.lines.append(f'<g filter="url(#{self.filter(kind, values, box)})">')
         yield
@@ -1768,7 +1779,7 @@ class Canvas:
         if chrome:
             prominent = env["style"] == "borderedProminent" and not disabled
             fill = self.color(env.get("tint", "accentColor")) if prominent else self.shade("#76768029")
-            self.rect(box, fill, box.h / 2)
+            self.rect(box, fill, env.get("buttonRadius", 8) if env.get("buttonShape") == "rounded" else box.h / 2)
         if disabled and chrome:
             self.lines.append('<g opacity=".5">')
         yield
@@ -2136,12 +2147,15 @@ def positions(tree, typefaces=None):
 NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent",
          "pages", "taps", "gesture", "link", "submenu"}
+BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
+          "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
+    "buttonShape": {"capsule", "circle", "rounded"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
     "symbolMode": SYMBOL_MODES, "symbolScale": {"small", "medium", "large"},
 }
@@ -2192,6 +2206,8 @@ def valid_step(step):
         return len(values) == 2 and all(type(v) is bool for v in values)
     if kind == "clip":
         return len(values) == 1 and paint.valid_shape(values[0])
+    if kind == "blend":
+        return len(values) == 1 and values[0] in BLENDS
     if kind in EFFECTS:
         count, low, high = EFFECTS[kind]
         colored = kind in ("shadow", "multiply")
@@ -2219,6 +2235,8 @@ def valid_node(node):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
+        elif key == "buttonRadius":
+            good = real(value)
         elif key == "fontSize":
             good = real(value, 1, 1024)
         elif key == "fontWeight":
