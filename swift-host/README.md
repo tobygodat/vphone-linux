@@ -774,6 +774,8 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data. A local answer doesn't make a network reachability check report that the device is online.
 
+For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"GET https://gallery.example/photo": {"file": "photo.png"}`. The web engine also draws PNG data passed to `UIImage`. Both paths accept up to 16,777,216 pixels. Without `--responses`, `AsyncImage` stays in its loading phase.
+
 ### More controls
 
 | Control | Steps |

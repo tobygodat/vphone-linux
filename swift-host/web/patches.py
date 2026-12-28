@@ -23,6 +23,7 @@ FILES = {
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
     "Map.swift": "Sources/MapKit",
@@ -273,6 +274,43 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      """\
         let width = VphoneText.width(text, family: font.family, size: font.size, weight: font.weight.value, italic: font.italic, tabular: font.tabularDigits)
 """),
+    ("Sources/SwiftUIWebUIKit/Bridging.swift", "        } else {\n            image = uiImage.isSystemSymbol ?",
+     """\
+        } else if uiImage.name.hasPrefix("data:image/png;base64,"), uiImage.scale.isFinite, uiImage.scale > 0,
+                  let data = uiImage.data, let info = _ImageFileInfo(data.prefix(24)) {
+            let pixels = CGSize(width: info.pixelWidth, height: info.pixelHeight)
+            image = Image(source: .url(uiImage.name, pixelSize: pixels, scale: uiImage.scale), label: nil)
+        } else {
+            image = uiImage.isSystemSymbol ?"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func surface(for file: String) -> OpaquePointer? {",
+     """\
+    public func loadPNG(_ data: Data, for url: String) -> CGSize? {
+        guard let image = surface(for: url, data: data) else { return nil }
+        return CGSize(width: Int(cairo_image_surface_get_width(image)), height: Int(cairo_image_surface_get_height(image)))
+    }
+
+    private func surface(for file: String, data: Data? = nil) -> OpaquePointer? {"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+        let path: String
+        if file.hasPrefix("/") {
+            path = file
+        } else if let base = assetBase {
+            path = base.appendingPathComponent(file).path
+        } else {
+            path = file
+        }
+        let surface = cairo_image_surface_create_from_png(path)""",
+     """\
+        let surface: OpaquePointer?
+        let prefix = "data:image/png;base64,"
+        if let data {
+            surface = pngSurface(data)
+        } else if file.hasPrefix(prefix) {
+            surface = Data(base64Encoded: String(file.dropFirst(prefix.count))).flatMap(pngSurface)
+        } else {
+            let path = file.hasPrefix("/") ? file : (assetBase?.appendingPathComponent(file).path ?? file)
+            surface = cairo_image_surface_create_from_png(path)
+        }"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func end(_ group: Group, _ context: OpaquePointer) {\n",
      """\
     private static func shadowMask(_ pattern: OpaquePointer, radius: CGFloat) -> OpaquePointer? {

@@ -507,6 +507,30 @@ class RealEngine(WebEngine):
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
 
+    def test_photos_from_local_answers(self):
+        from test_vphone_dswift_uikit import png
+
+        (self.work / "portrait.png").write_bytes(png(5, 7))
+        (self.work / "landscape.png").write_bytes(png(9, 4, (0, 100, 200)))
+        (self.work / "broken.png").write_bytes(png(3, 3)[:36])
+        answers, checks = self.work / "answers.json", self.work / "checks.json"
+        answers.write_text(json.dumps({
+            "GET https://gallery.example/portrait": {"file": "portrait.png"},
+            "GET https://gallery.example/landscape": {"file": "landscape.png", "wait": 200},
+            "GET https://gallery.example/broken": {"file": "broken.png"},
+        }))
+        checks.write_text(json.dumps({"photos": [
+            ["expect", "Portrait"], ["expect", "Loading"], ["expect", "Damaged"], ["eventually", "Landscape", "200"],
+        ]}))
+        report = self.report(FIXTURE / "Photos.swift", "--checks", checks, "--responses", answers)
+        folder = Path(report["output"], "0001")
+
+        def sizes(frame):
+            return re.findall(r'<image [^>]*width="(\d+)" height="(\d+)" xlink:href="data:image/png;base64,', frame.read_text())
+
+        self.assertEqual(sizes(folder / "000.svg"), [("5", "7")])
+        self.assertCountEqual(sizes(folder / "004.svg"), [("5", "7"), ("9", "4")])
+
     def test_url_session_uses_the_same_local_answers(self):
         folder = EXAMPLES / "Ferries"
         args = (folder / "Ferries.swift", "--responses", folder / "responses.json", "--checks")
