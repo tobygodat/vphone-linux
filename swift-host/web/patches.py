@@ -31,6 +31,7 @@ FILES = {
     "Selectors.swift": f"{UIKIT}/UIKitWebCore/App",
     "Speech.swift": "Sources/AVFAudio",
     "Strings.swift": "Packages/WebGraphics/Sources/WebFoundation",
+    "Symbols.swift": TEXT,
     "Text.swift": TEXT,
 }
 # (file, text that must occur once, its replacement). @ stands for UIKIT.
@@ -62,6 +63,64 @@ extension App {
         let app = _instance   // first, because its adaptor may register an object
         let windows = withObservationTracking { Body._windows(of: app.body) } onChange: {
             MainActor.assumeIsolated { appPropertyNode.invalidate() }
+        }
+"""),
+    # Our icons, for the symbols that the engine has no drawing for.
+    (f"{TEXT}/SystemSymbolGlyphs.swift", "    public var ink: SymbolInk? = nil\n",
+     "    public var ink: SymbolInk? = nil\n    public var fallback: OpenSymbol? = nil\n"),
+    (f"{TEXT}/SystemSymbolGlyphs.swift", "let outline = outline(for: glyph.icon) else { return nil }\n",
+     "let outline = outline(for: glyph.icon) else { return OpenSymbol.glyph(named: name) }\n"),
+    ("Sources/SwiftUIWebCore/Text/SystemSymbolMetrics.swift", "values.count >= 36 else { return nil }\n",
+     """\
+values.count >= 36 else {
+            let factor = scale == .small ? OpenSymbol.scales.small : scale == .large ? OpenSymbol.scales.large : 1
+            guard SystemSymbolGlyphs.table[name] == nil,
+                  let frame = OpenSymbol.frame(name, pointSize: pointSize, weight: weight.value, scale: factor) else { return nil }
+            return Size(width: frame.width, height: frame.height, descent: frame.descent)
+        }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "(measured != nil || pending ? SystemSymbolGlyphs.glyph(named: \"square.dashed\") : nil)",
+     "OpenSymbol.plate(name)"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "(measure(name) != nil ? SystemSymbolGlyphs.glyph(named: \"square.dashed\") : nil)",
+     "OpenSymbol.plate(name)"),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "    package var split = false\n",
+     """\
+    package var split = false
+    package var fallback: [RGBA]?
+    package var fading = false
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "        guard bounds.width > 0, bounds.height > 0 else { return }\n",
+     """\
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        if let fallback = symbol.glyph.fallback {
+            fallback.paint(ink: symbol.glyph.ink ?? .typical, in: bounds, weight: weight, colors: layers?.fallback ?? [color],
+                           fading: layers?.fading ?? false, gradient: gradient, into: &list)
+            return
+        }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "        guard mode != .monochrome else { return nil }\n",
+     """\
+        guard mode != .monochrome else { return nil }
+        if let fallback = symbol?.glyph.fallback {
+            var colors = [color] + palette.map { $0.resolve(in: environment) }
+            let fading = mode == .hierarchical || mode == .palette && palette.isEmpty
+            if fading { colors = OpenSymbol.faded(color) }
+            if mode == .multicolor {
+                colors = fallback.colors.isEmpty ? [color] : fallback.colors.map { $0.flatMap(Self.systemColor)?.resolve(in: environment) ?? color }
+            }
+            return _SymbolLayerColors(container: color, rest: nil, fallback: colors, fading: fading)
+        }
+"""),
+    ("@/UIKitWebCore/Controls/UIImageView.swift", "        guard SystemSymbolGlyphs.table[name] != nil else { return nil }\n",
+     "        guard SystemSymbolGlyphs.table[name] != nil || OpenSymbol.isKnown(name) else { return nil }\n"),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", "        guard let (glyph, outline) = SystemSymbolGlyphs.glyph(named: name) else { return }\n",
+     """\
+        guard let (glyph, outline) = SystemSymbolGlyphs.glyph(named: name) ?? OpenSymbol.plate(name) else { return }
+        if let fallback = glyph.fallback {
+            let ink = glyph.ink ?? .typical, fit = min(rect.width / ink.width, rect.height / ink.height)
+            fallback.paint(ink: ink, in: rect.insetBy(dx: (rect.width - ink.width * fit) / 2, dy: (rect.height - ink.height * fit) / 2),
+                           weight: weight, colors: [color], into: &list)
+            return
         }
 """),
     # A text hosted in UIKit was measured before its engine arrived, and never drew.
@@ -1078,4 +1137,5 @@ def text_tables():
 def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
-    return [Path(__file__), HERE / "reports.py", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+    return [Path(__file__), HERE / "reports.py", HERE / "symbols.py", HERE.parent / "icons.py", HERE.parent / "icons/icons.json",
+            HERE.parent / "icons/LICENSE.txt", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
