@@ -121,6 +121,27 @@ let start = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day
                 self.assertEqual(" ".join(value for _, value in sorted(found[key].items())), marks, key)
         self.assertIn("noted [0.0, 150.0]", log)
 
+    def test_names_get_the_colors_that_ios_gives_them(self):
+        """From ChartColors in tobygodat/swiftui-reference, recorded in dark mode on iOS 27.2."""
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Root.swift").write_text("""import Charts
+import SwiftUI
+struct Root: View {
+    var body: some View {
+        VStack {
+            Text("ready")
+            Chart(0..<8, id: \\.self) { BarMark(x: .value("Name", "n\\($0)"), y: .value("Count", 4)).foregroundStyle(by: .value("Name", "n\\($0)")) }
+        }.preferredColorScheme(.dark)
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "ready"]]}))
+        screen = (self.run_checks(work / "Root.swift", work / "check.json", "--view", "Root") / "0001/000.svg").read_text()
+        apple = ["#0091ff", "#30d158", "#ff9230", "#db34f2", "#ff4245", "#00d2e0", "#ffd600"]
+        self.assertEqual(sorted(apple, key=screen.find), apple)
+        self.assertNotIn("#3cd3fe", screen)
+        self.assertNotIn(-1, map(screen.find, apple))
+
     def test_a_selection_lasts_as_long_as_the_touch(self):
         log = self.run_view("""
     @State private var name: String?
