@@ -422,7 +422,7 @@ import SwiftUI
         checks = self.work / "checks.json"
         for name, message in (("Once", None), ("Twice", "already held by this thread"), ("Never", "not held by this thread")):
             with self.subTest(name):
-                checks.write_text(json.dumps({"lock": [["tap", name], ["tap", "Once"]] if message is None else [["tap", name]]}))
+                checks.write_text(json.dumps({"lock": [["tap", name], ["tap", name], ["expect", "Once"]]}))
                 result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--output", self.work / name],
                                         capture_output=True, text=True, check=False)
                 self.assertEqual(json.loads(result.stdout)["ok"], message is None, result.stdout)
