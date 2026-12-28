@@ -373,7 +373,7 @@ class Support:
             program = HERE / "CoreData/ModelGen/main.swift"
             tool = cache / f"modelgen-{hashlib.sha256(program.read_bytes() + str(compiler).encode()).hexdigest()}"
             if not tool.exists():
-                run([compiler, "-O", program, "-o", folder / "modelgen"])
+                run([compiler, "-Onone", program, "-o", folder / "modelgen"])
                 (folder / "modelgen").rename(tool)
             run([tool, folder / "Models.swift", "app", *self.models])
             made = (folder / "Models.swift").read_text(encoding="utf-8")
@@ -402,18 +402,19 @@ class Support:
         if files[0].suffix == ".c":
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
-        options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include",
+        # Optimizing takes four fifths of the time, and the first check of an app waits for it.
+        options = [*flags, "-swift-version", "6", "-Onone", "-assert-config", "Release", "-I", library / "include",
                    *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,
                    "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
         if name == "VPhoneNumbers" and self.view_locale:
             options.extend(["-D", "VPHONE_VIEW_LOCALE"])
         if len(files) == 1:
-            run([*options, "-o", work / f"{name}.o"])
+            run([*options, "-wmo", "-o", work / f"{name}.o"])
             return work
         # One object per file, so that the linker takes only the files that the app uses.
         objects = [work / name / f"{path.stem}.o" for path in files]
         (work / name).mkdir()
-        run([*options, "-num-threads", "2", "-working-directory", work / name])
+        run([*options, "-enable-batch-mode", "-j", "2", "-driver-batch-count", "2", "-working-directory", work / name])
         archiver = shutil.which("ar") or shutil.which("llvm-ar")
         if archiver:
             run([archiver, "rcs", work / f"{name}.a", *objects])
