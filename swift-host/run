@@ -652,6 +652,8 @@ def capture(app, directory, result, drawings=None):
                 result.setdefault("effects", []).append(effect)
     if "reached" in trace:
         result["reached"] = trace["reached"]
+    if "warnings" in trace:
+        result["warnings"] = trace["warnings"]
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -720,7 +722,7 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
         report["ignored"] = ignored
-    for key in ("symbols_without_icon", "symbols_missing_on_ios"):
+    for key in ("symbols_without_icon", "symbols_missing_on_ios", "warnings"):
         if names := sorted({name for result in results for name in result.get(key, ())}):
             report[key] = names
     if reached := sorted({call for result in results for call in result.get("reached", ())}):
