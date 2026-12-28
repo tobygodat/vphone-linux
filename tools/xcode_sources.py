@@ -15,7 +15,8 @@ UNUSED_SETTINGS = {
 }
 SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2"}
 APP = "com.apple.product-type.application"
-TESTS = {"com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"}
+UNIT_TESTS, UI_TESTS = "com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"
+TESTS = {UNIT_TESTS, UI_TESTS}
 RESOURCES = {".plist", ".entitlements", ".strings", ".stringsdict", ".xcstrings", ".md", ".txt", ".json",
              ".png", ".jpg", ".jpeg", ".pdf", ".svg", ".gif", ".csv", ".xml", ".html", ".css", ".geojson",
              ".ttf", ".otf", ".mp3", ".m4a", ".wav", ".mp4", ".mov", ".storekit", ".xcprivacy"}
@@ -241,6 +242,46 @@ class Project:
             self.skip(f"target {name}")
         return chosen[0]
 
+    def test_targets(self, app, wanted=()):
+        """The unit test targets that test this app, and the names of those with UI tests."""
+        units, others = {}, []
+        for ref in field(self.root, "targets", list):
+            target = self.obj(ref)
+            if target.get("productType") not in TESTS:
+                continue
+            tested = {self.obj(item).get("target") for item in optional_refs(target, "dependencies")}
+            if app not in tested and any(self.objects.get(other, {}).get("productType") == APP for other in tested):
+                continue
+            if target["productType"] == UI_TESTS:
+                others.append(field(target, "name"))
+            else:
+                units[field(target, "name")] = ref
+        if missing := set(wanted) - set(units):
+            raise ValueError(f"no unit test target named {', '.join(map(repr, sorted(missing)))}. The project has: {', '.join(map(repr, units)) or 'none'}")
+        if not units:
+            raise ValueError("the project has no unit test target for this app" + (f", only UI tests: {', '.join(others)}" if others else ""))
+        return [ref for name, ref in units.items() if not wanted or name in wanted], others
+
+    def conditions(self, target):
+        """What `#if` finds set in a Debug build, which is what Xcode tests."""
+        found = []
+        for owner in (self.root, target):
+            refs = self.obj(field(owner, "buildConfigurationList"))["buildConfigurations"]
+            config = min(map(self.obj, refs), key=lambda config: config.get("name") != "Debug")
+            value = config["buildSettings"].get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+            if value is not None:
+                names = (value if isinstance(value, str) else " ".join(value)).split()
+                found = [*(found if "$(inherited)" in names else []), *(name for name in names if re.fullmatch(r"\w+", name))]
+        return list(dict.fromkeys(found))
+
+    @staticmethod
+    def module(settings):
+        """The name by which tests import a target."""
+        name = settings.get("PRODUCT_MODULE_NAME") or settings["PRODUCT_NAME"]
+        for _ in range(4):
+            name = re.sub(r"\$[({](\w+)[^)}]*[)}]", lambda match: settings.get(match[1], ""), name)
+        return re.sub(r"^(?=\d)|\W", "_", name)
+
     def dependencies(self, target):
         """Other targets are not built. An app that imports one says so when it is compiled."""
         for ref in optional_refs(self.obj(target), "dependencies"):
@@ -424,6 +465,22 @@ class Project:
         return [*found, *self.borrowed(groups, target)]
 
 
+def checked(paths, observe):
+    """The paths, if they can be the files of one Swift module."""
+    names, files = set(), set()
+    for path in paths:
+        observe(path)
+        if path.suffix != ".swift" or path.name == "Package.swift" or not path.is_file():
+            raise ValueError(f"expected a regular Swift source: {path}")
+        stat = path.stat()
+        identity = stat.st_dev, stat.st_ino
+        if identity in files or path.name in names:
+            raise ValueError(f"duplicate Swift source or filename: {path}")
+        names.add(path.name)
+        files.add(identity)
+    return paths
+
+
 def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda project, target: None):
     """Report paths before inspecting them so a watcher can invalidate the selection."""
     base = bundle.parent.resolve(strict=True)
@@ -436,17 +493,7 @@ def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda proj
     visit(project, target)
     if not paths:
         raise ValueError(": ".join(["no Swift sources in app target", *([", ".join(project.left_out)] if project.left_out else [])]))
-    names, files = set(), set()
-    for path in paths:
-        observe(path)
-        if path.suffix != ".swift" or path.name == "Package.swift" or not path.is_file():
-            raise ValueError(f"expected a regular Swift source: {path}")
-        stat = path.stat()
-        identity = stat.st_dev, stat.st_ino
-        if identity in files or path.name in names:
-            raise ValueError(f"duplicate Swift source or filename: {path}")
-        names.add(path.name)
-        files.add(identity)
+    checked(paths, observe)
     app = project.obj(target)
     language = project.language(app)
     return paths, {

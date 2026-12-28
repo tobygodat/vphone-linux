@@ -300,10 +300,16 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         from thirdparty import Packages
 
         packages = Packages(plan, getattr(args, "package_language", None))
-    # The app and its packages share one host.
-    shared_texts = [*texts, *(packages.texts() if packages else ())]
+    tests = None
+    if plan := getattr(args, "tests", None):
+        from app_tests import Tests
+
+        tests = Tests(plan)
+    test_texts = tests.texts() if tests else []
+    # The app, its packages and its tests share one host.
+    shared_texts = [*texts, *(packages.texts() if packages else ()), *test_texts]
     combine = combine_sources(b"\n".join(shared_texts))
-    names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
+    names = "FoundationModelNames" if any(map(needs_model_names, [*texts, *test_texts])) else None
     exported = names
     if pooled:
         # One host for every app, whatever it uses.
@@ -311,7 +317,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
 
         combine = sorted((HERE / "Combine").glob("*.swift"))
         exported = "FoundationModelNames"
-    models = [names, "Observation" if any(map(needs_observation, texts)) else None]
+    models = [names, "Observation" if any(map(needs_observation, [*texts, *test_texts])) else None]
     batch = HERE / "Batch.c"
     native = [batch, HERE / "LivePool.c"] if portable else [batch]
     plugin = HERE / "preview_macro.py"
@@ -327,20 +333,24 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import BUILT_ON, Support
 
-    support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
+    support = Support(sources, getattr(args, "resources", None), [*([packages.support] if packages else []), *(target.support for target in (tests.targets if tests else ()))])
+    if tests:
+        support.module = tests.module
     if pooled:
         support.view_locale = True
     hot_host = getattr(args, "hot_host", False)
     app_flags = ["-swift-version", args.swift_version]
     if portable or pooled or hot_host or getattr(args, "prepare", None):
         app_flags.append("-O")
+    elif tests:
+        app_flags.extend(tests.app_flags())
     else:
         app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release", "-Xcc", "-Os"])
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
         app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
-    incremental = not portable and not pooled and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
+    incremental = not portable and not pooled and not tests and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags.extend([
             "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
@@ -355,7 +365,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         icu_inputs = [path for name, files in support.built() if name != "VPhoneNumbers" for path in files]
         if len(combine) > 1:
             icu_inputs.extend(combine)
-        if any(map(needs_icu, [*texts, *(packages.texts() if packages else [])])) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
+        if tests or any(map(needs_icu, [*texts, *(packages.texts() if packages else [])])) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
             app_flags.extend(LINK_ICU)
         else:
             for name in ASKS_ICU:
@@ -407,7 +417,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
+        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ()), *(tests.identity() if tests else ())]
         return cache / host, cache / key(files, config, version), files, stamps
 
     def compile_host(staging):
@@ -518,6 +528,15 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
+            elif tests:
+                made = tmp / "modules"
+                made.mkdir()
+                includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
+                compile_source(flags + macros + app_flags + overlay + [
+                    *includes, *inputs, "-emit-module", "-emit-module-path", made / f"{tests.module}.swiftmodule", "-emit-object", "-o", tmp / "app.o"])
+                names = [flag for name in filter(None, models) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+                objects += tests.compile(compile_source, compiler, flags + macros, includes, names, made, cache, tmp, len(combine) > 1)
+                compile_source([*flags, *app_flags, tmp / "app.o", *objects, *modules, *host, library / "Combine.o", "-o", tmp / "app"], env=link_environment())
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 if support.rewritten:
@@ -944,7 +963,8 @@ def run(argv):
     parser.add_argument("--swift-version", choices=("4", "4.2", "5", "6"), default="6", help="App language mode (default 6)")
     parser.add_argument("--default-isolation", choices=("nonisolated", "MainActor"), default="nonisolated",
                         help="Isolation of app declarations without an annotation (default nonisolated)")
-    parser.add_argument("--checks", type=Path, required=True)
+    parser.add_argument("--checks", type=Path)
+    parser.add_argument("--tests", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--flow", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
@@ -961,6 +981,14 @@ def run(argv):
     dest.add_argument("--prepare", type=Path, help="Write an executable wrapper for vphone test")
     args = parser.parse_args(argv)
     start = time.monotonic()
+    if args.tests:
+        from app_tests import check as check_tests
+
+        app, build_state = build(args)
+        report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
+        return check_tests(app, args.output.resolve(), args.timeout, report, start)
+    if not args.checks:
+        parser.error("the following arguments are required: --checks")
     if args.portable and bool(args.binary) == bool(args.prepare):
         parser.error("--portable requires either --prepare or --binary")
     if args.portable and args.prepare:

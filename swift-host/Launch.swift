@@ -32,6 +32,8 @@
     /// Whether SwiftUI shows a sheet, cover or dialog.
     public static var showsSheet: Bool { Host.showsSheet }
     public static func fail(_ message: String) { Host.unsupported = Host.unsupported ?? message }
+    /// What on the first screen the host can't show.
+    public static var problem: String? { Host.unsupported }
 }
 
 @_spi(Resources) extension Group {
