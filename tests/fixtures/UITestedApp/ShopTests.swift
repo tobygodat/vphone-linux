@@ -105,6 +105,8 @@ import XCTest
         // The covered screen is still there, but out of reach.
         XCTAssertTrue(app.navigationBars["Teas"].exists)
         XCTAssertFalse(app.buttons["Assam"].isHittable)
+        XCTAssertEqual(name.value(forKey: "hasKeyboardFocus") as? Bool, true)
+        XCTAssertFalse(name.hasFocus)
         name.typeText("Black")
         name.doubleTap()
         name.typeText("Lady with a long name that fills the row")

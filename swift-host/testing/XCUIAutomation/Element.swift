@@ -56,7 +56,8 @@ public class XCUIElement: XCUIElementTypeQueryProvider, CustomStringConvertible,
     public var placeholderValue: String? { read(nil, \.placeholder) }
     public var isEnabled: Bool { read(false, \.isEnabled) }
     public var isSelected: Bool { read(false, \.isSelected) }
-    public var hasFocus: Bool { read(false, \.hasFocus) }
+    /// Only a hardware keyboard or a remote moves this focus. iOS 27.2 says false for a field that is typed in, and true for its `hasKeyboardFocus`.
+    public var hasFocus: Bool { read(false) { _ in false } }
     public var frame: CGRect { read(.zero, \.frame) }
     public var isHittable: Bool {
         guard let screen = app.look() else { return false }
@@ -65,7 +66,7 @@ public class XCUIElement: XCUIElementTypeQueryProvider, CustomStringConvertible,
     }
     /// Apple reads any property by name. These are the ones that the screen has.
     public func value(forKey key: String) -> Any? {
-        let known = Found(type: .any, identifier: "", label: "", title: "", isEnabled: true, isSelected: false, hasFocus: false, isHittable: false, frame: .zero).attributes
+        let known = Found(type: .any, identifier: "", label: "", title: "", isEnabled: true, isSelected: false, hasKeyboard: false, isHittable: false, frame: .zero).attributes
         guard known[key] != nil || ["value", "placeholderValue"].contains(key) else {
             unsupported("XCUIElement.value(forKey: \"\(key)\")")
             return nil

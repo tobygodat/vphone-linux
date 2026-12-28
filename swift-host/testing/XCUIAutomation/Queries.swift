@@ -116,7 +116,7 @@ struct Found {
     var placeholder: String?
     var isEnabled: Bool
     var isSelected: Bool
-    var hasFocus: Bool
+    var hasKeyboard: Bool
     var isHittable: Bool
     var frame: CGRect
     /// The screen under an alert, a sheet or a cover. A snapshot leaves it out.
@@ -128,7 +128,7 @@ struct Found {
     /// By the names that a predicate reads.
     var attributes: [String: Any] {
         var all: [String: Any] = ["elementType": type.rawValue, "identifier": identifier, "label": label, "title": title, "isEnabled": isEnabled, "enabled": isEnabled,
-                                  "isSelected": isSelected, "selected": isSelected, "hasFocus": hasFocus, "hasKeyboardFocus": hasFocus,
+                                  "isSelected": isSelected, "selected": isSelected, "hasFocus": false, "hasKeyboardFocus": hasKeyboard,
                                   "isHittable": isHittable, "hittable": isHittable, "exists": true]
         all["value"] = value
         all["placeholderValue"] = placeholder
@@ -154,7 +154,7 @@ struct Screen {
         let place = all.count
         all.append(Found(type: (json["type"] as? Int).flatMap { .init(rawValue: UInt($0)) } ?? .other, identifier: text("identifier") ?? "", label: text("label") ?? "",
                          title: text("title") ?? "", value: text("value"), placeholder: text("placeholder"), isEnabled: flag("enabled", true),
-                         isSelected: flag("selected"), hasFocus: flag("focus"), isHittable: flag("hittable"),
+                         isSelected: flag("selected"), hasKeyboard: flag("focus"), isHittable: flag("hittable"),
                          frame: frame.count == 4 ? CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3]) : .zero, isCovered: flag("covered"), parent: parent))
         for child in json["children"] as? [[String: Any]] ?? [] { add(child, in: place) }
         all[place].end = all.count
@@ -191,7 +191,7 @@ struct Snapshot: XCUIElementSnapshot {
     var isEnabled: Bool { one.isEnabled }
     var placeholderValue: String? { one.placeholder }
     var isSelected: Bool { one.isSelected }
-    var hasFocus: Bool { one.hasFocus }
+    var hasFocus: Bool { false }
     var children: [any XCUIElementSnapshot] { screen.descendants(of: place).filter { screen.all[$0].parent == place && !screen.all[$0].isCovered }.map { Snapshot(screen: screen, place: $0) } }
 }
 
@@ -287,7 +287,7 @@ extension Screen {
             parts.append("\(key): '\(text)'")
         }
         if let value = one.value { parts.append("value: \(value)") }
-        for (word, isTrue) in [("Disabled", !one.isEnabled), ("Selected", one.isSelected), ("Keyboard Focused", one.hasFocus)] where isTrue { parts.append(word) }
+        for (word, isTrue) in [("Disabled", !one.isEnabled), ("Selected", one.isSelected), ("Keyboard Focused", one.hasKeyboard)] where isTrue { parts.append(word) }
         return String(repeating: "  ", count: depth) + parts.joined(separator: ", ")
     }
 
