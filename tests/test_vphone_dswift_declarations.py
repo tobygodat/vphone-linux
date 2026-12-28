@@ -95,6 +95,13 @@ class SwiftDeclarations(unittest.TestCase):
     @Previewable @State var name = previewOnly()
     return name
 }
+#Preview {
+    struct Switch: View {
+        @State var isOn = true
+        var body: some View { Toggle("On", isOn: $isOn) }
+    }
+    return Switch()
+}
 """
         self.compile_screen(source, [["expect", "Page 0"]])
         for wrong, message in ((source.replace("Bool = false", "Bool = 3"), "cannot convert value of type 'Int' to specified type 'Bool'"),
