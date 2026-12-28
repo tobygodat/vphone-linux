@@ -165,6 +165,28 @@ class Pages(unittest.TestCase):
               ["swipe", "elm 1", "left"], ["swipe", "oak 1", "left"], ["expect", "at end"], ["swipe", "x", "left"], ["expect", "y"], ["absent", "x"],
               ["swipe", "Stays", "left"], ["expect", "Stays"], ["absent", "Never"]])
 
+    def test_an_if_without_its_view_is_not_a_page(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var isOn = [false, true, false, true]
+                var body: some View {
+                    VStack {
+                        Button("First") { isOn[0].toggle() }
+                        TabView {
+                            ForEach(0..<isOn.count) { index in if isOn[index] { Text("leaf \\(index)") } }
+                        }.tabViewStyle(.page)
+                        TabView {
+                            if isOn[0] { Text("Extra").tabItem { Text("More") } }
+                            Text("Inside").tabItem { Text("Home") }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "leaf 1"], ["value", "page dots", "1 of 2"], ["value", "Home", "selected"], ["absent", "More"],
+              ["swipe", "leaf 1", "left"], ["expect", "leaf 3"], ["value", "page dots", "2 of 2"], ["swipe", "leaf 3", "right"],
+              ["tap", "First"], ["value", "page dots", "1 of 3"], ["expect", "More"], ["tap", "First"],
+              ["value", "page dots", "1 of 2"], ["expect", "leaf 1"], ["absent", "More"]])
+
     def test_swiping_a_row_with_actions_leaves_the_page(self):
         self.exercise("""
             struct Root: View {
