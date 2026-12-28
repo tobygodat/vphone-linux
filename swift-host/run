@@ -16,7 +16,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from html import unescape
 from pathlib import Path
 
-from render import leaves, render
+from render import leaves, picture
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
@@ -522,6 +522,8 @@ def exploration(app, timeout, live):
         def replay(steps):
             nonlocal previous
             trace = inspect_prefix(app, steps, timeout)
+            if steps and steps[-1][0] == "pump":
+                previous = []  # The action before it now stays at its start.
             reply, previous = describe(trace, len(steps), previous)
             return reply
 
@@ -560,14 +562,6 @@ def exploration(app, timeout, live):
                 raise ValueError("App exited without finishing the live session")
         finally:
             signal.alarm(0)
-
-
-def picture(frame, **more):
-    if "motion" not in frame:
-        return render(frame["tree"], **more)
-    import motion
-
-    return motion.draw(frame["motion"], **more)
 
 
 def capture(app, directory, result):

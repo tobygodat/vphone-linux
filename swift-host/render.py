@@ -843,3 +843,12 @@ def render(tree, *, phone=False):
     draw(root, x, y, root["w"], lines.append, phone)
     lines.append("</svg>")
     return "\n".join(lines)
+
+
+def picture(frame, *, phone=False):
+    """Draw one frame of a trace. A `pump` step can stop between two screens."""
+    if "motion" not in frame:
+        return render(frame["tree"], phone=phone)
+    import motion
+
+    return motion.draw(frame["motion"], phone=phone)

@@ -540,14 +540,64 @@ def draw(motion, *, phone=False):
 
 def positions(motion):
     """The named elements of the moment in an iPhone 17 Pro's window, with those on their way out."""
-    found = []
+    found = {}
 
     class Named(Between):
         def mark(self, node, box):
             box, self.cell = self.cell or box, None
             name = node.get("label", node.get("title"))
-            if name is not None:
-                found.append((name, [round(value, 2) for value in self.seen(box)]))
+            if name is not None and "at" in node:
+                found.setdefault((node["at"], name), (name, [round(value, 2) for value in self.seen(box)]))
 
     canvas(motion, True, Named)
+    return list(found.values())
+
+
+LOOKS = {"opacity": (1, 0, 0), "offset": (2, -1e6, 1e6), "blur": (1, 0, 1e6), "scale": (4, -1e6, 1e6)}
+
+
+def whole(value, high=1_000_000):
+    return type(value) is int and 0 <= value <= high
+
+
+def valid_look(look):
+    kind, *values = look
+    if kind == "move":
+        return values in (["leading"], ["trailing"], ["top"], ["bottom"])
+    if kind == "modifier":
+        return len(values) == 2 and all(isinstance(steps, list) and all(map(layout.valid_step, steps)) for steps in values)
+    return kind in LOOKS and paint.reals(values, *LOOKS[kind])
+
+
+def stripped(nodes, count):
+    """The nodes without what only this file reads, after checking that."""
+    result = []
+    for node in nodes:
+        node = dict(node)
+        name, scopes, transit = node.pop("id", [0, 0]), node.pop("scopes", []), node.pop("transit", [[], [], None, None])
+        good = len(name) == 2 and all(map(whole, name)) and len(transit) == 4
+        good = good and all(whole(step) and (build is None or whole(build)) and (which is None or whole(which, count - 1)) for step, build, which in scopes)
+        if not good or not all(valid_look(look) for looks in transit[:2] for look in looks):
+            raise ValueError("Invalid animation")
+        if not all(which is None or whole(which, count - 1) for which in transit[2:]):
+            raise ValueError("Invalid animation")
+        for key in ("children", "content", "backdrop"):
+            if key in node:
+                node[key] = stripped(node[key], count)
+        node["steps"] = [[*step[:2], stripped(step[2], count)] if step[0] in ("behind", "front", "mask") else step for step in node.get("steps", [])]
+        result.append(node)
+    return result
+
+
+def checked(motion):
+    """Every node of a saved moment, after checking that it can be drawn safely."""
+    if not 0 < len(motion["updates"]) <= 64:
+        raise ValueError("Invalid animation")
+    found = list(layout.checked(stripped(motion["now"], 1_000_000)))
+    for update in motion["updates"]:
+        parts, outside = update["parts"], update["outside"]
+        if not whole(update["build"]) or not paint.reals(parts, len(parts), -1e6, 1e6) or not (outside is None or whole(outside, len(parts) - 1)):
+            raise ValueError("Invalid animation")
+        for name in ("before", "after"):
+            found += layout.checked(stripped(update[name], len(parts)))
     return found

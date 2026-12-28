@@ -21,7 +21,7 @@ from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from render import leaves, render
+from render import leaves, picture
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -106,8 +106,8 @@ def frame(app, steps, timeout):
 
 
 def screen(trace):
-    tree = trace["frames"][-1]["tree"]
-    result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree), "phone": render(tree, phone=True)}
+    last = trace["frames"][-1]
+    result = {"items": [item(*leaf) for leaf in leaves(last["tree"])], "svg": picture(last), "phone": picture(last, phone=True)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1

@@ -78,6 +78,7 @@ struct Scope {
         guard hasScreen, !animations.isEmpty else { return }
         let after = json(tree.shownNodes)
         guard before != after else { return }
+        if updates.count == 32 { updates.removeFirst() }
         updates.append(Update(before: before, after: after, build: build, start: Self.clock, animations: animations, outside: outside))
     }
 
@@ -140,13 +141,18 @@ struct Scope {
     // MARK: The clock
 
     /// Leaves the animations of the next change unfinished, for a `pump` that follows.
-    func hold(_ flag: Bool) { holds = flag }
+    func hold(_ flag: Bool) {
+        if flag != holds { for mover in movers.values { mover.move() } }
+        holds = flag
+    }
 
-    /// Every animation is over, as if a long time had passed.
+    /// Moves the clock to the end of every animation that has one. The others go on, and only show once a check pumps.
     func finish() {
-        updates = []
-        for mover in movers.values { mover.stop() }
-        movers = [:]
+        let ends = updates.map { ($0.start, $0.animations) } + movers.values.flatMap(\.running)
+        for (start, animations) in ends {
+            for length in animations.map(\.curve.length) where length.isFinite { Self.clock = max(Self.clock, start + length) }
+        }
+        advance()
     }
 
     /// Moves the clock, and stops on the way for each completion.
@@ -185,7 +191,7 @@ struct Scope {
 
     /// What motion.py needs to draw this moment, or nil if nothing moves.
     func moment(_ nodes: [Node]) -> String? {
-        guard !updates.isEmpty else { return nil }
+        guard holds, !updates.isEmpty else { return nil }
         let list = updates.map { update in
             let parts = update.animations.map { "\($0.curve.part(at: Self.clock - update.start) ?? 1)" }.joined(separator: ",")
             return "{\"build\":\(update.build),\"outside\":\(update.outside.map(String.init) ?? "null"),\"parts\":[\(parts)],"
@@ -218,7 +224,7 @@ struct Scope {
     fileprivate init(_ record: Record) { self.record = record }
     var isDone: Bool { true }
     fileprivate func move() { record?.mark(.body) }
-    fileprivate func stop() { move() }
+    fileprivate var running: [(Double, [Animation])] { [] }
     /// The view with the numbers that it has now.
     func moved<V>(_ view: V) -> V { view }
 }
@@ -232,12 +238,9 @@ private final class Runs<Data: VectorArithmetic>: Mover {
         super.move()
         runs.removeAll { $0.animation.curve.part(at: Motion.clock - $0.start) == nil }
     }
-    override func stop() {
-        runs = []
-        super.stop()
-    }
+    override var running: [(Double, [Animation])] { runs.map { ($0.start, [$0.animation]) } }
     override func moved<V>(_ view: V) -> V {
-        guard !runs.isEmpty, let animatable = view as? any Animatable else { return view }
+        guard Motion.current?.holds == true, !runs.isEmpty, let animatable = view as? any Animatable else { return view }
         func open<A: Animatable>(_ view: A) -> Any {
             var (view, data) = (view, view.animatableData as! Data)
             for run in runs { data -= run.way.scaled(by: 1 - (run.animation.curve.part(at: Motion.clock - run.start) ?? 1)) }
