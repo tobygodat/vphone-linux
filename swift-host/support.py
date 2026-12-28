@@ -142,6 +142,9 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
+# These work on every byte or sample. Without optimization, hashing takes 20 times as long and compression 7 times.
+COMPUTING = {"AVFAudio", "Compression", "CryptoKit", "simd"}
+
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
 # The frameworks that come with iOS.
@@ -403,7 +406,9 @@ class Support:
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
         # Optimizing takes four fifths of the time, and the first check of an app waits for it.
-        options = [*flags, "-swift-version", "6", "-Onone", "-assert-config", "Release", "-I", library / "include",
+        fast = name in COMPUTING
+        level = ["-Osize"] if fast else ["-Onone", "-assert-config", "Release"]
+        options = [*flags, "-swift-version", "6", *level, "-I", library / "include",
                    *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,
                    "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
         if name == "VPhoneNumbers" and self.view_locale:
@@ -414,7 +419,8 @@ class Support:
         # One object per file, so that the linker takes only the files that the app uses.
         objects = [work / name / f"{path.stem}.o" for path in files]
         (work / name).mkdir()
-        run([*options, "-enable-batch-mode", "-j", "2", "-driver-batch-count", "2", "-working-directory", work / name])
+        ways = ["-wmo", "-num-threads", "2"] if fast else ["-enable-batch-mode", "-j", "2", "-driver-batch-count", "2"]
+        run([*options, *ways, "-working-directory", work / name])
         archiver = shutil.which("ar") or shutil.which("llvm-ar")
         if archiver:
             run([archiver, "rcs", work / f"{name}.a", *objects])

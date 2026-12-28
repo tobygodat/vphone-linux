@@ -4,11 +4,31 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+import support
+
+
+class Optimization(unittest.TestCase):
+    def test_only_modules_that_compute_are_optimized(self):
+        for name, wanted in {"CryptoKit": "-Osize", "Compression": "-Osize", "AVFAudio": "-Osize", "simd": "-Osize",
+                             "UIKit": "-Onone", "CoreData": "-Onone", "VPhoneAssets": "-Onone"}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temp:
+                work, commands, files = Path(temp), [], support.module_files(name)
+
+                def run(command):
+                    commands.append([str(part) for part in command])
+                    if len(commands) == 1 and len(files) > 1:
+                        for path in files:
+                            (work / name / name / f"{path.stem}.o").touch()
+
+                support.Support([]).build(name, files, run, [], "clang", work, work / name, dict.fromkeys(support.SOURCES, work))
+                self.assertEqual({"-Osize", "-Onone"} & set(commands[0]), {wanted})
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
