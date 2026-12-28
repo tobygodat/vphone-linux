@@ -35,6 +35,8 @@ NEEDS = {
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
+    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
+    "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
@@ -48,7 +50,8 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",),
     "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"),
     "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
     "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"),
-    "CoreLocationUI": ("CoreLocation",)}
+    "CoreLocationUI": ("CoreLocation",),
+    "OSLog": ("os",)}
 SOURCES = {"VPhoneAssets": "support/Assets.swift",
     "VPhoneStrings": "support/*Strings.swift",
     "VPhoneStorage": "support/Storage.swift",
@@ -67,7 +70,9 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift",
     "Lottie": "frameworks/Lottie/*.swift", "PhotosUI": "frameworks/PhotosUI/*.swift",
     "CoreLocation": "frameworks/CoreLocation/*.swift",
     "MapKit": "frameworks/MapKit/*.swift",
-    "CoreLocationUI": "web/modules/CoreLocationUI/*.swift"}
+    "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
+    "os": "frameworks/os/*.swift",
+    "OSLog": "frameworks/OSLog/*.swift"}
 
 # The frameworks that come with iOS.
 APPLE = set("""
