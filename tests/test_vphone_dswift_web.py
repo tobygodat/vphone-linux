@@ -370,6 +370,14 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_soft_shadows_blur_the_mask_but_leave_the_foreground_sharp(self):
+        report = self.report(FIXTURE / "Shadows.swift", "--checks", FIXTURE / "shadows.json")
+        svg = Path(report["output"], "0001/000.svg").read_text()
+        self.assertEqual(svg.count("<mask "), 4)
+        masks = re.findall(r'<image [^>]*width="(\d+)" height="(\d+)" xlink:href="data:image/png;base64,', svg)
+        self.assertCountEqual(masks, [("100", "100"), ("300", "160"), ("140", "140")])
+        self.assertIn('xlink:href="#glyph-', svg)
+
     def test_silent_speech_and_link_cards(self):
         report = self.report(FIXTURE / "Speech.swift", "--checks", FIXTURE / "speech.json")
         self.assertNotIn("lenient_steps", report)

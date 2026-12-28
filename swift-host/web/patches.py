@@ -273,6 +273,63 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      """\
         let width = VphoneText.width(text, family: font.family, size: font.size, weight: font.weight.value, italic: font.italic, tabular: font.tabularDigits)
 """),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func end(_ group: Group, _ context: OpaquePointer) {\n",
+     """\
+    private static func shadowMask(_ pattern: OpaquePointer, radius: CGFloat) -> OpaquePointer? {
+        var surface: OpaquePointer?
+        guard radius > 0, cairo_pattern_get_surface(pattern, &surface) == CAIRO_STATUS_SUCCESS,
+              cairo_surface_get_type(surface) == CAIRO_SURFACE_TYPE_RECORDING else { return nil }
+        var matrix = cairo_matrix_t()
+        cairo_pattern_get_matrix(pattern, &matrix)
+        var x = 0.0, y = 0.0, w = 0.0, h = 0.0, dx = 0.0, dy = 0.0
+        cairo_recording_surface_ink_extents(surface, &x, &y, &w, &h)
+        cairo_surface_get_device_offset(surface, &dx, &dy)
+        let scale = (matrix.xx * matrix.xx + matrix.yx * matrix.yx).squareRoot()
+        let extent = max(w, h) + 6 * radius * scale
+        guard w > 0, h > 0, extent.isFinite else { return nil }
+        let resolution = min(1, 1024 / extent)
+        let ink = CGRect(x: (x - dx) * resolution, y: (y - dy) * resolution, width: w * resolution, height: h * resolution)
+        let pad = (3 * radius * scale * resolution).rounded(.up)
+        let box = ink.insetBy(dx: -pad, dy: -pad).integral
+        guard let image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, Int32(box.width), Int32(box.height)) else { return nil }
+        defer { cairo_surface_destroy(image) }
+        cairo_surface_set_device_offset(image, -box.minX, -box.minY)
+        let copy = cairo_create(image)
+        cairo_scale(copy, resolution, resolution)
+        cairo_transform(copy, &matrix)
+        cairo_get_matrix(copy, &matrix)
+        cairo_mask(copy, pattern)
+        cairo_destroy(copy)
+        apply(.blur(radius: radius, opaque: false), to: image, deviceBox: ink, scale: scale * resolution)
+        let blurred = cairo_pattern_create_for_surface(image)
+        cairo_pattern_set_matrix(blurred, &matrix)
+        return blurred
+    }
+
+    private func end(_ group: Group, _ context: OpaquePointer) {
+"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+            // The group's shape, offset and tinted at the colour under the group itself (the
+            // blur is not reproduced: cairo has no filter, so the shadow's edge is sharp at
+            // a lowered alpha that stands in for the spread).
+            let pattern = cairo_pop_group(context)!
+            cairo_save(context)
+            cairo_translate(context, Double(offset.width), Double(offset.height))
+            setColor(context, RGBA(r: Int(color.red * 255), g: Int(color.green * 255), b: Int(color.blue * 255), a: color.alpha * (radius > 0 ? 0.6 : 1)))
+            cairo_mask(context, pattern)
+""",
+     """\
+            let pattern = cairo_pop_group(context)!
+            cairo_save(context)
+            cairo_translate(context, Double(offset.width), Double(offset.height))
+            setColor(context, color)
+            if let shadow = Self.shadowMask(pattern, radius: radius) {
+                cairo_mask(context, shadow)
+                cairo_pattern_destroy(shadow)
+            } else {
+                cairo_mask(context, pattern)
+            }
+"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
         let family: String
         switch font.family {
