@@ -43,7 +43,9 @@ extension View {
         return Group { tree in
             var value: Key.Value?
             return tree.report {
-                tree.collect(key, from: group) {
+                let start = tree.reports.appearing.count
+                defer { tree.putOwnActionsFirst(since: start) }
+                return tree.collect(key, from: group) {
                     value = $0
                     return $0
                 }
@@ -85,5 +87,16 @@ extension View {
                 return node
             }
         }
+    }
+}
+
+private extension ViewTree {
+    /// As on Apple, `onPreferenceChange` lets the actions around its view go before those of the views inside.
+    func putOwnActionsFirst(since start: Int) {
+        let inside = reports.appearing[start...]
+        let own = inside.filter { Reporter.isAround(path, $0.place) }
+        if own.count == inside.count { return }
+        reports.appearing.replaceSubrange(start..., with: inside.filter { !Reporter.isAround(path, $0.place) } + own)
+        choices += 1
     }
 }
