@@ -355,6 +355,33 @@ class SwiftLayout(unittest.TestCase):
             self.assertAlmostEqual(picture[0] + 77.5, left + wide / 2, delta=0.4)
         self.assertAlmostEqual(boxes["G 30 min"][0] - boxes["G 4"][0] - boxes["G 4"][2], 8, delta=0.4)
 
+    def test_views_that_grow_are_as_tall_as_a_row_without_a_height(self):
+        """The frames of RowFills on iOS 27.2."""
+        tree = self.exercise("""
+            VStack(spacing: 20) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack { bar("A bar").frame(width: 4); words("A") }
+                        HStack { words("B"); VStack { Text("B short") }.frame(maxHeight: .infinity).background(bar("B behind")) }
+                        HStack(alignment: .top) { bar("C bar").frame(width: 4); words("C"); bar("C wide") }
+                    }
+                }.frame(height: 240)
+                ScrollView { LazyVStack(alignment: .leading, spacing: 10) { HStack { bar("D bar").frame(width: 4); words("D") } } }.frame(height: 80)
+                HStack { bar("E bar").frame(width: 4); words("E") }.fixedSize()
+                HStack { bar("F bar").frame(width: 4); words("F") }.fixedSize(horizontal: false, vertical: true)
+                VStack { words("G"); bar("G line").frame(height: 4) }.fixedSize()
+            } }
+            func bar(_ name: String) -> some View { Color.blue.accessibilityElement().accessibilityLabel(name) }
+            func words(_ name: String) -> some View {
+                Text("\\(name) one\\n\\(name) two\\n\\(name) three")
+            """, [["expect", "B short"]])[0]
+        boxes = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
+        for name, apple in {"A bar": (0, 147.33, 4, 64.33), "B behind": (63, 221.67, 55, 64.33), "B short": (63, 243.67, 55, 20.33),
+                            "C bar": (0, 296, 4, 64.33), "C wide": (76, 296, 326, 64.33), "D bar": (0, 407.33, 4, 64.33),
+                            "E bar": (168, 507.33, 4, 64.33), "F bar": (168.33, 591.67, 4, 64.33), "G line": (173, 750.67, 56.33, 4)}.items():
+            for value, other in zip(boxes[name], apple):
+                self.assertAlmostEqual(value, other, delta=1, msg=f"{name}: {boxes[name]} on Apple {apple}")
+
     def test_labels_name_controls_and_shapes(self):
         tree = self.exercise("""
             HStack {
