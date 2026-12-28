@@ -496,7 +496,7 @@ class Digits(unittest.TestCase):
             base = Path(temp)
             (base / "Root.swift").write_text(ROLL)
             (base / "checks.json").write_text(json.dumps({
-                "roll": [["tap", "Go"], ["pump", 125], ["expect", "7"], ["pump", 800]], "jump": [["tap", "Jump"], ["pump", 125]],
+                "roll": [["tap", "Go"], ["pump", 125], ["expect", "7"], ["pump", 800]], "jump": [["tap", "Jump"], ["pump", 125], ["expect", "7"]],
                 "rest": [["tap", "Go"], ["expect", "7"]]}))
             result = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
                                     cwd=base, env=dict(os.environ, XDG_CACHE_HOME=temp), capture_output=True, text=True, timeout=300)
