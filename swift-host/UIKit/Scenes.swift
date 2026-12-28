@@ -172,6 +172,17 @@ extension UIApplicationDelegate {
     }
 }
 
+/// Starts an app from its `main.swift`. The delegate comes by the name of its class.
+@MainActor @discardableResult public func UIApplicationMain<Argument>(
+    _ argc: Int32, _ argv: UnsafeMutablePointer<Argument>, _ principalClassName: String?, _ delegateClassName: String?
+) -> Int32 {
+    guard let name = delegateClassName, let delegate = NSClassFromString(name) as? any UIApplicationDelegate.Type else {
+        fatalError("UIApplicationMain: there is no app delegate named \(delegateClassName ?? "nil").")
+    }
+    try! delegate.main()
+    return 0
+}
+
 extension UIApplication {
     public struct LaunchOptionsKey: RawRepresentable, Hashable, Sendable {
         public let rawValue: String

@@ -507,6 +507,8 @@ def host_command(args, output, resources, project=None):
                     "--swift-version", args.swift_version, "--default-isolation", args.default_isolation])
     if flow:
         command.append("--flow")
+    if args.project and args.engine != "web":
+        command.extend(["--module", args.project["target"]])
     if args.view is not None:
         command.extend(["--view", args.view])
     if resources:

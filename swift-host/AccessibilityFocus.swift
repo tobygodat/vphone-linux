@@ -47,6 +47,8 @@ extension View {
 
 /// Only an assistive technology reads these. They return a `Text`, so that more can follow.
 extension Text {
+    @_disfavoredOverload public func accessibilityLabel(_ label: String) -> Text { styled { $0.label = $0.label ?? label } }
+    public func accessibilityLabel(_ label: Text) -> Text { styled { $0.label = $0.label ?? label.title } }
     public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> Text { self }
     public func accessibilityTextContentType(_ type: AccessibilityTextContentType) -> Text { self }
     public func speechAdjustedPitch(_ value: Double) -> Text { self }

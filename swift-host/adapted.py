@@ -108,7 +108,7 @@ ADAPTED = {
     # The host has no guides at the bars of a controller, and what Debugging.swift changes can't be changed on Linux.
     "SnapKit": Adaptation(r"LayoutSupport|^Debugging\.swift$", [], {"Associated.swift": "objc_setAssociatedObject("}),
     # It asks the linker for these, and an app here shows the linker none of its own names. A small text has them all.
-    "MarkdownUI": Adaptation(r"(?!)", [
+    "swift-markdown-ui": Adaptation(r"(?!)", [
         ("MarkdownParser.swift", r"^    func findNodeType\(.*?^    dlclose\(handle\)\n", NODE_TYPES)], {}),
     "FancyScrollView": Adaptation(r"^View\+(?:hideNavigationBar|navigationAllow)", [
         # The host's GeometryReader takes what a ViewBuilder makes.

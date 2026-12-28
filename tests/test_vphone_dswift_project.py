@@ -307,6 +307,37 @@ public final class Store {
         project = self.invoke(status=0)["project"]
         self.assertEqual((project["frameworks"], project.get("left_out")), (["Rules", "Storage"], None))
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_an_app_starts_in_main_swift_and_names_its_own_module(self):
+        (self.root / "Lap Book/LapBook.swift").write_text("""import SwiftUI
+import UIKit
+class Delegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        window = UIWindow(frame: UIScreen.main.bounds)
+        window?.rootViewController = UIHostingController(rootView: Laps())
+        window?.makeKeyAndVisible()
+        return true
+    }
+}
+struct Laps: View {
+    @State private var count = 0
+    var body: some View {
+        Text("Laps: \\(Count(n: count).text)")
+        Button("Finish lap") { count += 1 }
+    }
+}
+""")
+        (self.root / "Lap Book/Views/Lap Count.swift").write_text(
+            'struct Count { let n: Int }\nextension Lap_Book.Count { var text: String { "No\\(n)" } }\n')
+        (self.root / "Lap Book/main.swift").write_text("""import UIKit
+let isTesting = NSClassFromString("XCTestCase") != nil
+let name = isTesting ? "Tests" : NSStringFromClass(Delegate.self)
+_ = UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, name)
+""")
+        (self.root / "checks.json").write_text(json.dumps({"laps": [["expect", "Laps: No0"], ["tap", "Finish lap"], ["expect", "Laps: No1"]]}))
+        self.invoke(status=0)
+
     def test_what_is_left_out_is_named(self):
         def linking(path, tree):
             return SYNC.replace("PBXFrameworksBuildPhase; files = ()", "PBXFrameworksBuildPhase; files = (lib)").replace(

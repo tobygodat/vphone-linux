@@ -332,6 +332,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         compiler, "-parse-as-library",
         "-load-plugin-executable", f"{plugin}#VPhonePreviews",
     ]
+    # Only a file with this name has code at its top level.
+    language = [flag for flag in flags if flag != "-parse-as-library"] if any(path.name == "main.swift" for path in sources) else flags
     parallel = len(os.sched_getaffinity(0)) > 1
     host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O"]
     object_flags = [
@@ -359,6 +361,10 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
         app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
+    # The host calls every app's module "app". An app may write its own name before that of a type.
+    own_name = re.sub(r"\W", "_", getattr(args, "module", None) or (getattr(args, "project", None) or {}).get("target", ""), flags=re.A)
+    if own_name not in ("", "app") and any(re.search(rb"\b" + own_name.encode() + rb"\s*\.\s*[A-Z]", text) for text in texts):
+        app_flags.extend(["-module-alias", f"{own_name}=app"])
     incremental = not portable and not pooled and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags.extend([
@@ -543,7 +549,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             command = app_front + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                compile_source(language + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif incremental:
@@ -980,6 +986,7 @@ def run(argv):
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--module", help=argparse.SUPPRESS)
     parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--package-language", help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)

@@ -339,7 +339,7 @@ struct Shown: View {
     let font: Font?, gap: CGFloat?
     var body: some View {
         VStack {
-            Text([Text("a").accessibilityHeading(.h1), Text("b").accessibilityTextContentType(.narrative).speechSpellsOutCharacters()].count.description)
+            Text([Text("a").accessibilityHeading(.h1), Text("b").accessibilityTextContentType(.narrative).accessibilityLabel("B").speechSpellsOutCharacters()].count.description)
                 .fontWidth(.condensed).font(font).padding(.top, gap).accessibilityFocused($isRead)
             Button(loud: "read") { (isRead, line) = (true, 2) }.accessibilityFocused($line, equals: 2)
             Rectangle().compositingGroup().luminanceToAlpha()
@@ -363,11 +363,15 @@ public func word(_ n: Int) -> String {
     let item = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: "me", kSecValueData: Data([7])] as [String: Any]
     var found: CFTypeRef?
     let options: CFDictionary = [kCGImageSourceShouldCache: false]
-    guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess,
-          SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecReturnData: true] as CFDictionary, &found) == errSecSuccess, found as? Data == Data([7]),
-          CGImageSourceCreateWithData(Data(), options) != nil,
-          CGRectUnion(CGRect(x: 0, y: 0, width: 1, height: 1), CGRect(x: 2, y: 3, width: 1, height: 1)) == CGRect(x: 0, y: 0, width: 3, height: 4),
-          MainActor.assumeIsolated({ UIImage(named: "none", in: nil, with: nil) == nil && saves() == 11 }) else { return "wrong" }
+    if n == 0, SecItemAdd(item as CFDictionary, nil) != errSecSuccess { return "not added" }
+    guard SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecReturnData: true] as CFDictionary, &found) == errSecSuccess,
+          found as? Data == Data([7]) else { return "not found" }
+    guard CGImageSourceCreateWithData(Data(), options) != nil else { return "no source" }
+    let around = CGRectUnion(CGRect(x: 0, y: 0, width: 1, height: 1), CGRect(x: 2, y: 3, width: 1, height: 1))
+    guard around == CGRect(x: 0, y: 0, width: 3, height: 4) else { return "\\(around)" }
+    let (saved, picture) = MainActor.assumeIsolated { (saves(), UIImage(named: "none", in: nil, with: nil)) }
+    guard saved == 11, picture == nil else { return "saved \\(saved)" }
+    guard EdgeInsets(.init(top: 1, leading: 2, bottom: 3, trailing: 4)) == EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4) else { return "insets" }
     return "Hello \\(n)"
 }
 """})
