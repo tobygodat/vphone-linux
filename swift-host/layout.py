@@ -1286,7 +1286,7 @@ class Scroll(View):
 
 
 class Anchor(Wrapper):
-    """The view that a dialog points at."""
+    """The view that a dialog, menu or popover points at."""
 
     def place(self, x, y, width, height, draw):
         draw.anchor = Rect(x, y, *self.size(width, height))
@@ -2547,7 +2547,7 @@ def layers(canvas, nodes, covered=False):
     with canvas.aside():
         layers(canvas, top["backdrop"], stacked)
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
-    if style not in ("dialog", "menu") and not stacked:
+    if style not in ("dialog", "menu", "popover") and not stacked:
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
     with canvas.scheme(dark):
         return over(canvas, top, style, covered)
@@ -2568,6 +2568,9 @@ def over(canvas, top, style, covered):
         y = anchor.y + anchor.h - h if up else anchor.y
         panel.place(x, max(canvas.safe.y, min(y, canvas.safe.y + canvas.safe.h - h)), None, None, canvas)
         return 0
+    if style == "popover":
+        pop(canvas, top, anchor)
+        return 0
     message = Message(top["children"], style, canvas)
     safe = canvas.safe
     w, h = message.size(None, None)
@@ -2581,6 +2584,26 @@ def over(canvas, top, style, covered):
             y = above if above >= safe.y else below
     message.place(x, y, None, None, canvas)
     return 0
+
+
+def pop(canvas, top, anchor):
+    """Draws a popover by the view it points at, above it if there is room. `pop` in Measure.swift places it the same way."""
+    builder, safe = canvas.builder(), canvas.safe
+    views = builder.views(top["children"], {}, 1)
+    root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    anchor = anchor or Rect(safe.w / 2, safe.y, 0, 0)
+    above, below = anchor.y - 13 - safe.y, safe.y + safe.h - anchor.y - anchor.h - 13
+    w, h = root.size(None, None)
+    if w > safe.w - 16:
+        w, h = root.size(safe.w - 16, None)
+    up = above >= h or above >= below
+    h = min(h, max(above if up else below, 0))
+    x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+    box = Rect(x, anchor.y - 13 - h if up else anchor.y + anchor.h + 13, w, h)
+    radius = min(top.get("radius", 34), h / 2)
+    canvas.rect(box, canvas.color(top["background"]) if "background" in top else canvas.shade("#fdfeff"), radius, 16)
+    with canvas.clip(box, radius):
+        root.place(*box, canvas)
 
 
 def content(canvas, nodes):
@@ -2649,7 +2672,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},

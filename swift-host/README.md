@@ -917,7 +917,7 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 
 ### Sheets, alerts and dialogs
 
-`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
+`.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone, unless its content asks for `.presentationCompactAdaptation(.popover)`), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
 
 - `dismiss`, `presentationMode` and the binding all close a sheet. `onDismiss` runs before the content's `onDisappear`. A sheet for a new item closes the old one first.
 - An alert's button runs its action and then clears the binding. The older `Alert` clears it first. An alert without buttons gets **OK**, and one with only destructive buttons gets **Cancel**.

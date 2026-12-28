@@ -57,11 +57,6 @@ public struct ScrollEdgeEffectStyle: Hashable, Sendable {
     private let name: String
     public static let automatic = Self(name: "automatic"), hard = Self(name: "hard"), soft = Self(name: "soft")
 }
-public struct PresentationAdaptation: Sendable {
-    private let name: String
-    public static let automatic = Self(name: "automatic"), none = Self(name: "none"), popover = Self(name: "popover")
-    public static let sheet = Self(name: "sheet"), fullScreenCover = Self(name: "fullScreenCover")
-}
 
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
 
@@ -83,11 +78,6 @@ extension View {
     /// How content fades out under a bar.
     public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View { self }
     public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View { self }
-    /// The host shows every popover as a sheet.
-    public func presentationCompactAdaptation(_ adaptation: PresentationAdaptation) -> some View { self }
-    public func presentationCompactAdaptation(
-        horizontal: PresentationAdaptation, vertical: PresentationAdaptation
-    ) -> some View { self }
     /// On an iPhone, a form is grouped anyway.
     public func formStyle(_ style: some FormStyle) -> some View { self }
     public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { navigationBarTitleDisplayMode(mode.mode) }

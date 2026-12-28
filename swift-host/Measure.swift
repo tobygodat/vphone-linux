@@ -281,6 +281,8 @@ protocol RowPlacement {}
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
     private(set) var roof = 0.0
+    /// Where the view is that a popover points at.
+    fileprivate var anchor: Box?
 
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
     fileprivate let tells: Bool
@@ -293,6 +295,14 @@ protocol RowPlacement {}
     /// Places a screen, and those behind it.
     private func show(_ nodes: [Node], isFront: Bool = true) {
         let presentation = nodes.first?.presentation
+        if let presentation, presentation.style == .popover {
+            anchor = nil
+            show(presentation.backdrop, isFront: false)
+            let count = scrolls.count
+            pop(nodes[0].children ?? [])
+            if isFront { front = Array(scrolls[count...]) }
+            return
+        }
         if presentation == nil || presentation!.style == .sheet || presentation!.style == .cover {
             let root = Measurer(isInSheet: presentation?.style == .sheet).stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
             if presentation?.style == .sheet {
@@ -311,6 +321,21 @@ protocol RowPlacement {}
         }
         if isFront { front = scrolls }
         if let presentation { show(presentation.backdrop, isFront: false) }
+    }
+
+    /// Places a popover by the view it points at, above it if there is room. `layout.py` does the same.
+    private func pop(_ nodes: [Node]) {
+        let root = Measurer(isInSheet: false).stack(nodes, Typeface()), screen = Box(x: 0, y: 62, width: 402, height: 778)
+        let anchor = anchor ?? Box(x: screen.width / 2, y: screen.y, width: 0, height: 0)
+        let above = anchor.y - 13 - screen.y, below = screen.y + screen.height - anchor.y - anchor.height - 13
+        var size = root.size(nil, nil)
+        if size.width > screen.width - 16 { size = root.size(screen.width - 16, nil) }
+        let isAbove = above >= size.height || above >= below
+        size.height = min(size.height, max(isAbove ? above : below, 0))
+        let x = max(8, min(anchor.x + (anchor.width - size.width) / 2, screen.width - size.width - 8))
+        safe = Box(x: x, y: isAbove ? anchor.y - 13 - size.height : anchor.y + anchor.height + 13, width: size.width, height: size.height)
+        (roof, room, spaces, clip, length) = (safe.y, safe, [], Self.screen, (Self.screen.width, Self.screen.height))
+        root.put(safe.x, safe.y, size.width, size.height, in: self)
     }
 
     /// The box, continued to the edge of the screen where it touches the safe area.
@@ -655,6 +680,15 @@ private final class MarkBox: Around {
         mark.place(Box(x: x, y: y, width: own.width, height: own.height), in: scene)
         child.put(x, y, width, height, in: scene)
         scene.spaces.removeLast(scene.spaces.count - count)
+    }
+}
+
+/// The view that a popover points at.
+private final class AnchorBox: Around {
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height)
+        scene.anchor = Box(x: x, y: y, width: own.width, height: own.height)
+        child.put(x, y, width, height, in: scene)
     }
 }
 
@@ -1058,7 +1092,8 @@ extension Alignment {
     }
 
     func view(_ node: Node, _ outer: Typeface, isRow: Bool? = nil) -> Sized {
-        let view = unnamed(node, outer, isRow: isRow)
+        var view = unnamed(node, outer, isRow: isRow)
+        if node.isAnchor { view = AnchorBox(view) }
         view.cell = node.cell
         return view
     }

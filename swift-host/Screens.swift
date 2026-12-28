@@ -3,7 +3,7 @@
 
 /// A screen shown over another one. The host keeps what is behind it only for the drawing.
 final class Presentation {
-    enum Style: String { case sheet, cover, alert, dialog, menu }
+    enum Style: String { case sheet, cover, alert, dialog, menu, popover }
 
     let style: Style
     /// Screens that views of this one show in turn.
@@ -36,6 +36,8 @@ struct SheetOptions {
     var showsIndicator: Bool?
     var isResizable = false
     var staysOpen = false
+    /// What a popover becomes on an iPhone, if its content says so.
+    var adaptation: Presentation.Style?
     /// What the Cancel button of a dialog does. iOS doesn't show that button and runs it for a tap outside.
     var cancel: (() -> Void)?
 }
