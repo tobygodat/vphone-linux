@@ -131,7 +131,7 @@ struct Spot {
         case node(Node)
         /// A row that is not built, by its place in `ids`.
         case skipped(Rows, Int)
-        case run(Run)
+        case run(RowRun)
     }
     let content: Content
     /// Its place in the content of the list or stack. In a grid, that of its whole line.
@@ -170,7 +170,7 @@ struct Spot {
 }
 
 /// Rows out of view that follow each other. They are placed as one, since a long list has thousands of them.
-final class Run {
+final class RowRun {
     let rows: Rows, offsets: Range<Int>
     /// Where each of them starts.
     let starts: ArraySlice<Double>
@@ -186,7 +186,7 @@ final class Run {
         func part(_ part: Range<Int>) -> [Spot] {
             guard let first = part.first, let last = part.last else { return [] }
             let from = starts.startIndex - offsets.lowerBound
-            let run = Run(rows, part, starts: starts[from + part.lowerBound..<from + part.upperBound])
+            let run = RowRun(rows, part, starts: starts[from + part.lowerBound..<from + part.upperBound])
             return [Spot(content: .run(run), start: start(at: first), end: end(last))]
         }
         guard let first = offsets.first(where: isShown), let last = offsets.last(where: isShown) else { return part(offsets) }
