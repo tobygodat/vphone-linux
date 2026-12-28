@@ -1,6 +1,6 @@
 #!/bin/bash
 # run WHAT REPO OUT: run one machine's tests in the image linux-tests. PART holds the files as a JSON list.
-# Tests start containers of their own, so every folder has the same path inside and outside.
+# Tests start containers of their own, so every folder has the same path inside and outside. Some also write into the repository.
 set -euo pipefail
 what=$1 repo=$2 out=$3 tools=$(cd "$(dirname "$0")" && pwd)
 work=${LINUX_TESTS_WORK:-/var/tmp/linux-tests}
@@ -24,7 +24,7 @@ status=0
 docker run --rm --init --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" ${LINUX_TESTS_LIMITS:-} \
     --security-opt seccomp=unconfined --shm-size 512m -v /var/run/docker.sock:/var/run/docker.sock \
     -e HOME="$work/home" -e XDG_CACHE_HOME="$work/cache" -e TMPDIR="$work/tmp" -e GIT_CONFIG_GLOBAL=/dev/null -e PYTHONDONTWRITEBYTECODE=1 \
-    "${settings[@]}" -v "$work:$work" -v "$repo:$repo:ro" -v "$tools:$tools:ro" -v "$out:$out" -w "$repo" \
+    "${settings[@]}" -v "$work:$work" -v "$repo:$repo" -v "$tools:$tools:ro" -v "$out:$out" -w "$repo" \
     "${LINUX_TESTS_IMAGE:-linux-tests}" "${command[@]}" || status=$?
 if [ "$what" = arm-guest ] && [ -f "$out/arm-guest.json" ]; then
     python3 - "$out/arm-guest.json" <<'P'
