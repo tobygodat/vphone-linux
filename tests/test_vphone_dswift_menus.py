@@ -50,6 +50,40 @@ class Menus(unittest.TestCase):
     def places(self, tree):
         return {item.get("title") or item.get("label"): item["rect"] for item in layout.positions(tree)}
 
+    def test_menu_styles(self):
+        _, trees = self.exercise(r"""
+            struct Boxed: MenuStyle {
+                @State private var opened = 0
+                func makeBody(configuration: Configuration) -> some View {
+                    VStack {
+                        Text("Style \(opened)")
+                        Menu(configuration).buttonStyle(.bordered)
+                        Button("Count") { opened += 1 }
+                    }
+                }
+            }
+            struct Root: View {
+                @State private var last = "none"
+                var body: some View {
+                    VStack {
+                        Text("Last \(last)")
+                        Menu("Own") {
+                            Button("First") { last = "first" }
+                            Menu("More") { Button("Deep") { last = "deep" } }
+                        }.menuStyle(Boxed())
+                        VStack {
+                            Menu("Pale") { Button("Second") { last = "second" } }.menuStyle(.borderlessButton)
+                            Menu("Strong") { Button("Third") { last = "third" } }.menuStyle(.button).buttonStyle(.borderedProminent)
+                        }.buttonStyle(.bordered)
+                    }.menuIndicator(.hidden)
+                }
+            }
+        """, [["tap", "Count"], ["expect", "Style 1"], ["tap", "Own"], ["tap", "First"], ["expect", "Last first"],
+              ["tap", "Own"], ["tap", "More"], ["tap", "Deep"], ["expect", "Last deep"], ["expect", "Style 1"],
+              ["tap", "Pale"], ["tap", "Second"], ["expect", "Last second"], ["tap", "Strong"], ["tap", "Third"], ["expect", "Last third"]])
+        named = self.named(trees[0])
+        self.assertEqual([named[title].get("style") for title in ("Own", "Pale", "Strong")], ["bordered", "borderless", "borderedProminent"])
+
     def test_menu_items_run_their_actions_and_close_the_menu(self):
         _, trees = self.exercise(r"""
             struct Root: View {

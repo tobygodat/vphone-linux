@@ -14,6 +14,7 @@ extension View {
             let nodes = tree.keep(beside: content) { (previous: Receiver<P>?) in
                 if let previous, previous.watches(publisher) {
                     previous.listener.action = action
+                    previous.isRebuilt = true
                     receiver = previous
                 } else {
                     receiver = Receiver(publisher, Listener(tree.receivers, action))
@@ -32,8 +33,9 @@ final class Receivers: @unchecked Sendable {
     private let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private var sent: [() -> Void] = []
     fileprivate private(set) var subscribing = false
-    typealias Built = (place: Place, receiver: any Subscribing)
-    private var shown: String?
+    typealias Built = (place: [Identity], receiver: any Subscribing)
+    /// Whether an action ran since the last screen.
+    var hasReceived = false
 
     init() { pthread_mutex_init(lock, nil) }
     deinit {
@@ -55,32 +57,32 @@ final class Receivers: @unchecked Sendable {
             count += 1
             action()
         }
+        if count > 0 { hasReceived = true }
         if count == 10_000 { Host.unsupported = "onReceive actions keep sending more values, so they never end." }
         return count > 0
     }
 
-    /// Subscribes the views that were just built, in Apple's order. A publisher that has finished,
-    /// such as Just, is subscribed again whenever the screen changes. Returns whether an action ran.
-    @MainActor func subscribe(_ built: [Built], showing nodes: [Node]) -> Bool {
-        var waiting = built.enumerated().sorted { a, b in
-            a.offset < b.offset ? a.element.place.runsBefore(later: b.element.place)
-                : a.offset > b.offset && !b.element.place.runsBefore(later: a.element.place)
-        }.map(\.element.receiver)
-        var screen: String?
-        if waiting.contains(where: \.isFinished) {
-            screen = Node.text(of: nodes)
-            if screen == shown { waiting.removeAll(where: \.isFinished) }
+    /// The views to subscribe. A publisher that has finished, such as Just, is subscribed again when its view is built
+    /// again, except inside an `if` or a `ForEach`.
+    @MainActor func waiting(_ built: [Built]) -> [Built] {
+        built.filter { place, receiver in
+            defer { receiver.isRebuilt = false }
+            return receiver.isNew || receiver.isFinished && receiver.isRebuilt && Reporter.choices(place) == 0
         }
+    }
+
+    /// Subscribes a view. Values that arrive at once run its action now.
+    @MainActor func start(_ receiver: any Subscribing) {
         subscribing = true
-        var ran = false
-        for receiver in waiting where receiver.subscribe() { ran = true }
+        if receiver.subscribe() { hasReceived = true }
         subscribing = false
-        if waiting.contains(where: \.isFinished) { shown = screen ?? Node.text(of: nodes) }
-        return deliver() || ran
     }
 }
 
 protocol Subscribing: AnyObject {
+    var isNew: Bool { get }
+    /// Whether its view was built since the last screen.
+    var isRebuilt: Bool { get set }
     var isFinished: Bool { get }
     /// Subscribes unless a subscription is still running. Returns whether a value arrived.
     func subscribe() -> Bool
@@ -90,6 +92,7 @@ protocol Subscribing: AnyObject {
 private final class Receiver<P: Publisher>: Subscribing where P.Failure == Never {
     private let publisher: P
     let listener: Listener<P.Output>
+    var isRebuilt = true
 
     init(_ publisher: P, _ listener: Listener<P.Output>) {
         self.publisher = publisher
@@ -106,6 +109,7 @@ private final class Receiver<P: Publisher>: Subscribing where P.Failure == Never
         }
     }
 
+    var isNew: Bool { listener.state == .new }
     var isFinished: Bool { listener.state == .finished }
 
     func subscribe() -> Bool {

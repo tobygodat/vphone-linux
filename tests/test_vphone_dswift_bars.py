@@ -145,6 +145,24 @@ class Bars(unittest.TestCase):
         """, [["expect", "First"], ["expect", "Left"], ["absent", "Right"], ["tap", "Two"], ["expect", "Second 2"], ["tap", "R"],
               ["expect", "Right"], ["absent", "Left"]])
 
+    def test_the_search_tab_stands_last(self):
+        """As in Apple's RoleTabs recording: the first tab in the code is shown, and the bar puts it last."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var tab = 3
+                var body: some View {
+                    TabView(selection: $tab) {
+                        Tab(value: 3, role: .search) { Text("Looking \\(tab)") }
+                        Tab("One", systemImage: "star", value: 1) { Text("First") }
+                        Tab("Two", systemImage: "heart", value: 2, role: nil) { Text("Second") }
+                    }
+                }
+            }
+        """, [["expect", "Looking 3"], ["tap", "Two"], ["expect", "Second"], ["tap", "Search"], ["expect", "Looking 3"]])
+        found = self.places(trees[0])
+        for title, x in (("One", 68), ("Two", 154), ("Search", 240)):
+            self.assertEqual(found[title], [x, 795, 94, 54])
+
     def test_tool_bar_places(self):
         _, trees = self.exercise("""
             struct Page: View {

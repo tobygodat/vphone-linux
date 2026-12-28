@@ -1,4 +1,5 @@
-/// Something a finger does to a view: `["tap", name]`, `["taps", name, "2"]`, `["press", name, "0.8"]` or `["drag", name, "60 20"]`.
+/// Something a finger does to a view: `["tap", name]`, `["taps", name, "2"]`, `["press", name, "0.8"]`, `["drag", name, "60 20"]`
+/// or `["pinch", name, "1.5 45"]`.
 /// Only apps with a gesture link this file. Drag.swift adds the gestures that want to know where the finger is.
 struct Play {
     struct Touch {
@@ -20,6 +21,9 @@ struct Play {
     /// Where the view with the gesture is. See Drag.swift.
     var spot: PlaceMark?
     var origin: (mark: TouchMark, x: Double, y: Double)?
+    /// For two fingers around a point: from a time on, how far apart they are, as a part of the first distance, and how far
+    /// they turned. Gestures of one finger don't hear them.
+    var pair: [(time: Double, scale: Double, degrees: Double)]?
 
     /// The touch that a gesture hears if it starts now. It may have begun before, for the second part of a sequence.
     func touch(from start: Double) -> Touch? { touches.first { $0.up > start } }
@@ -145,7 +149,7 @@ public struct TapGesture: Gesture {
 
     public func _recognizer() -> _Recognizer<Void> {
         _Recognizer(steps: [count == 1 ? "tap" : "taps"]) { [count] play, start in
-            guard count > 0 else { return _Moments() }
+            guard count > 0, play.pair == nil else { return _Moments() }
             let touches = play.touches.filter { $0.down >= start }.prefix(count)
             guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ !$0.cancelled && $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 1 }) else { return _Moments() }
             return _Moments(moments: [.init(time: end, kind: .ended, value: ())], success: (end, end))
@@ -162,7 +166,7 @@ public struct LongPressGesture: Gesture {
 
     public func _recognizer() -> _Recognizer<Bool> {
         _Recognizer(steps: ["press"], waits: [minimumDuration]) { [self] play, start in
-            guard let touch = play.touch(from: start) else { return _Moments() }
+            guard play.pair == nil, let touch = play.touch(from: start) else { return _Moments() }
             let start = max(start, touch.down), end = touch.leaves(maximumDistance, after: start), due = start + minimumDuration
             let pressed = _Moments<Bool>.Moment(time: start, kind: .changed, value: true)
             guard touch.cancelled ? end > due : end - due > -0.0001 else {
@@ -171,38 +175,6 @@ public struct LongPressGesture: Gesture {
             return _Moments(moments: [pressed, .init(time: due, kind: .ended, value: true)], success: (due, due))
         }
     }
-}
-
-/// Gestures of two fingers compile, but no step plays them.
-public struct MagnifyGesture: Gesture {
-    public typealias Body = Never
-    public struct Value: Equatable, Sendable {
-        public var time: Date, magnification, velocity: CGFloat, startAnchor: UnitPoint, startLocation: CGPoint
-    }
-    public var minimumScaleDelta: CGFloat
-    public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
-    public func _recognizer() -> _Recognizer<Value> { _Recognizer(steps: []) { _, _ in _Moments() } }
-}
-public struct MagnificationGesture: Gesture {
-    public typealias Body = Never
-    public var minimumScaleDelta: CGFloat
-    public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
-    public func _recognizer() -> _Recognizer<CGFloat> { _Recognizer(steps: []) { _, _ in _Moments() } }
-}
-public struct RotateGesture: Gesture {
-    public typealias Body = Never
-    public struct Value: Equatable, Sendable {
-        public var time: Date, rotation, velocity: Angle, startAnchor: UnitPoint, startLocation: CGPoint
-    }
-    public var minimumAngleDelta: Angle
-    public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
-    public func _recognizer() -> _Recognizer<Value> { _Recognizer(steps: []) { _, _ in _Moments() } }
-}
-public struct RotationGesture: Gesture {
-    public typealias Body = Never
-    public var minimumAngleDelta: Angle
-    public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
-    public func _recognizer() -> _Recognizer<Angle> { _Recognizer(steps: []) { _, _ in _Moments() } }
 }
 
 /// The second gesture starts once the first was recognized, also while the finger is still down.
@@ -250,10 +222,11 @@ public struct SimultaneousGesture<First: Gesture, Second: Gesture>: Gesture {
             for moment in two.moments { steps.append((moment.time, moment.actions, { value.second = moment.value ?? value.second })) }
             let sorted = steps.enumerated().sorted { a, b in (a.element.time, a.offset) < (b.element.time, b.offset) }.map(\.element)
             let ends = [one.success, two.success].compactMap { $0 }
+            let isCancelled = (one.success == nil || one.moments.last?.kind == .cancelled) && (two.success == nil || two.moments.last?.kind == .cancelled)
             var all = _Moments<Value>()
             for (index, step) in sorted.enumerated() {
                 step.take()
-                let kind: MomentKind = index + 1 < sorted.count ? .changed : ends.isEmpty ? .cancelled : .ended
+                let kind: MomentKind = index + 1 < sorted.count ? .changed : isCancelled ? .cancelled : .ended
                 all.moments.append(Moment(time: step.time, kind: kind, value: value, actions: step.actions))
             }
             if let at = ends.map(\.at).min(), let end = ends.map(\.end).max() { all.success = (at, end) }
@@ -416,6 +389,16 @@ final class TouchMark: PlaceMark {
         case "press":
             guard let seconds = Double(step[2]), seconds >= 0, seconds <= 3600 else { return (nil, "press takes a number of seconds, not \(step[2].debugDescription)") }
             return (Play(touches: [.init(down: 0, up: max(0.001, seconds))]), nil)
+        case "pinch", "rotate":
+            let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
+            let (scale, degrees) = step[0] == "rotate" ? (1, numbers[0]) : (numbers[0], numbers.count == 2 ? numbers[1] : 0)
+            guard numbers.count == 1 || step[0] == "pinch" && numbers.count == 2, Self.isPair(scale, degrees) else {
+                return (nil, "\(step[0]) takes \(step[0] == "pinch" ? "a scale, such as \"1.5\", or a scale and degrees, such as \"1.5 45\"" : "degrees, such as \"45\""), not \(step[2].debugDescription)")
+            }
+            return (Play(touches: [.init(down: 0, up: 0.25)], pair: (1...9).map { index in
+                let part = Double(index) / 9
+                return (time: Double(index) * 0.02, scale: 1 + (scale - 1) * part, degrees: degrees * part)
+            }), nil)
         default:
             let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
             guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
@@ -432,8 +415,10 @@ final class TouchMark: PlaceMark {
 
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?? {
         if step[0] == "pointer" { return .some(update(step, in: tree, on: root)) }
+        if step[0] == "spread" { return .some(spread(step, in: tree, on: root)) }
         let found = targets(step[1], in: tree)
         if step[0] == "tap", found.allSatisfy({ $0.node.marks.isEmpty }) { return nil }
+        if step[0] == "drag", found.isEmpty, let turned = tree.lazy.compactMap({ $0.page(showing: step[1]) }).first?(step) { return .some(turned) }
         guard found.count == 1 else { return "Expected one view with a gesture named \(step[1].debugDescription), found \(found.count)" }
         let (play, failure) = play(step)
         guard let play else { return .some(failure) }
@@ -475,7 +460,7 @@ final class TouchMark: PlaceMark {
         func press() {
             guard target.node.isControl, !target.node.isGesture, let tap = target.node.tap else { return }
             listeners.append((target.node.kind == "field" ? .simultaneous : .normal, { play, start in
-                guard let touch = play.touches.first(where: { $0.down >= start }), !touch.cancelled, touch.leaves(10, after: touch.down) == touch.up else {
+                guard play.pair == nil, let touch = play.touches.first(where: { $0.down >= start }), !touch.cancelled, touch.leaves(10, after: touch.down) == touch.up else {
                     return TouchMark.Outcome(moments: [])
                 }
                 return TouchMark.Outcome(moments: [(touch.up, [tap])], success: (touch.up, touch.up))

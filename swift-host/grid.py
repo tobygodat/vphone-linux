@@ -1,6 +1,7 @@
 """Show many live Swift apps in one local page, and drive each of them there."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import marshal
@@ -40,6 +41,7 @@ ASSETS = {
     "/screen.js": ("recorder/screen.js", "text/javascript"),
     "/film.js": ("recorder/film.js", "text/javascript"),
     "/Inter.woff2": ("font/Inter.woff2", "font/woff2"),
+    "/SourceSerif.woff2": ("font/SourceSerif.woff2", "font/woff2"),
 }
 
 
@@ -88,7 +90,7 @@ class Launcher:
             return
         self.close()
         self.pool = self.resources.enter_context(compact_pool(
-            self.program, self.timeout, self.count, log=True, VPHONE_FILM="ask", LD_BIND_NOW=""))
+            self.program, self.timeout, self.count, log=True, VPHONE_PAGE="1", VPHONE_FILM="ask", LD_BIND_NOW=""))
 
     def launch(self, number, app=None):
         """The caller holds the lock."""
@@ -134,6 +136,7 @@ class Session:
         self.revision = 0
         self.change = 0
         self.steps = []
+        self.joined = 0
         self.tree = None
         self.film = None
         self.process = None
@@ -147,7 +150,7 @@ class Session:
                 return
             if self.app.error:
                 return self.update("failed", self.app.error)
-            self.steps = []
+            self.steps, self.joined = [], 0
             self.update("starting")
             try:
                 with self.app.launcher.lock:
@@ -180,6 +183,7 @@ class Session:
             elif events:
                 pending = pending[os.write(self.send.fileno(), pending):]
         trace = json.loads(line)
+        PREVIEW["renumber"](trace, self.joined)
         reply, trees = RUN["describe"](trace, len(self.steps), [])
         if b'"file":"' in line:
             PREVIEW["collect_images"](Path(self.process.folder), self.app.path)
@@ -207,7 +211,11 @@ class Session:
         with self.lock:
             if self.state != "running":
                 return
-            self.steps.append(step)
+            if whole := self.steps and RUN["joined"](self.steps[-1], step):
+                self.steps[-1] = whole
+                self.joined += 1
+            else:
+                self.steps.append(step)
             try:
                 self.exchange(json.dumps(["film", *step] if film else step, ensure_ascii=False).encode() + b"\n")
             except BAD_REPLY as error:
@@ -572,6 +580,12 @@ def shared_launcher(args):
     print("Preparing the library that the apps share…", file=sys.stderr)
     options = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated")
     try:
+        library = RUN["build"](options, eventual=True, pooled=True, host_only="locate")
+        if not library.exists() and not os.getenv("VPHONE_HOST_STORE"):
+            with (library.parent / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not library.exists():
+                    runpy.run_path(str(HERE / "cache"))["prebuilt"](library, grid=True)
         program = RUN["build"](options, eventual=True, pooled=True, host_only="prepare") / "launcher"
         subprocess.run([program], check=True, capture_output=True, text=True, timeout=60)
     except (OSError, ValueError, subprocess.SubprocessError) as error:

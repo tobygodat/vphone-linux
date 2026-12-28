@@ -267,16 +267,46 @@ class SwiftState(unittest.TestCase):
                         Text("Wave").distortionEffect(ShaderLibrary.wave(.float(1.5), .float2(CGPoint(x: 1, y: 2))), maxSampleOffset: CGSize(width: 9, height: 9))
                         Text("Tint").colorEffect(ShaderLibrary.default.tint(.boundingRect, .uniforms(Uniforms()), .color(.red)))
                         Text("Off").layerEffect(ShaderLibrary.bundle(.main).off(.floatArray([1, 2])), maxSampleOffset: .zero, isEnabled: false)
+                        Text("Burn").visualEffect { view, place in
+                            view.offset(x: 1).layerEffect(ShaderLibrary.burn(.float(place.size.width)), maxSampleOffset: .zero).opacity(0.5)
+                        }
                     }
                 }
             }
         """)
-        (work / "check.json").write_text(json.dumps({"check": [["expect", "Wave"], ["expect", "Tint"], ["expect", "Off"]]}))
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "Wave"], ["expect", "Tint"], ["expect", "Off"], ["expect", "Burn"]]}))
         result = subprocess.run([ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
                                 cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         reached = json.loads((work / "out/swift-host/report.json").read_text())["reached"]
-        self.assertEqual(sorted(line.split(":")[0] for line in reached), ["ShaderLibrary.tint", "ShaderLibrary.wave"])
+        self.assertEqual(sorted(line.split(":")[0] for line in reached), ["ShaderLibrary.burn", "ShaderLibrary.tint", "ShaderLibrary.wave"])
+
+    def test_an_app_opens_its_first_scene(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text("""import SwiftUI
+            struct Tools: Commands {
+                let isLong: Bool
+                var body: some Commands {
+                    SidebarCommands()
+                    if isLong { CommandMenu("Tools") { Button("Never built") {} } }
+                    CommandGroup(replacing: .newItem) { Button("New") {}.keyboardShortcut("n") }
+                }
+            }
+            @main struct Main: App {
+                @State private var count = 0
+                var body: some Scene {
+                    WindowGroup("Main", id: "main") { Button("Count \\(count)") { count += 1 }.hoverEffect(.lift).hoverEffect(isEnabled: false) }
+                        .defaultSize(width: 1000, height: 650)
+                        .windowResizability(.contentSize)
+                        .commands { Tools(isLong: true) }
+                    WindowGroup(id: "other") { Text("Second") }
+                }
+            }
+        """)
+        (work / "check.json").write_text(json.dumps({"check": [["tap", "Count 0"], ["expect", "Count 1"], ["absent", "Second"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "Main.swift", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_property_wrappers_of_the_app_keep_state_and_update_before_the_body(self):
         log = self.exercise("""
