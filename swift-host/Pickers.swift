@@ -1,59 +1,50 @@
-/// One of several options. The style around it decides how they look.
-public struct Picker<Selection: Hashable>: View, Primitive {
-    public let body: Group
-
-    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder label: () -> Group) {
-        let (options, label) = (content(), label())
-        body = Group { tree in
-            let parts = PickerParts(selection: selection, options: options, label: label, in: tree)
-            let kind = tree.environment.menu == nil ? tree.environment[ChosenPickerStyle.self]._kind : "items"
-            return tree.render(beside: parts.group(kind, in: tree))
-        }
-    }
-    @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
-        self.init(selection: selection, content: content) { Text(String(title)) }
-    }
-    public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
-        self.init(selection: selection, content: content) { label }
-    }
-}
-
-public protocol PickerStyle: Sendable { var _kind: String { get } }
-public struct DefaultPickerStyle: PickerStyle { public init() {}; public var _kind: String { "menu" } }
-public struct MenuPickerStyle: PickerStyle { public init() {}; public var _kind: String { "menu" } }
-public struct SegmentedPickerStyle: PickerStyle { public init() {}; public var _kind: String { "segmented" } }
-public struct InlinePickerStyle: PickerStyle { public init() {}; public var _kind: String { "inline" } }
-public struct NavigationLinkPickerStyle: PickerStyle { public init() {}; public var _kind: String { "navigationLink" } }
-public struct WheelPickerStyle: PickerStyle { public init() {}; public var _kind: String { "wheel" } }
+public protocol PickerStyle: Sendable { var _name: String { get } }
+public struct DefaultPickerStyle: PickerStyle { public init() {}; public var _name: String { "automatic" } }
+public struct InlinePickerStyle: PickerStyle { public init() {}; public var _name: String { "inline" } }
+public struct MenuPickerStyle: PickerStyle { public init() {}; public var _name: String { "menu" } }
+public struct NavigationLinkPickerStyle: PickerStyle { public init() {}; public var _name: String { "navigationLink" } }
+public struct PalettePickerStyle: PickerStyle { public init() {}; public var _name: String { "segmented" } }
+public struct SegmentedPickerStyle: PickerStyle { public init() {}; public var _name: String { "segmented" } }
+public struct WheelPickerStyle: PickerStyle { public init() {}; public var _name: String { "wheel" } }
 
 extension PickerStyle where Self == DefaultPickerStyle { public static var automatic: Self { Self() } }
-extension PickerStyle where Self == MenuPickerStyle { public static var menu: Self { Self() } }
-extension PickerStyle where Self == SegmentedPickerStyle { public static var segmented: Self { Self() } }
 extension PickerStyle where Self == InlinePickerStyle { public static var inline: Self { Self() } }
+extension PickerStyle where Self == MenuPickerStyle { public static var menu: Self { Self() } }
 extension PickerStyle where Self == NavigationLinkPickerStyle { public static var navigationLink: Self { Self() } }
+extension PickerStyle where Self == PalettePickerStyle { public static var palette: Self { Self() } }
+extension PickerStyle where Self == SegmentedPickerStyle { public static var segmented: Self { Self() } }
 extension PickerStyle where Self == WheelPickerStyle { public static var wheel: Self { Self() } }
 
-private enum ChosenPickerStyle: EnvironmentKey { static var defaultValue: any PickerStyle { DefaultPickerStyle() } }
-
 extension View {
-    public func pickerStyle(_ style: some PickerStyle) -> some View { group.environment { $0[ChosenPickerStyle.self] = style } }
+    public func pickerStyle(_ style: some PickerStyle) -> some View {
+        let name = style._name
+        return group.environment { $0[.pickerStyle, default: name] = name }
+    }
 }
 
-@MainActor private struct PickerParts<Selection: Hashable> {
-    let selection: Binding<Selection>
-    let options: [(id: Selection, node: Node)]
-    let label: Group
-    let name: String
-    let chosen: String
+public struct Picker<Selection: Hashable>: View {
+    private let title: String
+    private let selection: Binding<Selection>
+    private let content: Group
 
-    init(selection: Binding<Selection>, options: Group, label: Group, in tree: ViewTree) {
-        tree.namesRows = true
-        let nodes = tree.render(options, id: "options")
-        tree.namesRows = false
-        let selected = selection.wrappedValue
+    @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
+        self.title = String(title)
         self.selection = selection
-        self.options = nodes.compactMap { node in
-            guard var option = node.shortControl("button", tap: {}) else {
+        self.content = content()
+    }
+    public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
+        self.init(label.title, selection: selection, content: content)
+    }
+    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
+        self.init(label().title, selection: selection, content: content)
+    }
+
+    /// Only a segment can be a symbol.
+    private func options(in tree: ViewTree, symbols: Bool) -> [(Selection, Node)] {
+        tree.namesRows = true
+        defer { tree.namesRows = false }
+        return tree.render(content, id: "options").compactMap { node in
+            guard let label = node.controlLabel(for: symbols ? "button" : "picker") else {
                 Host.unsupported = "Picker needs one Text per ForEach option."
                 return nil
             }
@@ -61,91 +52,83 @@ extension View {
                 Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
                 return nil
             }
-            option.isSelected = id == selected
-            option.tap = { selection.wrappedValue = id }
-            return (id, option)
+            return (id, label)
         }
-        self.label = label
-        name = tree.render(label, id: "label").flatMap { $0.leaves() }.filter { !$0.isSymbol }.compactMap { $0.label ?? $0.title }.joined(separator: ", ")
-        chosen = self.options.first { $0.node.isSelected }.map { $0.node.label ?? $0.node.title ?? "" } ?? ""
     }
 
-    func group(_ kind: String, in tree: ViewTree) -> Group {
-        let inList = tree.environment.inList
-        switch kind {
-        case "items": return Group([Node(kind: "divider")] + options.map(\.node) + [Node(kind: "divider")])
-        case "segmented":
-            var row = Node(kind: "row", children: options.map { option in
-                var node = option.node
-                node.choice = node.isSelected ? "selected" : nil
-                return node
-            }, gap: 0, isSpaced: true, ordered: true)
-            row.isSegments = true
-            return Group([row])
-        case "inline":
-            guard inList else { break }
-            return tree.environment.hidesLabels || name.isEmpty ? Section { rows() }.group : Section { rows() } header: { label }.group
-        case "navigationLink":
-            guard inList || tree.screen != nil else { break }
-            let path = tree.screen?.selections
-            let (label, name, chosen) = (label, name, chosen)
-            let link = NavigationLink {
-                List { rows { path?.wrappedValue.removeLast() } }.navigationTitle(name)
-            } label: {
-                HStack { label; Spacer(); Text(chosen).foregroundStyle(.secondary) }
+    private func choices(_ options: [(Selection, Node)], _ selected: Selection, dismiss: @escaping () -> Void) -> Group {
+        Group(options.map { id, label in
+            var option = label
+            option.kind = "button"
+            option.style = id == selected ? .borderedProminent : .bordered
+            option.maxWidth = .infinity
+            option.tap = {
+                selection.wrappedValue = id
+                dismiss()
             }
-            return link.group.modify { node in
-                guard node.kind == "button" else { return }
-                (node.title, node.label, node.value) = (name, nil, chosen)
-            }.group
-        case "menu":
-            let (label, name, chosen) = (label, name, chosen)
-            let showsLabel = inList && !tree.environment.hidesLabels
-            let items = Group(options.map(\.node))
-            let value = HStack(spacing: 5) {
-                Text(chosen)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium))
-            }
-            return Menu { items } label: {
-                HStack(spacing: 5) {
-                    if showsLabel {
-                        label.foregroundStyle(.primary)
-                        Spacer()
-                    }
-                    if inList { value.foregroundStyle(.secondary) } else { value }
-                }.padding(.vertical, 7).padding(.horizontal, showsLabel ? 0 : 12)
-            }.padding(.vertical, inList ? -6.2 : 0).group.modify { node in
-                guard node.kind == "button" else { return }
-                (node.title, node.label, node.value, node.choice) = (name, name.isEmpty ? chosen : name + ", " + chosen, nil, chosen)
-                if inList { node.style = .plain }
-            }.group
-        default: break
-        }
-        Host.unsupported = kind == "navigationLink" ? "A Picker with the style navigationLink needs a NavigationStack or NavigationView."
-            : "iOS shows this Picker as a wheel, which is unsupported. Use the style .menu or .segmented" + (kind == "inline" ? ", or put it in a Form or List." : ".")
-        return Group([])
-    }
-
-    /// The options as rows, with a checkmark at the selected one.
-    private func rows(then: @escaping () -> Void = {}) -> Group {
-        Group(options.map { option in
-            var text = option.node
-            (text.kind, text.tap, text.isSelected) = ("text", nil, false)
-            text.foreground = text.foreground ?? .primary
-            var parts = [text, Node(kind: "spacer")]
-            if option.node.isSelected {
-                parts.append(Node(kind: "text", title: "checkmark", isSymbol: true))
-            }
-            var row = Node(kind: "button", title: text.title, ordered: true)
-            row.label = text.label
-            row.content = [Node(kind: "row", children: parts, ordered: true)]
-            row.value = option.node.isSelected ? "selected" : nil
-            row.tag = AnyHashable(option.id)
-            row.tap = {
-                option.node.tap?()
-                then()
-            }
-            return row
+            return option
         })
+    }
+
+    /// Every option at once, with the chosen one marked.
+    private func open(_ options: [(Selection, Node)], _ selected: Selection, as look: String, in tree: ViewTree) -> Node {
+        let buttons = options.map { id, label in
+            var option = label
+            option.kind = "button"
+            option.isSelected = id == selected
+            option.labelSteps = option.steps.count
+            option.tap = { selection.wrappedValue = id }
+            return option
+        }
+        if look == "inline", let section = tree.section {
+            return section(tree.environment.hidesLabels ? nil : Node(kind: "text", title: title), buttons.map { button in
+                var row = button
+                row.picker = "row"
+                return row
+            })
+        }
+        var node = Node(kind: look == "segmented" ? "row" : "column", children: buttons, ordered: true)
+        node.picker = look == "segmented" ? look : "wheel"
+        return node
+    }
+
+    public var body: Group {
+        return Group { tree in
+            guard tree.environment.menu == nil else { return menuItems(options(in: tree, symbols: false)) }
+            let style: String = tree.environment[.pickerStyle, default: "automatic"]
+            let options = options(in: tree, symbols: style == "segmented")
+            let selected = selection.wrappedValue
+            if ["segmented", "inline", "wheel"].contains(style) {
+                return tree.render(beside: Group([open(options, selected, as: style, in: tree)]))
+            }
+            return tree.render(beside: closed(options, selected, style, hidesLabel: tree.environment.hidesLabels))
+        }
+    }
+
+    private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
+        let selected = selection.wrappedValue
+        let items = options.map { id, label in
+            var item = label
+            (item.kind, item.isSelected, item.tap) = ("button", id == selected, { selection.wrappedValue = id })
+            return item
+        }
+        return [Node(kind: "divider")] + items + [Node(kind: "divider")]
+    }
+
+    private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ style: String, hidesLabel: Bool) -> Group {
+        var label = Node(kind: "text", title: title, value: options.first { $0.0 == selected }?.1.title)
+        label.picker = style == "navigationLink" ? "link" : "menu"
+        (label.ordered, label.hidesLabel) = (style == "menu", hidesLabel)
+        guard style == "navigationLink" else {
+            return Menu { Group { _ in menuItems(options) } } label: { Group([label]) }.group
+        }
+        return Group { tree in
+            let path = tree.screen?.selections
+            return tree.link(Group([label]), nil) {
+                VStack {
+                    choices(options, selected) { path?.wrappedValue.removeLast() }
+                }.padding().navigationTitle(title).group
+            }
+        }
     }
 }

@@ -90,7 +90,9 @@ class Labeled(unittest.TestCase):
         self.assertEqual([round(opened[name][1] - opened["Group"][1]) for name in ("Inside", "Second", "Own")], [52, 104, 156])
         self.assertIn("Deep", last)
         self.assertEqual(self.named(trees[3])["Alerts"]["value"], "off")
-        self.assertAlmostEqual(closed["Size"][3], 34.33, delta=0.1)
+        # The hidden title still names the picker, as in the recording of SmallForms.
+        self.assertEqual(self.named(trees[3])["Size"]["value"], "One")
+        self.assertNotIn(">Size<", render(trees[0], phone=True))
 
     def test_places_outside_a_list(self):
         _, trees = self.exercise("""

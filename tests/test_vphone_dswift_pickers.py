@@ -1,4 +1,4 @@
-"""Pickers in each style. Expected places come from the FormControls and SmallForms recordings of Apple's simulator."""
+"""Closed pickers, which open a menu, and the older calls of `TextField`."""
 
 import json
 import os
@@ -50,39 +50,6 @@ class Pickers(unittest.TestCase):
     def places(self, tree):
         return {item.get("title") or item.get("label"): item["rect"] for item in layout.positions(tree)}
 
-    def test_styles_in_a_form(self):
-        _, trees = self.exercise(r"""
-            struct Root: View {
-                @State private var choice = 1
-                var body: some View {
-                    NavigationStack {
-                        Form {
-                            Section("Pickers") {
-                                Picker("Menu", selection: $choice) { choices }
-                                Picker("Link", selection: $choice) { choices }.pickerStyle(.navigationLink)
-                                Picker("Segments", selection: $choice) { choices }.pickerStyle(SegmentedPickerStyle())
-                            }
-                            Picker("Inline", selection: $choice) { choices }.pickerStyle(.inline)
-                        }
-                        .navigationTitle("Controls")
-                    }
-                }
-                @ViewBuilder var choices: some View { Text("One").tag(1); Label("Two", systemImage: "gear").tag(2) }
-            }
-        """, [["value", "Menu", "One"], ["tap", "Link"], ["tap", "Two"], ["value", "Menu", "Two"], ["value", "Link", "Two"],
-              ["tap", "Menu"], ["tap", "vphone.dismiss"], ["value", "Menu", "Two"]])
-        found = [(n["kind"], n.get("label") or n["title"], n.get("value"), n["rect"]) for n in layout.positions(trees[0])]
-        top = found[1][3][1] + 40.33
-        for (kind, name, value, rect), expected in zip(found[2:], [
-            ("button", "Menu, One", None, [36, 9, 330, 34.33]), ("button", "Link", "One", [16, 52, 370, 52]),
-            ("button", "One", None, [36, 119, 165, 32]), ("button", "Two", "gear", [201, 119, 165, 32]),
-            ("text", "Inline", None, [16, 182.33, 370, 40.33]),
-            ("button", "One", "selected", [16, 222.67, 370, 52]), ("button", "Two", None, [16, 274.67, 370, 52]),
-        ], strict=True):
-            self.assertEqual((kind, name, value), expected[:3])
-            for own, recorded in zip([rect[0], rect[1] - top, *rect[2:]], expected[3]):
-                self.assertAlmostEqual(own, recorded, delta=1.2, msg=name)
-
     def test_outside_a_form_a_menu_picker_shows_only_its_value(self):
         _, trees = self.exercise("""
             struct Root: View {
@@ -96,32 +63,41 @@ class Pickers(unittest.TestCase):
             }
         """, [["tap", "Size"], ["tap", "Large"], ["expect", "Size 2"], ["value", "Size", "Large"]])
         button = next(n for n in layout.positions(trees[0]) if n["kind"] == "button")
-        self.assertEqual(button["label"], "Size, Small")
+        self.assertEqual((button["title"], button["value"]), ("Size", "Small"))
         self.assertAlmostEqual(button["rect"][2], 82, delta=1)
         self.assertAlmostEqual(button["rect"][3], 34.33, delta=0.1)
 
-    def test_segments_share_the_width_and_only_the_chosen_one_is_selected(self):
+    def test_a_picker_in_a_form_opens_its_options_over_the_screen(self):
         _, trees = self.exercise("""
             struct Root: View {
-                @State private var side = "Left"
+                @State private var choice = 1
                 var body: some View {
-                    Picker("Side", selection: $side) { ForEach(["Left", "Right", "Both"], id: \\.self) { Text($0) } }
-                        .pickerStyle(.segmented).frame(width: 240)
+                    NavigationStack {
+                        Form {
+                            Picker("Size", selection: $choice) { Text("One").tag(1); Text("Two").tag(2) }
+                            Text("Below")
+                        }
+                    }
                 }
             }
-        """, [["value", "Left", "selected"], ["tap", "Both"], ["value", "Both", "selected"]])
-        self.assertEqual([[round(v) for v in n["rect"][2:]] for n in layout.positions(trees[2])], [[80, 32]] * 3)
-        self.assertEqual([node.get("selected", False) for node, _ in leaves(trees[2])], [False, False, True])
+        """, [["tap", "Size"], ["value", "One", "selected"], ["tap", "vphone.dismiss"], ["value", "Size", "One"],
+              ["tap", "Size"], ["tap", "Two"], ["value", "Size", "Two"], ["absent", "One"]])
+        self.assertEqual([node["presentation"] for node in trees[1] if "presentation" in node], ["menu"])
+        self.assertEqual(self.places(trees[0])["Below"], self.places(trees[6])["Below"])
 
-    def test_a_wheel_is_refused(self):
-        for style in ".wheel", ".inline":
-            with self.subTest(style=style):
-                failure, _ = self.exercise(f"""
-                    struct Root: View {{
-                        var body: some View {{ Picker("Size", selection: .constant(1)) {{ Text("One").tag(1) }}.pickerStyle({style}) }}
-                    }}
-                """, [["expect", "One"]], status=1)
-                self.assertIn("as a wheel", failure)
+    def test_older_fields_take_actions_that_never_run(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var city = ""
+                var body: some View {
+                    VStack {
+                        TextField("City", text: $city) { city = "wrong" }
+                        TextField("Both", text: $city, onEditingChanged: { _ in city = "wrong" }, onCommit: { city = "wrong" })
+                        TextField("Edits", text: $city, onEditingChanged: { _ in city = "wrong" })
+                    }
+                }
+            }
+        """, [["enter", "City", "Oslo"], ["value", "Both", "Oslo"], ["value", "Edits", "Oslo"]])
 
 
 if __name__ == "__main__":

@@ -132,10 +132,6 @@ struct Node {
     var isList = false
     var isSection = false
     var isNavigationLink = false
-    /// What a picker shows. Accessibility has it in the name, and `value` checks read it here.
-    var choice: String?
-    /// The options of a segmented picker, side by side.
-    var isSegments = false
     var foreground: Color?
     var background: Color?
     /// A gradient as JSON, in the form that the drawing of older screens reads.
@@ -183,6 +179,10 @@ struct Node {
     var isAnchor = false
     var tag: AnyHashable?
     var isTabs = false
+    /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
+    var picker: String?
+    /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
+    var turnPage: ((Int) -> Void)?
     /// Whether the last child is a tool bar at the bottom.
     var isDocked = false
     /// Whether that bar belongs to no navigation stack, which moves it up a little.
@@ -459,7 +459,7 @@ public struct SizedImage: View, Primitive {
     }
 }
 
-private extension Node {
+extension Node {
     func controlLabel(for control: String) -> Node? {
         if kind == "text" { return isSymbol && control != "button" ? nil : self }
         guard control == "button", kind == "row", !isSpaced, let children else { return nil }
@@ -615,8 +615,8 @@ public struct Divider: View, Primitive {
 private struct RepeatedID: Hashable { let index: Int }
 
 public struct ForEach: View, Primitive {
-    fileprivate let rows: [(AnyHashable, Group)]
-    fileprivate var tagsAreOffsets = false
+    let rows: [(AnyHashable, Group)]
+    private(set) var tagsAreOffsets = false
     var edits: RowMarking?
 
     public var body: Group {
@@ -689,7 +689,7 @@ struct Destination: View {
     var body: Group { content() }
 }
 
-private extension ViewTree {
+extension ViewTree {
     func link(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) -> [Node] {
         guard let selections = screen?.selections else {
             Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."

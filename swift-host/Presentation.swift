@@ -29,7 +29,7 @@ extension ViewTree {
         level.showing = slot
         if style == .dialog || style == .menu, !nodes.isEmpty { nodes[0].isAnchor = true }
         _ = report(first: true, { () -> [Node] in
-            let screen = screen(style, id, slot, close, content.environment { $0.inList = false })
+            let screen = screen(style, id, slot, close, content)
             reports.presented.append(screen)
             return []
         }, as: {
