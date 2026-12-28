@@ -250,18 +250,20 @@ class GridTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def until(self, check):
-        deadline = time.monotonic() + 20
+    def until(self, check, seconds=20):
+        deadline = time.monotonic() + seconds
         while not (result := check()):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.02)
         return result
 
     def settled(self):
-        def ready():
+        def without(state):
             rows = self.request("/sessions")
-            return rows if all(row["state"] not in ("building", "starting") for row in rows) else None
-        return self.until(ready)
+            return rows if all(row["state"] != state for row in rows) else None
+        # The page opens with the first app, and the compiler may take long for the others on a busy machine.
+        self.until(lambda: without("building"), 300)
+        return self.until(lambda: without("starting"))
 
     def step(self, number, *step, revision=1, status=200):
         return self.request("/step", {"session": number, "revision": revision, "step": step}, status)
