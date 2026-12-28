@@ -557,6 +557,8 @@ import Foundation
      "        showText(context, text, font, origin)\n"),
     (f"{TEXT}/FontMetricsTable.swift", "            metrics.unroundedLineHeight = serif.lineHeight\n        }\n        return metrics\n",
      "            metrics.unroundedLineHeight = serif.lineHeight\n        }\n        return VphoneText.adjust(metrics, for: font)\n"),
+    ("Sources/SwiftUIWebCore/Runtime/LayoutNodes.swift", "            list.append(.fillRect(bounds, color))",
+     "            list.append(.fillRect(CGRect(origin: context.origin, size: presentedFrame.size), color))"),
     (f"{TEXT}/TextLayouter.swift", "{ (w * 2).rounded(.up) / 2 }", "{ VphoneText.up(w) }"),
     (f"{TEXT}/TextLayouter.swift", "{ (value * 2 - 1e-9).rounded(.up) / 2 }", "{ VphoneText.up(value) }"),
     (f"{TEXT}/TextLayouter.swift", "lineFonts.contains { $0.sizeCategory != nil }",
