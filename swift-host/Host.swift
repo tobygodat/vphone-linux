@@ -142,16 +142,6 @@ extension String {
     }
 }
 
-/// Turns a page as a finger does that no gesture takes. iOS stays after 30 points and turns after 190. What it does between is a guess.
-@MainActor private func drag(_ way: String, _ turn: (Int) -> Void) -> String? {
-    let numbers = way.split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
-    guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
-        return "drag takes how far to the right and down, such as \"60 20\", not \(way.debugDescription)"
-    }
-    if abs(numbers[0]) >= 100, abs(numbers[0]) > abs(numbers[1]) { turn(numbers[0] < 0 ? 1 : -1) }
-    return nil
-}
-
 @_cdecl("swift_host_load_codecs")
 func loadCodecs() {
     _ = try? JSONDecoder().decode([[String]].self, from: Data("[[\"\"]]".utf8))
@@ -166,7 +156,7 @@ extension Node {
     }
 
     /// What turns the innermost page that shows this text.
-    func page(showing text: String) -> ((Int) -> Void)? {
+    func page(showing text: String) -> (([String]) -> String??)? {
         guard !isHidden else { return nil }
         return children?.lazy.compactMap { $0.page(showing: text) }.first
             ?? (turnPage != nil && leaves().contains { $0.shows(text) } ? turnPage : nil)
@@ -440,22 +430,15 @@ extension Node {
                 #endif
                 case "swipe", "move": failure = root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
                 case "taps", "press", "drag", "pinch", "rotate", "pointer", "spread":
-                    if let played = root.touching?.perform(step, in: tree, on: root) {
-                        failure = played
-                    } else if op == "drag", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first {
-                        failure = drag(step[2], turn)
-                    } else {
-                        failure = root.touching == nil ? "Nothing to \(op): this screen has no view with a gesture"
-                            : "Expected one view with a gesture named \(target.debugDescription), found 0"
-                    }
+                    failure = root.touching?.perform(step, in: tree, on: root) ?? "Nothing to \(op): this screen has no view with a gesture"
                 default: failure = root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
                 }
                 if let failure {
-                    guard op == "swipe", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first else {
+                    let turned = op == "swipe" || root.touching == nil ? tree.lazy.compactMap { $0.page(showing: target) }.first?(step) : nil
+                    if let failure = turned ?? failure {
                         trace.failure = failure
                         break
                     }
-                    turn(step[2] == "left" ? 1 : -1)
                 }
                 tree = settled(root)
                 trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))

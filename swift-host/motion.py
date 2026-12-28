@@ -149,8 +149,8 @@ class MovingRows(lists.Rows):
         elif at[:-1] not in self.whole:
             super().back(row, card, place, draw)
 
-    def line(self, row, card, place, starts, draw):
-        super().line(row, draw.moved((*draw.row, "row"), None, card), place, starts, draw)
+    def line(self, row, card, place, start, end, draw):
+        super().line(row, draw.moved((*draw.row, "row"), None, card), place, start, end, draw)
         draw.row = None
 
 
