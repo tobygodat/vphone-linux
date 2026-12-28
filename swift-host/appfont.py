@@ -26,6 +26,8 @@ class Face:
             if not self.em:
                 raise ValueError("no size")
             ascent, descent, gap = self.unpack(">hhh", hhea + 4)
+            if ascent <= descent:
+                raise ValueError("no line height")
             self.ascent, self.descent, self.gap = ascent / self.em, -descent / self.em, max(0, gap) / self.em
             self.italic = self.unpack(">i", post + 4)[0] != 0
             self.weight = self.short(self.table(b"OS/2") + 4) if b"OS/2" in self.tables else 400

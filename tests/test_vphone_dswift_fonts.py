@@ -96,6 +96,12 @@ class Faces(unittest.TestCase):
         with self.assertRaises(ValueError):
             appfont.Face(bytes(data))
 
+    def test_a_font_without_a_line_height_is_refused_before_layout(self):
+        data = REGULAR.read_bytes()
+        start = appfont.Face(data).table(b"hhea") + 4
+        with self.assertRaises(ValueError):
+            appfont.Face(data[:start] + bytes(6) + data[start + 6:])
+
     def test_sizes_match_recorded_rules(self):
         """The rules that swiftui-reference recorded in CustomFonts: the font's own line height, and spacing only between lines."""
         folder, _ = compiled(self.work)
