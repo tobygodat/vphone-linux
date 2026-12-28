@@ -1,8 +1,4 @@
-#if VPHONE_EVENTUALLY
-import Foundation
-#else
 import FoundationEssentials
-#endif
 import Glibc
 #if VPHONE_COMBINE
 import Combine
@@ -10,6 +6,9 @@ import Combine
 
 @_silgen_name("swift_host_start") private func startResponses()
 @_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
+#if VPHONE_EVENTUALLY
+@_silgen_name("swift_host_turn") private func turnMainLoop(_ seconds: Double)
+#endif
 @_silgen_name("swift_host_note") private func responsesNote(_ kind: Int32) -> UnsafePointer<CChar>?
 
 @preconcurrency @MainActor public protocol App {
@@ -167,15 +166,29 @@ extension Node {
         // What was added after the tap gesture is not part of it.
         let count = self.tap == nil ? steps.count : labelSteps ?? steps.count
         var behind: [Node] = [], front: [Node] = []
+        func inside(_ nodes: [Node], after index: Int, tap: (() -> Void)?) -> [Node] {
+            let leaves = nodes.flatMap { $0.leaves(disabled: disabled, tap: tap) }
+            let marks = steps[index...].filter(\.isPlace)
+            if marks.isEmpty { return leaves }
+            return leaves.map { leaf in
+                var leaf = leaf
+                leaf.steps += marks
+                return leaf
+            }
+        }
         if ordered {
-            for (i, step) in steps.enumerated().reversed() { if case .behind(let nodes, _) = step { behind += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
-            for (i, step) in steps.enumerated() { if case .front(let nodes, _) = step { front += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
+            for (i, step) in steps.enumerated().reversed() {
+                if case .behind(let nodes, _) = step { behind += inside(nodes, after: i, tap: i < count ? tap : outer) }
+            }
+            for (i, step) in steps.enumerated() {
+                if case .front(let nodes, _) = step { front += inside(nodes, after: i, tap: i < count ? tap : outer) }
+            }
         }
         if let children {
-            var inside = children.flatMap { $0.leaves(disabled: disabled, tap: tap) }
+            var leaves = inside(children, after: 0, tap: tap)
             // The badge of a row such as a `Label` is the value of its text.
-            if let badge, let text = inside.firstIndex(where: { !$0.isSymbol }), inside[text].badge == nil { inside[text].badge = badge }
-            return behind + inside + front
+            if let badge, let text = leaves.firstIndex(where: { !$0.isSymbol }), leaves[text].badge == nil { leaves[text].badge = badge }
+            return behind + leaves + front
         }
         var leaf = self
         leaf.disabled = disabled
@@ -236,7 +249,7 @@ extension Node {
         if done(tree) { return true }
         while true {
             func turn(_ seconds: Double, until limit: Double) {
-                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                turnMainLoop(seconds)
                 now = min(limit, (clock.systemUptime - start) * 1000)
                 Motion.clock = max(Motion.clock, moment + now / 1000)
                 answered = settleResponses(Int32(now)) == 3
@@ -361,11 +374,14 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure: String? = switch op {
                 case "scroll": root.windowing.map { $0.perform(step, on: root) } ?? "Nothing to scroll: this screen has no list"
                 case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
+                case "taps", "press", "drag":
+                    root.touching.map { $0.perform(step, in: tree, on: root) ?? "No view named \(target.debugDescription)" }
+                        ?? "Nothing to \(op): this screen has no view with a gesture"
                 default: root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
                 }
                 if let failure {
@@ -393,12 +409,28 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
+                if op == "tap", let touching = root.touching {
+                    SideEffects.begin(step: trace.completed + 1)
+                    if let failure = touching.perform(step, in: tree, on: root) {
+                        if let failure {
+                            trace.failure = failure
+                            break
+                        }
+                        root.rowActions?.close()
+                        tree = settled(root)
+                        trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                        if unsupported != nil { break }
+                        trace.completed += 1
+                        continue
+                    }
+                }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || $0.badge != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
-                if op == "value", matches.isEmpty, let found = root.adjusting?.value(of: target, in: tree) {
+                if op == "value", matches.isEmpty,
+                   let found = root.adjusting?.value(of: target, in: tree) ?? root.touching?.value(of: target, in: tree).map({ .some($0) }) {
                     guard found == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(found?.debugDescription ?? "no value")"
                         break
@@ -475,17 +507,17 @@ extension Node {
         var line: UnsafeMutablePointer<CChar>?
         var capacity = 0
         defer { free(line); fclose(input) }
-        let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
+        guard let output = fdopen(replies, "w") else { throw POSIXError(.EIO) }
         var tree = settled(root)
         let start = film(root, &tree)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
         trace.frames[0].filmJSON = start
         while true {
-            try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
+            guard fputs(try trace.encoded() + "\n", output) >= 0, fflush(output) == 0 else { throw POSIXError(.EIO) }
             let size = getline(&line, &capacity, input)
             if size < 0 {
                 guard feof(input) != 0 else { throw POSIXError(.EIO) }
-                try output.write(contentsOf: Data("done\n".utf8))
+                guard fputs("done\n", output) >= 0, fclose(output) == 0 else { throw POSIXError(.EIO) }
                 return
             }
             guard trace.failure == nil, let line else { throw POSIXError(.EIO) }
@@ -502,7 +534,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
