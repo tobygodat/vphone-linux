@@ -61,7 +61,11 @@ final class PathLook: OwnLook, @unchecked Sendable {
     init(_ shape: any Shape, _ edits: [Edit] = []) { (self.shape, self.edits) = (shape, edits) }
 
     func then(_ edit: @escaping Edit) -> PathLook { PathLook(shape, edits + [edit]) }
-    override func path(in rect: CGRect) -> Path { edits.reduce(shape.path(in: rect)) { $1($0, rect) } }
+    func path(in rect: CGRect) -> Path { edits.reduce(shape.path(in: rect)) { $1($0, rect) } }
+    override func path(in rect: CGRect, along stroke: StrokeStyle?) -> Path {
+        let path = path(in: rect)
+        return stroke.map { path.strokedPath($0) } ?? path
+    }
     override func trimmed(from start: Double, to end: Double) -> OwnLook {
         then { path, _ in path.trimmedPath(from: CGFloat(start), to: CGFloat(end)) }
     }
