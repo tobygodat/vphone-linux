@@ -284,6 +284,24 @@ struct Root: View { var body: some View { VStack(spacing: 0) { Show(make: card).
         self.assertAlmostEqual(found["Rename"][0], found["First"][0], delta=1)
         self.assertNotIn("Not real", self.output)
 
+    def test_a_view_without_a_size_of_its_own_is_ideally_empty(self):
+        """As in the UIViewLayouts recording of swiftui-reference. A size that the view names still counts."""
+        trace = self.run_app(SHOW + """
+final class Sized: UIView { override var intrinsicContentSize: CGSize { CGSize(width: 120, height: 44) } }
+struct Root: View { var body: some View { VStack(spacing: 10) {
+    Text("Above")
+    Show { UIView() }.fixedSize()
+    Text("Between")
+    Show { Sized() }.fixedSize()
+    Text("Below")
+    Show { UIView() }.frame(width: 80, height: 30)
+    Text("Last")
+} } }
+""", [["expect", "Last"]])
+        found = self.places(trace["frames"][0])
+        gaps = [found[below][1] - found[above][1] - found[above][3] for above, below in (("Above", "Between"), ("Between", "Below"), ("Below", "Last"))]
+        self.near(gaps, [20, 64, 50])
+
     def test_what_is_only_partly_done_is_reported(self):
         self.run_app(SHOW + """
 final class Halves: UIView {

@@ -83,6 +83,7 @@ class SwiftRows(unittest.TestCase):
         results = json.loads((host / "report.json").read_text())["results"]
         for item in results:
             item["trees"] = [f["tree"] for f in json.loads((host / item["directory"] / "trace.json").read_text())["frames"]]
+            item["log"] = (host / item["directory"] / "app.log").read_text()
         return dict(zip(cases, results, strict=True))
 
     def compare(self, case, skip=()):
@@ -197,6 +198,49 @@ struct Root: View {
             for phone in (False, True):
                 render.render(tree, phone=phone)
 
+    def test_rows_in_groups_start_further_in(self):
+        """As recorded on iOS 27.2 in the case ListIndents: 20 points for each level, and the same trailing edge."""
+        source = """import SwiftUI
+struct Line: View {
+    let name: String
+    @State private var frame = ""
+    var body: some View {
+        HStack(spacing: 0) { Text(name); Spacer(minLength: 0); Text("end \\(name)") }
+            .onGeometryChange(for: String.self) { "\\(Int($0.frame(in: .global).minX)) \\(Int($0.frame(in: .global).maxX))" } action: { frame = $0 }
+            .onChange(of: frame) { print("\\(name): \\(frame)") }
+    }
+}
+struct Root: View {
+    @State private var isOpen = true
+    var body: some View {
+        List {
+            DisclosureGroup(isExpanded: $isOpen) {
+                Line(name: "one")
+                DisclosureGroup("Inner", isExpanded: $isOpen) {
+                    Line(name: "two")
+                    Line(name: "own").listRowInsets(EdgeInsets(top: 0, leading: 40, bottom: 0, trailing: 40))
+                }
+                Line(name: "again")
+            } label: { Text("Outer") }
+            Line(name: "after")
+        }STYLE
+    }
+}
+"""
+        for style, edge, side in (("", 36, 366), (".listStyle(.sidebar)", 36, 366), (".listStyle(.plain)", 16, 386)):
+            with self.subTest(style):
+                run = self.run_app(source.replace("STYLE", style), "Root", {"all": [["expect", "two"]]})["all"]
+                self.assertTrue(run["ok"], run.get("error"))
+                boxes = {item["title"]: item["rect"] for item in layout.positions(run["trees"][-1])}
+                own = edge - (20 if side == 366 else 16) + 40 + 40
+                expected = {"one": edge + 20, "two": edge + 40, "own": own, "again": edge + 20, "after": edge}
+                for name, start in expected.items():
+                    end = side if name != "own" else side + (20 if side == 366 else 16) - 40
+                    self.assertAlmostEqual(boxes[name][0], start, delta=0.5, msg=name)
+                    last = boxes[f"end {name}"]
+                    self.assertAlmostEqual(last[0] + last[2], end, delta=0.5, msg=name)
+                    self.assertIn(f"{name}: {start} {end}\n", run["log"])
+
     def test_pictures_have_one_text_for_each_element(self):
         """The preview page pairs them in order. Rows that are not drawn have an empty one."""
         trees = self.run_app(LONG, "Root", {"all": [["expect", "End"]]})["all"]["trees"]
@@ -217,6 +261,23 @@ struct Root: View {
         tree = [{"kind": "column", "ordered": True, "list": True, "listStyle": "plain", "children": [inner] * 6}]
         for phone in (False, True):
             layout.draw(tree, phone=phone)
+
+    def test_segments_do_not_move_the_line_below_them(self):
+        """In Apple's recording SegmentLines every line runs from 36 to 366, 20 points in from both edges of the card."""
+        text = {"kind": "text", "title": "Above"}
+        for option in ({"kind": "button", "title": "One"}, {"kind": "button", "title": "star", "isSymbol": True}):
+            picker = {"kind": "row", "picker": "segmented", "children": [{**option, "selected": True}, option]}
+            beside = {"kind": "row", "children": [{"kind": "divider"}, text, picker]}
+            tree = [{"kind": "column", "ordered": True, "list": True, "listStyle": "insetGrouped", "children": [text, picker, beside, text]}]
+            lines = re.findall(r'<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="0\.333333"', render.render(tree, phone=True))
+            starts = [float(x) for x, _ in lines]
+            with self.subTest(option=option["title"]):
+                self.assertEqual(len(starts), 3)
+                self.assertAlmostEqual(starts[1], starts[0], places=3)
+                self.assertGreater(starts[2], starts[0])
+                self.assertEqual(starts[0], 36)
+                for x, width in lines:
+                    self.assertAlmostEqual(float(x) + float(width), 366, places=2)
 
     def test_unsafe_saved_lists_are_refused(self):
         row = {"kind": "text", "title": "A", "row": {"insets": [None, 1, 2, 3], "top": True, "topTint": "red"}}

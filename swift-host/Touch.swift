@@ -298,6 +298,8 @@ extension ExclusiveGesture.Value: Equatable where First.Value: Equatable, Second
     public var projectedValue: GestureState { self }
 
     func isSame(as other: GestureState) -> Bool { state.isSame(as: other.state) }
+    func fresh() -> GestureState { GestureState(wrappedValue: first, reset: onReset) }
+    var isTaken: Bool { state.isTaken }
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject { state.attach(to: previous, in: tree) }
 
     fileprivate func set(_ value: Value) { state.wrappedValue = value }
@@ -472,7 +474,7 @@ final class TouchMark: PlaceMark {
         let control = target.node.labelSteps ?? 0
         func press() {
             guard target.node.isControl, !target.node.isGesture, let tap = target.node.tap else { return }
-            listeners.append((.normal, { play, start in
+            listeners.append((target.node.kind == "field" ? .simultaneous : .normal, { play, start in
                 guard let touch = play.touches.first(where: { $0.down >= start }), !touch.cancelled, touch.leaves(10, after: touch.down) == touch.up else {
                     return TouchMark.Outcome(moments: [])
                 }

@@ -77,14 +77,13 @@ extension AttributedString {
         try self.init(markdown: String(decoding: markdown, as: UTF8.self), options: options, baseURL: baseURL)
     }
 
-    /// Texts of their own style rules. Without a preserved white space, one line break in a paragraph is a space.
+    /// Texts of their own style rules. In full Markdown, one line break in a paragraph is a space. Inline syntax keeps it, as recorded.
     private static func blocks(of source: String, _ syntax: MarkdownParsingOptions.InterpretedSyntax) -> [String] {
         func joined(_ lines: [Substring]) -> String {
             lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
         }
         switch syntax {
-        case .inlineOnlyPreservingWhitespace: return [source]
-        case .inlineOnly: return [source]
+        case .inlineOnly, .inlineOnlyPreservingWhitespace: return [source]
         case .full:
             // Text shows headings, items and paragraphs one after another, without breaks or marks between them.
             var blocks: [[Substring]] = [[]]
@@ -124,6 +123,7 @@ extension Text {
             if run.backgroundColor != nil { SideEffects.ignore("AttributedString.backgroundColor") }
             texts.append(text)
         }
-        self = texts.first.map { texts.dropFirst().reduce($0, +) } ?? Text(verbatim: "")
+        // As recorded, an empty one is as high as a line of UIKit's default 12-point font.
+        self = texts.first.map { texts.dropFirst().reduce($0, +) } ?? Text(verbatim: "").font(.system(size: 12))
     }
 }

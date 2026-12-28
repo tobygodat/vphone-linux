@@ -374,3 +374,13 @@ public final class CGContext: @unchecked Sendable {
         return result
     }
 }
+
+extension CGImage {
+    /// The part of the picture inside the rectangle, in pixels, or nil if they don't meet.
+    public func cropping(to rect: CGRect) -> CGImage? {
+        let part = rect.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard !part.isEmpty, let context = CGContext(bounds: part, scale: 1, isOpaque: false) else { return nil }
+        context.drawUpright(self, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+}

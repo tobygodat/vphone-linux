@@ -24,6 +24,7 @@ PROJECT = "Bird Log.xcodeproj"
 APP = "Bird Log"
 CATALOG = Path(APP) / "Assets.xcassets"
 with patch.object(sys, "path", [str(ROOT / "swift-host"), str(ROOT / "tools"), *sys.path]):
+    import layout
     import resources
     import support
     from render import render
@@ -195,6 +196,41 @@ class SwiftResources(Case):
                 self.assertIn("4 birds", many.stdout.readline())
             output, _ = many.communicate("".join(f'[{i},1,["expect","4 birds"]]\n' for i in (1, 2)), timeout=60)
             self.assertEqual(many.returncode, 0, output)
+
+    def test_controls_use_the_accent_color_of_the_project(self):
+        shades = [{"idiom": "universal", **look, "color": {"color-space": "srgb", "components": dict(zip(("red", "green", "blue"), rgb), alpha="1")}}
+                  for look, rgb in (({}, ("0x99", "0x22", "0x11")), ({"appearances": [{"appearance": "luminosity", "value": "dark"}]},
+                                                                    ("0xff", "0x88", "0x77")))]
+        color = self.root / CATALOG / "AccentColor.colorset/Contents.json"
+        empty = color.read_text()
+        (self.root / APP / "BirdLog.swift").write_text("""import SwiftUI
+@main struct BirdLog: App {
+    @State private var isOpen = false
+    var body: some Scene { WindowGroup { VStack {
+        Button("own") { isOpen = true }
+        Text("text").foregroundColor(.accentColor)
+        Button("tint") {}.tint(.green)
+        VStack { Button("inner") {}; Button("reset") {}.accentColor(nil) }.accentColor(.orange)
+    }.sheet(isPresented: $isOpen) { Button("sheet") {} } } }
+}
+""")
+        (self.root / "accent.json").write_text(json.dumps({"check": [["expect", "own"], ["tap", "own"], ["expect", "sheet"]]}))
+        path = self.root / PROJECT / "project.pbxproj"
+        plain, setting = path.read_text(), "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;"
+        named = plain.replace("buildSettings = {", "buildSettings = { " + setting)
+        filled = json.dumps({"colors": shades})
+        for project, colors, extra, own, green, orange in (
+            (named, filled, (), "#992211", "#34c759", "#ff8d28"), (named, filled, ("--dark",), "#ff8877", "#30d158", "#ff9230"),
+            (plain, filled, (), "#0088ff", "#34c759", "#ff8d28"), (named, empty, (), "#0088ff", "#34c759", "#ff8d28"),
+        ):
+            with self.subTest(own=own, named=project == named, extra=extra):
+                path.write_text(project)
+                color.write_text(colors)
+                frames = self.trace(self.swift(PROJECT, *extra, checks="accent.json"))["frames"]
+                drawn = [{text: fill for fill, text in re.findall(r'<text fill="([^"]+)"[^>]*><tspan[^>]*>(\w+)</tspan>', layout.draw(frame["tree"], phone=True))}
+                         for frame in (frames[0], frames[-1])]
+                self.assertEqual(drawn[0], {"own": own, "text": own, "tint": green, "inner": orange, "reset": own})
+                self.assertEqual(drawn[1]["sheet"], own)
 
     def test_uikit_has_the_names_of_the_assets(self):
         summary = self.view('Image(uiImage: bird).accessibilityLabel("Bird"); Text("Paper").foregroundStyle(Color(UIColor.fieldPaper))',

@@ -30,30 +30,46 @@ private struct Catalog: Decodable, Sendable {
     var images: [String: Picture] = [:]
     var problems: [String: [String: String]] = [:]
 
-    static let main: Catalog = {
-        guard let url = Bundle.main.url(forResource: "vphone-assets", withExtension: "json") else { return Catalog() }
+    static let main = read(.main) ?? Catalog()
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var others: [String: Catalog?] = [:]
+
+    private static func read(_ bundle: Bundle) -> Catalog? {
+        guard let url = bundle.url(forResource: "vphone-assets", withExtension: "json") else { return nil }
         do { return try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url)) }
         catch {
             reportResource("Cannot read the app's asset list: \(error)")
             return Catalog()
         }
-    }()
+    }
 
-    /// A name that may be missing, as in `UIImage(named:)`. Other bundles have no assets here.
+    /// The assets of the app or of a package. Nil for a bundle whose assets were not prepared.
+    private static func of(_ bundle: Bundle?) -> Catalog? {
+        guard let bundle, bundle != .main else { return main }
+        return lock.withLock {
+            if let known = others[bundle.bundlePath] { return known }
+            let found = read(bundle)
+            others[bundle.bundlePath] = .some(found)
+            return found
+        }
+    }
+
+    /// A name that may be missing, as in `UIImage(named:)`.
     static func look<Value>(_ name: String, kind: String, in values: KeyPath<Catalog, [String: Value]>, bundle: Bundle?) -> Value? {
-        if let value = main[keyPath: values][name], bundle == nil || bundle == .main { return value }
-        guard bundle != nil && bundle != .main || main.problems[kind]?[name] != nil else { return nil }
+        let catalog = of(bundle)
+        if let value = catalog?[keyPath: values][name] { return value }
+        guard catalog == nil || catalog?.problems[kind]?[name] != nil else { return nil }
         return find(name, kind: kind, in: values, bundle: bundle)
     }
 
     static func find<Value>(_ name: String, kind: String, in values: KeyPath<Catalog, [String: Value]>, bundle: Bundle?) -> Value? {
-        if let bundle, bundle != .main {
-            reportResource("\(kind) \(name.debugDescription): only assets in Bundle.main are available.")
+        guard let catalog = of(bundle) else {
+            reportResource("\(kind) \(name.debugDescription): only assets in Bundle.main and Bundle.module are available.")
             return nil
         }
-        let values = main[keyPath: values]
+        let values = catalog[keyPath: values]
         if let value = values[name] { return value }
-        if let problem = main.problems[kind]?[name] {
+        if let problem = catalog.problems[kind]?[name] {
             reportResource("Cannot load \(kind) \(name.debugDescription): \(problem)")
         } else {
             let close = values.keys.sorted().first { $0.lowercased() == name.lowercased() }

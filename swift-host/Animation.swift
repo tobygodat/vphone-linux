@@ -140,11 +140,13 @@ extension Binding {
 
 public struct ContentTransition: Hashable, Sendable {
     let name: String
+    /// Where new digits come from, for motion.py: "up" from below, "down" from above, or a number that tells it by growing.
+    var roll = ""
     public static let identity = Self(name: "identity")
     public static let interpolate = Self(name: "interpolate")
     public static let opacity = Self(name: "opacity")
-    public static func numericText(countsDown: Bool = false) -> Self { Self(name: "numeric") }
-    public static func numericText(value: Double) -> Self { Self(name: "numeric") }
+    public static func numericText(countsDown: Bool = false) -> Self { Self(name: "numeric", roll: countsDown ? "\"down\"" : "\"up\"") }
+    public static func numericText(value: Double) -> Self { Self(name: "numeric", roll: value.isFinite ? "\(value)" : "\"up\"") }
 }
 
 extension View {
@@ -180,7 +182,14 @@ extension View {
         return group
         #endif
     }
-    public func contentTransition(_ transition: ContentTransition) -> some View { self }
+    public func contentTransition(_ transition: ContentTransition) -> some View {
+        #if VPHONE_EVENTUALLY
+        guard Motion.current != nil else { return group }
+        return Motion.roll(group, transition.roll)
+        #else
+        return group
+        #endif
+    }
     public func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View { moving(transform) }
     public func transaction<Value: Equatable>(value: Value, _ transform: @escaping (inout Transaction) -> Void) -> some View {
         #if VPHONE_EVENTUALLY
