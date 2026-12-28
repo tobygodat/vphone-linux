@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "swift-host"
 sys.path.insert(0, str(HOST))
 
+import one_library
 import support
 
 
@@ -25,6 +26,7 @@ class RunnerFiles(unittest.TestCase):
             needed = {str(file.relative_to(ROOT)) for file in support.module_files(module)}
             self.assertTrue(needed, module)
             self.assertEqual(needed - names, set(), module)
+        self.assertEqual({str(file.relative_to(ROOT)) for file in one_library.SOURCES} - names, set())
 
 
 if __name__ == "__main__":
