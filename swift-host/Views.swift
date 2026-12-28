@@ -507,7 +507,8 @@ public struct Toggle: View, Primitive {
         let label = label()
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
-            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            if let maker = tree.environment.toggleMaker { return tree.render(maker.make(label, isOn)) }
+            return tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
         }
     }
 }
@@ -521,6 +522,9 @@ public struct TextField: View, Primitive {
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
         let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
+    }
+    init(_ title: String, shown: @escaping () -> String, enter: @escaping (String) -> Void) {
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -795,7 +799,7 @@ public struct NavigationLink: View, Primitive {
     }
 }
 
-private extension Locale {
+extension Locale {
     func resolved(for category: String) -> Locale {
         guard self == .autoupdatingCurrent else { return self }
         for key in ["LC_ALL", category, "LANG"] {
