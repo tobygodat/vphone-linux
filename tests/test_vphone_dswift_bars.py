@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,45 @@ class Bars(unittest.TestCase):
     def places(self, tree):
         list(layout.checked(tree))
         return {item["title"]: item["rect"] for item in layout.positions(tree)}
+
+    def test_a_visible_background_colors_the_bar_as_recorded(self):
+        """Colors of the bar and its title from the recordings BarFills and TabFills."""
+        _, trees = self.exercise("""
+            struct Look: ViewModifier {
+                let page: Int
+                func body(content: Content) -> some View {
+                    switch page {
+                    case 0: content.toolbarBackground(Color.red, for: .navigationBar)
+                    case 1: content.toolbarBackground(Color.red, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
+                    case 2: content.toolbarBackground(.red).toolbarBackgroundVisibility(.visible).toolbarColorScheme(.dark)
+                    case 3: content.toolbarBackground(.hidden, for: .navigationBar)
+                    case 4: content.toolbarColorScheme(.dark, for: .navigationBar)
+                    case 5: content.toolbarBackground(.visible, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
+                    case 6: content.toolbarBackground(Color.red, for: .navigationBar).toolbarBackground(Color.green, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
+                    default: content.toolbarBackground(Color.red, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
+                    }
+                }
+            }
+            struct Root: View {
+                @State private var page = 0
+                @State private var isLarge = false
+                var body: some View {
+                    NavigationStack {
+                        VStack { Button("Next") { page += 1 }; Button("Large") { isLarge.toggle() } }
+                            .navigationTitle("Bars").navigationBarTitleDisplayMode(isLarge ? .large : .inline).modifier(Look(page: page))
+                    }
+                }
+            }
+        """, [["tap", "Next"], ["tap", "Large"], ["tap", "Large"], ["tap", "Next"], *[["tap", "Next"]] * 5, ["expect", "Bars"]])
+        def drawn(step):
+            svg = render(trees[step], phone=True)
+            bar = re.search(r'<rect x="0" y="0" width="402" height="116" rx="0" fill="(#\w+)"/>', svg)
+            return bar and bar[1], re.search(r'<text fill="(#\w+)"', svg)[1]
+        self.assertEqual({step: drawn(step) for step in trees}, {
+            0: (None, "#000000"), 1: ("#ff383c", "#000000"), 2: ("#ff383c", "#000000"), 3: ("#ff383c", "#000000"),
+            4: ("#ff4245", "#ffffff"), 5: (None, "#000000"), 6: (None, "#000000"),
+            7: (None, "#ffffff"), 8: ("#34c759", "#000000"), 9: (None, "#000000"),
+        })
 
     def test_tabs_are_built_on_the_first_visit_and_keep_state(self):
         log, trees = self.exercise("""

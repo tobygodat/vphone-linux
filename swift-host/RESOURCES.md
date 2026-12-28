@@ -96,6 +96,8 @@ Not in the responses file: GET https://api.example.com/birds?day=monday
 
 The first screen of a check already shows the loaded picture. To check the placeholder, add a `wait`. Without an answer, or with data that isn't a picture, the phase is `.failure` and the placeholder stays. The host reads PNG and JPEG. The gray of `AsyncImage(url:)` without a placeholder of its own is an estimate, and `transaction` animates nothing.
 
+`import SDWebImageSwiftUI` gives `WebImage`, which takes the same answers. It is this host's own view with the name of that package, not the package itself, with `resizable`, `renderingMode`, `placeholder`, `indicator(.activity)`, `onSuccess` and `onFailure`. A picture is requested once and then comes from a cache that starts empty at each launch. `KFImage` comes from [Kingfisher itself](PACKAGES.md), and takes the same answers too.
+
 ### When answers arrive
 
 After each action, the host hands over answers one at a time and lets the app finish its work before it draws the screen. Answers that are due together follow the order of the file. So `["tap", "Load"]` can be followed directly by `["expect", "Heron"]`.

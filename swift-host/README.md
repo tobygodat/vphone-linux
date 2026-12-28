@@ -379,8 +379,13 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
-| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
-| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
+| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No 3D transforms. |
+| [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`, shapes of your own and `Canvas`](#paths). |
+| `safeAreaInset`, `safeAreaBar`, `safeAreaPadding` | Places follow recordings from an iPhone simulator. A flexible bar takes its ideal size, which is a guess. No blur behind `safeAreaBar`. |
+| `Grid`, `GridRow`, `ViewThatFits` | Places as recorded from Apple. |
+| `alignmentGuide`, `AlignmentID` | In stacks, `ZStack`, frames, overlays and backgrounds. Not in `Grid`, lazy stacks or list rows. |
+| `Layout`, `LayoutValueKey`, `AnyLayout`, `HStackLayout`, `VStackLayout`, `ZStackLayout`, `GridLayout` | The app's code runs while the app does. `sizeThatFits` is also asked for a width or height of 0, where iOS doesn't always ask. The cache is made anew after each change. No `explicitAlignment`. |
+| `glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)`, `.glassProminent` | Glass takes the color that Apple gives it over what is behind it, without blur, bent edges or shadow. Colors of clear and tinted glass in dark mode, and of translucent tints, are estimates. Glass shapes never merge. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
@@ -391,6 +396,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
+| `Gauge`, `gaugeStyle`, `GaugeStyle` | The system styles for iPhone and your own. Frames follow recordings from an iPhone simulator; bar thickness and the text size inside rings are estimates. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. [`preview --live`](PREVIEW.md#watch-animations) plays them. No symbol effects. |
 | [`TimelineView`, `matchedGeometryEffect`, `KeyframeAnimator`, `PhaseAnimator`](#timelines-keyframes-and-phases) | They move with the clock of `pump`, and in `preview --live`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
@@ -459,9 +465,9 @@ These work:
 - **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
 - **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
-- **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`, `.background(.shadow(.drop(radius: 4)))`, `.fill` and `.fill.tertiary`
+- **Styles:** linear, radial, elliptical, angular and [mesh](#mesh-gradients) gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`, `.background(.shadow(.drop(radius: 4)))`, `.fill` and `.fill.tertiary`
 
-The Phone layout agrees with 153 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
+The Phone layout agrees with 190 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
 
 - `opacity` and `shadow` on a stack apply to each view in it. Where two views overlap, the lower one shows through, and each casts its own shadow on the one below. A clipped view counts as one.
 - Gradients mix colors by how they look, not by their RGB values.
@@ -489,7 +495,28 @@ Path { path in
 - A line or curve needs a point to start from. One that comes first, or right after `closeSubpath()`, is not drawn.
 - `clockwise: false` runs clockwise on the screen, because it is meant for axes that point up.
 
-`strokedPath` looks like Apple's outline, but its elements, text form and current point are those of the line in the middle, and `contains` ignores dashes and pointed corners. Scaling or turning such an outline, stroking it again or adding it to another path fails the scenario. Types of your own that conform to `Shape`, and `Canvas`, do not compile yet.
+`strokedPath` looks like Apple's outline, but its elements, text form and current point are those of the line in the middle, and `contains` ignores dashes and pointed corners. Scaling or turning such an outline, stroking it again or adding it to another path fails the scenario.
+
+Your own `Shape` and `InsettableShape` types work wherever a built-in shape does. The host asks for the path once the shape's size is known, and again when the size or the view around it changes. `transform`, `scale`, `rotation` and `offset` change the path, so you can still fill the result.
+
+```swift
+Canvas { context, size in
+    context.fill(Path(ellipseIn: CGRect(x: 0, y: 0, width: size.width, height: 40)), with: .color(.mint))
+    context.draw(Text("Total").bold(), at: CGPoint(x: size.width / 2, y: 20))
+}
+```
+
+`Canvas` fills and strokes paths and draws texts, images and `symbols`, with transforms, opacity, blend modes, clips, layers, blurs and shadows. As on Apple, it does not cut off what is drawn outside it, its gradients mix colors by RGB values, and checks can't find the texts in it. Texts in a canvas and conic gradients were not compared with Apple.
+
+Closures of shapes and canvases can run more often than on Apple when the view around them changes, which only shows if they print or count.
+
+### Mesh gradients
+
+`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
+
+### Mesh gradients
+
+`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
 
 ### Text and progress
 
@@ -756,11 +783,15 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `Text(date, style: .date)` and `.time` follow the locale. `.relative`, `.offset` and `.timer` count from the moment the view is built and stand still afterwards. Their English words follow Apple's documentation, not a recording.
 
-`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
+`.dynamicTypeSize` takes a size or a range, and `.environment(\.dynamicTypeSize, ...)` sets one too. The size starts as `.large`. Text styles, `Font.custom` with `size:`, `@ScaledMetric`, and list rows and text fields follow it, with the sizes of [Apple's recording](conformance/README.md). `.system(size:)` and `fixedSize:` keep their size. Sheets take the size of the view that opens them, which is not recorded yet. Alerts, dialogs, menus and controls with a fixed height don't grow.
+
+`scenePhase` is `.inactive` until the first screen is there, then `.active`, as on an iPhone. It doesn't change after that.
+
+`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`.
 
 `.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
 
-`ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. The sizes and spacing of `ContentUnavailableView` are estimated from Apple's look.
+`ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. `ContentUnavailableView` has the sizes and spacing of Apple's recording. Checks see its picture and title as two elements, where Apple makes them one.
 
 `.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
@@ -823,6 +854,7 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
 - `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
+- `Anchor` with `.anchorPreference` and `.transformAnchorPreference`. `proxy[anchor]` gives the place in a `GeometryReader`'s own coordinates.
 - `@AppStorage`. Each scenario starts with empty `UserDefaults`. `@SceneStorage` lasts as long as the process.
 
 `.onChange` runs after the new screen is built: first the last sibling, then the view that holds it, and at the end what an `if` or `ForEach` holds. The older one-argument form still sees the values from before the change, as on iOS.
@@ -1032,7 +1064,7 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 
 Places follow recordings of Apple's simulator. Text sizes, the width of a segmented picker that may choose its own, and wheel rows more than one away from the middle are estimates.
 
-`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
+`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Zero units, padding, signs and rounding follow Apple's recording DurationTexts. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
 `Measurement.formatted()`, `.measurement(width:usage:)` and `MeasurementFormatter` have English unit names. As on Apple, a length, temperature, speed, mass or volume is shown in the unit that the locale's region uses, unless you ask for `.asProvided`. They aren't compared with a recording from Apple.
 

@@ -84,6 +84,10 @@ extension ViewTree {
             close()
         }
         let canDismiss = style == .dialog || style == .menu || style == .sheet && !options.staysOpen
+        // Read from the storage, so that a sheet alone does not link Environment.swift.
+        if style == .sheet || style == .cover, let size = environment.storage.values[.builtIn(.dynamicTypeSize)] {
+            for index in children.indices where children[index].typeSize == nil { children[index].typeSize = "\(size)" }
+        }
         var node = Node(kind: "presentation", children: children)
         node.ordered = true
         if !environment.isEnabled, style == .sheet || style == .cover { node.disabled = true }

@@ -25,14 +25,16 @@ public struct SwitchToggleStyle: ToggleStyle {
     public func makeBody(configuration: Configuration) -> some View { Toggle(configuration).modify { if let tint { $0.tint = $0.tint ?? tint } } }
 }
 
-/// The colors are an estimate.
 public struct ButtonToggleStyle: ToggleStyle {
     public nonisolated init() {}
+    /// The size and colors are those of ToggleForms. The size is the same when it is off, with nothing behind the label.
     public func makeBody(configuration: Configuration) -> some View {
         let isOn = configuration.$isOn
-        return Button { isOn.wrappedValue.toggle() } label: { configuration.label }.modify {
-            ($0.style, $0.value, $0.ordered) = (isOn.wrappedValue ? .bordered : .borderless, isOn.wrappedValue ? "on" : "off", true)
-        }
+        return Button { isOn.wrappedValue.toggle() } label: {
+            configuration.label.padding(.horizontal, 12).padding(.vertical, 7).background(alignment: .center) {
+                if isOn.wrappedValue { Capsule().fill(TintShapeStyle().opacity(0.18)) }
+            }
+        }.modify { $0.hold(isOn.wrappedValue ? "on" : "off") }
     }
 }
 
@@ -48,6 +50,9 @@ private struct Styled<Style: ToggleStyle>: View {
 }
 
 extension Toggle {
+    @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { Label(String(title), systemImage: systemImage) }
+    }
     public init(_ configuration: ToggleStyleConfiguration) {
         self.init(isOn: configuration.$isOn) { configuration.label }
     }

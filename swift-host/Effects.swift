@@ -65,9 +65,11 @@ extension View {
     }
 
     public func clipShape(_ shape: some Shape, style: FillStyle = FillStyle()) -> some View {
-        let outline = shape.outline
+        let look = shape._look
+        if look.own != nil { return mask { shape.fill(Color.black, style: style) }.group }
+        let outline = look.outline
         let radius = outline.radius > 0 ? ",\"radius\":\(outline.radius)" : ""
-        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)\(style.detail)}")
+        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)\(style.detail)}").group
     }
     public func clipped(antialiased: Bool = false) -> some View { effect("clip", [], ",{\"shape\":\"rectangle\"}") }
 
@@ -77,7 +79,8 @@ extension View {
     public func overlay(alignment: Alignment = .center, @ViewBuilder content: () -> Group) -> some View {
         above(content()) { .front($0, alignment) }
     }
-    public func overlay(_ style: some ShapeStyle) -> some View { overlay { Rectangle().fill(style) } }
+    /// Like a background, a style without a shape also fills the safe area that the view touches.
+    public func overlay(_ style: some ShapeStyle, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { overlay { style.filling(edges) } }
     public func overlay(_ style: some ShapeStyle, in shape: some Shape) -> some View { overlay { shape.fill(style) } }
 
     public func mask(alignment: Alignment = .center, @ViewBuilder _ mask: () -> Group) -> some View {

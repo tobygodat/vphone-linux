@@ -2,6 +2,14 @@ import Foundation
 @_spi(Resources) import SwiftUI
 
 extension TextField {
+    public init<Format: ParseableFormatStyle>(_ key: LocalizedStringKey, value: Binding<Format.FormatInput>, format: Format, prompt: Text? = nil)
+    where Format.FormatOutput == String {
+        self.init(key.text().plain, value: value, format: format, prompt: prompt)
+    }
+    public init<Format: ParseableFormatStyle>(_ key: LocalizedStringKey, value: Binding<Format.FormatInput?>, format: Format, prompt: Text? = nil)
+    where Format.FormatOutput == String {
+        self.init(key.text().plain, value: value, format: format, prompt: prompt)
+    }
     public init(_ key: LocalizedStringKey, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         self.init(key.text().plain, value: value, format: format)
     }

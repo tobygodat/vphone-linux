@@ -18,7 +18,7 @@ Only what the app imports is fetched and built. An app that imports no package b
 | --- | --- |
 | Alamofire | 5.4.4 and later build unchanged. An older 5.x is replaced by 5.4.4, and the run says so. 4.x is refused. Its Combine publishers are not there, because Alamofire leaves them out on Linux. |
 | Kingfisher | 5.13 to 8.11, with [changes](adapted.py). It loads, caches, resizes, crops and shows PNG and JPEG pictures, and draws round corners and borders. Blur, tint and color controls print "Not real" and leave the picture as it was. Animated pictures are refused, and pictures from videos and the photo library are left out. |
-| SDWebImageSwiftUI | Not the package, which is Objective-C underneath, but this host's own `WebImage` under its name: `resizable`, `renderingMode`, `placeholder`, `indicator(.activity)`, `onSuccess` and `onFailure`. A picture is requested once, then comes from a cache that starts empty at each launch. `import SDWebImage` is refused. |
+| SDWebImageSwiftUI | Not the package, which is Objective-C underneath, but [this host's own `WebImage`](RESOURCES.md#answer-requests-from-a-file) under its name. `import SDWebImage` is refused. |
 | Reachability | Always reports Wi-Fi, and never a change. |
 | Other packages | Built as they are. Most that use UIKit drawing, Core Image or Metal stop with the first error. |
 

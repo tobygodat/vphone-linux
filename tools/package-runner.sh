@@ -25,6 +25,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/UIKit
         swift-host/appfont.py
         swift-host/cache
+        swift-host/cells.py
         swift-host/coverage/sample.py
         swift-host/examples/Market.swift
         swift-host/examples/Notebook.swift
@@ -41,6 +42,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/font/serif.json
         swift-host/frameworks
         swift-host/packages
+        swift-host/gauges.py
         swift-host/grid.py
         swift-host/icons.py
         swift-host/icons/LICENSE.txt
@@ -51,6 +53,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/live_pool.py
         swift-host/maestro/Flow.swift
         swift-host/maestro/flow.py
+        swift-host/mesh.py
         swift-host/motion.py
         swift-host/notices/Foundation.txt
         swift-host/notices/ICU.txt

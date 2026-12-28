@@ -5,6 +5,7 @@ from collections import namedtuple
 from itertools import islice
 
 import paint
+import text as fonts
 from layout import MAX_HEIGHT, PLACES, Rect, View, default_gap, real, valid_color, valid_places
 from render import leaves
 
@@ -32,11 +33,14 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
+        # The larger sizes for accessibility need more than the least height anyway.
+        size = env.get("typeSize", "large")
+        self.least = ROW if size.startswith("accessibility") else ROW + fonts.scaled("body", size)[1] - fonts.PITCH["body"]
         self.spots, self.top = {}, self.style.top
         above, before, below, after = node.get("margins", (None,) * 4)
         self.above, self.below = above, below
         self.before, self.after = (self.style.margin if side is None else side for side in (before, after))
-        self.least, self.title_least = node.get("minRow", ROW), node.get("minHeader")
+        self.least, self.title_least = node.get("minRow", self.least), node.get("minHeader")
         self.offset, self.skips = node.get("offset", (0, 0))[1], skips([node])
 
     def row(self, node):
@@ -250,7 +254,7 @@ class Lazy(View):
         super().__init__()
         self.axis = 0 if node["kind"] == "row" else 1
         self.tracks, self.gap = node.get("tracks"), node.get("gap")
-        self.aside = PLACES[node["alignment"][1 - self.axis]]
+        self.aside = PLACES.get(node["alignment"][1 - self.axis], 0.5)
         self.items = []
         self.read(node["children"], builder, env)
         self.lines = {}
@@ -291,7 +295,7 @@ class Lazy(View):
                 left -= width * count + (count - 1) * gap
                 waiting -= 1
             for _ in range(count):
-                tracks.append((at, width, *[PLACES.get(name, 0.5) for name in ((places or ("",) * 2)[1 - self.axis], (places or ("",) * 2)[self.axis])]))
+                tracks.append((at, width, *((PLACES.get(places[1 - self.axis], 0.5), PLACES.get(places[self.axis], 0.5)) if places else (self.aside, 0.5))))
                 at += width + gap
         return tracks, max(0, at - self.tracks[-1][3]) if self.tracks else 0
 
