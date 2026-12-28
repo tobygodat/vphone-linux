@@ -22,7 +22,7 @@ class SwiftForms(unittest.TestCase):
             proc = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json",
                  "--output", "out", "--jobs", "1"],
-                cwd=work, env=dict(os.environ, LC_ALL=locale), capture_output=True, text=True, timeout=60,
+                cwd=work, env=dict(os.environ, LC_ALL=locale, TZ="UTC"), capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(proc.returncode, 1 if failure else 0, proc.stdout + proc.stderr)
             run = work / "out/swift-host/0001"
@@ -34,7 +34,7 @@ class SwiftForms(unittest.TestCase):
             self.assertEqual(trace["completed"], len(steps))
             frames = trace["frames"]
             self.assertEqual([f["step"] for f in frames], [
-                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter")],
+                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit")],
             ])
             for frame in frames:
                 svg = ET.parse(run / f"{frame['step']:03}.svg")
@@ -83,6 +83,196 @@ struct Root: View {
         ], locale="de_DE.UTF-8")
         for frame in frames[1:-1]:
             self.assertEqual(frame["paint"], ["1.204,75\u00a0€", "2.409,50\u00a0€", "40\u00a0%", "$1,204.75"])
+
+    def test_formatter_fields(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var cost = 1204.5
+    @State private var count = 3
+    @State private var maybe: Double? = nil
+    @State private var edits = 0
+    private let decimal: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.numberStyle = .decimal
+        return formatter
+    }()
+    var body: some View {
+        TextField("Cost", value: $cost, formatter: decimal)
+        TextField("Count", value: $count, formatter: decimal, onEditingChanged: { if $0 { edits += 1 } })
+        TextField("Maybe", value: $maybe, formatter: decimal, onCommit: { edits += 100 })
+        Text(verbatim: "\(cost) \(count) \(maybe ?? -1) \(edits)")
+    }
+}
+""", [
+            ["value", "Cost", "1,204.5"], ["value", "Maybe", ""], ["enter", "Cost", "2,000.25"], ["value", "Cost", "2,000.25"],
+            ["enter", "Cost", "many"], ["value", "Cost", "2,000.25"], ["enter", "Count", "7"], ["enter", "Maybe", "0.5"],
+            ["expect", "2000.25 7 0.5 1"], ["submit", "Maybe"], ["expect", "2000.25 7 0.5 101"], ["submit", "Cost"],
+        ])
+
+    def test_field_actions(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var name = ""
+    @State private var log = ""
+    var body: some View {
+        TextField("Both", text: $name, onEditingChanged: { log += $0 ? "(" : ")" }, onCommit: { log += "!" })
+        TextField("Editing", text: $name, onEditingChanged: { log += $0 ? "<" : ">" })
+        TextField("Commit", text: $name, onCommit: { log += "!" })
+        TextField("Trailing", text: $name) { log += "!" }
+        Text(verbatim: "Name \(name) \(log)")
+    }
+}
+""", [["enter", "Both", "a"], ["expect", "Name a ()"], ["enter", "Editing", "b"], ["enter", "Commit", "c"],
+              ["enter", "Trailing", "d"], ["expect", "Name d ()<>"],
+              ["submit", "Both"], ["submit", "Editing"], ["submit", "Commit"], ["submit", "Trailing"], ["expect", "Name d ()<>!!!"]])
+
+    def test_dates(self):
+        self.run_form(r"""
+struct Root: View {
+    private let stamp = Date(timeIntervalSince1970: 1_790_000_000)
+    private let now = Date()
+    var body: some View {
+        VStack {
+            Text(stamp, style: .date)
+            Text(stamp, style: .time).font(.caption)
+            Text(now - 8_585, style: .relative)
+            Text(now - 100_000, style: .offset)
+            Text(now - 100_005, style: .timer)
+            Text(now - 65, style: .timer)
+        }
+    }
+}
+""", [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hours, 23 minutes"], ["expect", "-1 day"],
+              ["expect", "27:46:45"], ["expect", "1:05"]])
+
+    def test_toggle_styles(self):
+        frames = self.run_form(r"""
+struct Checkbox: ToggleStyle {
+    @State private var taps = 0
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            Button(configuration.isOn ? "Untick" : "Tick") { configuration.isOn.toggle(); taps += 1 }
+            configuration.label
+            Text(verbatim: "taps \(taps)")
+        }
+    }
+}
+struct Root: View {
+    @State private var first = false
+    @State private var second = true
+    @State private var third = false
+    var body: some View {
+        VStack {
+            Toggle("First", isOn: $first).toggleStyle(Checkbox())
+            VStack { Toggle("Second", isOn: $second).toggleStyle(SwitchToggleStyle(tint: .orange)) }.toggleStyle(Checkbox())
+            Toggle("Third", isOn: $third).toggleStyle(.button)
+            Toggle("Fourth", isOn: $third).toggleStyle(.switch)
+            Text(verbatim: "\(first) \(second) \(third)")
+        }
+    }
+}
+""", [["expect", "First"], ["tap", "Tick"], ["expect", "taps 1"], ["expect", "true true false"], ["tap", "Untick"], ["expect", "taps 2"],
+              ["tap", "Second"], ["value", "Second", "off"], ["value", "Third", "off"], ["tap", "Third"], ["value", "Third", "on"],
+              ["value", "Fourth", "on"], ["expect", "false false true"]])
+        self.assertIn('"tint": "orange"', json.dumps(frames[0]["tree"]))
+
+    def test_accessibility_values(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var on = true
+    var body: some View {
+        Text("Rating").accessibilityValue("3 of 5").accessibilityAddTraits([.isHeader, .isButton]).accessibilityRemoveTraits(.isImage)
+        Circle().accessibilityLabel("Dot").accessibilityValue(Text(verbatim: "red")).accessibilityAction(named: "Paint") { on = false }
+        Button("Save") {}.accessibility(value: Text("later")).accessibility(identifier: "save").accessibilityAction { on = false }
+        Toggle("On", isOn: $on).accessibilityValue("maybe")
+        Text("Hidden").accessibilityHidden(true)
+        Text("Old").accessibility(hidden: true).accessibility(label: Text("Older"))
+    }
+}
+""", [["value", "Rating", "3 of 5"], ["value", "Dot", "red"], ["value", "save", "later"], ["value", "On", "on"], ["expect", "Hidden"],
+              ["expect", "Older"], ["tap", "Save"], ["value", "On", "on"]])
+
+    def test_modifiers_without_effect_on_a_check(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var count = 0
+    var body: some View {
+        VStack {
+            Button("Add") { count += 1 }.textContentType(.emailAddress)
+                .sensoryFeedback(.success, trigger: count)
+                .sensoryFeedback(.impact(weight: .light), trigger: count) { old, new in new > old }
+                .sensoryFeedback(trigger: count) { _, new in new > 3 ? .increase : nil }
+            Text(verbatim: "Count \(count)").help("How often").drawingGroup().drawingGroup(opaque: true, colorMode: .linear)
+        }
+        .persistentSystemOverlays(.hidden)
+    }
+}
+""", [["tap", "Add"], ["expect", "Count 1"], ["did", "haptic", "notification success"], ["did", "haptic", "impact light"]])
+
+    def test_relative_dates(self):
+        self.run_form(r"""
+@MainActor let words: RelativeDateTimeFormatter = {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = Locale(identifier: "en_US")
+    return formatter
+}()
+struct Root: View {
+    private func text(_ seconds: Double, _ units: RelativeDateTimeFormatter.UnitsStyle = .full, named: Bool = false) -> Text {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        (words.unitsStyle, words.dateTimeStyle) = (units, named ? .named : .numeric)
+        return Text(verbatim: words.localizedString(for: now.addingTimeInterval(seconds), relativeTo: now))
+    }
+    var body: some View {
+        text(-6_600)
+        text(6_600, .short)
+        text(-86_400, named: true)
+        text(-1_814_400, .abbreviated)
+        text(0)
+        text(-300, .spellOut)
+        Text(verbatim: words.localizedString(from: DateComponents(day: 3)))
+    }
+}
+""", [["expect", words] for words in ("1 hour ago", "in 1 hr.", "yesterday", "3w ago", "in 0 seconds", "five minutes ago", "in three days")])
+
+    def test_durations(self):
+        """The words come from ICU, as on Apple. Which units stay is by Apple's documentation, not yet by a recording."""
+        cases = [
+            ("5", "5"), ("65", "1:05"), ("3605", "1:00:05"), ("0", "0"), ("-3665", "-1:01:05"),
+            ("65, zeros: .pad", "00:01:05"), ("65, zeros: []", "0:01:05"),
+            ("34890, .abbreviated", "9h 41m 30s"), ("34890, .short", "9 hr, 41 min, 30 sec"), ("34890, .brief", "9hr 41min 30sec"),
+            ("34890, .full", "9 hours, 41 minutes, 30 seconds"), ("34890, .spellOut", "nine hours, forty-one minutes, thirty seconds"),
+            ("3605, .full", "1 hour, 5 seconds"), ("3605, .full, zeros: .pad", "1 hour, 0 minutes, 5 seconds"), ("0, .full", "0 seconds"),
+            ("34890, .full, most: 1", "9 hours"), ("34890, .full, language: \"fr_FR\"", "9\u00a0heures, 41 minutes et 30\u00a0secondes"),
+        ]
+        shown = "\n".join(f"Text(verbatim: words({call}))" for call, _ in cases)
+        self.run_form(r"""
+@MainActor func words(
+    _ seconds: Double, _ style: DateComponentsFormatter.UnitsStyle = .positional,
+    zeros: DateComponentsFormatter.ZeroFormattingBehavior = .default, most: Int = 0, language: String = "en_US"
+) -> String {
+    let formatter = DateComponentsFormatter()
+    (formatter.allowedUnits, formatter.unitsStyle) = ([.hour, .minute, .second], style)
+    (formatter.zeroFormattingBehavior, formatter.maximumUnitCount) = (zeros, most)
+    formatter.calendar?.locale = Locale(identifier: language)
+    return formatter.string(from: seconds) ?? "none"
+}
+struct Root: View {
+    private var between: String {
+        let formatter = DateComponentsFormatter()
+        (formatter.allowedUnits, formatter.unitsStyle) = ([.day, .month, .year], .full)
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        return formatter.string(from: start, to: Calendar.current.date(byAdding: DateComponents(month: 14, day: 2), to: start)!) ?? "none"
+    }
+    var body: some View {
+        ScrollView {
+            Group { SHOWN }
+            Text(verbatim: between)
+            Text(verbatim: DateComponentsFormatter.localizedString(from: DateComponents(minute: 90), unitsStyle: .full)!)
+        }
+    }
+}
+""".replace("SHOWN", shown), [["expect", words] for words in [*(w for _, w in cases), "1 year, 2 months, 2 days", "1 hour, 30 minutes"]])
 
     def test_drafts_follow_focus_not_the_model(self):
         frames = self.run_form(r"""
@@ -143,6 +333,108 @@ struct Root: View {
             ["absent", "Done"], ["value", "Cost", "$4.00"], ["enter", "Cost", "6"], ["expect", "Done"],
             ["tap", "Lock"], ["absent", "Done"], ["tap", "Lock"], ["absent", "Done"], ["value", "Cost", "$6.00"],
         ])
+
+    def test_one_focus_state_names_several_fields(self):
+        self.run_form(r"""
+enum Entry: Hashable { case name, note, extra }
+struct NoteField: View {
+    @Binding var note: String
+    @FocusState.Binding var focus: Entry?
+    var body: some View {
+        TextField("Note", text: $note).focused($focus, equals: .note)
+        if focus == .note { Text("Writing a note") }
+        Button("To name") { focus = .name }
+    }
+}
+struct NumberField: View {
+    @Binding var text: String
+    let focus: FocusState<Int?>.Binding
+    let number: Int
+    var body: some View { TextField("Number \(number)", text: $text).focused(focus, equals: number) }
+}
+struct Root: View {
+    @State private var name = ""
+    @State private var note = ""
+    @State private var extra = ""
+    @State private var numbers = ["", ""]
+    @State private var hasExtra = false
+    @State private var moves = 0
+    @FocusState private var focus: Entry?
+    @FocusState private var number: Int?
+    var body: some View {
+        VStack {
+            TextField("Name", text: $name).focused($focus, equals: .name)
+            NoteField(note: $note, focus: $focus)
+            if hasExtra { TextField("Extra", text: $extra).focused($focus, equals: .extra) }
+            ForEach(0..<2) { NumberField(text: $numbers[$0], focus: $number, number: $0) }
+            Text("In \(focus.map { "\($0)" } ?? "none"), \(number ?? -1), moved \(moves)")
+            Button("Next") { focus = focus == .name ? .note : .name }
+            Button("Add") { hasExtra = true; focus = .extra }
+            Button("Remove") { hasExtra = false }
+            Button("Second number") { number = 1 }
+            Button("Done") { focus = nil }
+        }.onChange(of: focus) { moves += 1 }
+    }
+}
+""", [
+            ["expect", "In none, -1, moved 0"], ["tap", "Name"], ["expect", "In name, -1, moved 1"],
+            ["enter", "Note", "a"], ["expect", "In note, -1, moved 2"], ["expect", "Writing a note"],
+            ["tap", "To name"], ["absent", "Writing a note"], ["expect", "In name, -1, moved 3"],
+            ["tap", "Next"], ["expect", "In note, -1, moved 4"], ["tap", "Second number"], ["expect", "In none, 1, moved 5"],
+            ["tap", "Done"], ["expect", "In none, 1, moved 5"], ["enter", "Number 0", "7"], ["expect", "In none, 0, moved 5"],
+            ["tap", "Add"], ["expect", "In extra, -1, moved 6"], ["tap", "Remove"], ["expect", "In none, -1, moved 7"],
+            ["tap", "Name"], ["tap", "Done"], ["expect", "In none, -1, moved 9"], ["value", "Note", "a"], ["value", "Number 0", "7"],
+        ])
+
+    def test_return_submits_the_field(self):
+        self.run_form(r"""
+enum Entry { case name, code }
+struct Root: View {
+    @State private var name = ""
+    @State private var code = ""
+    @State private var chat = ""
+    @State private var plain = ""
+    @State private var cost = 1.0
+    @State private var log = ""
+    @FocusState private var focus: Entry?
+    @FocusState private var chatting: Bool
+    @FocusState private var pricing: Bool
+    var body: some View {
+        VStack {
+            VStack {
+                TextField("Name", text: $name).focused($focus, equals: .name).submitLabel(.next)
+                SecureField("Code", text: $code).focused($focus, equals: .code)
+            }.onSubmit {
+                log += focus == .name ? "n" : "c"
+                focus = focus == .name && !name.isEmpty ? .code : nil
+            }
+            TextField("Chat", text: $chat).focused($chatting).onSubmit { log += "<\(chat)>"; chat = ""; chatting = true }
+            TextField("Plain", text: $plain).onSubmit { log += "i" }.onSubmit(of: .search) { log += "s" }.onSubmit { log += "o" }
+            TextField("Cost", value: $cost, format: .currency(code: "USD")).focused($pricing).onSubmit { log += "$" }
+            TextField("Grows", text: $plain, axis: .vertical).onSubmit { log += "never" }
+            TextField("Off", text: $plain).onSubmit { log += "never" }.disabled(true)
+            Text("Log \(log)")
+            Text("Focus \(focus.map { "\($0)" } ?? "none") \(chatting) \(pricing)")
+        }
+    }
+}
+""", [
+            ["submit", "Name"], ["expect", "Log n"], ["expect", "Focus none false false"],
+            ["enter", "Name", "Mara"], ["submit", "Name"], ["expect", "Log nn"], ["expect", "Focus code false false"],
+            ["submit", "Code"], ["expect", "Log nnc"], ["expect", "Focus none false false"],
+            ["enter", "Chat", "hi"], ["submit", "Chat"], ["expect", "Log nnc<hi>"], ["value", "Chat", ""], ["expect", "Focus none true false"],
+            ["submit", "Plain"], ["expect", "Log nnc<hi>io"],
+            ["enter", "Cost", "2.5"], ["value", "Cost", "2.5"], ["submit", "Cost"], ["value", "Cost", "$2.50"], ["expect", "Log nnc<hi>io$"],
+            ["expect", "Focus none false false"],
+        ])
+        for step, reason in (["submit", "Go"], "does not support submit"), (["submit", "Notes"], "Return adds a line to Notes"):
+            with self.subTest(step=step):
+                self.run_form("""
+struct Root: View {
+    @State private var notes = ""
+    var body: some View { VStack { Button("Go") {}; TextField("Notes", text: $notes, axis: .vertical) } }
+}
+""", [step, ["expect", "Go"]], failure=reason)
 
     def test_picker_ids_and_navigation(self):
         frames = self.run_form(r"""

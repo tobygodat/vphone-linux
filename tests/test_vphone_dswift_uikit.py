@@ -154,6 +154,17 @@ func about(_ font: UIFont) -> String { "\\(font.fontName) \\(font.familyName) " 
         self.assertEqual([(node.get("fontSize"), node.get("fontWeight")) for node in nodes[len(cases):]], [f[1:] for f in fonts])
         self.assertEqual(nodes[-2]["font"], "headline")
 
+    def test_color_and_image_literals(self):
+        self.assertIn("UIKit", Choice.modules(self, "let red = #colorLiteral(red: 1, green: 0, blue: 0, alpha: 1)"))
+        self.says(["#colorLiteral(red: 0.2, green: 0.4, blue: 0.6, alpha: 0.5)", "warm.cgColor.numberOfComponents"],
+                  ["UIExtendedSRGBColorSpace 0.2 0.4 0.6 0.5", "4"],
+                  helpers="@MainActor let warm = #colorLiteral(red: 0.8, green: 0.4, blue: 0.2, alpha: 1)\n")
+        host = self.run_app("""import SwiftUI
+struct Root: View { var body: some View { Text("a").foregroundColor(Color(#colorLiteral(red: 1, green: 0, blue: 0, alpha: 1))) } }
+""", [["expect", "a"]])
+        self.assertEqual(json.loads((host / "0001/trace.json").read_text())["frames"][0]["tree"][0]["foreground"], "#ff0000")
+        self.fails("Image(uiImage: #imageLiteral(resourceName: \"none.jpg\"))", "there is no picture named")
+
     def test_uikit_alone_brings_foundation_and_core_graphics(self):
         self.says(["name", "size.width", "Holder.wide", "UIEdgeInsets(top: 1, left: 2, bottom: 3, right: 4).left"], ["iPhone", "402.0", "true", "2.0"],
                   helpers="""
@@ -245,8 +256,8 @@ struct Root: View {{ var body: some View {{ VStack {{
         self.fails(f"Text(\"\\(UIImage(data: {swift(png(1, 1))})!.jpegData(compressionQuality: 1) == nil)\")", "can't convert a PNG picture")
         self.fails("Text(\"a\").font(Font(UIFont(name: \"Helvetica-Bold\", size: 12)!))", "can only use the system font")
         self.fails("Text(\"\\(UIColor.red.getWhite(nil, alpha: nil))\")", "how Apple turns")
-        self.run_app("import SwiftUI\nstruct Root: View { var body: some View { Text(\"\\(UILabel())\") } }", [["expect", "x"]],
-                     status=2, error="cannot find 'UILabel' in scope")
+        self.run_app("import SwiftUI\nstruct Root: View { var body: some View { Text(\"\\(UITableView())\") } }", [["expect", "x"]],
+                     status=2, error="cannot find 'UITableView' in scope")
 
     def test_hot_edits_can_use_parts_of_uikit_that_the_app_did_not(self):
         work = Path(tempfile.mkdtemp(dir=self.base))

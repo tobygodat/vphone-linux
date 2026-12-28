@@ -105,6 +105,17 @@ extension View {
     ) -> some View {
         alert(Text(String(title)), isPresented: isPresented, presenting: data, actions: actions, message: message)
     }
+    public func alert<Failure: LocalizedError>(
+        isPresented: Binding<Bool>, error: Failure?, @ViewBuilder actions: @escaping () -> Group
+    ) -> some View {
+        alert(Text(verbatim: error?.errorDescription ?? ""), isPresented: isPresented, actions: actions)
+    }
+    public func alert<Failure: LocalizedError>(
+        isPresented: Binding<Bool>, error: Failure?, @ViewBuilder actions: @escaping (Failure) -> Group,
+        @ViewBuilder message: @escaping (Failure) -> Group
+    ) -> some View {
+        alert(Text(verbatim: error?.errorDescription ?? ""), isPresented: isPresented, presenting: error, actions: actions, message: message)
+    }
 
     public func alert(isPresented: Binding<Bool>, content: @escaping () -> Alert) -> some View {
         shows(.alert, isPresented) { content().message }

@@ -10,8 +10,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NEEDS = {
     "VPhoneAssets": re.compile(r"\b(?:Color|Image)\(\s*(?:decorative\s*:|(?!\w+\s*:)[^\s)])|\b(?:Color|Image)Resource\b"),
-    "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:"),
+    "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:|\bAttributedString\b"),
     "VPhoneStorage": re.compile(r"\bAppStorage\b"),
+    "VPhoneRelativeDates": re.compile(r"\bRelativeDateTimeFormatter\b"),
+    "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -19,16 +21,18 @@ NEEDS = {
     "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
-    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
+                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
+    "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")}
-SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift",
+BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
+            "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift",
-           "VPhoneNetworking": "support/Networking.swift"}
+           "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
+           "SafariServices": "frameworks/SafariServices/*.swift"}
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
@@ -41,6 +45,8 @@ REWRITES = [
     (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
     (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
+    # The host's Button is not generic, because every label is a Group.
+    (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
 
 
@@ -147,6 +153,8 @@ class Support:
         for name, files in reversed(self.built()):
             if len(files) == 1:
                 found.append(built / f"{name}.o")
+                if name == "VPhoneDurations":
+                    found.append("-l_FoundationICU")
             elif not whole and (built / f"{name}.a").exists():
                 found.append(built / f"{name}.a")
             else:

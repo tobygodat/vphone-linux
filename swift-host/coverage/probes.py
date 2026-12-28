@@ -77,6 +77,9 @@ SAMPLES = {
     "AnyTransition": {"edge": ".bottom", "scale": "1", "insertion": ".opacity", "removal": ".opacity", "with": ".opacity",
                       "anchor": ".center", "x": "1", "y": "1", "_": ".opacity"},
     # Modifiers
+    ".help": {"_": '"b"'}, ".sensoryFeedback": {"_": ".success", "trigger": "1", "condition": "{ _, _ in true }"},
+    ".buttonBorderShape": {"_": ".capsule"}, ".colorMultiply": {"_": COLOR}, ".saturation": {"_": "0"}, ".brightness": {"_": "0.5"}, ".contrast": {"_": "2"},
+    ".grayscale": {"_": "1"}, ".hueRotation": {"_": ".degrees(90)"}, ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
     ".font": {"_": "Font.title"}, ".fontWeight": {"_": "Font.Weight.bold"},
     ".padding": {"_": [NUMBER, NUMBER]}, ".foregroundColor": {"_": COLOR}, ".foregroundStyle": {"_": COLOR}, ".tint": {"_": COLOR},
     ".accentColor": {"_": COLOR}, ".background": {"_": COLOR, "in": "RoundedRectangle(cornerRadius: 4)", "alignment": ".center"},
@@ -90,7 +93,7 @@ SAMPLES = {
     ".contentShape": {"_": "Rectangle()"}, ".lineLimit": {"_": "1"}, ".multilineTextAlignment": {"_": ".center"},
     ".minimumScaleFactor": {"_": "0.5"}, ".lineSpacing": {"_": NUMBER}, ".offset": {"x": NUMBER, "y": NUMBER, "_": ".zero"},
     ".rotationEffect": {"_": ".degrees(90)", "anchor": ".center"}, ".scaleEffect": {"_": "2", "anchor": ".center", "x": "1", "y": "1"},
-    ".rotation3DEffect": {"_": ".degrees(9)", "axis": "(x: 0, y: 1, z: 0)"}, ".blur": {"radius": NUMBER}, ".zIndex": {"_": "1"},
+    ".rotation3DEffect": {"_": ".degrees(9)", "axis": "(x: 0, y: 1, z: 0)", "anchor": ".center", "anchorZ": "0", "perspective": "1"}, ".blur": {"radius": NUMBER}, ".zIndex": {"_": "1"},
     ".position": {"x": NUMBER, "y": NUMBER, "_": ".zero"}, ".disabled": {"_": "true"}, ".tag": {"_": "1"}, ".id": {"_": "1"},
     ".buttonStyle": {"_": ".bordered"}, ".listStyle": {"_": ".plain"}, ".pickerStyle": {"_": ".segmented"},
     ".textFieldStyle": {"_": ".roundedBorder"}, ".toggleStyle": {"_": ".switch"}, ".labelStyle": {"_": ".iconOnly"},
@@ -118,6 +121,7 @@ SAMPLES = {
     ".accessibilityElement": {"children": ".combine"}, ".accessibilityAddTraits": {"_": ".isButton"},
     ".searchable": {"text": BINDING_TEXT, "prompt": '"b"', "placement": ".automatic"}, ".matchedGeometryEffect": {"id": "1", "in": "Namespace().wrappedValue"},
     ".modifier": {"_": "ProbeModifier()"}, ".fixedSize": {"horizontal": "true", "vertical": "false"}, ".layoutPriority": {"_": "1"},
+    ".symbolEffect": {"_": ".pulse", "options": ".repeating", "value": "1", "isActive": "true"},
     ".symbolRenderingMode": {"_": ".multicolor"}, ".renderingMode": {"_": ".template"}, ".imageScale": {"_": ".large"},
     ".presentationDetents": {"_": "[.medium]", "selection": ".constant(.medium)"}, ".height": {"_": "200"}, ".degrees": {"_": "30"}, ".fraction": {"_": "0.5"},
     ".presentationDragIndicator": {"_": ".visible"}, ".presentationCornerRadius": {"_": NUMBER}, ".presentationBackground": {"_": COLOR},
@@ -272,12 +276,14 @@ SCHEME_NOTE = "views can read it, but the drawing stays light"
 #       test_objects_run_only_the_views_that_observe_them in tests/test_vphone_dswift_redraws.py
 NOTES = {
     "Image": "draws the symbol's name, not its artwork", "List": "draws a plain column: no scrolling, separators or styles",
+    "Text(style: .relative)": "worded as in Apple's documentation, and does not count on",
     "NavigationView": "one column, no split view or deep links",
     "@Environment(\\.editMode)": "always nil", "@Environment(\\.dynamicTypeSize)": "text keeps its size",
     ".environment(_: \\.colorScheme, _:)": SCHEME_NOTE, ".environment(_ .dark)": SCHEME_NOTE,
     **{name: "jumps to the final screen, with nothing in between" for name in (
         "Animation", "AnyTransition", "Transaction", "withAnimation", "withTransaction", ".animation", ".transition", ".contentTransition",
         "type Animation", "type AnyTransition", "type Transaction")},
+    ".symbolEffect": "the symbol draws at rest and does not move",
     **{f"Font.custom({labels})": "uses bundled files, not iOS fonts or fonts registered at run time"
        for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
