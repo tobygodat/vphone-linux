@@ -30,7 +30,9 @@ static void prepare(int *fds, pid_t parent, char **argv) {
     snprintf(argv[4], 11, "%010d", parent);
 }
 
-__attribute__((constructor(101)))
+/* Before the routine that Arm's compiler library runs first, which has priority 90. */
+#pragma clang diagnostic ignored "-Wprio-ctor-dtor"
+__attribute__((constructor(1)))
 static void live_pool(int argc, char **argv, char **env) {
     if (argc != 5 || strcmp(argv[1], "--swift-host-fork")) return;
     if (strlen(argv[2]) != 10 || strlen(argv[3]) != 10 || strlen(argv[4]) != 10) _exit(2);
