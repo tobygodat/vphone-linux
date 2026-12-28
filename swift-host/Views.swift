@@ -692,7 +692,7 @@ public struct Divider: View, Primitive {
 }
 
 public struct ForEach: View, Primitive {
-    private(set) var rows: [(AnyHashable, Group)]
+    @_spi(Resources) public private(set) var rows: [(AnyHashable, Group)]
     private(set) var tagsAreOffsets = false
     /// Some elements have the ID of one before them. As on iOS, that one shows in their place.
     private var repeats = false

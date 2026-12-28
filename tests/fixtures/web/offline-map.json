@@ -1,0 +1,6 @@
+{
+    "map": [
+        ["expect", "Map unavailable offline"], ["absent", "Trailhead"],
+        ["tap", "Add marker"], ["expect", "Map unavailable offline"], ["expect", "Trailhead"]
+    ]
+}
