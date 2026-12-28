@@ -139,6 +139,7 @@ struct Entity {
     /// The Version Hash Modifier and Renaming ID set in Xcode's model editor.
     var hashModifier: String? = nil
     var renamingID: String? = nil
+    var unique: [[String]] = []
 
     /// The Swift class name: the represented class without a module prefix.
     var swiftClass: String? {
@@ -209,6 +210,8 @@ func readVersion(at versionURL: URL, name: String) throws -> Model {
                             isAbstract: element.flag("isAbstract"), codegen: element.attribute("codeGenerationType"),
                             attributes: [], relationships: [], order: [],
                             hashModifier: element.attribute("versionHashModifier"), renamingID: element.attribute("elementID"))
+        entity.unique = element.all("uniquenessConstraints").flatMap { $0.all("uniquenessConstraint") }
+            .map { $0.all("constraint").compactMap { $0.attribute("value") } }.filter { !$0.isEmpty }
         for child in element.children {
             guard let propertyName = child.attribute("name") else { continue }
             switch child.name {
@@ -668,7 +671,8 @@ func entityDescriptions(_ model: Model, classOwners: [String: String]?, module: 
                 out += "            ]"
             }
         }
-        out += identity(entity.hashModifier, entity.renamingID) + "),\n"
+        let unique = entity.unique.map { "[" + $0.map(literal).joined(separator: ", ") + "]" }.joined(separator: ", ")
+        out += identity(entity.hashModifier, entity.renamingID) + (unique.isEmpty ? "" : ", unique: [\(unique)]") + "),\n"
     }
     return out
 }
