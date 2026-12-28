@@ -195,6 +195,24 @@ class Gestures(unittest.TestCase):
         """, [["tap", "Row 2"], ["tap", "end 2"], ["scroll", "Row 30"], ["tap", "Row 30"]])
         self.assertEqual(log, [["2 at start"], ["2 at end"], [], ["30 at start"]])
 
+    def test_ignoring_touches_leaves_only_the_control_outside(self):
+        out = self.run_host('@State var name = ""; @State var amount = 0.0', """
+            VStack {
+                Button("Add") { print("wrong") }
+                TextField("Name", text: $name)
+                Slider(value: $amount) { Text("Rate") }
+            }.allowsHitTesting(false).overlay(Button("Add") { print("added") })
+        """, {
+            "outside": [["expect", "Add"], ["tap", "Add"]],
+            "field": [["expect", "Add"], ["enter", "Name", "A"]],
+            "slider": [["expect", "Add"], ["slide", "Rate", "0.5"]],
+        }, status=1)
+        results = {result["name"]: result for result in json.loads((out / "report.json").read_text())["results"]}
+        self.assertTrue(results["outside"]["ok"], results["outside"])
+        self.assertEqual((out / results["outside"]["directory"] / "app.log").read_text().splitlines(), ["added"])
+        for name in ("field", "slider"):
+            self.assertIn("found 0", results[name]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -371,9 +371,12 @@ final class TouchMark: PlaceMark {
     /// The views that a name can mean: the texts and controls that hear a touch, then containers with that identifier or
     /// label, and gestures without any text by their number.
     private func targets(_ name: String, in tree: [Node]) -> [Target] {
-        let leaves = tree.flatMap { $0.leaves() }.filter { $0.tap != nil || !$0.marks.isEmpty }
+        let leaves = tree.flatMap { $0.leaves() }.filter { $0.tap != nil || $0.marks.contains { $0.rank != .blocks } }
         let named = leaves.filter { $0.identifier == name || $0.label == name || $0.title == name }
-        if !named.isEmpty { return named.map { Target(node: $0, name: name) } }
+        if !named.isEmpty {
+            let active = named.filter { !$0.marks.contains { $0.rank == .blocks } }
+            return (active.isEmpty ? named : active).map { Target(node: $0, name: name) }
+        }
         var groups: [Node] = []
         func look(_ nodes: [Node], _ outer: [LayoutStep]) {
             for var node in nodes where node.children != nil && !node.isHidden {
@@ -507,6 +510,25 @@ extension Node {
     var marks: [TouchMark] {
         steps.compactMap { if case .place(let mark) = $0 { mark as? TouchMark } else { nil } }
     }
+
+    fileprivate mutating func ignoreTaps() {
+        (tap, enter, adjust, turnPage) = (nil, nil, nil, nil)
+        func quiet(_ nodes: [Node]) -> [Node] {
+            nodes.map { node in
+                var node = node
+                node.ignoreTaps()
+                return node
+            }
+        }
+        children = children.map(quiet)
+        steps = steps.map { step in
+            switch step {
+            case .behind(let nodes, let alignment): .behind(quiet(nodes), alignment)
+            case .front(let nodes, let alignment): .front(quiet(nodes), alignment)
+            default: step
+            }
+        }
+    }
 }
 
 extension View {
@@ -565,6 +587,6 @@ extension View {
     }
 
     public func allowsHitTesting(_ enabled: Bool) -> some View {
-        enabled ? group : touch(.blocks) { _Recognizer<Never>(steps: []) { _, _ in _Moments() } }
+        enabled ? group : modify { $0.ignoreTaps() }.touch(.blocks) { _Recognizer<Never>(steps: []) { _, _ in _Moments() } }
     }
 }
