@@ -114,6 +114,13 @@ final class Located: Placing {
     fileprivate var insets = (top: 0.0, bottom: 0.0)
     fileprivate let moves = Source()
     fileprivate(set) var isPlaced = false
+
+    /// Where the view is and where the nearest scroll view around it is, with the way that scrolls.
+    var inScrollView: (box: Box, room: Box, axis: Axis)? {
+        moves.read()
+        guard isPlaced, let space = spaces.last(where: { $0.name.base is ScrollSpace }), let scroll = space.name.base as? ScrollSpace else { return nil }
+        return (box, space.box, scroll.axis)
+    }
     /// Whether the last look at the screen came across it.
     fileprivate var isFound = false
 
@@ -143,7 +150,7 @@ private final class NamedSpace: Placing {
 }
 
 /// Finds the readers of a screen and what they take.
-@MainActor private final class Geometry: Settling {
+@MainActor final class Geometry: Settling {
     /// Readers whose closure waits for the size.
     private var held: [Located] = []
     private var ready: [Located] = []

@@ -379,14 +379,16 @@ final class TouchMark: PlaceMark {
             return (active.isEmpty ? named : active).map { Target(node: $0, name: name) }
         }
         var groups: [Node] = []
-        func look(_ nodes: [Node], _ outer: [LayoutStep]) {
+        /// The gesture may also be inside the named view, as it is for a chart.
+        func look(_ nodes: [Node], _ outer: [LayoutStep], _ isInside: Bool) {
             for var node in nodes where node.children != nil && !node.isHidden {
                 node.steps += outer
-                if node.identifier == name || node.label == name, !node.marks.isEmpty { groups.append(node) }
-                look(node.children!, node.steps.filter(\.isPlace))
+                let isNamed = isInside || node.identifier == name || node.label == name
+                if isNamed, !node.marks.isEmpty { groups.append(node) }
+                look(node.children!, node.steps.filter(\.isPlace), isNamed && node.marks.isEmpty)
             }
         }
-        look(tree, [])
+        look(tree, [], false)
         if !groups.isEmpty { return groups.map { Target(node: $0, name: name) } }
         guard name.hasPrefix("Gesture "), let number = Int(name.dropFirst(8)), number > 0 else { return [] }
         var known = Set(leaves.filter { $0.title != nil || $0.label != nil || $0.identifier != nil }.flatMap { $0.marks.map { ObjectIdentifier($0) } })

@@ -37,6 +37,11 @@ enum BarColors {
 
     static var tint: Color? { color(optional(\UINavigationBar.tintColor)) }
 
+    static var transparentTabBackground: Bool {
+        guard let color = value(\UITabBar.standardAppearance)?.backgroundColor else { return false }
+        return color.light.alpha == 0 && color.dark.alpha == 0
+    }
+
     static func tab(selected: Bool, tint: Color?) -> (icon: Color, title: Color) {
         let style = value(\UITabBar.standardAppearance)?.stackedLayoutAppearance
         let state = selected ? style?.selected : style?.normal
