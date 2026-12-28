@@ -61,6 +61,8 @@ extension String {
                 self += ",\"axes\":[\(axes.contains(.horizontal)),\(axes.contains(.vertical))]"
             }
             if let role = node.role { self += ",\"role\":\"\(role.name)\"" }
+            if let picker = node.picker { self += ",\"picker\":\"\(picker)\"" }
+            if node.turnPage != nil { self += ",\"pages\":true" }
             if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {

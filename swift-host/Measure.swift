@@ -412,6 +412,41 @@ private final class PairBox: Sized {
     }
 }
 
+/// A closed picker: the chosen value, and in a row the title before it.
+private final class ChoiceBox: Sized {
+    let title: Sized?, value: Sized, arrows: Double, pad: (Double, Double)
+    init(_ title: Sized?, _ value: Sized, isMenu: Bool) {
+        (self.title, self.value, arrows) = (title, value, isMenu ? 49.0 / 3 : 0)
+        pad = title == nil && isMenu ? (12, 7) : (0, 0)
+    }
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let own = value.size(nil, nil)
+        let wide = own.width + arrows + 2 * pad.0
+        return Size(width: title.map { max(wide + 8 + $0.size(nil, nil).width, width ?? 0) } ?? wide, height: own.height + 2 * pad.1)
+    }
+}
+
+/// The options of a picker side by side or on a wheel, which share the width they get.
+private final class OptionsBox: Sized {
+    let ideal, height: Double
+    init(ideal: Double, height: Double) { (self.ideal, self.height) = (ideal, height) }
+    override func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? ideal, height: self.height) }
+}
+
+/// The page on show, in the middle of all the room.
+private final class PageBox: Sized {
+    let page: Sized
+    init(_ page: Sized) { self.page = page }
+    override func measure(_ width: Double?, _ height: Double?) -> Size {
+        let own = page.size(width, height)
+        return Size(width: width ?? own.width, height: height ?? own.height)
+    }
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        let own = size(width, height)
+        center(page, in: Box(x: x, y: y, width: own.width, height: own.height), own.width, own.height, (0.5, 0.5), scene)
+    }
+}
+
 private final class ToggleBox: Sized {
     let label: Sized
     init(_ label: Sized) { self.label = label }
@@ -839,11 +874,11 @@ extension Alignment {
         guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...]) }
         let count = min(node.labelSteps ?? 0, node.steps.count)
         let label = steps(label(node, face), node.steps[..<count])
-        let isBordered = !node.isGesture && (face.style == .bordered || face.style == .borderedProminent)
+        let isBordered = !node.isGesture && node.picker == nil && (face.style == .bordered || face.style == .borderedProminent)
         let control: Sized = switch node.kind {
         case "toggle": ToggleBox(label)
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7)
-        default: ButtonBox(label, isBordered: isBordered, isFull: node.isNavigationLink && face.isInRow && !isBordered)
+        default: ButtonBox(label, isBordered: isBordered, isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
         }
         return steps(control, node.steps[count...])
     }
@@ -890,6 +925,10 @@ extension Alignment {
             let views = views(content, face, isRow: true)
             return views.count == 1 ? views[0] : StackBox(isRow: true, views, gap: nil, alignment: 0.5)
         }
+        if node.picker == "menu" || node.picker == "link" {
+            let title = face.isInRow ? TextBox([(node.title ?? "", face)], face, limit: 1, in: self) : nil
+            return ChoiceBox(title, TextBox([(node.value ?? "", face)], face, limit: 1, in: self), isMenu: node.picker == "menu")
+        }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"
         let title = isField ? node.value.flatMap { $0.isEmpty ? nil : $0 } ?? node.title : node.title
@@ -907,6 +946,18 @@ extension Alignment {
         default: break
         }
         let children = node.children ?? []
+        if node.picker == "wheel" { return OptionsBox(ideal: 320, height: 216) }
+        if node.picker == "segmented" {
+            var small = Typeface()
+            small.font = .system(size: 13, weight: .medium)
+            let widest = children.map { option in
+                var option = option
+                option.kind = "text"
+                return view(option, small).size(nil, nil).width
+            }.max() ?? 0
+            return OptionsBox(ideal: Double(children.count) * (widest + 20), height: 31)
+        }
+        if node.turnPage != nil { return PageBox(stack(children.filter { $0.kind != "dots" }, face)) }
         if node.kind == "layers" { return LayersBox(views(children, face), node.layerAlignment ?? .center) }
         if node.kind == "scroll" { return ScrollViewBox(node, stack(children, face)) }
         if node.isList { return ListBox(node, face, in: self) }
