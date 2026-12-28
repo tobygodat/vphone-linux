@@ -89,6 +89,39 @@ class Pages(unittest.TestCase):
             "B": [201, 397 - 237.67, 165, 32], "Inline": [16, 460.33 - 237.67, 370, 40.33], "In": [16, 500.67 - 237.67, 370, 52],
             "Out": [16, 552.67 - 237.67, 370, 52]})
 
+    def test_picker_labels(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var size = 2
+                @State private var isForm = false
+                var body: some View {
+                    VStack(spacing: 10) {
+                        Text("size \\(size)")
+                        Button("Next") { isForm = true }
+                        if isForm {
+                            Form {
+                                Picker(selection: $size, label: Text("Old label")) { options }
+                                Picker(selection: $size) { options } label: { Label("New label", systemImage: "star") }
+                                Picker(selection: $size) { options } label: { Text("Title"); Text("Subtitle") }
+                                Picker("Current", selection: $size) { options } currentValueLabel: { Text("Now \\(size)") }
+                            }
+                        } else {
+                            Picker(selection: $size) { options } label: { Label("New label", systemImage: "star") }
+                            Picker(selection: $size, label: HStack { Text("Two"); Text("parts") }) { options }
+                        }
+                    }
+                }
+                @ViewBuilder private var options: some View { Text("Small").tag(1); Text("Medium").tag(2); Text("Large").tag(3) }
+            }
+        """, [["value", "New label", "Medium"], ["value", "Two, parts", "Medium"], ["tap", "New label"], ["tap", "Large"],
+              ["value", "New label", "Large"], ["tap", "New label"], ["tap", "Medium"], ["tap", "Next"],
+              ["value", "New label", "Medium"], ["value", "Title, Subtitle", "Medium"], ["value", "Current", "Now 2"]])
+        self.near({title: box[2:] for title, box in self.places(trees[0]).items()}, {"New label": [102, 34.33], "Two, parts": [102, 34.33]})
+        self.near(self.places(trees[8]), {"Next": [183.33, 92.33, 35.67, 20.33], "Old label": [36, 166.67, 330, 34.33], "New label": [36, 218.67, 330, 34.33],
+                                          "Title, Subtitle": [36, 276.67, 330, 42.33], "Current": [36, 343, 330, 34.33]})
+        for tree in trees.values():
+            render(tree, phone=True)
+
     def test_pages(self):
         log, trees = self.exercise("""
             struct Leaf: View {

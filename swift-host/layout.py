@@ -351,8 +351,9 @@ class Control(Wrapper):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         if self.node.get("picker") == "menu" and self.env.get("row"):
-            # The button is a little higher than the room it takes, and it does not fill the row.
-            draw.cell, box = None, Rect(x, y - 7, box.w, box.h + 14)
+            # The button is a little higher than its value, and it does not fill the row.
+            high = max(box.h, self.child.value.size(None, None)[1] + 14) if isinstance(self.child, Choice) else box.h + 14
+            draw.cell, box = None, Rect(x, y - (high - box.h) / 2, box.w, high)
         with draw.control(self.node, self.env, box, bool(self.chrome[0])):
             with draw.untitled() if "content" in self.node else nullcontext():
                 inner = self.inner(width, height)
@@ -1036,17 +1037,21 @@ class Choice(View):
         w, h = self.value.size(None, None)
         w += self.arrows + 2 * self.pad[0]
         if self.title:
-            w = max(w + 8 + self.title.size(None, None)[0], width or 0)
+            wide, high = self.title.size(None, None)
+            w, h = max(w + 8 + wide, width or 0), max(h, high)
         return w, h + 2 * self.pad[1]
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
-        end, top = x + w - self.pad[0], y + self.pad[1]
         value = self.value.size(None, None)
+        end, top = x + w - self.pad[0], y + (h - value[1]) / 2
         with draw.single(True):
             if self.title:
                 room = self.title.size(max(0, w - value[0] - self.arrows - 8), None)
-                draw.label(self.title, self.title.setting.set(room[0], None), Rect(x, y + (h - room[1]) / 2, *room))
+                if isinstance(self.title, Label):
+                    draw.label(self.title, self.title.setting.set(room[0], None), Rect(x, y + (h - room[1]) / 2, *room))
+                else:
+                    self.title.place(x, y + (h - room[1]) / 2, room[0], None, draw)
             draw.label(self.value, self.value.setting.set(None, None), Rect(end - self.arrows - value[0], top, *value))
             if self.arrows:
                 draw.arrows(end - 5, top + value[1] / 2, self.env)
@@ -1497,7 +1502,9 @@ class Builder:
     def label(self, node, env):
         if node.get("picker") in ("menu", "link"):
             pale = {key: value for key, value in env.items() if key != "paint"}
-            title = Label({"kind": "text", "title": node["title"]}, {"foreground": "primary", **env}, self.draw, lines=1)
+            own = {"foreground": "primary", **env}
+            views = self.views(node["content"], own, 0) if "content" in node else [Label({"kind": "text", "title": node["title"]}, own, self.draw, lines=1)]
+            title = views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
             pale["foreground"] = "secondary" if env.get("row") else env.get("tint", "accentColor")
             return Choice(title, Label({"kind": "text", "title": node.get("value", "")}, pale, self.draw, lines=1), node, pale)
         if node.get("picker") == "row":
