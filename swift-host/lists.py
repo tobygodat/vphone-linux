@@ -206,7 +206,7 @@ class Rows(View):
     def line(self, row, card, place, starts, draw):
         """Separators run from the row's first text to the edge of the row."""
         first, last = place
-        end = card.x + card.w - (16 if self.style.margin else 0)
+        end = card.x + card.w - (20 if self.style.margin else 0)
         for edge, y, shown in (("top", card.y, first and not self.style.cards), ("bottom", card.y + card.h, not last or not self.style.cards)):
             if row.traits.get(edge, shown):
                 draw.rect(Rect(starts[0], y - 1 / 3, max(0, end - starts[0]), 1 / 3), draw.color(row.traits.get(edge + "Tint", draw.shade("#c6c6c8"))))
