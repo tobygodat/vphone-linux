@@ -179,6 +179,31 @@ class Start(unittest.TestCase):
         _, error = self.run_app(SELECTORS, [["tap", "Wrong"], ["expect", "Count 0"]], status=1)
         self.assertIn("Model can't run the selector save", error)
 
+    def test_an_app_with_menus_and_key_commands_starts(self):
+        printed, _ = self.run_app("""import SwiftUI
+import UIKit
+final class Delegate: UIResponder, UIApplicationDelegate {
+    @objc func new(_ sender: AnyObject?) {}
+    override var keyCommands: [UIKeyCommand]? { [UIKeyCommand(title: "Up", action: #selector(new(_:)), input: UIKeyCommand.inputUpArrow)] }
+    override func buildMenu(with builder: UIMenuBuilder) {
+        print("built")
+        builder.remove(menu: .edit)
+        builder.replaceChildren(ofMenu: .file) { old in
+            var children = old
+            let item = UIKeyCommand(input: "N", modifierFlags: .command, action: #selector(new(_:)))
+            item.title = "New"
+            children.insert(item, at: 0)
+            return children
+        }
+    }
+}
+@main struct Shown: App {
+    @UIApplicationDelegateAdaptor(Delegate.self) var delegate
+    var body: some Scene { WindowGroup { Text(delegate.keyCommands!.map(\\.title).joined()) } }
+}
+""", [["expect", "Up"]])
+        self.assertEqual(printed, [])
+
     def test_a_scene_delegate_starts_in_apples_order(self):
         """The order is the one in the SceneStart recording, the answers the ones in KeyboardDismissal."""
         printed, _ = self.run_app(DELEGATE + SCENE + VIEW, [
