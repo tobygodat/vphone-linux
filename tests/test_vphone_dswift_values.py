@@ -255,6 +255,45 @@ struct Shown: View { var body: some View { Text(%s) } }
                     self.assertIsNone(error)
                     self.assertNotIn("failure", json.loads((work / "trace.json").read_text()))
 
+    def test_a_single_view_keeps_its_type_in_a_builder(self):
+        self.exercise("""
+struct Card<Title: View, Content: View, Footer: View>: View {
+    let title: Title
+    let content: Content
+    let footer: Footer
+    init(@ViewBuilder title: () -> Title, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        (self.title, self.content, self.footer) = (title(), content(), footer())
+    }
+    var body: some View {
+        VStack { title.bold(); content; footer; Text(Footer.self == EmptyView.self ? "no footer" : "footer") }
+    }
+}
+extension Card where Title == Text, Footer == EmptyView {
+    init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(title: { Text(title) }, content: content, footer: { EmptyView() })
+    }
+}
+struct Later<Content: View>: View {
+    let build: () -> Content
+    init(_ build: @autoclosure @escaping () -> Content) { self.build = build }
+    var body: Content { build() }
+}
+struct Root: View {
+    @State private var count = 0
+    var body: some View {
+        VStack {
+            Card("short") {
+                Text("count \\(count)")
+                if count > 0 { Button("less") { count -= 1 } } else { Text("none") }
+            }
+            Card { Text("long") } content: { Text("one") } footer: { if count > 0 { Text("some") } }
+            Later(Button("more") { count += 1 })
+        }
+    }
+}
+""", [["expect", "short"], ["expect", "no footer"], ["expect", "footer"], ["expect", "none"], ["absent", "some"], ["tap", "more"],
+      ["expect", "count 1"], ["expect", "some"], ["tap", "less"], ["expect", "none"]])
+
     def test_apps_without_shapes_do_not_carry_them(self):
         self.exercise("""
 struct Root: View {
