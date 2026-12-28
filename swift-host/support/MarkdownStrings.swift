@@ -26,7 +26,7 @@ extension LocalizedStringKey {
 }
 
 /// Reads the inline Markdown of a string literal, as `Text` does on iOS. Lists, headings and other blocks stay as written.
-private enum Markdown {
+enum Markdown {
     /// Around a value that was put into the text. It is no Markdown, whatever is in it.
     static let open: Character = "\u{E000}", close: Character = "\u{E001}"
 
@@ -43,16 +43,24 @@ private enum Markdown {
         var mark: Character?
         var opens = false, closes = false
         var length = 0
+        /// The address of a link.
+        var link: String?
     }
 
     @MainActor static func text(_ source: String) -> Text {
         guard source.contains(where: { "\\`&<[*_~\(open)".contains($0) }) else { return Text(verbatim: source) }
-        var runs: [Piece] = []
-        for piece in pieces(Array(source)[...]) where !piece.text.isEmpty {
-            if let last = runs.last, last.style == piece.style { runs[runs.count - 1].text += piece.text } else { runs.append(piece) }
-        }
+        let runs = runs(source)
         guard let first = runs.first else { return Text(verbatim: "") }
         return runs.dropFirst().reduce(styled(first)) { $0 + styled($1) }
+    }
+
+    /// The text without its marks, in parts of one style each.
+    static func runs(_ source: String) -> [Piece] {
+        var runs: [Piece] = []
+        for piece in pieces(Array(source)[...]) where !piece.text.isEmpty {
+            if let last = runs.last, last.style == piece.style, last.link == piece.link { runs[runs.count - 1].text += piece.text } else { runs.append(piece) }
+        }
+        return runs
     }
 
     @MainActor private static func styled(_ run: Piece) -> Text {
@@ -98,14 +106,15 @@ private enum Markdown {
                 if let end = rest.firstIndex(of: ">"), let colon = rest[..<end].firstIndex(of: ":"), colon - at > 2,
                    !rest[..<end].contains(where: { $0.isWhitespace || $0 == "<" }),
                    rest[..<colon].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) {
-                    result.append(Piece(text: String(rest[..<end]), style: .link))
+                    result.append(Piece(text: String(rest[..<end]), style: .link, link: String(rest[..<end])))
                     at = end + 1
                 } else { (at, _) = (at + 1, add("<")) }
             case "[":
-                if let (label, end) = link(source, at) {
+                if let (label, address, end) = link(source, at) {
                     result += pieces(label).map { piece in
                         var piece = piece
                         piece.style.insert(.link)
+                        piece.link = address
                         piece.mark = nil
                         return piece
                     }
@@ -175,8 +184,8 @@ private enum Markdown {
         return nil
     }
 
-    /// The words of `[words](address)` that starts here, and where it ends.
-    private static func link(_ source: ArraySlice<Character>, _ start: Int) -> (ArraySlice<Character>, Int)? {
+    /// The words and address of `[words](address)` that starts here, and where it ends.
+    private static func link(_ source: ArraySlice<Character>, _ start: Int) -> (words: ArraySlice<Character>, address: String, end: Int)? {
         var at = start + 1, depth = 1
         while at < source.endIndex {
             switch source[at] {
@@ -203,8 +212,9 @@ private enum Markdown {
         let address = String(source[(at + 2)..<end].filter { $0 != open && $0 != close }).trimmingCharacters(in: .whitespacesAndNewlines)
         if let space = address.firstIndex(where: \.isWhitespace), !address.hasPrefix("<") {
             guard let quote = address[space...].first(where: { !$0.isWhitespace }), "\"'(".contains(quote) else { return nil }
+            return (label, String(address[..<space]), end + 1)
         }
-        return (label, end + 1)
+        return (label, address.trimmingCharacters(in: CharacterSet(charactersIn: "<>")), end + 1)
     }
 
     private static func entity(_ source: ArraySlice<Character>) -> (String, Int)? {
