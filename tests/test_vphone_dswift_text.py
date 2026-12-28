@@ -57,6 +57,17 @@ class SwiftText(unittest.TestCase):
                          for end in ("\r\n", "\n")]
                 self.assertEqual(*drawn)
 
+    def test_every_line_ending_starts_a_line(self):
+        """The heights of the LineEndings recording."""
+        for ending in ("\n", "\r", "\r\n", "\u2028", "\u2029"):
+            for text, height in ((f"one{ending}two", 42.33), (f"one{ending}", 42.33), (f"one{ending}two{ending}{ending}three", 86.33)):
+                with self.subTest(repr(text)):
+                    tree = [{"kind": "text", "title": text, "ordered": True}]
+                    svg = render(tree, phone=True)
+                    self.assertEqual(svg, render([{**tree[0], "title": text.replace(ending, "\n")}], phone=True))
+                    self.assertNotIn("\ufffd", svg)
+                    self.assertAlmostEqual(layout.positions(tree)[0]["rect"][3], height, delta=0.02)
+
     def test_breaks(self):
         def broken(string, room):
             return [line.rstrip() for line in text.lines(string, room, BODY)]
@@ -107,6 +118,45 @@ class SwiftText(unittest.TestCase):
             self.assertGreaterEqual(len(spans), 1)
             for span in spans:
                 self.assertAlmostEqual(float(span.get("textLength")), text.width(span.text, BODY), 2)
+
+    def test_a_headline_is_semibold_and_breaks_like_apples(self):
+        """The frames of the TextWraps recording, where bold text takes a line more."""
+        found = 0
+        for (size, weight, style), room, string, (_, high) in APPLE["paragraphs"]:
+            if style != "headline":
+                continue
+            tree = [{"kind": "text", "title": string, "font": style, "ordered": True, "steps": [["frame", room, None, ["leading", "center"]]]}]
+            with self.subTest(string):
+                self.assertIn(f'font-weight="{weight}"', render(tree, phone=True))
+                self.assertAlmostEqual(layout.positions(tree)[0]["rect"][3], high, delta=0.02)
+            found += 1
+        self.assertGreater(found, 5)
+
+    def test_joined_emoji_and_spaces_of_any_width_are_drawn_as_written(self):
+        for string in ("👩‍👩‍👧 Family", "❤️‍🔥", "20\u2009°C", "a\u2003b", "co\u00adoperate", "\u200eab\u200f"):
+            for ordered in ({}, {"ordered": True}):
+                with self.subTest(string, **ordered):
+                    svg = ET.fromstring(render([{"kind": "text", "title": string, **ordered}], phone=True))
+                    self.assertEqual("".join(svg.itertext()).strip(), string)
+        self.assertIn("\ufffd", render([{"kind": "text", "title": "a\x07b", "ordered": True}], phone=True))
+
+    def test_a_secure_field_draws_its_dots_as_large_and_far_apart_as_iphones_do(self):
+        """The dots of the SecureDots recording: 7 points wide and 10 apart in body text, 14 and 20 at 34 points."""
+        for size, wide, apart in ((17, 7, 10.2), (34, 14, 20.4)):
+            with self.subTest(size):
+                field = {"kind": "field", "ordered": True, "fieldForm": "secure", "title": "Code", "value": "abcd", "fontSize": size}
+                svg = render([field], phone=True)
+                dots = [list(map(float, found)) for found in re.findall(r'<circle cx="([^"]*)" cy="([^"]*)" r="([^"]*)"', svg)]
+                self.assertEqual(len(dots), 4)
+                self.assertNotIn("abcd", svg)
+                for (x, _, radius), (after, *_) in zip(dots, dots[1:]):
+                    self.assertAlmostEqual(after - x, apart, delta=0.1)
+                    self.assertAlmostEqual(2 * radius, wide, delta=0.2)
+
+    def test_a_long_secret_shows_only_the_dots_that_fit(self):
+        field = {"kind": "field", "ordered": True, "fieldForm": "secure", "title": "Code", "value": "a" * 40, "steps": [["frame", 100, None, ["center", "center"]]]}
+        self.assertEqual(render([field], phone=True).count("<circle"), 9)
+        self.assertNotIn("<circle", render([{**field, "redacted": True}], phone=True))
 
     def test_text_that_the_serif_font_lacks(self):
         serif = text.Font(17, design="serif")

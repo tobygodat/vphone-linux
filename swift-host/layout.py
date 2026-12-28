@@ -138,14 +138,17 @@ class Fill(View):
 class Label(View):
     """A text or symbol, or the text of a control."""
 
+    DOT = 0.6  # how far apart the dots of a secure field are, as a share of the font size
+
     def __init__(self, node, env, draw, *, color=None, lines=None):
         super().__init__()
         self.node, self.env, self.color, self.limit = node, env, color, lines
         self.type = draw.type(env)
         self.font, self.weight, self.line = self.type.size, self.type.weight, fonts.height(1, self.type)
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
-        if node.get("fieldForm") == "secure" and node.get("value"):
-            self.title = "•" * len(node["value"])
+        self.dots = len(node.get("value") or "") if node.get("fieldForm") == "secure" else 0
+        if self.dots:
+            self.title = "•" * self.dots
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
         if end == TEXT and self.type.face:
@@ -164,6 +167,9 @@ class Label(View):
     def measure(self, width, height):
         if self.icon:
             return self.icon
+        if self.dots:
+            wide = self.dots * self.DOT * self.font
+            return wide if width is None else min(wide, width), self.line
         return self.setting.size(width, height)
 
     def baseline(self, width, height, last):
@@ -273,7 +279,8 @@ class Input(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         if self.pad:
-            draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), 6)
+            draw.rect(Rect(x, y, w, h), "#000" if draw.dark else "#fff", 6)  # on a dark sheet too
+            draw.outline(Rect(x, y, w, h), draw.shade("#cccccc"), 1 / 3, 6)
         room = max(1, w - 2 * self.pad)
         if self.form == "search":
             if h > 28:
@@ -1769,7 +1776,7 @@ class Canvas:
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
         self.builder = lambda: Builder(self)
-        self.dark, self.accent = dark, "accentColor"
+        self.dark, self.raised, self.accent = dark, False, "accentColor"
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -1803,7 +1810,8 @@ class Canvas:
     def sheet(self, node, covered=False):
         """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges.
         One over a full sheet starts lower, and a sheet that another one covers is darker."""
-        before = self.roof, self.top
+        before = self.roof, self.top, self.raised, self.palette
+        self.raised, self.palette = True, shades.palette(self.phone, self.dark, True)
         full = self.screen - (self.top or 40)
         below = node["backdrop"][0] if node["backdrop"] else {}
         if below.get("presentation") == "sheet" and below.get("detent", full) >= full:
@@ -1817,7 +1825,7 @@ class Canvas:
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
-            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#fff"))
+            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#ffffff"))
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
@@ -1829,7 +1837,7 @@ class Canvas:
                     for line in self.lines[start:]]
             self.lines[start:] = [f'<g transform="translate({x:g} {y:g}) scale({scale:g})">', *hits, "</g>"]
             self.shrink = None
-        self.roof, self.top = before
+        self.roof, self.top, self.raised, self.palette = before
 
     def shrunk(self, box):
         scale, x, y = self.shrink
@@ -1858,12 +1866,14 @@ class Canvas:
 
     def shade(self, light):
         """A color of the host's own drawing, or what takes its place in dark mode."""
-        return shades.DARK.get(light, light) if self.dark else light
+        if not self.dark:
+            return light
+        return self.raised and shades.RAISED.get(light) or shades.DARK.get(light, light)
 
     @contextmanager
     def scheme(self, dark):
         before = self.dark, self.palette
-        self.dark, self.palette = dark, shades.palette(self.phone, dark)
+        self.dark, self.palette = dark, shades.palette(self.phone, dark, self.raised)
         yield
         self.dark, self.palette = before
 
@@ -2224,6 +2234,9 @@ class Canvas:
         node, env, (text, lines) = view.node, view.env, placed
         self.texts.append(box.x)
         self.mark(node, box)
+        if view.dots and not env.get("redacted"):
+            self.bullets(view, box)
+            return
         if env.get("redacted"):
             for index, line in enumerate(lines):
                 wide = min(box.w, text.width(line))
@@ -2256,6 +2269,14 @@ class Canvas:
                 x += width
         self.lines.append(f'<text fill="{looks[0][0]}" {looks[0][1]} xml:space="preserve">{"".join(spans)}</text>')
         self.lines += marks
+
+    def bullets(self, view, box):
+        """The dots of a secure field as in the SecureDots recording. As many as fit show, and the last ones do."""
+        size, color = view.font, self.ink(view.env, box)
+        step, radius, middle = view.DOT * size, 0.206 * size, box.y + box.h / 2 + 0.026 * size
+        shown = max(1, min(view.dots, int(box.w / step + 0.01)))
+        self.lines.append(f'<text x="{box.x:g}" y="{middle:g}" fill="none">{"•" * shown}</text>')
+        self.lines += [f'<circle cx="{box.x + (index + 0.5) * step:g}" cy="{middle:g}" r="{radius:g}" fill="{color}"/>' for index in range(shown)]
 
     def family(self, run):
         """The font of a run. A file of the app's own is drawn as it is, because iOS makes no bold or italic from it."""
