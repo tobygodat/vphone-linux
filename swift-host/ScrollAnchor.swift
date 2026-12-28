@@ -8,14 +8,16 @@ private final class Anchoring: ScrollPull {
     var all: UnitPoint?
     /// The value is nil for a role that behaves as without an anchor.
     var roles: [ScrollAnchorRole: UnitPoint?] = [:]
-    private var hasStarted = false
-    /// Whether it stands at its anchor. It stays there until somebody scrolls away.
+    /// Until somebody scrolls, it goes back to the anchor of its first place whenever its length changes, as recorded.
+    private var isMoved = false
+    /// Whether somebody left it at its anchor for changes of its length. It stays there until somebody scrolls away.
     private var isHeld = false
 
     private func anchor(_ role: ScrollAnchorRole) -> UnitPoint? { roles[role] ?? all }
 
     override func place(_ spot: ScrollSpot, spare: (Double, Double), axes: Axis.Set, byHand: Bool, aligns: Bool) {
-        let start = hasStarted || byHand ? nil : anchor(.initialOffset), kept = anchor(.sizeChanges)
+        isMoved = isMoved || byHand
+        let start = isMoved ? nil : anchor(.initialOffset), kept = anchor(.sizeChanges)
         let rest = aligns ? anchor(.alignment) ?? .topLeading : .topLeading
         func at(_ point: UnitPoint, _ way: Axis.Set, _ spare: Double) -> Double {
             !axes.contains(way) ? 0 : spare < 0 ? spare * (way == .vertical ? rest.y : rest.x) : spare * (way == .vertical ? point.y : point.x)
@@ -27,7 +29,6 @@ private final class Anchoring: ScrollPull {
             let (low, high) = (place(UnitPoint(x: 0, y: 0)), place(UnitPoint(x: 1, y: 1)))
             (spot.x, spot.y) = (max(low.0, min(spot.x, high.0)), max(low.1, min(spot.y, high.1)))
         }
-        hasStarted = true
         guard byHand || start != nil, let kept else { return }
         let end = place(kept)
         isHeld = abs(spot.x - end.0) < 0.5 && abs(spot.y - end.1) < 0.5
@@ -48,7 +49,7 @@ private extension Node {
 }
 
 extension View {
-    /// Where a scroll view starts, and where it stays while its content grows until somebody scrolls away.
+    /// Where a scroll view starts, and where it goes back to while its content grows until somebody scrolls away.
     public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { anchorsScrolls { $0.all = anchor } }
     /// For one of the roles. It counts more than the anchor for all of them.
     public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {
