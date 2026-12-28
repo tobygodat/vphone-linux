@@ -31,13 +31,19 @@ def build(target):
     os.environ["XDG_CACHE_HOME"] = "/tmp/consumer"
     folders = cache["libraries"]("locate")
     cache["restore"](path, release=True)
-    before = [f.joinpath("Batch.o").stat().st_ino for f in folders.values()]
+
+    def installed():
+        return {file: file.stat().st_ino for file in folders["plain"].parent.glob("*/Batch.o")}
+
+    before = installed()
+    if set(before) != {folder / "Batch.o" for folder in folders.values()}:
+        raise SystemExit("Expected a fresh import of both hosts")
     for name, step in (("plain", ["expect", "$24"]), ("waits", ["eventually", "$24", "1000"])):
         checks = Path("/tmp") / f"{name}.json"
         checks.write_text(json.dumps({name: [step]}))
         subprocess.run([HOST / "run", HOST / "examples/Market.swift", "--checks", checks,
                         "--output", Path("/tmp") / name], check=True)
-    if before != [f.joinpath("Batch.o").stat().st_ino for f in folders.values()]:
+    if before != installed():
         raise SystemExit("The app rebuilt the host")
     path.with_suffix(".identity").write_text(cache["fingerprint"](manifest))
 
@@ -74,6 +80,12 @@ def prepare(source, output, revision):
     return json.dumps(pins, indent=2, sort_keys=True) + "\n"
 
 
+def clean_revision():
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        raise SystemExit("Run from a clean checkout")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
@@ -84,9 +96,7 @@ def main():
     if args.build:
         build(args.build)
         return
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
-        raise SystemExit("Run from a clean checkout")
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    revision = clean_revision()
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "src"
         source.mkdir()
@@ -97,6 +107,8 @@ def main():
         if args.check:
             (output / "prebuilt.json").write_text(pins)
             return
+        if revision != clean_revision():
+            raise SystemExit("Checkout changed during the build; nothing uploaded")
         subprocess.run([
             "gh", "release", "create", f"swift-host-{revision}", "--repo", REPO, "--target", revision,
             "--latest=false", "--title", f"Linux Swift host {revision[:12]}",
