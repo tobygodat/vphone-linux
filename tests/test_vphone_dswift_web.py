@@ -681,6 +681,12 @@ class RealEngine(WebEngine):
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
 
+    def test_bluetooth_reports_unsupported_to_a_late_delegate(self):
+        report = self.report(FIXTURE / "Radio.swift", "--checks", FIXTURE / "radio.json")
+        self.assertIn("CoreBluetooth", report["stand_ins"])
+        self.assertIn("CBCentralManager: Bluetooth is unsupported", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_photos_from_local_answers(self):
         from test_vphone_dswift_uikit import png
 

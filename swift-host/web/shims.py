@@ -9,11 +9,11 @@ from reports import MODULES as REPORTS
 from reports import insert
 
 HERE = Path(__file__).resolve().parent
-MODULES = """VphoneFoundation Combine CoreData CoreGraphics CoreImage ImageIO MobileCoreServices CoreServices
+MODULES = """VphoneFoundation Combine CoreBluetooth CoreData CoreGraphics CoreImage ImageIO MobileCoreServices CoreServices
 UniformTypeIdentifiers os OSLog Security Network SystemConfiguration LocalAuthentication SafariServices QuartzCore CoreText
 Vision Symbols Compression Accelerate CommonCrypto simd Metal MetalKit MessageUI CoreLocationUI CoreMedia CoreVideo""".split()
 # Modules with the declarations an app needs to compile and start, but no device, account or service behind them.
-STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit Contacts CoreHaptics CoreLocation CoreMotion
+STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit Contacts CoreBluetooth CoreHaptics CoreLocation CoreMotion
 CoreTelephony EventKit FoundationModels GameKit HealthKit LocalAuthentication MediaPlayer MessageUI Metal MetalKit Network Photos Security
 Speech StoreKit SystemConfiguration Translation UserNotifications Vision WatchConnectivity WeatherKit""".split()
 HEICS = """import VphoneFoundation
