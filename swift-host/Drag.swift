@@ -1,7 +1,7 @@
 import FoundationEssentials
 
 /// Where a view with a gesture is, and where in it the finger came down.
-private final class TouchSpot: Placing {
+final class TouchSpot: Placing {
     var box = Box(x: 0, y: 0, width: 0, height: 0)
     var spaces: [(name: AnyHashable, box: Box)] = []
     var finger: (x: Double, y: Double)?
@@ -80,7 +80,7 @@ public struct DragGesture: Gesture {
 
     public func _recognizer() -> _Recognizer<Value> {
         _Recognizer(steps: ["drag"], locate: TouchSpot.locate) { [self] play, start in
-            guard let touch = play.touch(from: start), let spot = play.spot as? TouchSpot else { return _Moments() }
+            guard play.pair == nil, let touch = play.touch(from: start), let spot = play.spot as? TouchSpot else { return _Moments() }
             let now = play.origin == nil ? Date() : Date(timeIntervalSince1970: 0)
             var places = touch.moves.filter { $0.time > start }
             // After a long press, a drag starts from where the finger first moves to.

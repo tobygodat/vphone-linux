@@ -1591,6 +1591,17 @@ class Pointer(Wrapper):
         super().place(x, y, width, height, draw)
 
 
+class Pinched(Wrapper):
+    def __init__(self, child, number):
+        super().__init__(child)
+        self.number = number
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        draw.lines.append(f'<rect data-pinch="{self.number}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" fill="none" pointer-events="none"/>')
+        super().place(x, y, width, height, draw)
+
+
 class Tapped(Wrapper):
     """A text in a view with a tap gesture."""
 
@@ -1918,6 +1929,8 @@ class Builder:
                 view = Fixed(view, *values)
             elif kind == "pointer":
                 view = Pointer(view, *values)
+            elif kind == "pinch":
+                view = Pinched(view, *values)
             elif kind == "guide":
                 view = Guide(view, *values)
             elif kind == "own":
@@ -2934,7 +2947,7 @@ def real(value, low=0, high=100_000):
 
 
 def valid_touch(names):
-    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag") for name in names)
+    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag", "pinch", "rotate") for name in names)
 
 
 def valid_symbol(box):
@@ -2963,6 +2976,8 @@ def valid_step(step):
     if kind == "pointer":
         return (len(values) == 3 and all(type(v) is int and v > 0 for v in values[:2]) and isinstance(values[2], list)
                 and all(type(ms) is int and 0 < ms <= 3_600_000 for ms in values[2]))
+    if kind == "pinch":
+        return len(values) == 1 and type(values[0]) is int and values[0] > 0
     if kind == "padding":
         return len(values) == 4 and all(real(v, -100_000) for v in values)
     if kind == "frame":

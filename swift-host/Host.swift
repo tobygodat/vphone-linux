@@ -325,7 +325,7 @@ extension Node {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
-            if op != "pointer", root.touching?.cancel(on: root) == true { tree = settled(root) }
+            if op != "pointer", op != "spread", root.touching?.cancel(on: root) == true { tree = settled(root) }
             #if VPHONE_EVENTUALLY
             if let motion = Motion.current {
                 if op == "pump" {
@@ -336,7 +336,7 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
-                if Motion.films, op == "eventually" || op == "pointer" && !step[2].hasPrefix("end ") && !step[2].hasPrefix("cancel ")
+                if Motion.films, op == "eventually" || ["pointer", "spread"].contains(op) && !step[2].hasPrefix("end ") && !step[2].hasPrefix("cancel ")
                     || op == "pan" && !step[2].hasPrefix("end") {
                     motion.hold(false)
                     motion.finish()
@@ -379,7 +379,7 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pointer", "pan"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure: String?
                 switch op {
@@ -388,7 +388,7 @@ extension Node {
                 case "pan": failure = root.panning.map { $0.perform(step, in: tree, on: root) } ?? "Nothing to pan: this screen has no list or scroll view"
                 #endif
                 case "swipe", "move": failure = root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
-                case "taps", "press", "drag", "pointer":
+                case "taps", "press", "drag", "pinch", "rotate", "pointer", "spread":
                     failure = root.touching.map { $0.perform(step, in: tree, on: root) ?? "No view named \(target.debugDescription)" }
                         ?? "Nothing to \(op): this screen has no view with a gesture"
                 default: failure = root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
@@ -543,7 +543,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pointer", "pan"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
