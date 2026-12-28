@@ -296,14 +296,21 @@
     @_spi(Resources) public final func closeScreen() { if let parent { parent.closeScreen() } else { close() } }
 
     func show(_ isShown: Bool) {
+        startShowing(isShown, animated: false)
+        endShowing(isShown, animated: false)
+    }
+    func startShowing(_ isShown: Bool, animated: Bool) {
         if isShown {
-            viewWillAppear(false)
-            viewIsAppearing(false)
+            viewWillAppear(animated)
+            viewIsAppearing(animated)
             viewWillLayoutSubviews()
             viewDidLayoutSubviews()
-        } else { viewWillDisappear(false) }
-        for child in children { child.show(isShown) }
-        if isShown { viewDidAppear(false) } else { viewDidDisappear(false) }
+        } else { viewWillDisappear(animated) }
+        for child in children { child.startShowing(isShown, animated: animated) }
+    }
+    func endShowing(_ isShown: Bool, animated: Bool) {
+        for child in children { child.endShowing(isShown, animated: animated) }
+        if isShown { viewDidAppear(animated) } else { viewDidDisappear(animated) }
     }
 
     open func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {

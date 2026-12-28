@@ -51,6 +51,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
+| `UIPageViewController` | One page at a time. `["swipe", "Welcome", "left"]` asks the data source for the next page and calls the delegate. Each page keeps its state. The dots show if the data source counts the pages. Pages are never curled, and `spineLocation` and `interPageSpacing` change nothing. |
 | `UIActivityViewController`, `UIImagePickerController`, `SFSafariViewController` | A placeholder that names it, with a button that closes it |
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
@@ -74,6 +75,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
 | `UIPasteboard.general` | Text, URLs and pictures. Empty when a run starts. |
 | Haptic generators | Recorded. |
+| `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, `SecItemDelete` | Generic and internet passwords, kept in memory. The keychain is empty when a run starts, and keys and certificates return `errSecUnimplemented`. |
 | `CALayer` | What [views](#show-uikit-views-in-swiftui) need |
 | `UIEdgeInsets`, `UITraitCollection`, `UIBackgroundFetchResult` | Values only. |
 | `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
@@ -139,12 +141,16 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 
 | Setting | What it changes |
 | --- | --- |
-| `UINavigationBar` `scrollEdgeAppearance.backgroundColor`, `backgroundColor` | The bar, a large title and the area above it |
+| `UINavigationBar` `scrollEdgeAppearance`: its `backgroundColor`, or white after `configureWithOpaqueBackground()` | The bar, the room of a large title and the area above it. The large title itself is hidden behind it. |
+| `UINavigationBar` `backgroundColor` | The same |
+| `UINavigationBar` `isTranslucent = false` | A white bar, with the large title on it |
 | `UINavigationBar` title attributes, its own and those of an appearance object | Color and system font of small and large titles |
 | `UITabBar` `backgroundColor` | A strip behind the tab bar |
 | `UITabBar` `stackedLayoutAppearance.selected.iconColor` | The chosen tab |
 
-Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. Differences from Apple:
+Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
+
+Differences from Apple:
 
 - The background of `standardAppearance` alone shows on an iPhone once content is scrolled under the bar. The host never shows it.
 - A setting changes the bars from their next build on. On an iPhone it reaches only bars made later.

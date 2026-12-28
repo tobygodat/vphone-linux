@@ -27,8 +27,10 @@ NEEDS = {
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
+    "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
+    "Charts": re.compile(r"\bimport\s+(?:\w+\s+)?Charts\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
     "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
     "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
@@ -70,10 +72,11 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
-           "MapKit": "frameworks/MapKit/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
+           "MapKit": "frameworks/MapKit/*.swift", "Charts": "frameworks/Charts/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
+           "Security": "frameworks/Security/*.swift",
            "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift",
            "UserNotifications": "frameworks/UserNotifications/*.swift",
@@ -88,6 +91,19 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "CryptoKit": "frameworks/CryptoKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
+
+# The frameworks that come with iOS.
+APPLE = set("""
+ARKit AVFAudio AVFoundation AVKit Accelerate AccessorySetupKit ActivityKit AppIntents AudioToolbox AuthenticationServices
+BackgroundTasks CFNetwork CallKit Charts CloudKit Combine CommonCrypto Compression Contacts CoreAudio CoreBluetooth CoreData 
+CoreGraphics CoreHaptics CoreImage CoreLocation CoreLocationUI CoreML CoreMedia CoreMotion CoreSpotlight
+CoreTelephony CoreText CoreTransferable CoreVideo CryptoKit Darwin DeviceCheck EventKit EventKitUI ExternalAccessory FoundationModels
+GameController GameKit HealthKit ImageIO Intents IntentsUI JavaScriptCore LinkPresentation LocalAuthentication MachO MapKit
+MediaPlayer MessageUI Metal MetalKit MetricKit MobileCoreServices MultipeerConnectivity NaturalLanguage Network NetworkExtension
+ObjectiveC OSLog PDFKit PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook RealityKit SafariServices SceneKit
+ScreenCaptureKit Security Social Speech SpriteKit StoreKit SwiftData SystemConfiguration TipKit Translation UIKit
+UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd
+""".split())
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
@@ -194,7 +210,7 @@ def module_files(name):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
-    def __init__(self, sources, compiled=None):
+    def __init__(self, sources, compiled=None, package=None):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
@@ -211,7 +227,16 @@ class Support:
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
-        self.flags = [flag for name in sorted(self.modules) if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        if package:
+            # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
+            for names in (self.modules, package.modules):
+                if "VPhoneNumbers" in names and "VPhoneStrings" in (*self.modules, *package.modules):
+                    names[names.index("VPhoneNumbers")] = "VPhoneStrings"
+        self.visible = sorted(self.modules)
+        if package:
+            # What only a package needs is built and linked, but not visible in the app's own files.
+            package.visible = sorted(package.modules)
+            self.modules += [name for name in package.modules if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
@@ -225,6 +250,10 @@ class Support:
         if not (self.symbols and self.symbols.is_file()):
             self.symbols = None
         self.symbols_digest = self.symbols and hashlib.sha256(self.symbols.read_bytes()).hexdigest()
+
+    @property
+    def flags(self):
+        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
 
     def __bool__(self):
         return bool(self.modules or self.compiled or self.rewritten)
