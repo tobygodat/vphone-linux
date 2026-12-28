@@ -343,6 +343,23 @@ class RealEngine(WebEngine):
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
 
+    def test_navigation_search_drawer_stays_above_the_results(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "SearchDrawer.swift", "--checks", FIXTURE / "search-drawer.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            trace = Path(report["output"], result["directory"], "trace.json")
+            for frame in json.loads(trace.read_text())["frames"][-3:]:
+                with self.subTest(name=result["name"], step=frame["step"]):
+                    items = frame["tree"]
+                    field, = [item["rect"] for item in items if item["kind"] == "field"]
+                    row = next(item["rect"] for item in items if item["title"] in ("All books", "Matches"))
+                    if result["name"] == "drawer":
+                        self.assertLess(field[1] + field[3], row[1])
+                        self.assertGreaterEqual(field[1], 62)
+                    else:
+                        self.assertGreater(field[1], 600)
+
     def test_bar_colors_follow_appearance_unless_the_active_tab_overrides_it(self):
         report = self.report(FIXTURE / "BarColors.swift", "--checks", FIXTURE / "bar-colors.json")
         folder = Path(report["output"], "0001")
