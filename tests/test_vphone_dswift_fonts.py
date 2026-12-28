@@ -116,6 +116,22 @@ class Faces(unittest.TestCase):
         boxes = [n["rect"] for n in layout.positions(tree, appfont.Typefaces(folder))]
         self.assertEqual([round(b[1] - a[1] - a[3]) for a, b in zip(boxes, boxes[1:])], [2, 0, 0])
 
+    def test_font_gaps_beside_a_box(self):
+        """FontGaps: column spacing beside Lato and Instrument Serif, within one display pixel."""
+        folder, _ = compiled(self.work)
+        fonts = appfont.Typefaces(folder)
+        face = fonts.find("Boxes", 400, False)
+        canvas = layout.Canvas(True, typefaces=fonts)
+        box = layout.View()
+        for descent, size, above, below in ((0.213, 17, 5.95, 10.55), (0.213, 24, 8.11, 14.60),
+                                            (0.31, 17, 7.60, 12.19), (0.31, 24, 10.77, 17.25)):
+            face.descent = descent
+            env = {"fontName": "Boxes", "fontSize": size}
+            label = layout.Label({"kind": "text", "title": "Word"}, env, canvas)
+            top, bottom = layout.Stack(1, [box, label, box], None, 0.5).gaps
+            self.assertAlmostEqual(top, above, delta=1 / 3)
+            self.assertAlmostEqual(bottom, below, delta=1 / 3)
+
     def test_drawing_never_thickens_or_slants_a_file(self):
         folder, _ = compiled(self.work, ["Boxes-Regular.ttf"])
         node = {"kind": "text", "title": "ab", "ordered": True, "font": "body", "fontSize": 20, "fontWeight": 700, "italic": True,
