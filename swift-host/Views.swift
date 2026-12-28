@@ -18,6 +18,9 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
 @freestanding(declaration)
 public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
+/// Marks the state of a preview, which never runs here.
+@attached(peer)
+public macro Previewable() = #externalMacro(module: "VPhonePreviews", type: "Previewable")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     @inline(__always) public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }

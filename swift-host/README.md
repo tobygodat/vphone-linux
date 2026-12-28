@@ -414,6 +414,8 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
+| [`import AppIntents`, `CoreSpotlight`](#app-intents-and-spotlight) | Buttons and toggles run intents in the app. No Siri, Shortcuts or Spotlight, no schemas, and no `EntityPropertyQuery`. |
+| [`import CloudKit`](#cloudkit) | Records, references, shares and queries as values. Every request fails as on an iPhone that is signed out. No `CKSyncEngine`. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
 | `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
 | `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |
@@ -973,6 +975,27 @@ An app that imports `UserNotifications` gets a stand-in. Other apps don't compil
 - Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
 - `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
 
+### App Intents and Spotlight
+
+An app that imports `AppIntents` or `CoreSpotlight` gets a stand-in. Other apps don't compile or link it. A check that reaches Siri, Shortcuts or Spotlight prints a `Not real:` line.
+
+- **`Button(intent:)` and `Toggle(isOn:intent:)` run the intent in the app**, and then the intent it opens. `OpenURLIntent` counts as `["did", "open", "https://…"]`. An intent works after the tap has returned, so wait for what it changes with [`eventually`](#check-your-own-code). If it throws, the error is in the app log.
+- **Nothing outside the app runs an intent.** App shortcuts, phrases, summaries, widget configurations and Focus filters compile and are never asked for.
+- **Nobody answers a question.** `requestValue`, `requestConfirmation` and `requestChoice` throw. A dialog or a snippet that an intent returns is not shown, and `SiriTipView` shows nothing.
+- Reading a parameter that has neither a value nor a default stops the app with a message that names it.
+- `CSSearchableIndex` takes every item without an error and keeps none.
+- Without `@AppIntent(schema:)` and the other App Intents macros, `EntityPropertyQuery`, and `@Dependency` values that are made asynchronously.
+
+### CloudKit
+
+An app that imports `CloudKit` gets a stand-in for an iPhone where nobody is signed in to iCloud. Other apps don't compile or link it. A check that reaches iCloud prints a `Not real:` line.
+
+- **Every request fails with `CKError.notAuthenticated`**, with `async`, completion handlers and operations. `accountStatus` gives `.noAccount`. Nothing is stored, not even for one run.
+- The answers of completion handlers and operations come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
+- Records, IDs, references, assets, zones, shares, queries and subscriptions work as values. What the server would set, such as `creationDate`, is `nil`.
+- `UICloudSharingController` shows a placeholder and invites nobody. No push arrives, so `CKNotification(fromRemoteNotificationDictionary:)` gives `nil`.
+- Without `CKSyncEngine`.
+
 ### Files and health data
 
 Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other apps don't compile or link them. A check that reaches a file browser or the health store prints a `Not real:` line.
@@ -1197,7 +1220,7 @@ The number identifies the gesture area in the starting picture, not a label that
 
 ### Preview declarations
 
-Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
+Leave `PreviewProvider`, `#Preview { MyView() }`, `#Preview("Name") { MyView() }` and `@Previewable @State` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 

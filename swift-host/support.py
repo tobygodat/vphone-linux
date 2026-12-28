@@ -61,6 +61,9 @@ NEEDS = {
     "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
+    "CoreSpotlight": re.compile(r"\bimport\s+(?:\w+\s+)?CoreSpotlight\b"),
+    "CloudKit": re.compile(r"\bimport\s+(?:\w+\s+)?CloudKit\b"),
+    "AppIntents": re.compile(r"\bimport\s+(?:\w+\s+)?AppIntents\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
@@ -77,7 +80,9 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "CoreSpotlight": ("UniformTypeIdentifiers",), "AppIntents": ("CoreSpotlight", "UniformTypeIdentifiers", "VPhoneStrings"),
+            "CloudKit": ("CoreData", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
@@ -107,6 +112,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "Compression": "frameworks/Compression/*.swift",
            "CryptoKit": "frameworks/CryptoKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
+           "CoreSpotlight": "frameworks/CoreSpotlight/*.swift", "AppIntents": "frameworks/AppIntents/*.swift",
+           "CloudKit": "frameworks/CloudKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
@@ -242,11 +249,11 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
-        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
-            self.modules.remove("VPhoneNumbers")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
         if package:
             # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
             for names in (self.modules, package.modules):
