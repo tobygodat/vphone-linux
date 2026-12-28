@@ -286,8 +286,14 @@ async function start() {
   };
   addEventListener("hashchange", route);
   document.addEventListener("visibilitychange", load);
-  dialog.onclose = () => location.hash = "";
-  $("#close").onclick = () => dialog.close();
+  // The address decides what is open, also after Back and in a new tab.
+  const back = () => location.hash = "";
+  dialog.oncancel = event => {
+    event.preventDefault();
+    back();
+  };
+  dialog.onclose = () => current && back();
+  $("#close").onclick = back;
   $("#stop").onclick = async () => {
     const {number} = current;
     const headers = {"Content-Type": "application/json"};

@@ -236,6 +236,12 @@ class GridTests(unittest.TestCase):
             screen.get_by_role("switch", name="Late").click()
             expect(screen.get_by_role("switch", name="Late")).to_have_attribute("aria-checked", "true")
             page.keyboard.press("Escape")
+            expect(page.locator("dialog")).to_be_hidden()
+            page.evaluate("location.hash = 1; document.querySelector('#close').click(); location.hash = 2")
+            expect(page.locator("#name")).to_have_text("2 · Kiosk")
+            expect(screen).to_contain_text("Reads Night ferry")
+            page.keyboard.press("Escape")
+            expect(page.locator("dialog")).to_be_hidden()
             expect(tiles.nth(1)).to_contain_text("Count 1")
             expect(tiles.nth(0)).to_contain_text("Count 0")
 
