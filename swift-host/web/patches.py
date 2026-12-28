@@ -986,6 +986,24 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
     ("@/UIKitWebCore/App/UIAppearance.swift", "    func recordedValue(for type:", "    @_spi(Vphone) public func recordedValue(for type:"),
     ("@/UIKitWebCore/Containers/UITabBarController.swift", "    open var tintColor2: UIColor?",
      "    open var tintColor2: UIColor?\n    open var barTintColor: UIColor?"),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", "public final class UITabBarAppearance {\n",
+     """\
+public final class UITabBarItemStateAppearance {
+    public var iconColor: UIColor?
+    public var titleTextAttributes: [NSAttributedString.Key: Any] = [:]
+}
+
+@preconcurrency @MainActor
+public final class UITabBarItemAppearance {
+    public let normal = UITabBarItemStateAppearance()
+    public let selected = UITabBarItemStateAppearance()
+    public init() {}
+}
+
+@preconcurrency @MainActor
+public final class UITabBarAppearance {
+    public var stackedLayoutAppearance = UITabBarItemAppearance()
+"""),
     ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
      'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
     ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
@@ -1071,8 +1089,12 @@ struct ToolbarVisibilitySource {
      """\
         let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
         let background = runtime.toolbarBackground(for: .tabBar, in: selected)"""),
-    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "selected ? (environment._tint ?? .accentColor) : .primary",
-     "selected ? (environment._tint ?? BarColors.selected ?? .accentColor) : (BarColors.unselected ?? .primary)"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "let tint: Color = selected ? (environment._tint ?? .accentColor) : .primary",
+     "let colors = BarColors.tab(selected: selected, tint: environment._tint)"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "weight: .medium)).foregroundStyle(tint))",
+     "weight: .medium)).foregroundStyle(colors.title))"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", ".foregroundStyle(tint).symbolVariant(.fill)",
+     ".foregroundStyle(colors.icon).symbolVariant(.fill)"),
     ("@/UIKitWebCore/Views/UIResponder.swift", """\
 open class UIResponderBase {
     public init() {}
