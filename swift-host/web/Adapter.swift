@@ -47,6 +47,27 @@ private struct Outcome {
 
 private let hasAnswers = Bundle.main.url(forResource: "vphone-responses", withExtension: "json") != nil
 
+func requestForReport(_ request: String) -> String {
+    let method = request.prefix { $0 != " " }
+    guard var url = URLComponents(string: String(request.dropFirst(method.count + 1))) else { return String(method) }
+    func sensitive(_ name: String) -> Bool {
+        let key = (name.removingPercentEncoding ?? name).lowercased().filter(\.isLetter)
+        return ["key", "token", "secret", "password", "signature", "credential", "authorization", "auth", "sig", "appid"].contains {
+            key.hasSuffix($0)
+        }
+    }
+    var redact = false
+    url.percentEncodedPath = url.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).map { part in
+        defer { redact = sensitive(String(part)) }
+        return redact || part.count >= 20 ? "REDACTED" : String(part)
+    }.joined(separator: "/")
+    url.percentEncodedQueryItems = url.percentEncodedQueryItems?.map { item in
+        guard let value = item.value, sensitive(item.name) || value.count >= 20 else { return item }
+        return URLQueryItem(name: item.name, value: "REDACTED")
+    }
+    return "\(method) \(url.string ?? "REDACTED")"
+}
+
 private func answerNote(_ kind: Int32) -> String? {
     guard hasAnswers, let text = note(kind) else { return nil }
     defer { free(UnsafeMutablePointer(mutating: text)) }
@@ -415,8 +436,8 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
 }
 
 @_cdecl("vphone_install") func install() {
+    if hasAnswers { start() }
     MainActor.assumeIsolated {
-        if hasAnswers { start() }
         prepare(UIKitScene.shared)
         configureScreen()
         _vphonePrepare = { runtime in

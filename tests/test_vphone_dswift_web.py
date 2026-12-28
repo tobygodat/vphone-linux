@@ -536,6 +536,38 @@ class RealEngine(WebEngine):
         self.assertIn("timed out after 899 ms", early["error"])
         self.assertIn("never settles", forever["error"])
 
+    def test_response_diagnostics_hide_credentials_but_matching_uses_the_whole_url(self):
+        app = self.work / "Request.swift"
+        url = "https://one.example/abcdef1234567890abcd?token=sample&day=today"
+        app.write_text(f"""
+import Foundation
+import SwiftUI
+struct Request: View {{
+    @State private var text = "Waiting"
+    var body: some View {{
+        Text(text).task {{
+            do {{
+                let (data, _) = try await URLSession.shared.data(from: URL(string: "{url}")!)
+                text = String(decoding: data, as: UTF8.self)
+            }} catch {{ text = "Missing" }}
+        }}
+    }}
+}}
+""")
+        checks = self.work / "steps.json"
+        checks.write_text(json.dumps({"load": [["expect", "Matches"]]}))
+        answers = self.work / "answers.json"
+        args = (app, "--view", "Request", "--responses", answers, "--checks", checks)
+        answers.write_text(json.dumps({"GET " + url: {"text": "Matches"}}))
+        self.report(*args)
+        answers.write_text(json.dumps({"GET https://one.example/other": {"text": "Other"}}))
+        report = self.report(*args, status=1)
+        self.assertEqual(report["unanswered"], ["GET https://one.example/REDACTED?day=today&token=REDACTED"])
+        for file in Path(report["output"]).rglob("*"):
+            if file.is_file() and file.suffix in (".json", ".log"):
+                self.assertNotIn("sample", file.read_text())
+                self.assertNotIn("abcdef1234567890abcd", file.read_text())
+
     def test_examples(self):
         cases = {
             "Market": ([EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json"], None),
