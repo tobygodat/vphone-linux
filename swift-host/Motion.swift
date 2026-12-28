@@ -256,12 +256,12 @@ final class Transit {
 
     /// Plays every animation to its end, 60 times a second, and returns what motion.py needs to draw that. At most 4 seconds
     /// are filmed. What never ends is filmed for one round more, from which the preview goes on by itself. A timeline that
-    /// builds the same screen 30 times in a row has nothing to show.
+    /// builds the same screen 30 times in a row and for more than a second has nothing to show. One that shows whole seconds does.
     func film(_ nodes: [Node], _ settle: () -> [Node]) -> String? {
         var isTicking: Bool { Self.alarms.values.contains { $0 <= Self.clock + 1 } }
         guard holds, !(updates.isEmpty && movers.isEmpty) || isTicking else { return nil }
         var changes: [Int: Int] = [:], list: [String] = [], shots: [String] = [], last = "", loop: Int?, end = 240
-        var ticks = 0, still = 0
+        var ticks = 0, still = 0, changed = Self.clock
         func shoot(_ nodes: [Node]) {
             let now = json(nodes, .now)
             let parts = updates.map { update in
@@ -280,7 +280,7 @@ final class Transit {
             let running = updates.map { ($0.start, $0.animations) } + movers.values.flatMap(\.running)
             if running.isEmpty && AnimationEnds.isEmpty {
                 if !isTicking { break }
-                if ticks >= 30 {
+                if ticks >= 30, Self.clock - changed > 1.1 {
                     shots.removeLast(still)
                     loop = nil
                     break
@@ -298,7 +298,11 @@ final class Transit {
             let due = Self.alarms.values.min() ?? .infinity
             shoot(pump(1000.0 / 60, settle))
             if !running.isEmpty { still = 0 }
-            ticks = still == 0 ? 0 : due <= Self.clock ? ticks + 1 : ticks
+            if still == 0 {
+                (ticks, changed) = (0, Self.clock)
+            } else if due <= Self.clock {
+                ticks += 1
+            }
         }
         if shots.count == 1, list.isEmpty { return nil }
         return "{\"changes\":[\(list.joined(separator: ","))],\"shots\":[\(shots.joined(separator: ","))],\"loop\":\(loop.map(String.init) ?? "null")}"
