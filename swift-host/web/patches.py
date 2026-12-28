@@ -345,6 +345,14 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
 import Foundation
 @MainActor public private(set) var _vphoneBackgroundState = false"""),
+    ("Sources/SwiftUIWebCore/API/PaintModifiers.swift", "        overlay(Rectangle().strokeBorder(content, lineWidth: width))\n",
+     """\
+        overlay(Rectangle().strokeBorder(content, lineWidth: width))
+    }
+
+    nonisolated public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1, cornerRadius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(content, lineWidth: width))
+"""),
     ("Sources/SwiftUIWebCore/API/Searchable.swift", "    public static let automatic = SearchFieldPlacement",
      "    package var displayMode: NavigationBarDrawerDisplayMode = .automatic\n    public static let automatic = SearchFieldPlacement"),
     ("Sources/SwiftUIWebCore/API/Searchable.swift", '        SearchFieldPlacement(name: "navigationBarDrawer")',

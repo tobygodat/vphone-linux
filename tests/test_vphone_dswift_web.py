@@ -473,6 +473,19 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_rounded_borders_leave_button_tappable_and_plain_borders_square(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "RoundedBorder.swift", "--checks", FIXTURE / "rounded-border.json")
+        self.assertNotIn("lenient_steps", report)
+        picture = Path(report["output"], "0001/000.svg").read_text()
+        strokes = re.findall(r'<path fill="none" stroke-width="([^"]+)"[^>]* d="([^"]+)"', picture)
+        self.assertEqual([width for width, _ in strokes], ["4", "1", "4"])
+        for (width, path), rounded in zip(strokes, (True, True, False)):
+            self.assertEqual(" C " in path, rounded)
+            xs = [float(n) for n in re.findall(r"[\d.]+", path)][::2]
+            inset = float(width) / 2
+            self.assertEqual((min(xs), max(xs)), (141 + inset, 261 - inset))
+
     def test_material_tints_the_backdrop_once_in_each_appearance(self):
         report = self.report(FIXTURE / "MaterialPanel.swift", "--checks", FIXTURE / "material-panel.json")
         self.assertNotIn("lenient_steps", report)
