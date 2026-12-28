@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "swift-host"))
 
 import layout
-from render import leaves
+from render import leaves, render
 
 
 class Pickers(unittest.TestCase):
