@@ -1108,7 +1108,15 @@ Who hears a touch follows [Apple's recordings](conformance/README.md):
 - `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
 - A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
 
-A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
+A written `drag` moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
+
+In the [preview](PREVIEW.md) and an open [grid](GRID.md) app you can hold and drag with the mouse. The browser sends one `pointer` step at a time. For example:
+
+```json
+[["pointer", "1", "begin 12 7 0"], ["pointer", "1", "move 65 19 45"], ["pointer", "1", "end 65 19 80"]]
+```
+
+The number identifies the gesture area in the starting picture, not a label that might change as you move. The last argument gives the phase, x and y in points from that area's original top left, and milliseconds since the press. A move at the same position lets Swift recognize a hold. `cancel` ends the contact without a drop, as does starting another action. Use named `press` and `drag` steps for checks that should survive changes to the order of views.
 
 ### Preview declarations
 
