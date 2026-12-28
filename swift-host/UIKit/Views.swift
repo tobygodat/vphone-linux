@@ -95,9 +95,7 @@
     open func didMoveToSuperview() {}
     open func didMoveToWindow() {}
 
-    func enterWindow(_ isShown: Bool) { enter(isShown ? UIWindowScene.main.keyWindow ?? Self.stage : nil) }
-    /// Stands for the window of an app that starts through SwiftUI.
-    private static let stage = UIWindow()
+    func enterWindow(_ isShown: Bool) { enter(isShown ? UIWindowScene.hosted ?? UIWindowScene.main.keyWindow : nil) }
     private func enter(_ window: UIWindow?) {
         self.window = window
         didMoveToWindow()

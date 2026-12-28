@@ -27,6 +27,7 @@ DARK = {
     "#3c3c432e": "#ebebf528",
     "#3c3c4316": "#ebebf514",
     "#76768018": "#76768030",
+    "#cccccc": "#333333",  # the border of a field
     "#fdfdfd": "#202020",  # tool bar buttons and the tab bar
     "#0000002e": "#ffffff2e",  # a redacted text or symbol
     "#7676801f": "#7676803d",  # behind segments and the chosen row of a wheel
@@ -39,5 +40,22 @@ DARK = {
 }
 
 
-def palette(phone, dark):
-    return DARK_COLORS if dark else PHONE_COLORS if phone else COLORS
+# In dark mode a sheet is lighter than the screen, and so is what is on it.
+RAISED = {"#ffffff": "#1c1c1e", "#f2f2f7": "#1c1c1e", "#fff": "#2c2c2e"}
+
+
+class Raised(Palette):
+    """The colors on a sheet in dark mode, where the system's backgrounds are one shade lighter."""
+
+    PAIRS = {"white|black": "#1c1c1e", "#f2f2f7|#000000": "#1c1c1e", "#f2f2f7|#1c1c1e": "#2c2c2e", "white|#1c1c1e": "#2c2c2e",
+             "white|#2c2c2e": "#3a3a3c", "#f2f2f7|#2c2c2e": "#3a3a3c"}
+
+    def __missing__(self, color):
+        return self.PAIRS.get(color) or super().__missing__(color)
+
+
+RAISED_COLORS = Raised(DARK_COLORS, dark=True)
+
+
+def palette(phone, dark, raised=False):
+    return (RAISED_COLORS if raised else DARK_COLORS) if dark else PHONE_COLORS if phone else COLORS

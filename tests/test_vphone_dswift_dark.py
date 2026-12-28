@@ -5,6 +5,7 @@ The shades of named colors are those that Apple's simulator printed. Those of sh
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,55 @@ class Dark(unittest.TestCase):
         self.assertEqual([line for line in log if line.startswith("trait")], ["trait false white 0.0", "trait true white 1.0"])
         self.assertIn("#f2f2f7", screens[0])
         self.assertNotIn("#f2f2f7", screens[2])
+
+    def test_a_swiftui_app_has_a_window_whose_scheme_can_be_set(self):
+        ways = ["for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.windows.forEach { $0.overrideUserInterfaceStyle = STYLE } }",
+                "UIApplication.shared.windows.first?.overrideUserInterfaceStyle = STYLE",
+                "(UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.overrideUserInterfaceStyle = STYLE"]
+        buttons = "".join(f'Button("dark {i}") {{ {way.replace("STYLE", ".dark")} }}\nButton("reset {i}") {{ {way.replace("STYLE", ".unspecified")} }}\n'
+                          for i, way in enumerate(ways))
+        steps = [step for i in range(len(ways)) for step in
+                 (["expect", "root light"], ["tap", f"dark {i}"], ["expect", "root dark"], ["tap", f"reset {i}"], ["expect", "root light"])]
+        log, screens = self.swift(f"""
+            struct Root: View {{ var body: some View {{ VStack {{
+                Reads(name: "root")
+                {buttons}
+            }}.onAppear {{ print("windows", UIApplication.shared.windows.count) }} }} }}
+        """, steps, imports="import SwiftUI\nimport UIKit\n")
+        self.assertIn("windows 1", log)
+        self.assertIn('height="874" rx="0" fill="#fff"', screens[0])
+        self.assertIn('height="874" rx="0" fill="#000"', screens[2])
+
+    def test_a_dark_sheet_and_its_list_are_lighter_than_the_screen(self):
+        """The background, rows and fields of the SurfaceColors recordings."""
+        source = """
+            struct Root: View {
+                @State private var sheet = false
+                @State private var street = ""
+                var body: some View {
+                    VStack {
+                        Button("Sheet") { sheet = true }
+                        TextField("Street", text: $street).textFieldStyle(.roundedBorder)
+                        List { Text("Row") }
+                        Color(.systemBackground).frame(width: 40, height: 41)
+                    }
+                    .sheet(isPresented: $sheet) {
+                        List { Text("Row") }
+                        Color(.systemBackground).frame(width: 40, height: 42)
+                    }
+                }
+            }
+        """
+        steps = [["tap", "Sheet"], ["expect", "Row"]]
+        found = {}
+        for mode, extra in (("dark", ["--dark"]), ("light", [])):
+            _, screens = self.swift(source, steps, *extra, imports="import SwiftUI\nimport UIKit\n")
+            screen, fills = screens[0], lambda svg, pattern: re.findall(pattern, svg)
+            found[mode] = (fills(screen, r'<path d="M[^"]*C[^"]*" fill="([^"]+)"')[-1], fills(screens[1], r'<path d="M[^"]*C[^"]*" fill="([^"]+)"')[-1],
+                           fills(screen, r'height="41" rx="0" fill="([^"]+)"')[-1], fills(screens[1], r'height="42" rx="0" fill="([^"]+)"')[-1],
+                           fills(screen, r'height="34" rx="6" fill="([^"]+)"')[-1], fills(screen, r'rx="5.83333" fill="none" stroke="([^"]+)"')[-1])
+        self.assertEqual(found["dark"], ("#1c1c1e", "#2c2c2e", "#000000", "#1c1c1e", "#000", "#333333"))
+        self.assertEqual(found["light"], ("#fff", "#fff", "#ffffff", "#ffffff", "#ffffff", "#cccccc"))
 
     def test_a_run_can_start_dark(self):
         source = "struct Root: View { var body: some View { Reads(name: \"root\") } }"
