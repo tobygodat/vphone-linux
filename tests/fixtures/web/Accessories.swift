@@ -9,16 +9,18 @@ import UIKit
 
     var body: some Scene {
         WindowGroup {
-            Text(state).onAppear {
+            Text(state).task {
                 let descriptor = ASDiscoveryDescriptor()
                 descriptor.bluetoothServiceUUID = CBUUID(string: "180D")
                 let item = ASPickerDisplayItem(name: "Monitor", productImage: UIImage(), descriptor: descriptor)
-                session.activate(on: .main) { event in
-                    guard event.eventType == .invalidated, event.error != nil, event.accessory == nil else { return }
-                    session.showPicker(for: [item]) { error in
-                        if error != nil && session.accessories.isEmpty { state = "No accessories" }
-                    }
+                let event = await withCheckedContinuation { continuation in
+                    session.activate(on: .main) { continuation.resume(returning: $0) }
                 }
+                guard event.eventType == .invalidated, event.error != nil, event.accessory == nil else { return }
+                let rejected = await withCheckedContinuation { continuation in
+                    session.showPicker(for: [item]) { continuation.resume(returning: $0 != nil) }
+                }
+                if rejected && session.accessories.isEmpty { state = "No accessories" }
             }
         }
     }
