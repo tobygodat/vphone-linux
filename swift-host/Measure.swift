@@ -252,7 +252,7 @@ protocol RowPlacement {}
     var cell: Cell?
 
     final func put(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
-        if let id = scene.sought, scene.target == nil, cell.has(id), let scroll = scene.scrolls.last(where: { $0.isPlacing }) {
+        if let id = scene.sought, scene.target == nil, cell.has(id), let scroll = scene.seeker {
             let own = size(width, height)
             scene.target = (scroll, Box(x: x, y: y, width: own.width, height: own.height), true)
         }
@@ -304,6 +304,8 @@ protocol RowPlacement {}
     var scrolls: [ScrollBox] = []
     var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
+    /// The only scroll view to look for it in.
+    private let within: ScrollSpot?
     var target: (scroll: ScrollBox, box: Box, isExact: Bool)?
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
@@ -312,8 +314,8 @@ protocol RowPlacement {}
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
     let tells: Bool
 
-    init(_ nodes: [Node], finding id: AnyHashable?, tells: Bool = false) {
-        (sought, self.tells) = (id, tells)
+    init(_ nodes: [Node], finding id: AnyHashable?, in within: ScrollSpot? = nil, tells: Bool = false) {
+        (sought, self.within, self.tells) = (id, within, tells)
         show(nodes)
     }
 
@@ -335,6 +337,9 @@ protocol RowPlacement {}
         if isFront { front = scrolls }
         if let presentation { show(presentation.backdrop, isFront: false) }
     }
+
+    /// The scroll view being placed, if it is one to look in.
+    var seeker: ScrollBox? { scrolls.last { $0.isPlacing }.flatMap { within == nil || $0.spot === within ? $0 : nil } }
 
     /// The box, continued to the edge of the screen where it touches the safe area.
     func bleed(_ box: Box) -> Box {
