@@ -1054,7 +1054,7 @@ An app that imports `CloudKit` gets a stand-in for an iPhone where nobody is sig
 
 Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other apps don't compile or link them. A check that reaches a file browser or the health store prints a `Not real:` line.
 
-- **No file browser opens.** `fileImporter`, `fileExporter` and `fileMover` close at once, as if the person had tapped Cancel.
+- **No file browser opens.** `fileImporter`, `fileExporter` and `fileMover` close at once, as if the person had tapped Cancel. `UIDocumentPickerViewController` shows [a placeholder](UIKIT.md#show-uikit-views-in-swiftui) with a Cancel button.
 - **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
 - Units, quantities, samples and workouts work as values. Predicates take everything. An `HKWorkoutBuilder` takes a workout's times, but its samples and the workout itself are refused. There are no workout sessions, live builders, characteristics or clinical records.
 

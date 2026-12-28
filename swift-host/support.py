@@ -55,6 +55,7 @@ NEEDS = {
     "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
     "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
     "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
+    "VPhoneDocumentPicker": re.compile(r"\bUIDocumentPicker\w+"),
     "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
     "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
     "LinkPresentation": re.compile(r"\bimport\s+(?:\w+\s+)?LinkPresentation\b"),
@@ -106,6 +107,7 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
             "MultipeerConnectivity": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "VPhoneDocumentPicker": ("UniformTypeIdentifiers", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "CoreSpotlight": ("UniformTypeIdentifiers",), "AppIntents": ("CoreSpotlight", "UniformTypeIdentifiers", "VPhoneStrings"),
             "CloudKit": ("CoreData", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
@@ -129,6 +131,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "LocalAuthentication": "frameworks/LocalAuthentication/*.swift",
            "HealthKit": "frameworks/HealthKit/*.swift",
            "UniformTypeIdentifiers": "frameworks/UniformTypeIdentifiers/*.swift",
+           "VPhoneDocumentPicker": "frameworks/DocumentPicker/*.swift",
            "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
            "StoreKit": "frameworks/StoreKit/*.swift",
            "LinkPresentation": "frameworks/LinkPresentation/*.swift",
