@@ -435,6 +435,19 @@ class RealEngine(WebEngine):
         self.assertNotIn("rgb(0%, 20%, 40%)", archive)
         self.assertNotIn("rgb(40%, 0%, 20%)", archive)
 
+    def test_transparent_tabs_drop_the_glass_but_keep_the_controls(self):
+        checks = self.work / "tabs.json"
+        for name, steps in (("TransparentTabs", [["expect", "Archive"]]),
+                            ("LabeledTabs", [["tap", "Files"], ["expect", "All files"]])):
+            with self.subTest(name):
+                checks.write_text(json.dumps({"tabs": steps}))
+                report = self.report(FIXTURE / "TransparentTabs.swift", "--view", name, "--checks", checks)
+                self.assertNotIn("lenient_steps", report)
+                svg = Path(report["output"], "0001/000.svg").read_text()
+                self.assertNotIn('fill-opacity="0.035"', svg)
+                self.assertNotIn('fill-opacity="0.6"', svg)
+                self.assertNotIn('fill-opacity="0.0862745"', svg)
+
     def test_stacked_tab_colors_follow_the_selected_tab(self):
         checks = self.work / "tabs.json"
         checks.write_text(json.dumps({"tabs": [["tap", "Files"], ["expect", "All files"]]}))
@@ -501,6 +514,17 @@ class RealEngine(WebEngine):
             tops = [next(item["rect"][1] for item in frame["tree"] if item["title"] == name) for name in names]
             self.assertEqual(tops, sorted(set(tops)), names)
 
+    def test_nested_stack_keeps_enclosing_toolbar_with_the_inner_title(self):
+        checks = self.work / "nested.json"
+        checks.write_text(json.dumps({"open": [["expect", "Archive"], ["tap", "Info"], ["expect", "Details"]]}))
+        report = self.report(FIXTURE / "NestedToolbar.swift", "--view", "NestedToolbar", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        for frame in frames:
+            titles = [i["title"] for i in frame["tree"]]
+            self.assertEqual(titles.count("Filters"), 1)
+            self.assertEqual(titles.count("Info"), 1)
+
     def test_compact_navigation_view_starts_in_the_first_column(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
             report = self.report(FIXTURE / "Columns.swift", "--checks", FIXTURE / "columns.json")
@@ -558,6 +582,13 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_mach_task_info_reports_unavailable_and_leaves_the_buffer_alone(self):
+        checks = self.work / "taskinfo.json"
+        checks.write_text(json.dumps({"check": [["expect", "Unavailable"]]}))
+        report = self.report(FIXTURE / "TaskInfo.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("task_info: Mach task information is unavailable", report["reached"])
+
     def test_os_log_renders_collections_and_numbers(self):
         report = self.report(FIXTURE / "LogValues.swift", "--checks", FIXTURE / "log-values.json")
         self.assertNotIn("lenient_steps", report)
@@ -570,6 +601,13 @@ class RealEngine(WebEngine):
         self.assertEqual([len(items) for items in labels], [1, 1])
         marker = next(item for item in frames[-1]["tree"] if item["title"] == "Trailhead")
         self.assertGreater(marker["rect"][1] - labels[-1][0]["rect"][1], 40)
+
+    def test_float_vectors_use_slices_windows_and_fractional_offsets(self):
+        checks = self.work / "vectors.json"
+        checks.write_text(json.dumps({"check": [["expect", "Vectors match"]]}))
+        report = self.report(FIXTURE / "Vectors.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("vDSP: local Float operations, no Accelerate runtime", report["reached"])
 
     def test_view_controllers_can_be_camera_delegates(self):
         report = self.report(FIXTURE / "CameraDelegate.swift", "--checks", FIXTURE / "camera-delegate.json")
@@ -594,6 +632,14 @@ class RealEngine(WebEngine):
         self.assertCountEqual(masks, [("100", "100"), ("300", "160"), ("140", "140")])
         self.assertIn('xlink:href="#glyph-', svg)
 
+    def test_controller_discovery_returns_no_mice_or_keyboard(self):
+        checks = self.work / "controllers.json"
+        checks.write_text(json.dumps({"check": [["expect", "No input hardware"]]}))
+        report = self.report(FIXTURE / "Controllers.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("GameController", report["stand_ins"])
+        self.assertIn("GCMouse: no input hardware is connected", report["reached"])
+
     def test_nearby_advertising_finds_no_peers_and_sending_fails(self):
         report = self.report(FIXTURE / "Peers.swift", "--checks", FIXTURE / "peers.json")
         self.assertIn("MultipeerConnectivity", report["stand_ins"])
@@ -613,6 +659,21 @@ class RealEngine(WebEngine):
     def test_fetch_requests_follow_only_their_own_results(self):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_horizontal_grid_fits_its_buttons_in_an_unbounded_row(self):
+        checks = self.work / "topics.json"
+        checks.write_text(json.dumps({"tap": [["tap", "Topic 1"], ["expect", "Selected 1"]]}))
+        report = self.report(FIXTURE / "GridChips.swift", "--view", "GridChips", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        trace = json.loads(Path(report["output"], "0001/trace.json").read_text())
+        items = {i["title"]: i["rect"] for i in trace["frames"][0]["tree"]}
+        _, top, _, height = items["Topic 1"]
+        self.assertGreaterEqual(height, 17)
+        self.assertLess(top + height + 8, items["Archive"][1])
+        svg = Path(report["output"], "0001/000.svg").read_text()
+        viewport, = re.findall(r'fill="rgb\(80%, 100%, 100%\)"[^>]* d="([^"]+)"', svg)
+        ys = [float(y) for y in re.findall(r'[ML] [\d.]+ ([\d.]+)', viewport)]
+        self.assertGreaterEqual(max(ys) - min(ys), height + 23)
 
     def test_unbounded_stack_ribbons_fill_their_tiles(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
@@ -771,6 +832,13 @@ class RealEngine(WebEngine):
                 self.assertGreater(top, 778)
                 self.assertLessEqual(top + height, 840)
 
+    def test_index_app_entities_keeps_typed_identifiers_in_the_local_index(self):
+        checks = self.work / "indexednotes.json"
+        checks.write_text(json.dumps({"check": [["eventually", "Two local notes", "1000"]]}))
+        report = self.report(FIXTURE / "IndexedNotes.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("CSSearchableIndex.indexAppEntities: in-memory only, no system index or ranking", report["reached"])
+
     def test_local_reads_and_unsupported_uploads(self):
         report = self.report(FIXTURE / "LocalFiles.swift", "--checks", FIXTURE / "local-files.json")
         self.assertIn("MeasurementFormatter: units have English short names and are never converted", report["reached"])
@@ -813,11 +881,27 @@ class RealEngine(WebEngine):
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
 
+    def test_accessory_session_reports_unavailable_without_adding_devices(self):
+        checks = self.work / "accessories.json"
+        checks.write_text(json.dumps({"check": [["eventually", "No accessories", "1500"]]}))
+        report = self.report(FIXTURE / "Accessories.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("AccessorySetupKit", report["stand_ins"])
+        self.assertIn("ASAccessorySession: accessory setup is unavailable", report["reached"])
+
     def test_bluetooth_reports_unsupported_to_a_late_delegate(self):
         report = self.report(FIXTURE / "Radio.swift", "--checks", FIXTURE / "radio.json")
         self.assertIn("CoreBluetooth", report["stand_ins"])
         self.assertIn("CBCentralManager: Bluetooth is unsupported", report["reached"])
         self.assertNotIn("lenient_steps", report)
+
+    def test_camera_and_document_scanners_cannot_capture(self):
+        checks = self.work / "scanners.json"
+        checks.write_text(json.dumps({"check": [["eventually", "No scanner", "1000"]]}))
+        report = self.report(FIXTURE / "Scanners.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("VisionKit", report["stand_ins"])
+        self.assertIn("DataScannerViewController: scanning is unavailable", report["reached"])
 
     def test_photos_from_local_answers(self):
         from test_vphone_dswift_uikit import png
