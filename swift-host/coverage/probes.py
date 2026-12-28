@@ -116,6 +116,7 @@ SAMPLES = {
     ".simultaneousGesture": {"_": "TapGesture()"}, ".highPriorityGesture": {"_": "TapGesture()"},
     ".environmentObject": {"_": "ProbeModel()"}, ".environment": {"_": "ProbeStore()"},
     ".preferredColorScheme": {"_": ".dark"}, ".colorScheme": {"_": ".dark"}, ".listRowBackground": {"_": COLOR},
+    ".contentMargins": {"_": [".horizontal", "9"], "for": ".scrollContent"},
     ".listRowInsets": {"_": "EdgeInsets()"}, ".edgesIgnoringSafeArea": {"_": ".all"}, ".ignoresSafeArea": {"_": ".all", "edges": ".all"},
     ".accessibilityLabel": {"_": '"b"'}, ".accessibilityHint": {"_": '"b"'}, ".accessibilityValue": {"_": '"b"'},
     ".accessibilityIdentifier": {"_": '"b"'}, ".accessibilityHidden": {"_": "true"}, ".accessibility": {"label": TEXT, "identifier": '"b"', "hidden": "true"},
@@ -175,7 +176,7 @@ STACKS = {"VStack", "HStack", "LazyVStack", "LazyHStack"}
 RECEIVERS = {
     ".buttonStyle": 'Button("a") {}', ".disabled": 'Button("a") {}', ".controlSize": 'Button("a") {}',
     ".textFieldStyle": 'TextField("a", text: Binding.constant("b"))', ".keyboardType": 'TextField("a", text: Binding.constant("b"))',
-    ".cornerRadius": 'Text("a").background(Color.red)', ".tint": 'Button("a") {}.buttonStyle(.borderedProminent)',
+    ".contentMargins": 'List { Text("a") }', ".cornerRadius": 'Text("a").background(Color.red)', ".tint": 'Button("a") {}.buttonStyle(.borderedProminent)',
     ".autocapitalization": 'TextField("a", text: Binding.constant("b"))', ".toggleStyle": 'Toggle("a", isOn: Binding.constant(true))',
 }
 INSIDE = {".navigationTitle", ".navigationBarTitle", ".navigationBarTitleDisplayMode", ".navigationBarItems", ".navigationBarHidden",
@@ -319,6 +320,7 @@ USES = {
     ".cancel(_:, action:)": "[Alert.Button.cancel(Text(\"b\"), action: {})]",
     ".custom(relativeTo: .largeTitle)": 'Font.custom("b", size: 20, relativeTo: .largeTitle)',
     ".environment(.constant(_:))": 'Text("b").environment(\\.editMode, .constant(.active))',
+    ".environment(_: \\.defaultMinListRowHeight, _:)": 'List { Text("b") }.environment(\\.defaultMinListRowHeight, 90)',
     ".environment(_ .center)": 'Text("b").environment(\\.multilineTextAlignment, .center)',
     ".environment(_ .leftToRight)": 'Text("b").environment(\\.layoutDirection, .leftToRight)',
     ".environment(_ .rightToLeft)": 'Text("b").environment(\\.layoutDirection, .rightToLeft)',
