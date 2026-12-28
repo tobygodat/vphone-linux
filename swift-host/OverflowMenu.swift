@@ -20,6 +20,6 @@ public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
 }
 
 extension ToolbarContent {
-    /// Every item stays in the bar here, so none has to leave it first.
+    /// iOS moves items that do not fit into the "More" menu. Every item stays in the bar here, so none has to leave it first.
     public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { self }
 }
