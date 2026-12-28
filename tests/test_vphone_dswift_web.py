@@ -349,6 +349,17 @@ github "One/Six"
         copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
         self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
 
+    def test_explicit_or_multiple_subscription_imports_remain_ambiguous(self):
+        error = """App.swift:1:5: error: 'Subscription' is ambiguous for type lookup in this context
+/cache/one/src/Plan.swift:8:4: note: found this candidate
+WebCombine.Subscription:1:17: note: found this candidate
+"""
+        objects = ["/cache/one/Prices.o", "/cache/two/Plans.o"]
+        self.assertEqual(build.package_aliases(error, objects, {"Prices", "Combine"}), "")
+        self.assertEqual(build.package_aliases(error, objects, {"Plans"}), "")
+        third = "/cache/two/src/Subscription.swift:3:8: note: found this candidate\n"
+        self.assertEqual(build.package_aliases(error + third, objects, {"Prices", "Plans"}), "")
+
     def test_only_https_repositories_and_full_commits_are_fetched(self):
         repository, marker = self.work / "Local", self.work / "ran"
         subprocess.run(["git", "init", "-q", repository], check=True)
@@ -1123,6 +1134,35 @@ import Prices
         checks = self.work / "spanish.json"
         checks.write_text(json.dumps({"a": [["expect", "Pedidos: 0"], ["tap", "About"], ["expect", "Te damos la bienvenida"]]}))
         self.report(FIXTURE / "Orders.xcodeproj", "--language", "es", "--checks", checks)
+
+    def test_package_type_is_not_ambiguous_with_implicit_combine(self):
+        project = self.work / "Orders.xcodeproj"
+        project.mkdir()
+        (project / "project.pbxproj").write_bytes((FIXTURE / project.name / "project.pbxproj").read_bytes())
+        package = self.work / "Prices"
+        folder = package / "Sources/Prices"
+        folder.mkdir(parents=True)
+        (package / "Package.swift").write_text("""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Prices", targets: [.target(name: "Prices")])
+""")
+        (folder / "Plan.swift").write_text("""public struct Subscription {
+    public init() {}
+    public let label = "Weekly"
+}
+""")
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/App.swift").write_text("""import SwiftUI
+import Prices
+@main struct Orders: App {
+    let plan: Subscription = .init()
+    var body: some Scene { WindowGroup { Text(plan.label) } }
+}
+""")
+        checks = self.work / "plan.json"
+        checks.write_text(json.dumps({"test": [["expect", "Weekly"]]}))
+        report = self.report(project, "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
 
     def test_image_set_template_and_clipped_fill_beside_a_wide_caption(self):
         catalog = self.work / "Cards.xcassets"

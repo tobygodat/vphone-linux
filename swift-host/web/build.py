@@ -277,6 +277,27 @@ def app(args):
     return target / "app", "built"
 
 
+def package_aliases(log, objects, imports):
+    """Prefer a unique imported package model over the Combine protocol the host imports implicitly."""
+    if "Combine" in imports or "WebCombine" in imports:
+        return ""
+    modules = {obj.parent / "src": obj.stem for obj in map(Path, objects) if obj.stem in imports}
+    aliases = set()
+    for error in re.split(r"(?m)^.+:\d+:\d+: error: ", log)[1:]:
+        match = re.match(r"'(\w+)' is ambiguous for type lookup in this context", error)
+        if not match:
+            continue
+        name = match[1]
+        notes = re.findall(r"^(.+):\d+:\d+: note: found this candidate$", error, re.M)
+        if len(notes) != 2 or f"WebCombine.{name}" not in notes:
+            continue
+        notes.remove(f"WebCombine.{name}")
+        for root, module in modules.items():
+            if Path(notes[0]).is_relative_to(root):
+                aliases.add(f"import {module}\ntypealias {name} = {module}.{name}\n")
+    return "".join(sorted(aliases))
+
+
 def compile_app(args, sources, models, packages, problems, options, temp, saved):
     copied = temp / "src"
     copied.mkdir()
@@ -310,9 +331,10 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
         from packages import Builder
 
         shared = flags()
+        imports = set().union(*map(source.imports, texts))
         saved.mkdir(exist_ok=True)
         with locked(saved / "lock"):
-            product, failed = Builder(packages, problems, saved, shared, library()).modules(set().union(*map(source.imports, texts)))
+            product, failed = Builder(packages, problems, saved, shared, library()).modules(imports)
         problems = {**problems, **failed}
         objects, package_flags = product.objects, product.flags
         for root, paths, name in product.bundles:
@@ -327,6 +349,12 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
                *link("VphoneAdapter", "VphoneShims", "VphoneFrameworks"), "-Xlinker", "--export-dynamic-symbol=vphone_delegates",
                "-diagnostic-style=llvm", "-o", str(work / "app")]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    if result.returncode and objects and (aliases := package_aliases(result.stdout, objects, imports)):
+        names = copied / "VphonePackageTypes.swift"
+        names.write_text(aliases)
+        retry = subprocess.run([*command, str(names)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        if not retry.returncode:
+            result = retry
     log = result.stdout
     for private, original in copies.items():
         log = log.replace(private, original)
