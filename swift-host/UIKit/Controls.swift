@@ -56,7 +56,7 @@ open class UIImageView: UIView {
     @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (image != nil, image != nil) }
     @_spi(Resources) open override var content: Group? {
         guard let image else { return nil }
-        let picture = Image(uiImage: preferredSymbolConfiguration.map(image.preferring) ?? image)
+        let picture = (preferredSymbolConfiguration.map(image.preferring) ?? image).image
         let shown: Group = switch contentMode {
         case .scaleToFill, .redraw: Group(any: picture.resizable())
         case .scaleAspectFit: Group(any: picture.resizable().scaledToFit())
@@ -229,7 +229,7 @@ open class UIButton: UIControl {
         let (title, image, symbol) = (currentTitle ?? "", currentImage, symbols[state] ?? symbols[.normal])
         let button = Button { [unowned self] in sendActions(for: [.touchUpInside, .primaryActionTriggered]) } label: {
             HStack(spacing: 0) {
-                if let image { Image(uiImage: symbol.map(image.preferring) ?? image) }
+                if let image { (symbol.map(image.preferring) ?? image).image }
                 if !title.isEmpty { Text(verbatim: title).font(Font(font)) }
             }
         }

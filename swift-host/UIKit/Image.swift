@@ -162,7 +162,15 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         return file
     }()
 
-    /// What SwiftUI shows.
+    /// What SwiftUI shows for `Image(uiImage:)`. As recorded in SymbolWins, a symbol keeps its own size there, and is black unless
+    /// it is a template. No tint color shows.
+    @MainActor var pictured: Image {
+        guard isSymbol else { return plain }
+        let sized = plain.fixed(font: .system(size: 17), scale: .medium, mode: nil, colors: [])
+        return (dress?(sized) ?? sized).fixed(color: renderingMode == .alwaysTemplate ? nil : .black)
+    }
+    private var isSymbol: Bool { if case .symbol = source { true } else { false } }
+    /// What a UIKit view shows.
     @MainActor var image: Image {
         let shown = dress?(plain) ?? plain
         return color?(shown) ?? shown
@@ -276,5 +284,5 @@ struct Header {
 }
 
 extension Image {
-    public init(uiImage: UIImage) { self = uiImage.image }
+    public init(uiImage: UIImage) { self = uiImage.pictured }
 }

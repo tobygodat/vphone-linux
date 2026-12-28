@@ -479,8 +479,8 @@ public struct Image: View, Primitive {
     final class Own {
         let picture: SymbolBox?
         /// What the app fixed in the image itself, whatever the modifiers around it say. See PictureLook.swift.
-        let fix: ((inout Node) -> Void)?
-        init(_ picture: SymbolBox?, _ fix: ((inout Node) -> Void)?) { (self.picture, self.fix) = (picture, fix) }
+        let fix: ((inout Node, TemplateRenderingMode?) -> Void)?
+        init(_ picture: SymbolBox?, _ fix: ((inout Node, TemplateRenderingMode?) -> Void)?) { (self.picture, self.fix) = (picture, fix) }
     }
     fileprivate let name: String
     var own: Own?
@@ -504,7 +504,11 @@ public struct Image: View, Primitive {
             picture.template = mode == .template ? true : nil
             image.own = Own(picture, own?.fix)
         } else {
-            image.own = Own(nil) { $0.look = SymbolLook(mode: mode == .template ? .monochrome : .multicolor) }
+            let before = own?.fix
+            image.own = Own(nil) { node, _ in
+                before?(&node, mode)
+                node.look = SymbolLook(mode: mode == .template ? .monochrome : .multicolor, scale: (node.look as? SymbolLook)?.scale)
+            }
         }
         return image
     }
@@ -517,7 +521,7 @@ public struct Image: View, Primitive {
             node.stretch = picture.map { ($0.width, $0.height) } ?? (0, 0)
             node.sizePicture(nil, nil)
         }
-        own?.fix?(&node)
+        own?.fix?(&node, nil)
         return Group([node])
     }
 }

@@ -33,6 +33,7 @@ struct Root: View {
         let same = image.withTintColor(.red).withRenderingMode(.alwaysTemplate).symbolConfiguration == look
         return "\\(same) \\(image.isSymbolImage) \\(UIImage().applyingSymbolConfiguration(look) == nil) \\(Look(scale: .small) == Look(scale: .large))"
     }
+    private var black: some View { Image(systemName: "star").symbolRenderingMode(.monochrome).foregroundStyle(.black) }
     var body: some View { VStack {
         Text(facts)
         VStack {
@@ -42,14 +43,18 @@ struct Root: View {
             star(Look(hierarchicalColor: .red))
             star(nil).font(.title)
             Image(uiImage: UIImage(systemName: "star")!.withTintColor(.red, renderingMode: .alwaysOriginal))
+            Image(uiImage: UIImage(systemName: "star", withConfiguration: Look(pointSize: 40, weight: .bold))!.withRenderingMode(.alwaysTemplate))
+            star(Look(pointSize: 40, weight: .bold)).renderingMode(.template)
         }
         VStack {
-            Image(systemName: "star").font(.system(size: 40, weight: .bold))
-            Image(systemName: "star").font(.title).imageScale(.small)
-            Image(systemName: "star").symbolRenderingMode(.palette).foregroundStyle(Color(UIColor.red), Color(UIColor.blue))
-            Image(systemName: "star").symbolRenderingMode(.hierarchical).foregroundStyle(Color(UIColor.red))
-            Image(systemName: "star").font(.title)
-            Image(systemName: "star").symbolRenderingMode(.monochrome).foregroundStyle(Color(UIColor.red))
+            black.font(.system(size: 40, weight: .bold))
+            black.font(.title).imageScale(.small)
+            black.font(.system(size: 17))
+            black.font(.system(size: 17))
+            black.font(.system(size: 17))
+            black.font(.system(size: 17))
+            Image(systemName: "star").symbolRenderingMode(.monochrome).font(.system(size: 40, weight: .bold))
+            Image(systemName: "star").symbolRenderingMode(.monochrome).font(.system(size: 40, weight: .bold))
         }
         Stars().fixedSize()
     }.foregroundStyle(.green).font(.caption) }
@@ -71,7 +76,8 @@ def symbols(node, found):
 
 @unittest.skipUnless(shutil.which("swiftc") and sys.platform == "linux", "Swift on Linux")
 class Apps(unittest.TestCase):
-    def test_a_configured_symbol_looks_like_swiftuis(self):
+    def test_a_configured_symbol_looks_as_recorded(self):
+        """In `Image(uiImage:)` a symbol has its own size and is black unless it is a template, as in SymbolWins."""
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
             (temp / "Root.swift").write_text(APP)
@@ -82,11 +88,12 @@ class Apps(unittest.TestCase):
             tree = json.loads((temp / "out/swift-host/0001/trace.json").read_text())["frames"][0]["tree"]
         found = symbols(tree, [])
         stars = [node for node in found if node["title"] == "star"]
-        self.assertEqual(len(stars), 12)
-        for ours, swiftui in zip(stars[:6], stars[6:]):
+        self.assertEqual(len(stars), 16)
+        for ours, swiftui in zip(stars[:8], stars[8:]):
             with self.subTest(swiftui):
-                self.assertEqual({key: ours.get(key) for key in ("font", "symbolMode", "symbolScale", "foreground", "paint")},
-                                 {key: swiftui.get(key) for key in ("font", "symbolMode", "symbolScale", "foreground", "paint")})
+                looks = [{"symbolScale": "medium"} | {key: node[key] for key in ("font", "symbolMode", "symbolScale", "foreground", "paint") if key in node}
+                         for node in (ours, swiftui)]
+                self.assertEqual(*looks)
         moon, sun = (json.dumps(next(node for node in found if node["title"] == name)) for name in ("moon", "sun.max"))
         self.assertIn('"fontSize": 30, "fontWeight": 700', moon)
         self.assertIn('"symbolScale": "large"', moon)
