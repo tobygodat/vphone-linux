@@ -273,7 +273,8 @@ class Input(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         if self.pad:
-            draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), 6)
+            draw.rect(Rect(x, y, w, h), "#000" if draw.dark else "#fff", 6)  # on a dark sheet too
+            draw.outline(Rect(x, y, w, h), draw.shade("#cccccc"), 1 / 3, 6)
         room = max(1, w - 2 * self.pad)
         if self.form == "search":
             if h > 28:
@@ -1769,7 +1770,7 @@ class Canvas:
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
         self.builder = lambda: Builder(self)
-        self.dark, self.accent = dark, "accentColor"
+        self.dark, self.raised, self.accent = dark, False, "accentColor"
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -1802,7 +1803,8 @@ class Canvas:
     @contextmanager
     def sheet(self, node):
         """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges."""
-        before = self.roof, self.top
+        before = self.roof, self.top, self.raised, self.palette
+        self.raised, self.palette = True, shades.palette(self.phone, self.dark, True)
         full = self.screen - (self.top or 40)
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
@@ -1813,7 +1815,7 @@ class Canvas:
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
-            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#fff"))
+            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#ffffff"))
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
@@ -1823,7 +1825,7 @@ class Canvas:
                     for line in self.lines[start:]]
             self.lines[start:] = [f'<g transform="translate({x:g} {y:g}) scale({scale:g})">', *hits, "</g>"]
             self.shrink = None
-        self.roof, self.top = before
+        self.roof, self.top, self.raised, self.palette = before
 
     def shrunk(self, box):
         scale, x, y = self.shrink
@@ -1852,12 +1854,14 @@ class Canvas:
 
     def shade(self, light):
         """A color of the host's own drawing, or what takes its place in dark mode."""
-        return shades.DARK.get(light, light) if self.dark else light
+        if not self.dark:
+            return light
+        return self.raised and shades.RAISED.get(light) or shades.DARK.get(light, light)
 
     @contextmanager
     def scheme(self, dark):
         before = self.dark, self.palette
-        self.dark, self.palette = dark, shades.palette(self.phone, dark)
+        self.dark, self.palette = dark, shades.palette(self.phone, dark, self.raised)
         yield
         self.dark, self.palette = before
 
