@@ -86,6 +86,14 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
     }
 
+    open func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { preparingThumbnail(of: size) }
+    open func prepareThumbnail(of size: CGSize, completionHandler: @escaping @Sendable (UIImage?) -> Void) {
+        let made = preparingThumbnail(of: size)
+        DispatchQueue.global().async { completionHandler(made) }
+    }
+    open func preparingForDisplay() -> UIImage? { points == .zero ? nil : self }
+    open func byPreparingForDisplay() async -> UIImage? { preparingForDisplay() }
+
     /// The picture before it is turned as `imageOrientation` says. Nil for a symbol.
     open var cgImage: CGImage? {
         guard case .symbol = source else {
@@ -156,16 +164,17 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     }()
 
     /// What SwiftUI shows.
-    @MainActor var image: Image {
+    @MainActor var image: Image { shown(as: "image") }
+    @MainActor func shown(as label: String) -> Image {
         let template = renderingMode == .alwaysTemplate
         switch source {
         case .none:
-            return Image(name: "image", file: Self.nothing, width: 0.01, height: 0.01, template: false)
+            return Image(name: label, file: Self.nothing, width: 0.01, height: 0.01, template: false)
         case .symbol(let name): return Image(systemName: name)
         case .asset(let asset):
             return Image(name: asset.name, file: asset.file, width: points.width, height: points.height,
                          template: renderingMode == .automatic ? asset.isTemplate : template)
-        case .data: return Image(name: "image", file: stored!, width: points.width, height: points.height, template: template)
+        case .data: return Image(name: label, file: stored!, width: points.width, height: points.height, template: template)
         }
     }
 
@@ -267,6 +276,12 @@ struct Header {
 extension Image {
     public init(uiImage: UIImage) { self = uiImage.image }
     public init(decorative image: CGImage, scale: CGFloat, orientation: Orientation = .up) {
+        self = Self.picture(image, scale, orientation).image
+    }
+    public init(_ image: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
+        self = Self.picture(image, scale, orientation).shown(as: label.plain)
+    }
+    private static func picture(_ image: CGImage, _ scale: CGFloat, _ orientation: Orientation) -> UIImage {
         let turned: UIImage.Orientation = switch orientation {
         case .up: .up
         case .upMirrored: .upMirrored
@@ -277,9 +292,6 @@ extension Image {
         case .right: .right
         case .rightMirrored: .rightMirrored
         }
-        self.init(uiImage: UIImage(cgImage: image, scale: scale, orientation: turned))
-    }
-    public init(_ image: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
-        self.init(decorative: image, scale: scale, orientation: orientation)
+        return UIImage(cgImage: image, scale: scale, orientation: turned)
     }
 }

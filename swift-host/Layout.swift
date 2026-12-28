@@ -141,13 +141,23 @@ public enum Axis: String, Sendable, CaseIterable {
 
 /// The outline of a fill node. Its color, gradient or line width are on the node.
 struct Outline: Hashable {
-    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven, path }
+    enum Kind: String {
+        case rectangle, rounded, circle, capsule, ellipse, uneven, path
+        /// Follows the `containerShape` around it, which only the layout knows.
+        case container
+    }
     var kind: Kind
     var radius: Double = 0
     var line: Double?
     var isInset = false
     /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim`, `stroke`, `even`, `path` and `outer`.
     var detail = ""
+
+    /// The last part of a step.
+    func json(_ more: String = "") -> String {
+        let radius = radius > 0 ? ",\"radius\":\(radius)" : ""
+        return ",{\"shape\":\"\(kind.rawValue)\"\(radius)\(detail)\(more)}"
+    }
 }
 
 extension Node {
