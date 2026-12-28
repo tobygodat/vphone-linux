@@ -3,8 +3,19 @@
 import re
 from functools import lru_cache
 from html import escape
+from pathlib import Path
 
 import text as fonts
+
+
+@lru_cache(maxsize=1)
+def app_fonts(folder, load=None):
+    """Share one set of font bytes across drawings of a build. Packs without fonts don't carry the reader."""
+    if not Path(__file__).with_name("appfont.py").is_file():
+        return None
+    from appfont import Typefaces
+
+    return Typefaces(folder, load)
 
 
 class Palette(dict):
@@ -806,11 +817,11 @@ def leaves(tree, disabled=False, taps=False):
                 yield from leaves(step[2], blocked, own if index < count else taps)
 
 
-def render(tree, *, phone=False):
+def render(tree, *, phone=False, typefaces=None):
     if tree and tree[0].get("ordered"):
         import layout
 
-        return layout.draw(tree, phone=phone)
+        return layout.draw(tree, phone=phone, typefaces=typefaces)
     if phone and len(tree) == 1 and has_navigation_bar(tree[0]):
         tree = [phone_navigation(tree[0])]
     root = {"kind": "column", "children": tree, "gap": 8, "alignment": "leading"}
