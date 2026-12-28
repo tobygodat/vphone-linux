@@ -6,15 +6,8 @@ enum AnimationEnds {
     }
     nonisolated(unsafe) private static var waiting: [End] = []
 
-    static func add(_ action: @escaping () -> Void, after animation: Animation?, removed: Bool) {
-        if animation?.curve.isEndless == true { return }
-        #if VPHONE_EVENTUALLY
-        let length = animation.map { removed ? $0.curve.length : $0.curve.logicalLength } ?? 0
-        waiting.append(End(action: action, due: Motion.clock + length))
-        #else
-        waiting.append(End(action: action, due: 0))
-        #endif
-    }
+    /// `due` is in the virtual clock of Motion.swift. Core files name this type, so it names no animation.
+    static func add(due: Double = 0, _ action: @escaping () -> Void) { waiting.append(End(action: action, due: due)) }
 
     #if VPHONE_EVENTUALLY
     /// The time of the next end, if it comes before `limit`.

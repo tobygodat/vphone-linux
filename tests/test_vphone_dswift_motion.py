@@ -156,6 +156,19 @@ class SwiftMotion(unittest.TestCase):
         self.assertEqual(replay.returncode, 0, replay.stderr)
 
 
+class UnusedCode(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_an_app_without_animations_holds_none_of_this(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", ROOT / "swift-host/examples/Market.swift", "--checks", ROOT / "swift-host/examples/market.json",
+                 "--output", "out"], cwd=temp, env=dict(os.environ, XDG_CACHE_HOME=temp), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            app, = Path(temp).glob("vphone-swift-host/*/app")
+            for name in (b"UnitCurve", b"AnyTransition", b"libFoundation.so"):
+                self.assertNotIn(name, app.read_bytes())
+
+
 class PumpStep(unittest.TestCase):
     def test_the_time_is_checked(self):
         import runpy

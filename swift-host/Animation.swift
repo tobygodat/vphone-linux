@@ -62,6 +62,18 @@ public struct Animation: Hashable, Sendable {
     public func repeatForever(autoreverses: Bool = true) -> Animation { Animation(.repeats(curve, nil, autoreverses)) }
 }
 
+extension Animation {
+    /// Runs a completion at the end of an animation.
+    static func finish(_ animation: Animation?, removed: Bool, _ action: @escaping () -> Void) {
+        if animation?.curve.isEndless == true { return }
+        #if VPHONE_EVENTUALLY
+        AnimationEnds.add(due: Motion.clock + (animation.map { removed ? $0.curve.length : $0.curve.logicalLength } ?? 0), action)
+        #else
+        AnimationEnds.add(action)
+        #endif
+    }
+}
+
 public struct AnimationCompletionCriteria: Hashable, Sendable {
     private let name: String
     public static let logicallyComplete = Self(name: "logicallyComplete")
@@ -79,7 +91,7 @@ public struct Transaction {
     public mutating func addAnimationCompletion(
         criteria: AnimationCompletionCriteria = .logicallyComplete, _ completion: @escaping () -> Void
     ) {
-        AnimationEnds.add(completion, after: animation, removed: criteria == .removed)
+        Animation.finish(animation, removed: criteria == .removed, completion)
     }
 }
 
@@ -92,7 +104,7 @@ public func withAnimation<Result>(
     _ body: () throws -> Result, completion: @escaping () -> Void
 ) rethrows -> Result {
     let result = try withAnimation(animation, body)
-    AnimationEnds.add(completion, after: animation, removed: completionCriteria == .removed)
+    Animation.finish(animation, removed: completionCriteria == .removed, completion)
     return result
 }
 

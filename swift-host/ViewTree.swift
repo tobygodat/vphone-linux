@@ -478,7 +478,7 @@ private final class ViewRecord<V: View>: Record {
         let gone = shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
         actions = changes.map(\.action) + actions
         #if VPHONE_EVENTUALLY
-        if let animation = Motion.current?.leaving { gone.forEach { AnimationEnds.add($0, after: animation, removed: true) } } else { actions += gone }
+        if let animation = Motion.current?.leaving { gone.forEach { Animation.finish(animation, removed: true, $0) } } else { actions += gone }
         #else
         actions += gone
         #endif
