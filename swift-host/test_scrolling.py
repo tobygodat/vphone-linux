@@ -18,9 +18,19 @@ struct Page: View {
     @State var drops = 0
     @State var fresh = 0
     @State var seen = 0
+    @State var isOpen = false
     var body: some View {
         VStack(spacing: 0) {
             Text("Taps \(taps) drops \(drops) fresh \(fresh) seen \(seen)")
+            Button("Open") { isOpen = true }
+                .popover(isPresented: $isOpen) {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            GeometryReader { place in Text("Inside \(Int(place.frame(in: .scrollView).minY.rounded()))") }.frame(height: 40)
+                            ForEach(0..<20) { index in Text("Line \(index)").frame(width: 200, height: 40) }
+                        }
+                    }.frame(width: 220, height: 200)
+                }
             ScrollView {
                 VStack(spacing: 0) {
                     GeometryReader { place in Text("Top \(Int(place.frame(in: .scrollView).minY.rounded()))") }.frame(height: 40)
@@ -194,6 +204,17 @@ class ScrollingTests(test_pointer.PointerTests):
         self.rests("grid", 1)
         expect(self.picture).to_contain_text("Top -100")
         expect(self.picture).to_contain_text("Taps 0")
+
+    def test_the_wheel_scrolls_a_popover_and_not_the_page_behind_it(self):
+        self.open_page("grid")
+        self.page.locator("#screen").get_by_role("button", name="Open", exact=True).click()
+        expect(self.picture).to_contain_text("Inside 0")
+        scale = self.scale()
+        self.over("Line 1")
+        self.mouse.wheel(0, 60 * scale)
+        expect(self.picture).to_contain_text("Inside -60")
+        self.assertEqual(self.rests("grid", 1)[-2:], [["pan", "1", "by 0 60"], ["pan", "1", "end"]])
+        expect(self.picture).to_contain_text("Top 0")
 
     def test_a_long_scroll_is_one_step_and_the_wheel_at_the_end_moves_the_page(self):
         self.open_page("live")
