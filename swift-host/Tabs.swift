@@ -143,8 +143,8 @@ public struct TabView: View, Primitive {
                 { (first..<state.tabs.count).contains(where: pages.appeared.contains) }
             }) {
                 let nodes = tree.render(child.group, id: child.id)
-                guard state.tabs.count == first else { return nodes }
-                // A view without `.tabItem` gets a tab without a name.
+                // A view without `.tabItem` gets a tab without a name. An `if` that shows nothing gets no tab.
+                guard state.tabs.count == first, !nodes.isEmpty else { return nodes }
                 return state.add(tree.tag ?? child.group.tag, tree.badge, item: Group([]), content: { nodes }, in: tree)
             }
         }
