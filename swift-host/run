@@ -449,7 +449,9 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = program.name if program else key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        config = [host, args.view, app_flags, *(["program"] if program else []), *support.identity(), *(packages.identity() if packages else ())]
+        # The modules of an archive are optimized. Those that its apps need beyond them are too, so that no app gets both kinds.
+        support.optimized = bool(wanted) or pooled and (cache / host / "archive").exists()
+        config = [host, args.view, app_flags, support.kind, *(["program"] if program else []), *support.identity(), *(packages.identity() if packages else ())]
         return cache / host, cache / key(files, config, version), files, stamps
 
     def compile_host(staging):
@@ -491,7 +493,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
 
     def module_folder(host, name, files, others, plugin_flags=()):
         names = [others[other].name for other in BUILT_ON.get(name, ())]
-        return cache / ("support-" + key(fingerprints(files), [name, *names, *map(str, plugin_flags)], host.name))
+        return cache / ("support-" + key(fingerprints(files), [name, support.kind, *names, *map(str, plugin_flags)], host.name))
 
     if host_only == "locate":
         return entries()[0]

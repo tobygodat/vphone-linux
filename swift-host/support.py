@@ -142,6 +142,9 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
+# These work on every byte or sample. Without optimization, hashing takes 20 times as long and compression 7 times.
+COMPUTING = {"AVFAudio", "Accelerate", "Compression", "CryptoKit", "simd"}
+
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
 # The frameworks that come with iOS.
@@ -270,6 +273,9 @@ def module_files(name):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
+    # Set this before anything is built, for modules that nobody waits for. An app never gets both kinds.
+    optimized = False
+
     def __init__(self, sources, compiled=None, package=None):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
@@ -331,6 +337,11 @@ class Support:
         """The modules to compile and their files, each after what it is built on."""
         return [(name, module_files(name)) for name in SOURCES if name in self.modules]
 
+    @property
+    def kind(self):
+        """A part of each module's cache key."""
+        return "optimized" if self.optimized else "quick"
+
     def inputs(self):
         return [path for _, files in self.built() for path in files]
 
@@ -373,7 +384,7 @@ class Support:
             program = HERE / "CoreData/ModelGen/main.swift"
             tool = cache / f"modelgen-{hashlib.sha256(program.read_bytes() + str(compiler).encode()).hexdigest()}"
             if not tool.exists():
-                run([compiler, "-O", program, "-o", folder / "modelgen"])
+                run([compiler, "-Onone", program, "-o", folder / "modelgen"])
                 (folder / "modelgen").rename(tool)
             run([tool, folder / "Models.swift", "app", *self.models])
             made = (folder / "Models.swift").read_text(encoding="utf-8")
@@ -402,18 +413,22 @@ class Support:
         if files[0].suffix == ".c":
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
-        options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include",
+        # Optimizing takes four fifths of the time, and the first check of an app waits for it.
+        fast = self.optimized or name in COMPUTING
+        level = ["-Osize"] if fast else ["-Onone", "-assert-config", "Release"]
+        options = [*flags, "-swift-version", "6", *level, "-I", library / "include",
                    *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,
                    "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
         if name == "VPhoneNumbers" and self.view_locale:
             options.extend(["-D", "VPHONE_VIEW_LOCALE"])
         if len(files) == 1:
-            run([*options, "-o", work / f"{name}.o"])
+            run([*options, "-wmo", "-o", work / f"{name}.o"])
             return work
         # One object per file, so that the linker takes only the files that the app uses.
         objects = [work / name / f"{path.stem}.o" for path in files]
         (work / name).mkdir()
-        run([*options, "-num-threads", "2", "-working-directory", work / name])
+        ways = ["-wmo", "-num-threads", "2"] if fast else ["-enable-batch-mode", "-j", "2", "-driver-batch-count", "2"]
+        run([*options, *ways, "-working-directory", work / name])
         archiver = shutil.which("ar") or shutil.which("llvm-ar")
         if archiver:
             run([archiver, "rcs", work / f"{name}.a", *objects])
