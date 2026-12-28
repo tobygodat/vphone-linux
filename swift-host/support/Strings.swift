@@ -280,6 +280,23 @@ extension TextField {
     public init(_ key: LocalizedStringKey, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         self.init(key.text().plain, value: value, format: format)
     }
+    public init(
+        _ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
+    ) {
+        self.init(key.text().plain, text: text, onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
+    public init(_ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
+        self.init(key.text().plain, text: text, onEditingChanged: onEditingChanged)
+    }
+    public init(_ key: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) {
+        self.init(key.text().plain, text: text, onCommit: onCommit)
+    }
+    public init<Value>(
+        _ key: LocalizedStringKey, value: Binding<Value>, formatter: Formatter,
+        onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void = {}
+    ) {
+        self.init(key.text().plain, value: value, formatter: formatter, onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
 }
 
 extension NavigationLink {
@@ -305,8 +322,12 @@ extension View {
     public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
         navigationBarTitle(key.text(), displayMode: displayMode)
     }
+    public func badge(_ key: LocalizedStringKey?) -> some View { badge(key.map { $0.text() }) }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
     public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
+    public func accessibilityValue(_ key: LocalizedStringKey) -> some View { accessibilityValue(key.text()) }
+    public func accessibilityAction(named key: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { self }
+    public func help(_ key: LocalizedStringKey) -> some View { self }
 }
 
 extension ProgressView {

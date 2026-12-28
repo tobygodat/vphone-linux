@@ -71,6 +71,27 @@ struct Root: View {
         x, y, width, height = rects["Remove, Bo"]
         self.assertEqual(rects["Reorder Bo"], [340.5, y + 4, 27, 44])
 
+    def test_rows_of_an_open_group_and_with_badges_can_be_edited(self):
+        titles, _ = self.run_app("""
+struct Root: View {
+    @State private var names = (0..<40).map { "n\\($0)" }
+    var body: some View {
+        NavigationStack {
+            List {
+                DisclosureGroup("Group", isExpanded: .constant(true)) {
+                    ForEach(names, id: \\.self) { Text($0).badge(3) }.onDelete { names.remove(atOffsets: $0) }
+                }
+            }.toolbar { EditButton() }
+        }
+    }
+}
+""", [["expect", "n1"], ["tap", "Edit"], ["swipe", "n1", "left"], ["tap", "Delete"], ["scroll", "n39"], ["scroll", "n0"]])
+        self.assertEqual(titles[1][:4], ["Done", "Group", "Remove, n0", "Remove, n1"])
+        self.assertEqual(titles[3][:4], ["Done", "Group", "Remove, n0", "Remove, n2"])
+        self.assertIn("Remove, n39", titles[4])
+        self.assertNotIn("Remove, n0", titles[4])
+        self.assertEqual(titles[5][:4], titles[3][:4])
+
     def test_rows_are_selected_by_id_or_tag(self):
         titles, trees = self.run_app("""
 struct Root: View {

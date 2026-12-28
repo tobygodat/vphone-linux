@@ -17,7 +17,7 @@
     var pages: Pages?
 
     /// Adds a tab. Its content is built from its first visit on, and seen only while it is selected.
-    fileprivate func add(_ tag: AnyHashable?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
+    fileprivate func add(_ tag: AnyHashable?, _ badge: Badge?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
         let index = tabs.count
         let select = select
         var nodes = tree.render(item, id: index)
@@ -29,7 +29,7 @@
             nodes = [Node(kind: "spacer")]
         } else {
             if nodes.count > 1 { nodes = [Node(kind: "row", children: nodes)] }
-            nodes = tree.render(Group(nodes).control("button") { select(index, tag) })
+            nodes = tree.render(Group(nodes).control("button", .anyViews) { select(index, tag) })
         }
         let isSelected = !found && isShown(index, tag)
         if isSelected {
@@ -37,12 +37,12 @@
             shown = index
             visited.insert(index)
         }
-        for i in nodes.indices { nodes[i].isSelected = isSelected }
+        for i in nodes.indices { (nodes[i].isTab, nodes[i].isSelected, nodes[i].badge) = (true, isSelected, badge?.onTab) }
         tabs.append(Tab(tag: tag, button: nodes))
         guard visited.contains(index) else { return [] }
-        let outer = (tree.tabs, tree.tag)
-        (tree.tabs, tree.tag) = (nil, nil)
-        defer { (tree.tabs, tree.tag) = outer }
+        let outer = (tree.tabs, tree.tag, tree.badge)
+        (tree.tabs, tree.tag, tree.badge) = (nil, nil, nil)
+        defer { (tree.tabs, tree.tag, tree.badge) = outer }
         return tree.hiding(unless: { isSelected }, hasAppeared: pages.map { pages in { pages.appeared.contains(index) } }) {
             guard !tree.hasBars else { return content() }
             let start = tree.reports.end
@@ -134,10 +134,10 @@ public struct TabView: View, Primitive {
         let shown = state.shown
         (state.tabs, state.found) = ([], false)
         state.isShown = { index, tag in selection == nil ? index == shown : tag == selection || isUnknown && index == 0 }
-        let outer = (tree.tabs, tree.tag)
-        defer { (tree.tabs, tree.tag) = outer }
+        let outer = (tree.tabs, tree.tag, tree.badge)
+        defer { (tree.tabs, tree.tag, tree.badge) = outer }
         return children.flatMap { child in
-            (tree.tabs, tree.tag) = (state, nil)
+            (tree.tabs, tree.tag, tree.badge) = (state, nil, nil)
             let (first, was) = (state.tabs.count, state.found)
             return tree.hiding(unless: { state.found != was }, hasAppeared: state.pages.map { pages in
                 { (first..<state.tabs.count).contains(where: pages.appeared.contains) }
@@ -145,7 +145,7 @@ public struct TabView: View, Primitive {
                 let nodes = tree.render(child.group, id: child.id)
                 guard state.tabs.count == first else { return nodes }
                 // A view without `.tabItem` gets a tab without a name.
-                return state.add(tree.tag ?? child.group.tag, item: Group([]), content: { nodes }, in: tree)
+                return state.add(tree.tag ?? child.group.tag, tree.badge, item: Group([]), content: { nodes }, in: tree)
             }
         }
     }
@@ -182,9 +182,9 @@ extension View {
         let (group, label) = (group, label())
         var result = Group { tree in
             guard let tabs = tree.tabs as? TabState else { return tree.render(beside: group) }
-            return tabs.add(tree.tag ?? group.tag, item: label, content: { tree.render(beside: group) }, in: tree)
+            return tabs.add(tree.tag ?? group.tag, tree.badge ?? group.badge, item: label, content: { tree.render(beside: group) }, in: tree)
         }
-        result.tag = group.tag
+        (result.tag, result.badge) = (group.tag, group.badge)
         return result
     }
 

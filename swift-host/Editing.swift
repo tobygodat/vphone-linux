@@ -87,10 +87,10 @@ public struct EditButton: View, Primitive {
 }
 
 extension Node {
-    /// This row, or those of this section, as they look and act while the list is edited or has a selection.
+    /// This row, or those of this section or open group, as they look and act while the list is edited or has a selection.
     @MainActor func edited(_ isEditing: Bool, _ picks: Picks?) -> Node {
         if rowTraits?.part != nil || kind == "skip" { return self }
-        if isSection {
+        if holdsRows {
             var section = self
             section.children = children?.map { $0.edited(isEditing, picks) }
             return section

@@ -79,7 +79,9 @@ extension ViewTree {
         if screen != nil { reports.links.append(Way(kind: kind, destination: destination)) }
     }
 
-    func link(_ label: Group, opens destination: (() -> Group)? = nil, _ isOpen: Binding<Bool>? = nil, value: AnyHashable? = nil) -> [Node] {
+    func link(
+        _ label: Group, _ views: LabelMaker? = nil, opens destination: (() -> Group)? = nil, _ isOpen: Binding<Bool>? = nil, value: AnyHashable? = nil
+    ) -> [Node] {
         guard let screen else {
             Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
             return []
@@ -97,7 +99,7 @@ extension ViewTree {
         }
         // An `EmptyView` as label hides a link that only its binding opens.
         if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
-        var nodes = render(Button.styled(role: nil, label: label, isLink: true, action: tap))
+        var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: tap))
         if destination == nil, value == nil { for index in nodes.indices { nodes[index].disabled = true } }
         return nodes
     }
@@ -148,7 +150,8 @@ extension ViewTree {
             (screen!.base, screen!.scope) = (self.path.count + 2, memory.scope(of: value, at: depth))
             let nodes = render(Group { [content] in $0.render(content, at: .id(AnyHashable(value))) }, at: .screen(depth))
             ways += reports.removeLinks(since: start)
-            let items = reports.removeBars(since: start)
+            var items = reports.removeBars(since: start)
+            if depth == 0, let bar = environment.searchBar { items.append(bar.item) }
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
@@ -212,61 +215,70 @@ public struct NavigationView: View {
 public struct NavigationLink: View, Primitive {
     public let body: Group
 
+    private init(_ label: Group, _ views: LabelMaker?, _ isActive: Binding<Bool>? = nil, opens destination: @escaping () -> Group) {
+        body = Group { $0.link(label, views, opens: destination, isActive) }
+    }
+    private init(_ title: some StringProtocol, _ isActive: Binding<Bool>? = nil, opens destination: @escaping () -> Group) {
+        self.init(Text(String(title)).body, nil, isActive, opens: destination)
+    }
+
     public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        let label = label()
-        body = Group { $0.link(label, opens: destination) }
+        self.init(label(), .anyViews, opens: destination)
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(String(title)) }
+        self.init(title, opens: destination)
     }
     public init(destination: some View, @ViewBuilder label: () -> Group) {
-        self.init(destination: { destination }, label: label)
+        self.init(label(), .anyViews, opens: { destination.group })
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
-        self.init(destination: destination) { Text(String(title)) }
+        self.init(title, opens: { destination.group })
     }
 
     /// Without a value the link is there but disabled.
     public init<P: Hashable>(value: P?, @ViewBuilder label: () -> Group) {
         let (label, value) = (label(), value.map { AnyHashable($0) })
-        body = Group { $0.link(label, value: value) }
+        body = Group { $0.link(label, .anyViews, value: value) }
     }
     @_disfavoredOverload public init<P: Hashable>(_ title: some StringProtocol, value: P?) {
-        self.init(value: value) { Text(String(title)) }
+        let (label, value) = (Text(String(title)).body, value.map { AnyHashable($0) })
+        body = Group { $0.link(label, value: value) }
     }
 
     public init(isActive: Binding<Bool>, @ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        let label = label()
-        body = Group { $0.link(label, opens: destination, isActive) }
+        self.init(label(), .anyViews, isActive, opens: destination)
     }
     public init(destination: some View, isActive: Binding<Bool>, @ViewBuilder label: () -> Group) {
-        self.init(isActive: isActive, destination: { destination }, label: label)
+        self.init(label(), .anyViews, isActive, opens: { destination.group })
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, isActive: Binding<Bool>, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(isActive: isActive, destination: destination) { Text(String(title)) }
+        self.init(title, isActive, opens: destination)
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View, isActive: Binding<Bool>) {
-        self.init(isActive: isActive, destination: { destination }) { Text(String(title)) }
+        self.init(title, isActive, opens: { destination.group })
     }
 
     public init<V: Hashable>(
         tag: V, selection: Binding<V?>, @ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group
     ) {
-        let isActive = Binding(get: { selection.wrappedValue == tag }, set: { isOn in
-            if isOn { selection.wrappedValue = tag } else if selection.wrappedValue == tag { selection.wrappedValue = nil }
-        })
-        self.init(isActive: isActive, destination: destination, label: label)
+        self.init(label(), .anyViews, Self.isOn(tag, selection), opens: destination)
     }
     public init<V: Hashable>(destination: some View, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Group) {
-        self.init(tag: tag, selection: selection, destination: { destination }, label: label)
+        self.init(label(), .anyViews, Self.isOn(tag, selection), opens: { destination.group })
     }
     @_disfavoredOverload public init<V: Hashable>(
         _ title: some StringProtocol, tag: V, selection: Binding<V?>, @ViewBuilder destination: @escaping () -> Group
     ) {
-        self.init(tag: tag, selection: selection, destination: destination) { Text(String(title)) }
+        self.init(title, Self.isOn(tag, selection), opens: destination)
     }
     @_disfavoredOverload public init<V: Hashable>(_ title: some StringProtocol, destination: some View, tag: V, selection: Binding<V?>) {
-        self.init(tag: tag, selection: selection, destination: { destination }) { Text(String(title)) }
+        self.init(title, Self.isOn(tag, selection), opens: { destination.group })
+    }
+
+    private static func isOn<V: Hashable>(_ tag: V, _ selection: Binding<V?>) -> Binding<Bool> {
+        Binding(get: { selection.wrappedValue == tag }, set: { isOn in
+            if isOn { selection.wrappedValue = tag } else if selection.wrappedValue == tag { selection.wrappedValue = nil }
+        })
     }
 
     /// Only matters where a split view shows two columns.

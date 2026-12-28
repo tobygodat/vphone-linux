@@ -96,6 +96,8 @@ extension Node {
         traits.part = part
         return RowNote(traits)
     }
+    /// Whether its views are rows of the list around it: a section, or a disclosure group with its button.
+    var holdsRows: Bool { isSection || isDisclosure && children != nil }
     var rowTraits: RowTraits? { (row as? RowNote)?.traits }
     var listTraits: ListTraits? { (list as? ListNote)?.traits }
 
@@ -123,12 +125,12 @@ extension Node {
     /// The rows of the lists inside, without headers and footers.
     fileprivate func rows(inList: Bool = false) -> [Node] {
         guard let children else { return inList ? [self] : [] }
-        if isList || inList && isSection { return children.filter { $0.rowTraits?.part == nil }.flatMap { $0.rows(inList: true) } }
+        if isList || inList && holdsRows { return children.filter { $0.rowTraits?.part == nil }.flatMap { $0.rows(inList: true) } }
         return inList ? [self] : children.flatMap { $0.rows() }
     }
 
     fileprivate func opening(_ place: [Identity]?, _ edge: HorizontalEdge) -> Node {
-        if isSection {
+        if holdsRows {
             var section = self
             section.children = children?.map { $0.opening(place, edge) }
             return section
@@ -265,12 +267,12 @@ public struct List: View, Primitive {
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title
-                title.changeRow { $0.part = .header }
-                return Node(kind: "column", children: [title] + rows, alignment: .leading, isSection: true, ordered: true)
+                title?.changeRow { $0.part = .header }
+                return Node(kind: "column", children: (title.map { [$0] } ?? []) + rows, alignment: .leading, isSection: true, ordered: true)
             }
             defer { tree.section = outer }
             var rows = Windows.rows(in: tree, spot) { tree.render(content) }
-            if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
+            if rows.contains(where: { $0.holdsRows || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
             let isEditing = EditState.mode(in: tree).wrappedValue.isEditing
             if let clear = picks?.clear { EditState.of(tree).clear = clear }
             if isEditing || picks != nil { rows = rows.map { $0.edited(isEditing, picks) } }
