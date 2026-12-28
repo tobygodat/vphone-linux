@@ -457,6 +457,8 @@ class Support:
         if self.compiled:
             shutil.copytree(self.compiled / "bundle", target / "App.app")
             (target / "app").rename(target / "App.app" / "app")
+            for path in self.models:  # Bundle.url finds the model, and Core Data has what is in it.
+                (target / "App.app" / f"{path.stem}.{'momd' if path.suffix == '.xcdatamodeld' else 'mom'}").mkdir(exist_ok=True)
             (target / "app").symlink_to("App.app/app")
 
 
