@@ -32,8 +32,8 @@ SCROLLER = re.compile(r'<rect data-scroll="(\d+)" data-room="([^"]*)" x="([^"]*)
 SYMBOLS = json.loads(Path(__file__).with_name("symbols.json").read_text())
 # How far a swipe scrolls at each speed in points a second, as a share of the scroll view. Recorded for a swipe up over a whole screen.
 SWIPES = (500, 0.72), (1000, 0.92), (2000, 1.11)
-# How far from the edge of its scroll view iOS puts an element that it scrolls into view.
-MARGIN = 40
+# How far from the top or bottom of its scroll view iOS puts an element that it scrolls into view.
+MARGINS = 40, 120
 
 
 class Element:
@@ -152,8 +152,8 @@ class Screen:
         self.place(self.root, None, None)
         self.root.box = window.box = window.children[0].box = 0, 0, WIDTH, HEIGHT
         presented = self.presented
-        while self.presented in ("alert", "sheet", "cover"):
-            # iOS 27.2 still finds what these three cover, after the screen in front.
+        while self.presented in ("alert", "sheet", "cover", "menu", "dialog"):
+            # iOS 27.2 still finds what these cover, after the screen in front.
             tree = tree[0]["backdrop"]
             covered = Element("other", children=self.shown(tree))
             self.place(covered, None, (0, 0, WIDTH, HEIGHT))
@@ -605,6 +605,9 @@ class Phone:
                 raise Failed("It went away before it could be used")
             return found[place]
 
+        while element.covered and "part" not in request and self.look().presented == "alert":
+            self.close_alert()
+            element = again()
         if op in ("tap", "doubleTap", "press") and "part" not in request and self.reveal(element):
             element = again()
         for _ in range(3):
@@ -616,6 +619,17 @@ class Phone:
             raise Failed(reply["failure"])
         return {}
 
+    def close_alert(self):
+        """XCTest closes an alert that covers what it is about to touch: with its only button, or with Cancel."""
+        screen = self.look()
+        buttons = [one for one in screen.all if one.type == "button" and not one.covered]
+        chosen = buttons if len(buttons) == 1 else [one for one in buttons if one.node.get("role") == "cancel"]
+        if not chosen:
+            raise Failed(f"An alert without a Cancel button covers it: {[one.values.get('label') for one in buttons]}. Tap one of them first")
+        self.ask(op="touch", leaf=self.leaf(chosen[0]))
+        if self.look() is screen:
+            raise Failed("An alert covers it and stays open")
+
     def reveal(self, element):
         """iOS scrolls an element into view before it touches it. Returns whether the screen changed."""
         screen = self.look()
@@ -625,7 +639,7 @@ class Phone:
         for axis in (0, 1):
             start, room, at, size = place[axis], place[axis + 2], element.box[axis], element.box[axis + 2]
             within = start <= at + size / 2 <= start + room
-            ways.append(0 if within else at - start - MARGIN if at < start else at + size - start - room + MARGIN)
+            ways.append(0 if within else at - start - MARGINS[0] if at < start else at + size - start - room + MARGINS[1])
         self.ask(op="pan", place=element.scroller, way=f"{ways[0]:g} {ways[1]:g}")
         return self.look() is not screen
 

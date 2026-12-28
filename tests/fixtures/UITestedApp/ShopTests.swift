@@ -38,10 +38,20 @@ import XCTest
         XCTAssertEqual(app.progressIndicators.count, 2)
         XCTAssertEqual(app.progressIndicators.firstMatch.value as? String, "50%")
         XCTAssertTrue(app.staticTexts["Draft"].exists)
+        app.buttons["Sugar"].tap()
+        XCTAssertTrue(app.buttons["Two"].exists)
+        XCTAssertTrue(app.staticTexts["summary"].exists)
+        XCTAssertFalse(app.staticTexts["summary"].isHittable)
     }
 
     func testDelete() {
         app.launch()
+        app.cells.containing(.button, identifier: "Ceylon").firstMatch.swipeLeft()
+        app.buttons["Delete"].tap()
+        // A touch below the alert cancels it first.
+        app.buttons["Assam"].tap()
+        XCTAssertTrue(app.navigationBars["Assam"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
         app.cells.containing(.button, identifier: "Ceylon").firstMatch.swipeLeft()
         app.buttons["Delete"].tap()
         app.alerts["Delete Tea?"].buttons["Delete"].tap()
