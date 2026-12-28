@@ -969,7 +969,7 @@ class SearchRow(View):
         room = width - 32 - (55 if len(self.parts) == 2 else 0)
         self.parts[0].place(x + 16, y, room, 44, draw)
         if len(self.parts) == 2:
-            draw.rect(Rect(x + width - 60, y, 44, 44), draw.shade("#fdfdfd"), 22, 6)
+            draw.glass(Rect(x + width - 60, y, 44, 44), 22, 6)
             self.parts[1].place(x + width - 60, y, 44, 44, draw)
 
 
@@ -1003,10 +1003,10 @@ class LowSearch(View):
         draw.bottom -= room
         middle = y + h - (326 if opened else 18) if phone else y + h - 32
         left, wide = (x + 8, w - 76) if opened else (x + 28, w - 56)
-        draw.rect(Rect(left, middle - 24, wide, 48), draw.shade("#fdfdfd"), 24, 6)
+        draw.glass(Rect(left, middle - 24, wide, 48), 24, 6)
         self.parts[0].place(left, middle - 14, wide, 28, draw)
         if opened:
-            draw.rect(Rect(x + w - 51, middle - 19, 38, 38), draw.shade("#fdfdfd"), 19, 6)
+            draw.glass(Rect(x + w - 51, middle - 19, 38, 38), 19, 6)
             self.parts[1].place(x + w - 51, middle - 19, 38, 38, draw)
 
 
@@ -1178,7 +1178,7 @@ class Glass(View):
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        draw.rect(box, draw.shade("#fdfdfd"), 22, 6)
+        draw.glass(box, 22, 6)
         at = x + 4
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
@@ -1206,9 +1206,9 @@ class TabBar(View):
 
     TAB, STEP, HIGH = 94, 86, 54
 
-    def __init__(self, tabs):
+    def __init__(self, tabs, tint):
         super().__init__()
-        self.tabs = tabs
+        self.tabs, self.tint = tabs, tint
 
     def step(self, width):
         return min(self.STEP, (width - 8 - self.TAB) / max(1, len(self.tabs) - 1))
@@ -1217,14 +1217,21 @@ class TabBar(View):
         return self.step(width) * (len(self.tabs) - 1) + self.TAB + 8, self.HIGH + 8
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fdfdfd"), 31, 8)
-        for index, (node, icon, name, badge) in enumerate(self.tabs):
+        places = [Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH) for index in range(len(self.tabs))]
+        chosen = next((box for (node, *_), box in zip(self.tabs, places) if node.get("selected")), None)
+        if chosen:
+            plate, back, ink = draw.through("chosen", chosen, draw.shade("#76768024")), draw.behind(chosen), self.tint
+            if back:
+                ink = shades.vivid(paint.channels(draw.color(ink))[:3], draw.dark, average([color for row in back for color in row]))
+        draw.glass(Rect(x, y, *self.size(width, height)), 31, 8)
+        for (node, icon, name, badge), box in zip(self.tabs, places):
             if node["kind"] != "button":
                 continue
-            box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 if node.get("selected"):
-                    draw.rect(box, draw.shade("#76768024"), 27)
+                    draw.rect(box, plate, 27)
+                    for part in filter(None, (icon, name)):
+                        part.env["foreground"] = ink
                 top = box.y + (box.h - (28 if icon else 0) - (name.line if name else 0)) / 2
                 if icon:
                     w, h = icon.size(None, None)
@@ -1704,7 +1711,7 @@ class Builder:
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
             badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
             tabs.append((node, icon, name, badge))
-        return TabBar(tabs)
+        return TabBar(tabs, env.get("tint", "accentColor"))
 
     def steps(self, view, steps, env):
         for step in steps:
@@ -1756,6 +1763,10 @@ class Builder:
         return view
 
 
+def average(colors):
+    return [sum(part) / len(colors) for part in zip(*colors)]
+
+
 def alone(draw):
     def drawn(self, *args, **more):
         if not self.around:
@@ -1803,6 +1814,7 @@ class Canvas:
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
         self.names = 0
+        self.fills, self.strength, self.gradients = [], 1, {}
         self.shared = {}
         self.open()
 
@@ -1815,11 +1827,15 @@ class Canvas:
         self.anchor = None
 
     @contextmanager
-    def sheet(self, node):
-        """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges."""
+    def sheet(self, node, covered=False):
+        """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges.
+        One over a full sheet starts lower, and a sheet that another one covers is darker."""
         before = self.roof, self.top, self.raised, self.palette
         self.raised, self.palette = True, shades.palette(self.phone, self.dark, True)
         full = self.screen - (self.top or 40)
+        below = node["backdrop"][0] if node["backdrop"] else {}
+        if below.get("presentation") == "sheet" and below.get("detent", full) >= full:
+            full -= 10
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
         start, scale = len(self.lines), (self.width - 16) / self.width
@@ -1833,6 +1849,8 @@ class Canvas:
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
+            if covered:
+                self.rect(box, self.shade("#0000001f"))
         if self.shrink:
             scale, x, y = self.shrink
             hits = [re.sub(r'data-hit="([^"]*)"', lambda m: 'data-hit="{:g} {:g} {:g} {:g}"'.format(*self.shrunk(Rect(*map(float, m[1].split())))), line)
@@ -1866,6 +1884,75 @@ class Canvas:
             return paint.fade(self.palette[self.accent], int(name[12:] or "ff", 16) / 255)
         return self.palette[name]
 
+    def painted(self, box, color, radius=0):
+        """Remembers what is painted where, for the glass and materials over it. A color of None is not known."""
+        if self.strength and box.w > 0 and box.h > 0:
+            self.fills.append((box if self.matrix == (1, 0, 0, 1, 0, 0) else self.seen(box), color, radius, self.strength))
+
+    @contextmanager
+    def within(self, box):
+        """What is painted inside shows only in this box."""
+        start, box = len(self.fills), self.seen(box)
+        yield
+        kept = []
+        for inner, *rest in self.fills[start:]:
+            x, y = max(inner.x, box.x), max(inner.y, box.y)
+            w, h = min(inner.x + inner.w, box.x + box.w) - x, min(inner.y + inner.h, box.y + box.h) - y
+            if w > 0 and h > 0:
+                kept.append((Rect(x, y, w, h), *rest))
+        self.fills[start:] = kept
+
+    @contextmanager
+    def weaker(self, share):
+        before, self.strength = self.strength, self.strength * share
+        yield
+        self.strength = before
+
+    def seen_at(self, x, y):
+        """The red, green and blue painted at a point so far, or None if a picture is there."""
+        color = paint.channels(self.page)[:3]
+        for box, fill, radius, strength in self.fills:
+            dx = max(box.x + radius - x, x - box.x - box.w + radius, 0)
+            dy = max(box.y + radius - y, y - box.y - box.h + radius, 0)
+            if not (box.x <= x <= box.x + box.w and box.y <= y <= box.y + box.h) or dx and dy and dx * dx + dy * dy > radius * radius:
+                continue
+            if fill in self.gradients:
+                fill = paint.shade_at(*self.gradients[fill], x, y)
+            if color is None or fill is None:
+                color = None if fill is None or paint.channels(fill)[3] * strength < 255 else paint.channels(fill)[:3]
+                continue
+            *over, alpha = paint.channels(fill)
+            alpha *= strength / 255
+            color = [a + (b - a) * alpha for a, b in zip(color, over)]
+        return color
+
+    def behind(self, box):
+        """The colors at 5 by 5 points of a box, in rows, or None where pictures hide too many of them."""
+        box = self.seen(box)
+        spots = [[self.seen_at(box.x + box.w * i / 10, box.y + box.h * j / 10) for i in range(1, 10, 2)] for j in range(1, 10, 2)]
+        known = [color for row in spots for color in row if color]
+        return [[color or average(known) for color in row] for row in spots] if len(known) > 12 else None
+
+    def through(self, name, box, unknown, opacity=1):
+        """What glass or a material shows in this box: what is behind it, blurred and changed as iOS does. A color, or a gradient."""
+        def changed(back):
+            return paint.fade("#%02x%02x%02x" % tuple(map(round, shades.through(name, self.dark, back))), opacity)
+
+        spots = self.behind(box)
+        if spots is None:
+            return paint.fade(unknown, opacity)
+        lines = [[average(line) for line in spots], [average(line) for line in zip(*spots)]]
+        middle = average(lines[0])
+        down, across = (max(math.dist(color, middle) for color in line) for line in lines)
+        if max(down, across) < 4:
+            return changed(middle)
+        style = {"kind": "linear", **({"from": [0.5, 0], "to": [0.5, 1]} if down > across else {"from": [0, 0.5], "to": [1, 0.5]})}
+        stops = [((2 * index + 1) / 10, changed(color)) for index, color in enumerate(lines[across >= down])]
+        url = self.name()
+        self.lines.append(f"<defs>{paint.gradient(style, stops, url, box)}</defs>")
+        self.gradients[f"url(#{url})"] = style, stops, box
+        return f"url(#{url})"
+
     def shade(self, light):
         """A color of the host's own drawing, or what takes its place in dark mode."""
         if not self.dark:
@@ -1883,6 +1970,8 @@ class Canvas:
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
         solid = self.solid(style, env)
+        if style["kind"] == "material":
+            return self.through(style["material"], box, self.color(style["color"]), style.get("opacity", 1))
         if "stops" not in style and style["kind"] != "soft":
             return solid
         style, opacity = {"from": [0.5, 0], "to": [0.5, 1], **style}, style.get("opacity", 1)
@@ -1896,6 +1985,7 @@ class Canvas:
         if not made:
             return solid
         self.lines.append(f"<defs>{made}</defs>")
+        self.gradients[f"url(#{name})"] = style, stops, box
         return f"url(#{name})"
 
     def solid(self, style, env):
@@ -1972,12 +2062,14 @@ class Canvas:
         if kind in ("opacity", "shadow"):
             look = f'opacity="{values[0]:g}"' if kind == "opacity" else f'filter="url(#{self.filter(kind, values, box)})"'
             self.around = [*self.around, f"<g {look}>"]
-            yield
+            with self.weaker(values[0] if kind == "opacity" else 1):
+                yield
             self.around = self.around[:-1]
             return
         if kind == "blend":
             self.around = [*self.around, f'<g style="mix-blend-mode:{values[0]}">']
-            yield
+            with self.weaker(0):
+                yield
             self.around = self.around[:-1]
             return
         with self.leaf(), self.group(kind, values, box):
@@ -1994,7 +2086,8 @@ class Canvas:
             self.lines.append('<g style="isolation:isolate">')
         else:
             self.lines.append(f'<g filter="url(#{self.filter(kind, values, box)})">')
-        yield
+        with self.within(box) if kind == "clip" else nullcontext():
+            yield
         self.lines.append("</g>")
 
     def filter(self, kind, values, box=None):
@@ -2021,7 +2114,7 @@ class Canvas:
     @contextmanager
     def masked(self):
         with self.leaf():
-            with self.masks() as put_child:
+            with self.masks() as put_child, self.weaker(0):
                 yield put_child
 
     @contextmanager
@@ -2054,6 +2147,7 @@ class Canvas:
         full = self.bleed(box)
         for y, end in ((full.y, box.y), (box.y + box.h, full.y + full.h)):
             if end > y:
+                self.painted(Rect(box.x, y, box.w, end - y), color)
                 piece = f'<path d="M{box.x:g} {y:g}h{box.w:g}V{end:g}h-{box.w:g}z" fill="{color}"/>'
                 (self.lines if self.under is None or y >= box.y else self.under).append(piece)
 
@@ -2079,7 +2173,8 @@ class Canvas:
         with self.leaf():
             name = self.name()
             self.lines.append(f'<clipPath id="{name}">{rect(*box, "#000", min(radius, box.w / 2, box.h / 2))}</clipPath><g clip-path="url(#{name})">')
-            yield
+            with self.within(box):
+                yield
             self.lines.append("</g>")
 
     @contextmanager
@@ -2102,7 +2197,12 @@ class Canvas:
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
+        self.painted(box, color, min(radius, box.w / 2, box.h / 2))
         self.lines.append(rect(*box, color, min(radius, box.w / 2, box.h / 2), shadow))
+
+    def glass(self, box, radius, shadow):
+        """The glass of a bar, which takes on the color behind it."""
+        self.rect(box, self.through("glass", box, self.shade("#fdfdfd")), radius, shadow)
 
     @alone
     def outline(self, box, color, width, radius=0):
@@ -2159,7 +2259,9 @@ class Canvas:
         shape = {key: node[key] for key in paint.DETAILS & node.keys()}
         shape["inset"] = shape.get("inset", 0) + node.get("innerLine", 0) / 2
         look = f'fill="{color}"' + (' fill-rule="evenodd"' if node.get("even") else "")
-        if width is not None:
+        if width is None:
+            self.painted(box, color, max([0, *node.get("corners", ()), *node.get("cornerSize", ())]) if node.get("shape") != "path" else 0)
+        else:
             if pen:
                 shape["stroke"] = pen
             cap, join, miter, dash, phase = pen or ("butt", "miter", 10, [], 0)
@@ -2179,6 +2281,7 @@ class Canvas:
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         if "file" in look:
             look["file"] = look["file"].split("|")[-1 if self.dark else 0]
+            self.painted(box, None)
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
         if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:
             return
@@ -2341,7 +2444,7 @@ class Canvas:
 
     @alone
     def back(self, node, x, y):
-        self.rect(Rect(x, y, 44, 44), self.shade("#fdfdfd"), 22, 6)
+        self.glass(Rect(x, y, 44, 44), 22, 6)
         self.lines.append(f'<path d="M{x + 25:g} {y + 14:g}l-8 8 8 8" fill="none" stroke="{self.shade("#000")}" stroke-width="2.5" '
                           'stroke-linecap="round" stroke-linejoin="round"/>')
         self.lines.append(f'<text x="{x + 22:g}" y="{y + 22:g}" text-anchor="middle" fill="none">{printable(node["title"])}</text>')
@@ -2425,30 +2528,32 @@ def scene(canvas, nodes):
     return extra
 
 
-def layers(canvas, nodes):
+def layers(canvas, nodes, covered=False):
     """Draws a screen over those behind it. Returns how much taller the picture must be to show all of it."""
     top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
     if top is None:
         return content(canvas, nodes)
     style = top["presentation"]
+    dark = top["scheme"] == "dark" if "scheme" in top else canvas.dark
     if style == "cover":
-        if "dark" in top:
-            canvas.page = "#000" if top["dark"] else "#fff"
-        with canvas.scheme(top.get("dark", canvas.dark)):
+        if "scheme" in top:
+            canvas.page = "#000" if dark else "#fff"
+        with canvas.scheme(dark):
             return content(canvas, top["children"])
     start = len(canvas.lines)
+    stacked = style == "sheet" and bool(top["backdrop"]) and top["backdrop"][0].get("presentation") == "sheet"
     with canvas.aside():
-        layers(canvas, top["backdrop"])
+        layers(canvas, top["backdrop"], stacked)
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
-    if style not in ("dialog", "menu"):
+    if style not in ("dialog", "menu") and not stacked:
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
-    with canvas.scheme(top.get("dark", canvas.dark)):
-        return over(canvas, top, style)
+    with canvas.scheme(dark):
+        return over(canvas, top, style, covered)
 
 
-def over(canvas, top, style):
+def over(canvas, top, style, covered):
     if style == "sheet":
-        with canvas.sheet(top):
+        with canvas.sheet(top, covered):
             return content(canvas, top["children"])
     anchor = canvas.anchor
     canvas.open()
@@ -2542,7 +2647,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
