@@ -24,7 +24,7 @@ class Adaptation:
 
     def apply(self, path, name, text, modules):
         """The text of one of the package's files, with iOS's side of each condition. Lines may move."""
-        text = re.sub(r"^[ \t]*#(?:if|elseif)\b.*$", ios, text, flags=re.M)
+        text = phone(text)
         for pattern, new in PATCHES.get(name, ()):
             text = re.sub(pattern, new, text)
         for file, pattern, new in self.edits:
@@ -36,6 +36,11 @@ class Adaptation:
         """Our own files that the package needs besides."""
         whole = "\n".join(texts)
         return [HERE / name / file for file, sign in self.added.items() if sign in whole]
+
+
+def phone(text):
+    """The text with iOS's side of each condition, for Linux."""
+    return re.sub(r"^[ \t]*#(?:if|elseif)\b.*$", ios, text, flags=re.M)
 
 
 def ios(line):

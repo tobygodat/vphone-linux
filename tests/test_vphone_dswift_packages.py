@@ -403,6 +403,14 @@ struct Root: View {
             self.assertEqual(send("reload").get("reload"), "restarted")
             self.assertTrue(send("expect", "0 plants, [], 0 starred")["ok"])
 
+    def test_a_package_without_a_side_for_linux_is_built_for_a_phone(self):
+        check = "#if os(iOS) || os(macOS)\nlet phone = true\n#elseif targetEnvironment(simulator)\n#endif\n"
+        for more, expected in (("", check.replace("os(iOS)", "os(Linux)").replace("targetEnvironment(simulator)", "os(Linux)")),
+                               ("#if os(Linux)\n#endif\n", check + "#if os(Linux)\n#endif\n")):
+            with self.subTest(more):
+                packages = thirdparty.Packages(self.package(**{"Sources/Words/Words.swift": check + more}))
+                self.assertEqual([text for _, text in packages.changed(("greetings", "Words"))], [expected])
+
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_finds_its_own_resources(self):
         """Its bundle has a color and strings that the app lacks, and the files are where its Package.swift puts them."""

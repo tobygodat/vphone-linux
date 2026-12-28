@@ -15,7 +15,7 @@ if str(HERE / "web") not in sys.path:
     sys.path.append(str(HERE / "web"))
 
 import source  # noqa: E402
-from adapted import ADAPTED  # noqa: E402
+from adapted import ADAPTED, phone  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
@@ -269,6 +269,8 @@ class Packages(Builder):
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
         found = [(path, portable(path)) for path in self.sources[key]]
+        if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
+            found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
         if change:
             modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
             found = [(path, change.apply(path, name, text, modules)) for path, text in found]
