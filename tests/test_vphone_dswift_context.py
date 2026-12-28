@@ -158,7 +158,7 @@ class Contexts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             (work / "Root.swift").write_text(SOURCE)
-            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes 100.0 100 300"], ["expect", "context true"]]}))
+            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes 100.000000 100 300"], ["expect", "context true"]]}))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
                 cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
