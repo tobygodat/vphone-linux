@@ -39,6 +39,11 @@ def observes(text):
     return re.search(rb"\b(Observable|Observation\w*|withObservationTracking)\b", text)
 
 
+def needs_icu(text):
+    """Without ICU, Foundation silently answers with one plain locale and calendar, so link it for any name that may ask it."""
+    return re.search(rb"(?i)locale|calendar|time_?zone|\bdate|format|locali[sz]ed|capitalized|encoding|\busing:|\bURL", text)
+
+
 def needs_model_names(text):
     """Apple's Foundation offers ObservableObject and @Published itself. Foundation on Linux does not."""
     return re.search(rb"\b(ObservableObject|Published)\b", text) and not re.search(
@@ -263,6 +268,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     else:
         app_flags.append("-wmo")
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
+    if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
+        app_flags.extend(["-Xlinker", "-u", "-Xlinker", "swift_host_icu"])
     hot = getattr(args, "hot_build", None)
     if hot:
         app_flags.extend(hot.flags)
