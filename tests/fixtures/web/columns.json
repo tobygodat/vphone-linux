@@ -1,0 +1,17 @@
+{
+    "journal": [
+        ["expect", "Open entry"],
+        ["absent", "Choose an entry"],
+        ["tap", "Open entry"],
+        ["expect", "Entry details"],
+        ["absent", "Open entry"],
+        ["tap", "Back"],
+        ["expect", "Open entry"],
+        ["absent", "Choose an entry"]
+    ],
+    "stack": [
+        ["tap", "Stack"],
+        ["expect", "First row"],
+        ["expect", "Second row"]
+    ]
+}
