@@ -1,6 +1,7 @@
 """Set one text: its limits, alignment, spacing, scale, decoration and joined parts. text.py measures and breaks plain lines."""
 
 import math
+import re
 from bisect import bisect_right
 from collections import namedtuple
 from functools import cached_property
@@ -13,6 +14,7 @@ PATTERNS = {"solid": "", "dot": "1 2", "dash": "4 3", "dashDot": "4 2 1 2", "das
 KEYS = {"lines", "textAlignment", "lineSpacing", "minimumScale", "truncation", "weight", "design", "slanted", "monospacedDigit",
         "underline", "strikethrough", "kerning", "tracking", "baselineOffset"}
 SMALLEST = 0.01
+ENDINGS = re.compile("\r\n|[\r\u2028\u2029]")
 
 Run = namedtuple("Run", "text env font")
 
@@ -34,6 +36,7 @@ class Text:
     """The lines of a text at one scale. A line is a list of parts: the index of a run and its characters."""
 
     def __init__(self, runs, env, scale=1):
+        runs = [run if run.text.isprintable() else run._replace(text=ENDINGS.sub("\n", run.text)) for run in runs]
         if scale != 1:
             runs = [run._replace(font=run.font._replace(size=run.font.size * scale, style=None)) for run in runs]
         self.runs, self.env, self.scale = runs, env, scale
