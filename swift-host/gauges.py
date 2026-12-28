@@ -4,11 +4,30 @@ are the thickness of the bars and the text sizes in a ring."""
 import math
 
 import paint
-from layout import Limits, Rect, Stack, View
+from layout import Limits, Rect, Stack, View, Wrapper
 
 STYLES = {"linearCapacity", "accessoryLinear", "accessoryLinearCapacity", "accessoryCircular", "accessoryCircularCapacity", "own"}
 # An open ring starts and ends below, 45 degrees from the bottom.
 START, SWEEP, STEPS = 135, 270, 45
+
+
+class Element(Wrapper):
+    """A gauge as checks see it. Some styles take less room in the layout than their element covers, above and below."""
+
+    def __init__(self, child, node, high=None, above=0, tall=None):
+        super().__init__(child)
+        self.node, self.high, self.lift, self.tall = node, high, above, tall
+
+    def measure(self, width, height):
+        w, h = self.child.size(width, None if self.high else height)
+        return w, self.high or h
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        inner = self.child.size(w, None if self.high else height)[1]
+        draw.mark(self.node, Rect(x, y - self.lift, w, self.tall or h))
+        with draw.single("title" in self.node):
+            self.child.place(x, y + (h - inner) / 2 if self.high else y, w, None if self.high else height, draw)
 
 
 class Track(View):
@@ -43,7 +62,7 @@ class Ring(View):
         self.node, self.env, self.middle, self.low, self.high, self.is_open = node, env, middle, low, high, is_open
 
     def measure(self, width, height):
-        return 58, self.high
+        return 58, 58
 
     def place(self, x, y, width, height, draw):
         share, radius, line = self.node["fraction"], 26, 6
@@ -95,7 +114,7 @@ def gauge(node, env, build):
     style = node["gauge"]
     if style == "own":
         views = build.views(name, env, 1)
-        return views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+        return Element(views[0] if len(views) == 1 else Stack(1, views, None, 0.5), node)
 
     def plain(size, weight=400):
         """The app's own font for a label wins over this one, which only the labels inside inherit."""
@@ -105,20 +124,23 @@ def gauge(node, env, build):
         views = build.views(nodes, own, axis)
         return views[0] if len(views) == 1 else Stack(axis, views, 2, 0.5) if views else None
 
-    def tall(view, least_height):
-        return Limits(view, [None, None, None, least_height, None, None], ("center", "center"))
-
     if style.startswith("accessoryCircular"):
         is_open = style == "accessoryCircular"
         middle = group(current or name if not is_open else current, plain(20, 500))
         ends = [view for view in (group(least, plain(9)), group(most, plain(9))) if view]
         low = (Stack(0, ends, 8, 0.5) if ends else group(name, plain(9))) if is_open else None
-        return Ring(node, env, middle, low, 59.37 if ends and is_open else 57 if is_open else 58, is_open)
+        ring = Ring(node, env, middle, low, 57, is_open)
+        return Element(ring, node, above=2.4, tall=59.37) if is_open and ends else Element(ring, node, tall=56.97 if is_open else 58)
     if style == "accessoryLinearCapacity":
         small = {key: value for key, value in env.items() if not key.startswith("font")} | {"font": "caption"}
-        inner = Stack(1, [*build.views(name, env, 1), Track(node, env, 17 / 3, False), *build.views(current, small, 1)], 7 / 3, 0)
-        return Stack(0, [*build.views(least, env, 0), inner, *build.views(most, env, 0)], 8, 0.5)
+        inner = Stack(1, [*build.views(name, env, 1), Track(node, env, 4, False), *build.views(current, small, 1)], 4, 0)
+        return Element(Stack(0, [*build.views(least, env, 0), inner, *build.views(most, env, 0)], 8, 0.5), node)
     if style == "accessoryLinear":
-        return tall(Stack(0, [*build.views(least or current, env, 0), Track(node, env, 6, True), *build.views(most, env, 0)], 8, 0.5), 16)
+        ends = build.views(least or current, env, 0), build.views(most, env, 0)
+        high = 61 / 3 if any(ends) else 16
+        return Element(Stack(0, [*ends[0], Track(node, env, 8, True), *ends[1]], 8, 0.5), node, high=8, above=(high - 8) / 2, tall=high)
     row = Stack(0, [*build.views(least, env, 0), Track(node, env, 6, False), *build.views(most, env, 0)], 8, 0.5)
-    return Stack(1, [*build.views(name, env, 1), tall(row, 24.4 if least or most else 20.06), *build.views(current, env, 1)], 6.51, 0.5)
+    bar = Limits(row, [None, None, None, 16, None, None], ("center", "center"))
+    names, values = build.views(name, env, 1), build.views(current, env, 1)
+    top = Stack(1, [*names, bar], 10.57, 0.5) if names else bar
+    return Element(Stack(1, [top, *values], 6.51, 0.5) if values else top, node)

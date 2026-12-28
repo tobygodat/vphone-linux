@@ -1506,7 +1506,7 @@ class Builder:
         if kind == "fill":
             return Fill(node, env)
         if kind == "progress":
-            return Mark(gauges.gauge(node, env, self) if "gauge" in node else self.progress(node, env), node)
+            return gauges.gauge(node, env, self) if "gauge" in node else Mark(self.progress(node, env), node)
         if kind == "slider":
             track = Slide(node, env)
             if "parts" not in node:
