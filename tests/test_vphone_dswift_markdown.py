@@ -186,7 +186,7 @@ struct Root: View {
         tree = self.frames(source, "Root", [
             ["expect", "Call 555 now or not"], ["expect", "Earn 5% or less, code, gone, site"], ["expect", "HeadOne twoitemnext"],
             ["expect", "One two"], ["expect", "One\n  two"], ["expect", "https://example.com/x"]])[0]
-        first, second = [node["parts"][0] for node, _ in leaves(tree)[:2]]
+        first, second = [node["parts"][0] for node, _ in list(leaves(tree))[:2]]
         self.assertEqual(first[0], {"kind": "text", "title": "Call ", "font": "title3"})
         self.assertEqual({key: first[1].get(key) for key in ("title", "fontSize", "fontWeight", "foreground", "underline", "kerning")},
                          {"title": "555", "fontSize": 30, "fontWeight": 700, "foreground": "red", "underline": ["solid", None], "kerning": 2.0})
