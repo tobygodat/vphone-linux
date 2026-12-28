@@ -255,6 +255,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
 - `["scroll", "Row 90"]` scrolls a list or lazy stack until a text shows, and `["scroll", "300"]` by that many points. Rows out of view can't be tapped or checked. See [Scrolling and appearing](#scrolling-and-appearing).
 - `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
+- `["taps", "Photo", "2"]` taps a view several times quickly, `["press", "Photo", "0.8"]` holds a finger on it for that many seconds, and `["drag", "Card", "60 20"]` drags it that many points right and down. `["drag", "Card", "60 20 0.5"]` holds it for half a second first. See [Gestures](#gestures).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
 - `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
@@ -358,6 +359,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
+| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
@@ -375,6 +377,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
+| [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations compile, but no step plays them. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
@@ -517,6 +520,23 @@ These follow the clock of [`pump`](#animation). Without it:
 **What matches iOS 27.2:** the values of linear, cubic, spring and move keyframes in `KeyframeTimeline`, to four decimals; where matched views are half way, and the views that follow them; and the order of phases. A `KeyframeAnimator` that starts again starts from its initial value, as there.
 
 **What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Whether the two views of a pair fade into each other just as here hasn't been compared.
+
+### Read a view's size and position
+
+```swift
+GeometryReader { proxy in
+    Rectangle().fill(.blue).frame(width: proxy.size.width / 2)
+}
+.frame(height: 12)
+```
+
+The reader takes all the space its parent offers. When the parent leaves one dimension open, the reader takes 10 points along that axis. This happens inside a `ScrollView` in the direction it scrolls. The reader puts its children on top of each other at the top leading corner.
+
+`proxy.frame(in:)` takes `.local`, `.global`, `.scrollView`, or `.named("deck")`. Put `.coordinateSpace(name: "deck")` on an enclosing view to measure from its origin. A missing name means the whole screen. `proxy.safeAreaInsets` reports the space above and below the safe area for a reader that touches those edges.
+
+To watch a size without taking more space, use `.onGeometryChange(for: CGSize.self, of: { $0.size }) { size in ... }`. The action runs on arrival and when the value changes. The two-argument form gets the old and new values. They start equal.
+
+The app uses the same Swift layout pass as [visible rows](#scrolling-and-appearing). It builds the reader's content after it knows the size, before appearance actions. Nested readers take another pass per level. Sizes always refer to the 402 × 874 point phone. The Swift text measurements omit kerning, so a reader beside text can disagree with the drawing. Rotation and scale do not change the reported frame.
 
 ### Markdown in string literals
 
@@ -929,6 +949,26 @@ These controls follow [Apple's recordings](conformance/README.md) in values, ord
 - **`DatePicker`** takes a day, a time, both, or seconds since 1970. What you leave out stays as it was. A date outside the range becomes the nearest one inside. In the graphical style you can also tap `Friday, September 25`, `Next Month` and `Previous Month`. **A compact picker does not open its calendar.** Dates are written in English, whatever the language.
 - **`ColorPicker`** takes `#rrggbb` or `#rrggbbaa`. Its panel does not open.
 - `.labelsHidden()` leaves out the label. Checks still find the control by it.
+
+### Gestures
+
+```json
+[["tap", "Card"], ["taps", "Photo", "2"], ["press", "Photo", "0.8"], ["drag", "Card", "60 20"]]
+```
+
+Name any text, symbol or control inside the view with the gesture, or give the view an accessibility label or identifier. A gesture without a name inside, such as one on a `Circle`, goes by its number: `Gesture 1`. The finger touches the middle of what you name.
+
+Who hears a touch follows [Apple's recordings](conformance/README.md):
+
+- The innermost gesture or button wins. `.highPriorityGesture` comes before those inside, and `.simultaneousGesture` runs beside them, first.
+- With `.onTapGesture` and `.onTapGesture(count: 2)` on a view, in either order, one tap goes to the first and two go to the second only.
+- A finger held for 0.8 seconds is a long press if a gesture around it wants one, and otherwise still a tap.
+- `@GestureState` changes before `onChanged` runs, and has its first value again when `onEnded` runs.
+- A drag after a long press starts from where the finger first moves to, so it is a little shorter than the finger's way.
+- `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
+- A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
+
+A drag moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
 
 ### Preview declarations
 
