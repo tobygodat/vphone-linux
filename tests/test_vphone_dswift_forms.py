@@ -204,10 +204,35 @@ struct Root: View {
                 .sensoryFeedback(trigger: count) { _, new in new > 3 ? .increase : nil }
             Text(verbatim: "Count \(count)").help("How often").drawingGroup().drawingGroup(opaque: true, colorMode: .linear)
         }
-        .statusBarHidden().persistentSystemOverlays(.hidden)
+        .persistentSystemOverlays(.hidden)
     }
 }
-""", [["tap", "Add"], ["expect", "Count 1"]])
+""", [["tap", "Add"], ["expect", "Count 1"], ["did", "haptic", "notification success"], ["did", "haptic", "impact light"]])
+
+    def test_relative_dates(self):
+        self.run_form(r"""
+@MainActor let words: RelativeDateTimeFormatter = {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = Locale(identifier: "en_US")
+    return formatter
+}()
+struct Root: View {
+    private func text(_ seconds: Double, _ units: RelativeDateTimeFormatter.UnitsStyle = .full, named: Bool = false) -> Text {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        (words.unitsStyle, words.dateTimeStyle) = (units, named ? .named : .numeric)
+        return Text(verbatim: words.localizedString(for: now.addingTimeInterval(seconds), relativeTo: now))
+    }
+    var body: some View {
+        text(-6_600)
+        text(6_600, .short)
+        text(-86_400, named: true)
+        text(-1_814_400, .abbreviated)
+        text(0)
+        text(-300, .spellOut)
+        Text(verbatim: words.localizedString(from: DateComponents(day: 3)))
+    }
+}
+""", [["expect", words] for words in ("1 hour ago", "in 1 hr.", "yesterday", "3w ago", "in 0 seconds", "five minutes ago", "in three days")])
 
     def test_drafts_follow_focus_not_the_model(self):
         frames = self.run_form(r"""

@@ -1,16 +1,20 @@
-// Modifiers for what a check never does or sees: what a keyboard offers, help for a pointer, touch feedback, and the system's own bars.
+// Modifiers for what a check never does or never sees on the screen: what a keyboard offers, help for a pointer, the system's own bars, and touch feedback.
 
+/// The named kinds play on an iPhone. The others play only on a watch or a Mac.
 public struct SensoryFeedback: Equatable, Sendable {
     public enum Weight: Sendable { case light, medium, heavy }
     public enum Flexibility: Sendable { case rigid, solid, soft }
-    private let name: String
+    /// As a check sees it.
+    let haptic: String?
 
-    public static let success = Self(name: "success"), warning = Self(name: "warning"), error = Self(name: "error")
-    public static let selection = Self(name: "selection"), increase = Self(name: "increase"), decrease = Self(name: "decrease")
-    public static let start = Self(name: "start"), stop = Self(name: "stop"), impact = Self(name: "impact")
-    public static let alignment = Self(name: "alignment"), levelChange = Self(name: "levelChange")
-    public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { impact }
-    public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { impact }
+    public static let success = Self(haptic: "notification success"), warning = Self(haptic: "notification warning")
+    public static let error = Self(haptic: "notification error"), selection = Self(haptic: "selection"), impact = Self(haptic: "impact medium")
+    public static let increase = Self(haptic: nil), decrease = Self(haptic: nil), start = Self(haptic: nil), stop = Self(haptic: nil)
+    public static let alignment = Self(haptic: nil), levelChange = Self(haptic: nil)
+    public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self(haptic: "impact \(weight)") }
+    public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self {
+        Self(haptic: "impact \(flexibility == .solid ? "medium" : "\(flexibility)")")
+    }
 }
 
 public struct UITextContentType: RawRepresentable, Hashable, Sendable {
@@ -35,14 +39,24 @@ extension View {
     public func textContentType(_ type: UITextContentType?) -> some View { self }
     public func help(_ text: Text) -> some View { self }
     @_disfavoredOverload public func help(_ text: some StringProtocol) -> some View { self }
-    public func statusBarHidden(_ hidden: Bool = true) -> some View { self }
     public func persistentSystemOverlays(_ visibility: Visibility) -> some View { self }
 
-    public func sensoryFeedback<Trigger: Equatable>(_ feedback: SensoryFeedback, trigger: Trigger) -> some View { self }
+    /// Checked with `["did", "haptic", "notification success"]`.
+    public func sensoryFeedback<Trigger: Equatable>(_ feedback: SensoryFeedback, trigger: Trigger) -> some View {
+        sensoryFeedback(trigger: trigger) { _, _ in feedback }
+    }
     public func sensoryFeedback<Trigger: Equatable>(
-        _ feedback: SensoryFeedback, trigger: Trigger, condition: @escaping (Trigger, Trigger) -> Bool
-    ) -> some View { self }
-    public func sensoryFeedback<Trigger: Equatable>(trigger: Trigger, _ feedback: @escaping (Trigger, Trigger) -> SensoryFeedback?) -> some View { self }
+        _ feedback: SensoryFeedback, trigger: Trigger, condition: @escaping (_ oldValue: Trigger, _ newValue: Trigger) -> Bool
+    ) -> some View {
+        sensoryFeedback(trigger: trigger) { condition($0, $1) ? feedback : nil }
+    }
+    public func sensoryFeedback<Trigger: Equatable>(
+        trigger: Trigger, _ feedback: @escaping (_ oldValue: Trigger, _ newValue: Trigger) -> SensoryFeedback?
+    ) -> some View {
+        onChange(of: trigger) { old, new in
+            if let haptic = feedback(old, new)?.haptic { SideEffects.record("haptic", haptic) }
+        }
+    }
 
     /// The view already looks here as it would in one layer.
     public func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { self }

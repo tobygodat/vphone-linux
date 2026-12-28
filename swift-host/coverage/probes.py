@@ -78,7 +78,7 @@ SAMPLES = {
                       "anchor": ".center", "x": "1", "y": "1", "_": ".opacity"},
     # Modifiers
     ".help": {"_": '"b"'}, ".sensoryFeedback": {"_": ".success", "trigger": "1", "condition": "{ _, _ in true }"},
-    ".statusBarHidden": {"_": "true"}, ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
+    ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
     ".font": {"_": "Font.title"}, ".fontWeight": {"_": "Font.Weight.bold"},
     ".padding": {"_": [NUMBER, NUMBER]}, ".foregroundColor": {"_": COLOR}, ".foregroundStyle": {"_": COLOR}, ".tint": {"_": COLOR},
     ".accentColor": {"_": COLOR}, ".background": {"_": COLOR, "in": "RoundedRectangle(cornerRadius: 4)", "alignment": ".center"},
