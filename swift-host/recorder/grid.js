@@ -5,6 +5,7 @@ const sessions = new Map();
 const visible = new Set();
 const names = {starting: "Starting…", running: "Running", stopped: "Stopped", failed: "Failed"};
 let current;
+let openRevision = 0;
 let loading = false;
 let comparison;
 let listing = 0;
@@ -180,11 +181,17 @@ function show({sessions: states, drawings, film}, tracking = false) {
     const drawing = drawings[state.drawing];
     if (!pictures.has(state.drawing)) pictures.set(state.drawing, parsePicture(drawing.svg));
     const drawingNode = pictures.get(state.drawing);
-    const picture = drawingNode.cloneNode(true);
-    picture.style.cssText = "display:block;width:100%;height:auto";
-    session.picture.shadowRoot.replaceChildren(picture);
-    session.drawn = state.revision;
-    if (session === current) showCurrent(tracking ? drawingNode : drawingNode.cloneNode(true), drawing.items, film, tracking);
+    const follow = tracking && session === current && state.state === "running";
+    if (!follow) {
+      const picture = drawingNode.cloneNode(true);
+      picture.style.cssText = "display:block;width:100%;height:auto";
+      session.picture.shadowRoot.replaceChildren(picture);
+      session.drawn = state.revision;
+    }
+    if (session === current) {
+      showCurrent(follow ? drawingNode : drawingNode.cloneNode(true), drawing.items, film, follow);
+      openRevision = state.revision;
+    }
   }
   count();
 }
@@ -195,7 +202,8 @@ async function load() {
   loading = true;
   try {
     while (!document.hidden) {
-      const due = [...(current ? [current] : visible)].filter(s => s.revision && s.drawn !== s.revision && !s.busy);
+      const due = [...(current ? [current] : visible)].filter(s =>
+        s.revision && !s.busy && (s === current ? openRevision : s.drawn) !== s.revision);
       if (!due.length) break;
       const response = await fetch(`/screens/${due.map(s => s.number).join(",")}`);
       if (!response.ok) break;
@@ -345,7 +353,7 @@ function route() {
     dialog.close();
   } else {
     describeCurrent();
-    current.drawn = 0;
+    openRevision = 0;
     $("#steps").replaceChildren();
     listSteps(current);
     if (!dialog.open) dialog.showModal();

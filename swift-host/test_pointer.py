@@ -202,3 +202,26 @@ class PointerTests(unittest.TestCase):
 
     def test_grid(self):
         self.exercise("grid")
+
+    def test_grid_draws_the_covered_tile_when_the_drag_finishes(self):
+        self.open_page("grid")
+        tile = self.page.locator(".tile")
+        pad = self.picture.locator("text").filter(has_text="Distance")
+        scale = self.picture.locator("svg").evaluate("svg => svg.getScreenCTM().a")
+        for close in (False, True):
+            start = pad.bounding_box()
+            self.mouse.move(start["x"] + 8, start["y"] + 8)
+            self.mouse.down()
+            self.mouse.move(start["x"] + 8 + 32 * scale, start["y"] + 8)
+            expect(self.picture).to_contain_text("Distance 32")
+            expect(tile).to_contain_text("Distance 0")
+            if close:
+                self.page.evaluate("location.hash = ''")
+                expect(self.page.locator("#open")).not_to_be_visible()
+            self.mouse.up()
+            expect(tile).to_contain_text("drops 1")
+            expect(tile).to_contain_text("Distance 0")
+            if close:
+                tile.click()
+                expect(self.picture).to_contain_text("Distance 0")
+                expect(self.picture).to_contain_text("drops 1")
