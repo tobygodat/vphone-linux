@@ -16,7 +16,11 @@ Select **Phone layout** by the view name for a light, 402 × 874 preview with ce
 
 When a list or lazy stack has rows out of view, **Scroll down** and **Scroll up** move it by 600 points and record a `scroll` step.
 
+Use the wheel, a trackpad or a finger over a list or scroll view to scroll it, also sideways. The view under the pointer moves. Drag with the mouse to do the same as a finger. A button still gets its tap if you move less than 10 points. As on iOS, the view doesn't move by the first 10. At the end of the view, the wheel scrolls the browser's page. Each scroll is one [`pan` step](README.md#scroll-as-a-finger-does) with all its movements, however long it takes, and ends when the wheel rests for 150 ms.
+
 Hold the mouse button on a view with a long press, or drag a view with a `DragGesture`. The screen follows your pointer, even outside the view. Changing windows cancels the gesture. In `--live` the same app takes each movement once. The default preview keeps an app open while you drag and replays the whole recording when you release. With `--watch` or a recorded wait, each movement replays the whole recording.
+
+To pinch or rotate, hold Alt (Option on a Mac) and drag on a view with a `MagnifyGesture` or `RotateGesture`. Two dots show the fingers. A pinch on a trackpad, or Ctrl and the wheel, works too, but browsers report no rotation from a trackpad.
 
 The recorder writes [`pointer` steps](README.md#gestures) for the press, moves and release. While Swift draws, the recorder keeps the newest waiting position. These steps count toward the 128-step limit. Use **Inspect** to check text covered by a gesture.
 

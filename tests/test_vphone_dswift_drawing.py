@@ -171,6 +171,68 @@ struct Demo: View {
             fills = [node["path"] for node in walk(tree) if node.get("shape") == "path"]
             self.assertEqual([max(part[1] for part in fill if len(part) > 1) for fill in fills], [50 * count, 20 * count])
 
+    def test_a_stroke_is_a_shape(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Bolt: Shape {
+    func path(in rect: CGRect) -> Path { Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: rect.width, y: rect.height)) } }
+}
+struct Demo: View {
+    @State private var turn = Angle.degrees(10)
+    var body: some View {
+        VStack {
+            Circle().stroke(style: StrokeStyle(lineWidth: 20)).fill(.red).frame(width: 60, height: 60)
+            Bolt().stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round)).scale(2).offset(y: 5).fill(.blue).frame(width: 60, height: 60)
+            Rectangle().stroke(lineWidth: 3).foregroundStyle(.green).frame(width: 60, height: 60)
+            Button("Turn \\(Int(turn.degrees))") { turn += .degrees(5); turn *= 2 }
+        }
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "Turn 10"], ["tap", "Turn 10"], ["expect", "Turn 30"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tree = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"][0]["tree"]
+        shapes = [node for node in walk(tree) if node["kind"] == "fill"]
+        self.assertEqual([(node["shape"], node.get("line") or node["outer"][0]) for node in shapes], [("circle", 20), ("path", 8), ("rectangle", 3)])
+        self.assertEqual([part[1:] for part in shapes[1]["path"]], [[-30, -25], [90, 95]])
+        drawn = render(tree, phone=True)
+        for color, width in (("#ff383c", 20), ("#0088ff", 8), ("#34c759", 3)):
+            self.assertRegex(drawn, f'fill="none"[^>]* stroke="{color}"[^>]* stroke-width="{width}"')
+
+    def test_a_background_style_colors_the_backgrounds_inside(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Demo: View {
+    var body: some View {
+        VStack {
+            Text("Plain").frame(width: 200, height: 20).background()
+            VStack {
+                Text("Red").frame(width: 201, height: 20).background(.background)
+                Text("Blue").frame(width: 202, height: 20).background(in: Rectangle()).backgroundStyle(.blue)
+                Rectangle().fill(.background.opacity(0.5)).frame(width: 203, height: 20)
+                Text("White").frame(width: 204, height: 20).background(.white)
+            }
+            .backgroundStyle(.red)
+            Text("Outside").frame(width: 205, height: 20).backgroundStyle(.red).background()
+            GroupBox { Color.clear }.backgroundStyle(.green).frame(width: 199, height: 20)
+            Text("Fade").frame(width: 206, height: 20).background().backgroundStyle(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing))
+        }
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "Plain"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tree = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"][0]["tree"]
+        def fills(tree):
+            return {int(width): color for width, color in re.findall(r'<rect [^>]*?width="(199|20[0-6])"[^>]*? fill="([^"]*)"', render(tree, phone=True))}
+        light = fills(tree)
+        self.assertRegex(light.pop(206), r"^url\(#")
+        self.assertEqual(light, {199: "#34c759", 200: "#ffffff", 201: "#ff383c", 202: "#0088ff", 203: "#ff383c80", 204: "#fff", 205: "#ffffff"})
+
     @unittest.skipUnless(CHROMIUM, "needs chromium")
     def test_canvases_match_apple(self):
         self.compare_pixels("CanvasPixels")
@@ -203,18 +265,39 @@ struct Demo: View {
             shown = [t for t in ET.fromstring(render(tree, phone=True)).findall(".//{*}text") if "data-aside" not in t.attrib]
             self.assertEqual(["".join(t.itertext()) for t in shown], ["More"])
 
-    def test_scaling_the_outline_of_a_stroke_is_reported(self):
+    def test_a_stroke_is_an_area_once_it_is_changed(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
         (work / "App.swift").write_text("""import SwiftUI
 struct Demo: View {
-    var body: some View { Path(CGRect(x: 0, y: 0, width: 9, height: 9)).strokedPath(StrokeStyle(lineWidth: 2)).applying(CGAffineTransform(scaleX: 2, y: 2)) }
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("x")
+            Rectangle().stroke(lineWidth: 10).scale(1.5).fill(.red).frame(width: 40, height: 40)
+            Rectangle().stroke(lineWidth: 10).scale(x: 2, y: 1).fill(.red).frame(width: 40, height: 40)
+            Rectangle().stroke(lineWidth: 24).stroke(.red, lineWidth: 6).frame(width: 40, height: 40)
+            Rectangle().stroke(lineWidth: 10).trim(from: 0, to: 0.5).fill(.red).frame(width: 40, height: 40)
+            Color.red.frame(width: 40, height: 40).clipShape(Rectangle().stroke(lineWidth: 10))
+            Path(CGRect(x: 0, y: 0, width: 40, height: 40)).strokedPath(StrokeStyle(lineWidth: 10)).stroke(.red, lineWidth: 2)
+        }
+    }
 }
 """)
         (work / "check.json").write_text(json.dumps({"check": [["expect", "x"]]}))
         result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
                                 cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("Scaling or turning the outline of a stroke is not supported.", result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tree = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"][-1]["tree"]
+        even, wide, again, half, path = [node for node in walk(tree) if node.get("shape") == "path"]
+        clip = next(step for node in walk(tree) for step in node.get("steps", ()) if step[0] == "mask")[2][0]
+        self.assertEqual(even["outer"], [15.0])
+        for node in (wide, again, half, path):
+            self.assertNotIn("outer", node)
+        xs, ys = zip(*(part[1:] for part in wide["path"] if len(part) == 3))
+        self.assertEqual((min(xs), max(xs), min(ys), max(ys)), (-30, 70, -5, 45))
+        self.assertEqual((again["line"], sum(part[0] == "Z" for part in again["path"])), (6, 2))
+        self.assertEqual(half["path"][-1], ["L", -5, half["path"][-1][2]])
+        self.assertEqual(path["line"], 2)
+        self.assertEqual(clip["line"], 10)
 
     def test_what_a_path_says_about_itself_matches_apple(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
@@ -224,12 +307,7 @@ struct Demo: View {
                                 cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         log = next((work / "out/swift-host").glob("*/app.log")).read_text().splitlines()
-        # Apple's outline of a stroke is a path of its own. Ours is the line in the middle and a width.
-        outline = "stroked: 20 25 m"
-        lines = [line for line in APPLE["PathValues"] if not line.startswith(outline)]
-        ours = [line for line in log if line != "stroked: 20 20 m 80 20 l 80 60 l 20 60 l h"]
-        self.assertEqual([re.sub("at .*, holds", "holds", line) if line.startswith("stroked") else line for line in ours],
-                         [re.sub("at .*, holds", "holds", line) if line.startswith("stroked") else line for line in lines])
+        self.assertEqual(log, APPLE["PathValues"])
 
     def compare_frames(self, case, near=1):
         steps = APPLE[case]
@@ -472,6 +550,16 @@ struct Demo: View {
         self.assertAlmostEqual(plain[2], plain[1] / 2, 3)
         self.assertEqual((rounded[:2], rounded[2]), (plain[:2], 5))
         self.assertEqual(circle[0], circle[1])
+
+    def test_wrapped_lines_in_a_plain_button_start_at_the_left(self):
+        """Apple's recording ButtonLines: the default style centers them, and the plain style leaves them where they are."""
+        title = {"kind": "text", "title": "A wrapped title long enough for three lines of this label"}
+        for style, extra, centered in (({}, {}, True), ({"style": "plain"}, {}, False), ({"style": "plain"}, {"textAlignment": "center"}, True)):
+            with self.subTest(style=style, extra=extra):
+                button = {"kind": "button", "title": "x", "content": [{**title, **extra}], "steps": [["frame", 220, None, ["center", "center"]]], **style}
+                drawing = render([{"kind": "column", "ordered": True, "children": [button]}], phone=True)
+                starts = {float(x) for x in re.findall(r'<tspan x="([\d.]+)"', drawing)}
+                self.assertEqual(len(starts) > 1, centered, starts)
 
     def test_a_turn_in_space_follows_its_perspective(self):
         box = layout.Rect(100, 200, 120, 80)

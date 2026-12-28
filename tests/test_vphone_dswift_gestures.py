@@ -41,7 +41,8 @@ class Gestures(unittest.TestCase):
             [ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
             cwd=work, capture_output=True, text=True, timeout=240, env=dict(os.environ, TZ="UTC"),
         )
-        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        log = work / "out/swift-host/0001/app.log"
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr + (log.read_text()[-2000:] if log.is_file() else ""))
         return work / "out/swift-host"
 
     def printed(self, state, body, steps):
@@ -92,6 +93,39 @@ class Gestures(unittest.TestCase):
         self.assertEqual((out / "app.log").read_text().splitlines(), [
             "pressing true", "held", "pressing false", "pressing true", "pressing false",
         ])
+
+    def test_two_fingers(self):
+        body = r"""
+            Color.red.frame(width: 200, height: 100).accessibilityLabel("Both")
+                .gesture(MagnifyGesture().onChanged { print("size \(two($0.magnification)) at \(two($0.startAnchor.x)),\(two($0.startAnchor.y)) \(short($0.startLocation))") }
+                    .onEnded { print("sized \(two($0.magnification))") }
+                    .simultaneously(with: RotateGesture().onEnded { print("turned \(two($0.rotation.degrees))") }))
+            Text("Old").frame(width: 100, height: 100)
+                .gesture(MagnificationGesture(minimumScaleDelta: 0.4).onEnded { print("old \(two($0))") })
+            Text("Turn").onTapGesture { print("tap") }.gesture(RotationGesture().onChanged { print("turn \(two($0.degrees))") })
+        """
+        lines, _ = self.printed(state := r'func two(_ value: Double) -> String { "\((value * 100).rounded() / 100)" }', body, [
+            ["pinch", "Both", "1.9 45"], ["rotate", "Both", "-90"], ["pinch", "Both", "1.005"], ["pinch", "Old", "0.5"], ["pinch", "Old", "1.3"],
+            ["rotate", "Turn", "9"], ["tap", "Turn"], ["drag", "Both", "50 0"]])
+        self.assertEqual(lines[0], [f"size {1 + i / 10} at 0.5,0.5 100,50" for i in range(1, 10)] + ["sized 1.9", "turned 45.0"])
+        self.assertEqual(lines[1:5], [["turned -90.0"], [], ["old 0.5"], []])
+        self.assertEqual(lines[5:8], [[f"turn {i}.0" for i in range(1, 10)], ["tap"], []])
+        out = self.run_host(state, body, {"check": [
+            ["spread", "2", "begin 30 40 0"], ["spread", "2", "move 1.2 0 20 1.6 0 40"], ["spread", "2", "end 1.7 0 60"],
+            ["spread", "1", "begin 50 25 0"], ["spread", "1", "move 1.5 0 20"], ["spread", "1", "cancel 1.5 0 30"],
+            ["spread", "1", "begin 50 25 0"], ["tap", "Turn"], ["expect", "Turn"]]}) / "0001"
+        self.assertEqual((out / "app.log").read_text().splitlines(), ["old 1.7", "size 1.5 at 0.25,0.25 50,25", "tap"])
+
+    def test_rejects_invalid_two_finger_steps(self):
+        begin = ["spread", "1", "begin 5 5 0"]
+        invalid = {"scale": [["pinch", "Hold", "0"]], "words": [["rotate", "Hold", "a lot"]], "target": [["spread", "2", "begin 5 5 0"]],
+                   "missing": [["spread", "1", "move 2 0 5"]], "backwards": [begin, ["spread", "1", "move 2 0 50 2 0 40"]], "short": [begin, ["spread", "1", "move 2 0"]]}
+        checks = {name: [["expect", "Hold"], *steps] for name, steps in invalid.items()}
+        out = self.run_host("", 'Text("Hold").gesture(MagnifyGesture())', checks, status=1)
+        errors = {r["name"]: r["error"] for r in json.loads((out / "report.json").read_text())["results"]}
+        for name, reason in (("scale", "pinch takes a scale"), ("words", "rotate takes degrees"), ("target", "No pinch or rotation"),
+                             ("missing", "No fingers down"), ("backwards", "backwards"), ("short", "spread takes")):
+            self.assertIn(reason, errors[name])
 
     def test_rejects_invalid_pointer_steps(self):
         down = ["pointer", "1", "begin 10 10 0"]

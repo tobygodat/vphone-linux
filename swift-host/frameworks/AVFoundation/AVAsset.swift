@@ -17,17 +17,17 @@ public struct AVFileType: RawRepresentable, Hashable, Sendable {
 open class AVAsset: NSObject, @unchecked Sendable {
     let source: URL
     private lazy var seconds: Double? = source.isFileURL ? (try? Data(contentsOf: source, options: .alwaysMapped)).flatMap(_Playhead.length) : nil
-    fileprivate init(source: URL) { self.source = source }
+    init(source: URL) { self.source = source }
     /// Swift can't answer an initializer with a subclass, as `AVAsset(url:)` does on iOS.
     public convenience init(url: URL) { self.init(source: url) }
 
     var length: Double? { seconds }
-    open var duration: CMTime { seconds.map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .indefinite }
-    open var isPlayable: Bool { seconds != nil }
+    open var duration: CMTime { length.map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .indefinite }
+    open var isPlayable: Bool { length != nil }
 
     public struct Property<Value: Sendable>: Sendable { let read: @Sendable (AVAsset) -> Value }
     open func load<Value: Sendable>(_ property: Property<Value>) async throws -> Value {
-        guard seconds != nil else { throw URLError(source.isFileURL ? .cannotDecodeContentData : .notConnectedToInternet) }
+        guard length != nil else { throw URLError(source.isFileURL ? .cannotDecodeContentData : .notConnectedToInternet) }
         return property.read(self)
     }
 }

@@ -3,11 +3,14 @@
     struct Tab {
         let tag: AnyHashable?
         let button: [Node]
+        var isLast = false
     }
 
     var shown = 0
     var visited: Set<Int> = []
     fileprivate(set) var tabs: [Tab] = []
+    /// Whether the next tab has the search role. It stands last in the bar.
+    fileprivate var isSearch = false
     fileprivate(set) var found = false
     /// The selection that named no tab. Like the first screen, it shows the first tab.
     fileprivate var unknown: AnyHashable?
@@ -18,7 +21,8 @@
 
     /// Adds a tab. Its content is built from its first visit on, and seen only while it is selected.
     fileprivate func add(_ tag: AnyHashable?, _ badge: Badge?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
-        let index = tabs.count
+        let index = tabs.count, isSearch = isSearch
+        self.isSearch = false
         let select = select
         var nodes = tree.render(item, id: index)
         if let pages {
@@ -38,7 +42,7 @@
             visited.insert(index)
         }
         for i in nodes.indices { (nodes[i].isTab, nodes[i].isSelected, nodes[i].badge) = (true, isSelected, badge?.onTab) }
-        tabs.append(Tab(tag: tag, button: nodes))
+        tabs.append(Tab(tag: tag, button: nodes, isLast: isSearch))
         guard visited.contains(index) else { return [] }
         let outer = (tree.tabs, tree.tag, tree.badge)
         (tree.tabs, tree.tag, tree.badge) = (nil, nil, nil)
@@ -116,7 +120,7 @@ public struct TabView: View, Primitive {
                     after = pages.finish(&column, in: tree)
                 } else if !content.contains(where: { $0.hides(.tabBar) }) {
                     column.isTabs = true
-                    var row = Node(kind: "row", children: state.tabs.flatMap(\.button))
+                    var row = Node(kind: "row", children: (state.tabs.filter { !$0.isLast } + state.tabs.filter(\.isLast)).flatMap(\.button))
                     BarStyling.tabs?(&row)
                     column.children!.append(row)
                 }
@@ -177,10 +181,18 @@ public struct Tab: View, Primitive {
         self.init(value: value, content: content) { Label(title, systemImage: systemImage) }
     }
 
-    private static func make(_ content: @escaping () -> Group, _ value: AnyHashable?, _ label: Group) -> Group {
-        let tab = Destination(content: content).tabItem { label }.group
+    static func make(_ content: @escaping () -> Group, _ value: AnyHashable?, _ label: Group, isSearch: Bool = false) -> Group {
+        var tab = Destination(content: content).tabItem { label }.group
+        if isSearch {
+            let plain = tab
+            tab = Group { tree in
+                (tree.tabs as? TabState)?.isSearch = true
+                return tree.render(plain)
+            }
+        }
         return value.map { tab.tag($0).group } ?? tab
     }
+    init(_ body: Group) { self.body = body }
 }
 
 extension View {
