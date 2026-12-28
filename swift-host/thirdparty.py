@@ -28,6 +28,8 @@ BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift
 OURS = {*BUILTIN, *APPLE, *SOURCES}
 NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Another package that needs one gets those.
 
+SWIFT_6 = ("BareSlashRegexLiterals", "ConciseMagicFile", "DisableOutwardActorInference", "ImplicitOpenExistentials", "InferSendableFromCaptures")
+
 # Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
 RETYPED = [
     (re.compile(r"\bpthread_mutexattr_settype\((&\w+), *(PTHREAD_MUTEX_\w+)\)"), r"pthread_mutexattr_settype(\1, Int32(\2))"),
@@ -386,9 +388,21 @@ class Packages(Builder):
         for number, (path, text) in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
             copies[-1].write_text(text, encoding="utf-8")
-        try:
+
+        def compile(options):
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])
+
+        try:
+            try:
+                compile(options)
+            except ValueError:
+                place = options.index("-swift-version") + 1
+                if options[place] != "6":
+                    raise
+                # It compiles for Apple as Swift 6, whose concurrency errors depend on how a framework is annotated. The host's are not
+                # annotated in every place, so take these as Swift 5 does, and keep what else Swift 6 reads in another way.
+                compile([*options[:place], "5", *options[place + 1:], *(flag for name in SWIFT_6 for flag in ("-enable-upcoming-feature", name))])
         except ValueError as error:
             errors = re.findall(r"/\d+-([^/\s]+\.swift:\d+):\d+: error: (.*)", str(error))
             if not errors:

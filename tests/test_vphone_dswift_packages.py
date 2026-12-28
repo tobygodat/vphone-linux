@@ -379,6 +379,26 @@ public func word(_ n: Int) -> String {
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_swift_6_package_with_other_annotations(self):
+        """IssueReporting prints to `stderr`, AppAboutView uses `Material.regular` and Toast has a `CGAffineTransform` without SwiftUI."""
+        plan = self.package(**{"Sources/Words/Warn.swift": """@preconcurrency import Foundation
+import UIKit
+func warn(_ message: String) { fputs("\\(message)\\n", stderr) }
+let turned: CGAffineTransform = .identity.scaledBy(x: 2, y: 2)
+""", "Sources/Words/Words.swift": """import SwiftUI
+let glass: Material = .regular
+public func word(_ n: Int) -> String {
+    warn("said \\(n)")
+    return "Hello \\(n)".firstMatch(of: /Hello \\d/) != nil && turned.a == 2 ? "Hello \\(n)" : "wrong"
+}
+"""})
+        data = json.loads(plan.read_text())
+        data["packages"]["greetings"][1]["toolsVersion"] = {"_version": "6.0.0"}
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "six")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_request_view_keeps_its_content_and_placeholder_apart(self):
         """The package Request asks for a TupleView of the two."""
         plan = self.package(**{"Sources/Words/RequestView.swift": """import SwiftUI

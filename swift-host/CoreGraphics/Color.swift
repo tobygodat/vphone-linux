@@ -2,6 +2,7 @@
 @_exported import class SwiftUI.CGMutablePath
 @_exported import class SwiftUI.CGPath
 @_exported import enum SwiftUI.CGPathFillRule
+@_exported import struct SwiftUI.CGAffineTransform
 @_exported import typealias SwiftUI.CGLineCap
 @_exported import typealias SwiftUI.CGLineJoin
 
