@@ -2109,10 +2109,15 @@ class Canvas:
         known = [color for row in spots for color in row if color]
         return [[color or average(known) for color in row] for row in spots] if len(known) > 12 else None
 
-    def through(self, name, box, unknown, opacity=1):
+    def through(self, name, box, unknown, opacity=1, tint=None):
         """What glass or a material shows in this box: what is behind it, blurred and changed as iOS does. A color, or a gradient."""
+        tint = tint and paint.channels(tint)
         def changed(back):
-            return paint.fade("#%02x%02x%02x" % tuple(map(round, shades.through(name, self.dark, back))), opacity)
+            color = shades.through(name, self.dark, back)
+            if tint:
+                share = tint[3] / 255
+                color = [part + (own - part) * share for part, own in zip(color, shades.stained(tint, back))]
+            return paint.fade("#%02x%02x%02x" % tuple(map(round, color)), opacity)
 
         spots = self.behind(box)
         if spots is None:
@@ -2154,7 +2159,9 @@ class Canvas:
                 self.lines.append(f"<defs>{made}</defs>")
             return f"url(#{name})" if made else "none"
         if style["kind"] == "material":
-            return self.through(style["material"], box, self.color(style["color"]), style.get("opacity", 1))
+            tint = style.get("tint")
+            tint = self.color(env.get("tint", "accentColor") if tint == "tint" else tint) if tint else None
+            return self.through(style["material"], box, tint or self.color(style["color"]), style.get("opacity", 1), tint)
         if "stops" not in style and style["kind"] != "soft":
             return solid
         style, opacity = {"from": [0.5, 0], "to": [0.5, 1], **style}, style.get("opacity", 1)
