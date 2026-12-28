@@ -143,7 +143,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "simd": "frameworks/simd/*.swift"}
 
 # These work on every byte or sample. Without optimization, hashing takes 20 times as long and compression 7 times.
-COMPUTING = {"AVFAudio", "Compression", "CryptoKit", "simd"}
+COMPUTING = {"AVFAudio", "Accelerate", "Compression", "CryptoKit", "simd"}
 
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
@@ -273,6 +273,9 @@ def module_files(name):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
+    # Set this before anything is built, for modules that nobody waits for. An app never gets both kinds.
+    optimized = False
+
     def __init__(self, sources, compiled=None, package=None):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
@@ -333,6 +336,11 @@ class Support:
     def built(self):
         """The modules to compile and their files, each after what it is built on."""
         return [(name, module_files(name)) for name in SOURCES if name in self.modules]
+
+    @property
+    def kind(self):
+        """A part of each module's cache key."""
+        return "optimized" if self.optimized else "quick"
 
     def inputs(self):
         return [path for _, files in self.built() for path in files]
@@ -406,7 +414,7 @@ class Support:
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
         # Optimizing takes four fifths of the time, and the first check of an app waits for it.
-        fast = name in COMPUTING
+        fast = self.optimized or name in COMPUTING
         level = ["-Osize"] if fast else ["-Onone", "-assert-config", "Release"]
         options = [*flags, "-swift-version", "6", *level, "-I", library / "include",
                    *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,

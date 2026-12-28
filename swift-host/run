@@ -496,7 +496,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             for name, module_files in support.built():
                 names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
-                place = cache / ("support-" + key(fingerprints(module_files), [name, *names, *map(str, plugin_flags)], library.name))
+                place = cache / ("support-" + key(fingerprints(module_files), [name, support.kind, *names, *map(str, plugin_flags)], library.name))
                 supports[name] = make_once(place, lambda: support.build(
                     name, module_files, compile_source, flags + plugin_flags, clang, library, tmp / f"support-{name}", supports))
             shared = [*supports.values()]
