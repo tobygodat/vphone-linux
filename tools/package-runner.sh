@@ -15,6 +15,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/GRID.md
         swift-host/LivePool.c
         swift-host/MAESTRO.md
+        swift-host/PACKAGES.md
         swift-host/PREVIEW.md
         swift-host/README.md
         swift-host/RESOURCES.md
@@ -28,6 +29,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/examples/market.json
         swift-host/examples/market.yaml
         swift-host/examples/notes.json
+        swift-host/fetch.py
         swift-host/font/Inter.woff2
         swift-host/font/OFL-SourceSerif.txt
         swift-host/font/OFL.txt
@@ -73,6 +75,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/support
         swift-host/support.py
         swift-host/text.py
+        swift-host/thirdparty.py
         swift-host/typeset.py
         swift-host/web/Adapter.swift
         swift-host/web/Dockerfile
@@ -82,7 +85,6 @@ if [[ $linux_only == 1 ]]; then
         swift-host/web/additions
         swift-host/web/build.py
         swift-host/web/engine.py
-        swift-host/web/fetch.py
         swift-host/web/modules
         swift-host/web/packages.py
         swift-host/web/patches.py

@@ -142,7 +142,8 @@ class Project:
         self.observe = observe
         self.objects = field(data, "objects", dict)
         self.root = self.obj(field(data, "rootObject"), "PBXProject")
-        reject(self.root, "projectDirPath", "projectRoot", "projectReferences", "packageReferences")
+        reject(self.root, "projectDirPath", "projectRoot", "projectReferences")
+        self.packages = self.entries(self.root, "packageReferences", ("XCRemoteSwiftPackageReference", "XCLocalSwiftPackageReference"))
         self.main = field(self.root, "mainGroup")
         self.obj(self.main, "PBXGroup")
         self.parents = {}
@@ -165,6 +166,26 @@ class Project:
             raise ValueError(f"expected {kind} for {ref!r}, got {node['isa']}")
         return node
 
+    def entries(self, owner, key, kinds):
+        nodes = [self.objects.get(ref) for ref in optional_refs(owner, key)]
+        if any(not isinstance(node, dict) or node.get("isa") not in kinds for node in nodes):
+            raise ValueError(f"unsupported {key} in {owner['isa']}")
+        return nodes
+
+    def cocoapods(self, config):
+        """Whether CocoaPods wrote these settings. They only say where its frameworks are; fetch.py reads the Podfile."""
+        node = self.objects.get(config.get("baseConfigurationReference"))
+        name = node.get("path", "").rsplit("/", 1)[-1] if isinstance(node, dict) else ""
+        return re.fullmatch(r"Pods-.+\.xcconfig", name)
+
+    def linked(self, item):
+        """Whether a linked file is a Swift package or the framework that CocoaPods makes of its pods."""
+        node = self.objects.get(item, {})
+        if "productRef" in node:
+            return self.objects.get(node["productRef"], {}).get("isa") == "XCSwiftPackageProductDependency"
+        file = self.objects.get(node.get("fileRef"), {})
+        return re.fullmatch(r"Pods_\w+\.framework|libPods-.+\.a", file.get("path", "")) and file.get("sourceTree") == "BUILT_PRODUCTS_DIR"
+
     def app_target(self):
         apps = []
         for ref in field(self.root, "targets", list):
@@ -184,7 +205,7 @@ class Project:
             raise ValueError("missing build configurations")
         for ref in refs:
             config = self.obj(ref, "XCBuildConfiguration")
-            reject(config, "baseConfigurationReference", "baseConfigurationReferenceAnchor")
+            reject(config, "baseConfigurationReferenceAnchor", *(() if self.cocoapods(config) else ("baseConfigurationReference",)))
             for key in field(config, "buildSettings", dict):
                 if key.partition("[")[0] in UNSUPPORTED_SETTINGS:
                     raise ValueError(f"unsupported project setting: {key}")
@@ -228,8 +249,10 @@ class Project:
                 reject(phase, "platformFilter", "platformFilters")
                 sources = field(phase, "files", list)
             elif kind == "PBXFrameworksBuildPhase":
-                if field(phase, "files", list):
+                if not all(map(self.linked, field(phase, "files", list))):
                     raise ValueError("linked frameworks or libraries are unsupported")
+            elif kind == "PBXShellScriptBuildPhase" and str(phase.get("name", "")).startswith("[CP] "):
+                continue  # CocoaPods checks its lock file and copies its frameworks.
             elif kind != "PBXResourcesBuildPhase":
                 raise ValueError(f"unsupported or duplicate app build phase: {kind}")
         if sources is None:
@@ -295,7 +318,8 @@ class Project:
 
     def sources(self, target):
         app = self.obj(target)
-        reject(app, "dependencies", "packageProductDependencies", "buildRules")
+        reject(app, "dependencies", "buildRules")
+        self.entries(app, "packageProductDependencies", ("XCSwiftPackageProductDependency",))
         self.check_configs(self.root)
         self.check_configs(app)
         sources = self.source_phase(app)
