@@ -123,12 +123,12 @@ public struct Picker<Selection: Hashable>: View {
             return Menu { Group { _ in menuItems(options) } } label: { Group([label]) }.group
         }
         return Group { tree in
-            let path = tree.screen?.selections
-            return tree.link(Group([label]), nil) {
+            let pop = tree.screen?.pop
+            return tree.link(Group([label]), opens: {
                 VStack {
-                    choices(options, selected) { path?.wrappedValue.removeLast() }
+                    choices(options, selected) { pop?() }
                 }.padding().navigationTitle(title).group
-            }
+            })
         }
     }
 }

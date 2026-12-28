@@ -43,6 +43,7 @@ struct SheetOptions {
 /// One place that can show a screen, and who is showing one over it.
 final class PresentationSlot: Source {
     var id: AnyHashable?
+    let scope = ScreenScope()
     weak var showing: PresentationSlot?
     var scheme: ColorScheme?
     /// Set once a view on this screen uses `preferredColorScheme`.
@@ -127,7 +128,12 @@ extension Node {
             let here = items.filter { $0.placement.slot == slot }
             let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
             for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where !group.isEmpty {
-                var node = Node(kind: "row", children: group.flatMap(\.nodes))
+                var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
+                    guard item.isDone else { return item }
+                    var item = item
+                    (item.title, item.label, item.isSymbol) = ("checkmark", "Done", true)
+                    return item
+                })
                 node.slot = slot.rawValue
                 node.isProminent = isProminent
                 result.append(node)
