@@ -384,6 +384,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if flow:
         host_flags.extend(["-D", "VPHONE_FLOW"])
+    if tests:
+        host_flags.extend(["-D", "VPHONE_TESTS"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
     if pooled or any(map(observes, shared_texts)):
