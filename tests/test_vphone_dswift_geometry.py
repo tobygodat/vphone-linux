@@ -67,6 +67,33 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
+    def test_spaces_at_the_end_of_a_text_have_a_width(self):
+        log, _ = self.play("""
+            struct Width: View {
+                let name: String, text: String
+                var body: some View {
+                    Text(verbatim: text).font(.system(size: 40, design: .monospaced)).fixedSize()
+                        .background(GeometryReader { p in let _ = print("frame", name, p.size.width); Color.clear })
+                }
+            }
+            struct Root: View {
+                var body: some View { VStack {
+                    Width(name: "blank", text: "    ")
+                    Width(name: "letters", text: "abcd")
+                    Width(name: "ending", text: "ab  ")
+                    Text(verbatim: "ab" + String(repeating: " ", count: 40)).font(.system(size: 40, design: .monospaced))
+                        .background(GeometryReader { p in let _ = print("frame", "long", p.size.width, p.size.height); Color.clear })
+                        .frame(width: 200)
+                } }
+            }
+        """, [["expect", "abcd"]])
+        frames = self.frames(log)
+        self.assertGreater(frames["letters"][0], 80)
+        self.assertEqual(frames["blank"], frames["letters"])
+        self.assertEqual(frames["ending"], frames["letters"])
+        self.assertEqual(frames["long"][0], 200)
+        self.assertLess(frames["long"][1], 60)
+
     def test_anchors_become_places_in_the_reader(self):
         log, _ = self.play("""
             struct Marks: PreferenceKey {
