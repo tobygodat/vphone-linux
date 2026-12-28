@@ -71,7 +71,7 @@ class PictureTests(unittest.TestCase):
 
     def test_left_out_files_and_edits(self):
         change = ADAPTED["Kingfisher"]
-        for name, kept in (("KFImage.swift", True), ("ImageCache.swift", True), ("ImageDrawing.swift", False),
+        for name, kept in (("KFImage.swift", True), ("ImageCache.swift", True), ("ImageDrawing.swift", True), ("Filter.swift", False),
                            ("PHPickerResultImageDataProvider.swift", False), ("UIButton+Kingfisher.swift", True)):
             self.assertEqual(change.keeps(Path(name)), kept, name)
         text = change.apply(Path("Image.swift"), "Kingfisher", "import Photos; import UIKit\n@preconcurrency import AVKit\n#if os(iOS)\nstruct KingfisherWrapper {\n"
