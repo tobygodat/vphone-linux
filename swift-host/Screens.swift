@@ -71,7 +71,7 @@ public struct ButtonRole: Equatable, Sendable {
 
 /// Where an item goes in the bars of a navigation screen.
 public struct ToolbarItemPlacement: Equatable, Sendable {
-    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch }
+    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch, background }
     let slot: Slot
     let name: String
 
@@ -88,6 +88,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let destructiveAction = Self(slot: .trailing, name: "destructiveAction")
     static let search = Self(slot: .search, name: "search")
     static let lowSearch = Self(slot: .lowSearch, name: "lowSearch")
+    static let background = Self(slot: .background, name: "background")
     public static let bottomBar = Self(slot: .bottom, name: "bottomBar")
     public static let status = Self(slot: .bottom, name: "status")
     /// On show while a field has the focus.
@@ -110,6 +111,15 @@ struct BarItem {
     let nodes: [Node]
     /// Whether no bar shows it. A failing check then says why.
     var isLost = false
+    /// Lays out a screen with a search field, with the other items and the usual layout given to it. So other apps don't link the code.
+    var search: (@MainActor ([Node], [BarItem], ([BarItem]) -> Node) -> Node)?
+    /// The background of a bar, instead of nodes. BarFills.swift sets it, so that only apps with one link that file.
+    var fill: BarFilling?
+}
+
+/// Something that colors the row of a bar.
+@MainActor protocol BarFilling {
+    func apply(_ bar: ToolbarPlacement, in items: [BarItem], to row: inout Node)
 }
 
 /// What changes the look of every bar. BarStyles.swift sets it, so that only apps with such a setting link that file.

@@ -110,6 +110,38 @@ struct Root: View {
             ["expect", "2000.25 7 0.5 1"], ["submit", "Maybe"], ["expect", "2000.25 7 0.5 101"], ["submit", "Cost"],
         ])
 
+    def test_format_fields(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var cost = 12.5
+    @State private var count = 3
+    @State private var share = 0.25
+    @State private var price = Decimal(string: "9.9")!
+    @State private var maybe: Double? = 2
+    @State private var changes = 0
+    private let name = "Count"
+    private let us = Locale(identifier: "en_US")
+    var body: some View {
+        VStack {
+            TextField("Cost", value: $cost, format: .number.precision(.fractionLength(2)).locale(us))
+            TextField(name, value: $count, format: .number)
+            TextField("Share", value: $share, format: .percent.locale(us))
+            TextField("Price", value: $price, format: .currency(code: "USD").locale(us))
+            TextField("Maybe", value: $maybe, format: .number.locale(us), prompt: Text("Any"))
+            TextField(value: $count, format: .number) { Text("Labeled") }
+            Text(verbatim: "\(cost) \(count) \(share) \(price) \(maybe ?? -1) \(changes)")
+        }.onChange(of: cost) { changes += 1 }
+    }
+}
+""", [
+            ["value", "Cost", "12.50"], ["value", "Count", "3"], ["value", "Share", "25%"], ["value", "Price", "$9.90"], ["value", "Any", "2"],
+            ["enter", "Cost", "1,234.5"], ["value", "Cost", "1,234.50"], ["enter", "Cost", "abc"], ["enter", "Cost", ""],
+            ["value", "Cost", "1,234.50"], ["enter", "Cost", "80abc"], ["value", "Cost", "80.00"], ["expect", "80.0 3 0.25 9.9 2.0 2"],
+            ["enter", "Count", "7"], ["value", "Labeled", "7"], ["enter", "Share", "40%"], ["enter", "Price", "$1,000.25"],
+            ["expect", "80.0 7 0.4 1000.25 2.0 2"], ["enter", "Price", "5"], ["enter", "Any", "abc"], ["value", "Any", "2"],
+            ["enter", "Any", ""], ["expect", "80.0 7 0.4 5 -1.0 2"], ["enter", "Any", "1.5"], ["expect", "80.0 7 0.4 5 1.5 2"],
+        ])
+
     def test_field_actions(self):
         self.run_form(r"""
 struct Root: View {
@@ -177,6 +209,40 @@ struct Root: View {
               ["value", "Fourth", "on"], ["expect", "false false true"]])
         self.assertIn('"tint": "orange"', json.dumps(frames[0]["tree"]))
 
+    def test_the_scene_becomes_active_after_the_first_screen(self):
+        """As recorded in LaunchPhase."""
+        self.run_form(r"""
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var log: [String] = []
+    var body: some View {
+        Text(log.joined(separator: " "))
+            .onAppear { log.append("appear \(phase)") }
+            .onChange(of: phase, initial: true) { old, new in log.append("\(old)>\(new)") }
+        Button("Next") { log.append("tap \(phase)") }
+    }
+}
+""", [["expect", "appear inactive inactive>inactive inactive>active"], ["tap", "Next"],
+      ["expect", "appear inactive inactive>inactive inactive>active tap active"]])
+
+    def test_a_value_is_not_drawn_as_a_symbol(self):
+        frames = self.run_form(r"""
+struct Root: View {
+    @State private var on = true
+    var body: some View {
+        VStack {
+            Button("Rate") {}.accessibilityValue("3 of 5")
+            Button("Star", systemImage: "star") {}.accessibilityValue("4 of 5")
+            Toggle("Bold", systemImage: "bold", isOn: $on).toggleStyle(.button)
+        }
+    }
+}
+""", [["value", "Rate", "3 of 5"], ["value", "Star", "4 of 5"], ["value", "Bold", "on"], ["tap", "Bold"], ["value", "Bold", "off"]])
+        rate, star, bold = [button["content"] for button in frames[0]["tree"][0]["children"]]
+        self.assertEqual([view["title"] for view in rate], ["Rate"])
+        for content, names in ((star, ["star", "Star"]), (bold, ["bold", "Bold"])):
+            self.assertEqual([view["title"] for view in content[0]["children"]], names)
+
     def test_accessibility_values(self):
         self.run_form(r"""
 struct Root: View {
@@ -243,7 +309,9 @@ struct Root: View {
             ("34890, .abbreviated", "9h 41m 30s"), ("34890, .short", "9 hr, 41 min, 30 sec"), ("34890, .brief", "9hr 41min 30sec"),
             ("34890, .full", "9 hours, 41 minutes, 30 seconds"), ("34890, .spellOut", "nine hours, forty-one minutes, thirty seconds"),
             ("3605, .full", "1 hour, 5 seconds"), ("3605, .full, zeros: .pad", "1 hour, 0 minutes, 5 seconds"), ("0, .full", "0 seconds"),
-            ("34890, .full, most: 1", "9 hours"), ("34890, .full, language: \"fr_FR\"", "9\u00a0heures, 41 minutes et 30\u00a0secondes"),
+            ("34890, .full, most: 1", "10 hours"), ("34890, most: 2", "9:42"),
+            ("40_000_000", "11,111:06:40"), ("3605, most: 1", "1:00"), ("600, most: 1", "10:00"), ("3605, zeros: .dropAll", "1h 5s"),
+            ("600, .full, zeros: .dropMiddle", "10 minutes, 0 seconds"), ("-65, zeros: .pad", "00:01:05"), ("-3665, zeros: .pad", "-01:01:05"), ("34890, .full, language: \"fr_FR\"", "9\u00a0heures, 41 minutes et 30\u00a0secondes"),
         ]
         shown = "\n".join(f"Text(verbatim: words({call}))" for call, _ in cases)
         self.run_form(r"""

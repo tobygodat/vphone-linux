@@ -149,7 +149,7 @@ class WebEngine(unittest.TestCase):
         refused = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", bundle, "--checks", FIXTURE / "orders.json"],
                                  capture_output=True, text=True, check=False)
         self.assertEqual(refused.returncode, 2)
-        self.assertIn("unsupported", refused.stderr)
+        self.assertIn("package Prices has resources", refused.stderr)
 
     def test_prepares_sources_for_linux(self):
         text = """import UIKit
@@ -252,10 +252,16 @@ let b = 2
   pod "Exact/Core", '1.2.3'
   # pod 'Off', '1.0'
   pod 'Loose'
+  pod 'Two', '>= 1.2', '< 3'
+  pod 'Up', '<= 2.1.0'
+  pod 'Patch', '~> 1.6.5'
+  pod 'Major', '~> 2'
+  pod 'Own', :git => 'https://example.com/Own.git', :tag => '1.0'
 end
 """)
-        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
-                                                   {"Loose": "has no version in the Podfile, and there is no Podfile.lock"}))
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.1", "4"), ("Exact", "1.2.3", "1.2.3"), ("Loose", "0", None),
+                                                    ("Two", "1.2", "3"), ("Up", "0", "2.1.0.1"), ("Patch", "1.6.5", "1.7"), ("Major", "2", "3")],
+                                                   {"Own": "comes from outside the CocoaPods list"}))
         (self.work / "Podfile.lock").write_text("""PODS:
   - Lottie (3.4.0)
   - Own (1.0)
@@ -270,7 +276,7 @@ DEPENDENCIES:
 
 COCOAPODS: 1.16.2
 """)
-        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.4.0", "3.4.0"), ("Plus+One", "2.0", "2.0")],
                                                    {"Own": "comes from outside the CocoaPods list"}))
         (self.work / "Cartfile").write_text("""github "One/Two" ~> 1.2 # why
 github "One/Three" "main"
@@ -279,10 +285,11 @@ binary "https://example.com/Five.json" ~> 5.0
 github "One/Six"
 """)
         found, problems = fetch.carthage(self.work)
-        self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": {"version": "1.2"}},
+        self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": fetch.between("1.2", "2")},
                                  {"url": "https://github.com/One/Three", "requirement": {"branch": "main"}},
-                                 {"url": "https://example.com/Four", "requirement": {"version": "4.0"}}])
-        self.assertEqual(sorted(problems), ["five", "six"])
+                                 {"url": "https://example.com/Four", "requirement": {"version": "4.0"}},
+                                 {"url": "https://github.com/One/Six", "requirement": fetch.between("0")}])
+        self.assertEqual(sorted(problems), ["five"])
 
     def test_pods_come_from_their_repositories(self):
         cache, folder = self.work / "cache", self.work / "small"
@@ -292,8 +299,8 @@ github "One/Six"
             (folder / "Sources" / name).write_text("")
         spec = {"name": "Small-Kit", "version": "1.4.0", "source": {"git": "https://example.com/Small.git", "tag": "1.4.0"},
                 "source_files": "Sources/**/*.{swift,h}"}
-        pages = {"all_pods_versions": "Small-Kit/1.2.0/1.4.0/1.10.0/2.0.0-beta\n", "Small-Kit/1.4.0/Small-Kit.podspec.json": json.dumps(spec)}
-        wanted = {"remote": [], "local": [], "pins": {}, "problems": {}, "pods": [("Small-Kit", "1.3", False), ("FirebaseAuth", "1.0", True)]}
+        pages = {"all_pods_versions": "Small-Kit/1.2.0/1.3.1/1.4.0/1.5.0-beta/1.10.0/2.0.0-beta\n", "Small-Kit/1.4.0/Small-Kit.podspec.json": json.dumps(spec)}
+        wanted = {"remote": [], "local": [], "pins": {}, "problems": {}, "pods": [("Small-Kit", "1.3", "1.5"), ("FirebaseAuth", "1.0", "1.0")]}
 
         def read(url):
             return next(text for part, text in pages.items() if part in url)
@@ -318,6 +325,24 @@ github "One/Six"
                 self.assertEqual(found, {})
                 self.assertIn(reason, problems[name])
 
+    def test_implicit_resources_follow_target_exclusions_and_invalidate_bundle_code(self):
+        target = {"name": "Prices", "type": "regular", "exclude": ["Preview.xcassets"]}
+        manifest = {"name": "Shop", "products": [], "targets": [target]}
+        folder = self.work / "Shop"
+        root = folder / "Sources/Prices"
+        root.mkdir(parents=True)
+        (root / "Plan.swift").write_text("import Foundation\n")
+        made = []
+        for name in ("Preview.xcassets", "Pictures.xcassets"):
+            (root / name).mkdir()
+            (root / name / "Contents.json").write_text("{}")
+            builder = packages.Builder({"shop": (folder, manifest)}, {}, self.work, [], [])
+            with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
+                result = builder.build(("shop", "Prices"))
+            path = f"{name}/Contents.json"
+            self.assertEqual(result.bundles, [] if name == "Preview.xcassets" else [(root, [(path, path)], "Shop_Prices.bundle")])
+        self.assertNotEqual(*made)
+
     def test_packages_are_built_again_for_other_modules(self):
         folder, made = self.work / "Small", []
         (folder / "Sources/Small").mkdir(parents=True)
@@ -330,6 +355,17 @@ github "One/Six"
         self.assertEqual((made[0] == made[1], made[1] == made[2]), (True, False))
         copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
         self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
+
+    def test_explicit_or_multiple_subscription_imports_remain_ambiguous(self):
+        error = """App.swift:1:5: error: 'Subscription' is ambiguous for type lookup in this context
+/cache/one/src/Plan.swift:8:4: note: found this candidate
+WebCombine.Subscription:1:17: note: found this candidate
+"""
+        objects = ["/cache/one/Prices.o", "/cache/two/Plans.o"]
+        self.assertEqual(build.package_aliases(error, objects, {"Prices", "Combine"}), "")
+        self.assertEqual(build.package_aliases(error, objects, {"Plans"}), "")
+        third = "/cache/two/src/Subscription.swift:3:8: note: found this candidate\n"
+        self.assertEqual(build.package_aliases(error + third, objects, {"Prices", "Plans"}), "")
 
     def test_only_https_repositories_and_full_commits_are_fetched(self):
         repository, marker = self.work / "Local", self.work / "ran"
@@ -347,7 +383,7 @@ github "One/Six"
                     fetch.checkout(self.work, good, wrong)
             for name, version in (("Kit", "../../1"), ("-Kit", "1.0"), ("../Kit", "1.0")):
                 with self.subTest(name), self.assertRaisesRegex(fetch.Unusable, "name or version"):
-                    fetch.pod(name, version, True, self.work)
+                    fetch.pod(name, version, version, self.work)
         for url in bad[:3]:  # Git itself refuses too, as it must after a redirect.
             self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
         self.assertFalse(marker.exists())
@@ -1060,6 +1096,44 @@ struct Request: View {{
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
 
+    def test_package_discovers_implicit_localizations_and_catalogs(self):
+        project = self.work / "Orders.xcodeproj"
+        project.mkdir()
+        (project / "project.pbxproj").write_bytes((FIXTURE / project.name / "project.pbxproj").read_bytes())
+        package = self.work / "Prices"
+        folder = package / "Sources/Prices"
+        (folder / "Resources/en.lproj").mkdir(parents=True)
+        (folder / "Resources/en.lproj/Localizable.strings").write_text('"item" = "Local price";')
+        (folder / "Resources/en.lproj/Draft.txt").write_text("Not a resource")
+        (folder / "Pictures.xcassets").mkdir()
+        (folder / "Pictures.xcassets/Contents.json").write_text("{}")
+        (package / "Package.swift").write_text("""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Prices", defaultLocalization: "en", targets: [
+    .target(name: "Prices", exclude: ["Resources/en.lproj/Draft.txt"])
+])
+""")
+        (folder / "Prices.swift").write_text("""import Foundation
+public func price() -> String {
+    let bundle = Bundle.module
+    guard bundle.url(forResource: "Pictures", withExtension: "xcassets") != nil else { return "No catalog" }
+    if FileManager.default.fileExists(atPath: bundle.bundleURL.appendingPathComponent("en.lproj/Draft.txt").path) {
+        return "Included draft"
+    }
+    return bundle.localizedString(forKey: "item", value: nil, table: nil)
+}
+""")
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/App.swift").write_text("""import SwiftUI
+import Prices
+@main struct Orders: App { var body: some Scene { WindowGroup { Text(price()) } } }
+""")
+        checks = self.work / "price.json"
+        checks.write_text(json.dumps({"test": [["expect", "Local price"]]}))
+        report = self.report(project, "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("Bundle.module: package asset catalogs are uncompiled", report["reached"])
+
     def test_project_with_a_package_model_and_strings(self):
         report = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
         self.assertEqual(report["stand_ins"], ["HealthKit"])
@@ -1067,6 +1141,35 @@ struct Request: View {{
         checks = self.work / "spanish.json"
         checks.write_text(json.dumps({"a": [["expect", "Pedidos: 0"], ["tap", "About"], ["expect", "Te damos la bienvenida"]]}))
         self.report(FIXTURE / "Orders.xcodeproj", "--language", "es", "--checks", checks)
+
+    def test_package_type_is_not_ambiguous_with_implicit_combine(self):
+        project = self.work / "Orders.xcodeproj"
+        project.mkdir()
+        (project / "project.pbxproj").write_bytes((FIXTURE / project.name / "project.pbxproj").read_bytes())
+        package = self.work / "Prices"
+        folder = package / "Sources/Prices"
+        folder.mkdir(parents=True)
+        (package / "Package.swift").write_text("""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Prices", targets: [.target(name: "Prices")])
+""")
+        (folder / "Plan.swift").write_text("""public struct Subscription {
+    public init() {}
+    public let label = "Weekly"
+}
+""")
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/App.swift").write_text("""import SwiftUI
+import Prices
+@main struct Orders: App {
+    let plan: Subscription = .init()
+    var body: some Scene { WindowGroup { Text(plan.label) } }
+}
+""")
+        checks = self.work / "plan.json"
+        checks.write_text(json.dumps({"test": [["expect", "Weekly"]]}))
+        report = self.report(project, "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
 
     def test_image_set_template_and_clipped_fill_beside_a_wide_caption(self):
         catalog = self.work / "Cards.xcassets"

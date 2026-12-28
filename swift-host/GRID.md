@@ -11,7 +11,7 @@ Open the printed `http://127.0.0.1:…/` URL on the same machine. Press Ctrl+C t
 Each source is one app: a Swift file, a folder of Swift files, or an `.xcodeproj`. `--sessions` is the total, shared out evenly. It defaults to 8, or one per app if you pass more apps. The limit is 256. The other options, such as `--view` and `--responses`, apply to every app. This needs Swift for Linux, glibc and Python 3.10+, as [checks](README.md) do.
 
 - **Tiles** show each app's screen after its last step, its state and its memory. An app that failed keeps its last screen and says why, including what a crash wrote to stderr. A source that does not compile gets failed tiles with the first error.
-- **Select a tile** to open it full size, then tap its controls and type in its fields. Each edit runs once in that app, and its animation [plays](PREVIEW.md#watch-animations). Tiles go straight to the last screen. The address, such as `…/#3`, opens the same session in another tab. Several tabs can drive one session. A step that was meant for an older screen is refused.
+- **Select a tile** to open it full size, then tap its controls, type in its fields, hold a long press or drag a view. The open view follows the mouse. The tile underneath catches up when you release the button or close the view, which cancels the drag. Each edit runs once in that app, and its animation [plays](PREVIEW.md#watch-animations). Tiles go straight to the last screen. The address, such as `…/#3`, opens the same session in another tab. Several tabs can drive one session. A step that was meant for an older screen is refused.
 - **Stop app** ends one session. The others go on.
 
 ## Find the app that behaves differently
@@ -39,7 +39,7 @@ The page shows what Linux reports now. If you pass more than one app, they share
 
 The server draws a screen when a tile in view needs it, and only once for all sessions that show the same screen.
 
-The first run takes longer than with `./vphone swift`, because the grid has builds of its own. They are kept, and runs without `grid` don't use them. The library is built once for all apps and takes about 90 MB of disk space. If it can't be built or loaded on your machine, or an app can't use it, the grid says so and gives each app its own copy.
+The first run takes longer than with `./vphone swift`, because the grid has builds of its own. They are kept, and runs without `grid` don't use them. The library is built once for all apps and takes about 90 MB of disk space. After that the page opens as soon as the first app is ready, and the other tiles say **Building…** until theirs is. With two CPUs and enough free memory, two apps are built at a time, the smallest first. If the library can't be built or loaded on your machine, or an app can't use it, the grid says so and gives each app its own copy.
 
 Every session is still a process of its own, so a crash in one app or a setting it changes doesn't reach the others. If the launcher itself stops, all its apps stop with it. The tiles say so, and **Restart** starts the app again with a new launcher.
 

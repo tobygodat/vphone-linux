@@ -25,7 +25,8 @@
             if let index = nodes.firstIndex(where: { $0.kind == "text" && $0.slot == nil }) {
                 (column.navigationBar == .inline ? title : largeTitle).apply(to: &row.children![index])
             }
-            if let background {
+            // A background from toolbarBackground goes first.
+            if let background, row.paint == nil {
                 row.paint = background._paint.json
                 row.text.append(TextSetting(key: "coversTitle", value: "true"))
                 if hidesLargeTitle, column.navigationBar != .inline, nodes.contains(where: { $0.kind == "text" && $0.slot == nil }) {

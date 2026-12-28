@@ -74,6 +74,14 @@ public final class NSManagedObjectID: _NSManagedObjectRoot, NSFetchRequestResult
         URL(string: "x-coredata://\(_storeID.isEmpty ? "temporary" : _storeID)/\(_key)")!
     }
 
+    /// The ID that a URL names.
+    @_spi(Storage) public static func _named(_ url: URL, entity: (String) -> NSEntityDescription?) -> NSManagedObjectID? {
+        let parts = url.absoluteString.split(separator: "/").map(String.init)
+        guard parts.count == 4, let kind = parts[3].first, let number = Int(parts[3].dropFirst()),
+              let entity = entity(parts[2]) else { return nil }
+        return NSManagedObjectID(entity: entity, number: number, temporary: kind == "t", storeID: parts[1] == "temporary" ? "" : parts[1], store: nil)
+    }
+
     func _names(_ other: NSManagedObjectID) -> Bool {
         self === other || (_number == other._number && isTemporaryID == other.isTemporaryID
             && _entityName == other._entityName && _storeID == other._storeID)

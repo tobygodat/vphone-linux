@@ -49,7 +49,7 @@ public struct AccessibilityActionKind: Equatable, Sendable {
 extension View {
     /// Checked with `["value", "name", "text"]`. A field, a switch and a picker keep the value they have.
     public func accessibilityValue(_ value: Text) -> some View {
-        modify { if !["field", "toggle"].contains($0.kind), $0.picker == nil { $0.value = value.title } }
+        modify { if !["field", "toggle"].contains($0.kind), $0.picker == nil { $0.hold(value.title) } }
     }
     @_disfavoredOverload public func accessibilityValue(_ value: some StringProtocol) -> some View { accessibilityValue(Text(verbatim: String(value))) }
 

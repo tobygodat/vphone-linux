@@ -22,18 +22,27 @@ NEEDS = {
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
+    "SwiftData": re.compile(r"\bimport\s+(?:\w+\s+)?SwiftData\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
+    "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
+    "Kingfisher": re.compile(r"\bimport\s+(?:\w+\s+)?Kingfisher\b"),
+    "KingfisherSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?KingfisherSwiftUI\b"),
+    "SDWebImageSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?SDWebImageSwiftUI\b"),
+    "Lottie": re.compile(r"\bimport\s+(?:\w+\s+)?Lottie\b"),
+    "PhotosUI": re.compile(r"\bimport\s+(?:\w+\s+)?PhotosUI\b"),
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
     "Charts": re.compile(r"\bimport\s+(?:\w+\s+)?Charts\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
-    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
+    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b|\bos_unfair_lock"),
     "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
     "AVFAudio": re.compile(r"\bimport\s+(?:\w+\s+)?AVFAudio\b"),
     "AudioToolbox": re.compile(r"\bimport\s+(?:\w+\s+)?AudioToolbox\b"),
@@ -64,8 +73,12 @@ NEEDS = {
     "MultipeerConnectivity": re.compile(r"\bimport\s+(?:\w+\s+)?MultipeerConnectivity\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
+PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
+            "VPhoneRemoteImages": PICTURES[1:], "Kingfisher": PICTURES, "KingfisherSwiftUI": ("Kingfisher", *PICTURES), "SDWebImageSwiftUI": PICTURES,
+            "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"), "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
             "Photos": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "EventKit": ("CoreLocation", "CoreGraphics", "VPhoneAssets"),
@@ -86,12 +99,16 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
+           "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
+           "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "Kingfisher": "frameworks/Kingfisher/*.swift",
+           "KingfisherSwiftUI": "frameworks/KingfisherSwiftUI/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
+           "Lottie": "frameworks/Lottie/*.swift", "PhotosUI": "frameworks/PhotosUI/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
            "MapKit": "frameworks/MapKit/*.swift", "Charts": "frameworks/Charts/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
+           "SystemConfiguration": "frameworks/SystemConfiguration/*.swift",
            "Security": "frameworks/Security/*.swift",
            "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift",
@@ -116,6 +133,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MessageUI": "web/modules/MessageUI/*.swift",
            "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
            "simd": "frameworks/simd/*.swift"}
+
+MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
 # The frameworks that come with iOS.
 APPLE = set("""
@@ -152,6 +171,7 @@ REWRITES = [
     (re.compile(r"#selector\(self\.(?=\w+(?:\([\w:]*\))?\s*\))"), "       _S(Self."),
     (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
+    (re.compile(r"(?<=import )Darwin\b(?:\.\w+)*"), "Glibc"),
     (re.compile(r"(?<=import )os\.(?:log|signpost|lock)\b"), "os"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
@@ -296,8 +316,27 @@ class Support:
             files += [(str(p.relative_to(self.compiled)), p) for p in sorted(self.compiled.rglob("*")) if p.is_file()]
         if self.models:
             files.append(("modelgen", HERE / "CoreData/ModelGen/main.swift"))
+        if "SwiftData" in self.modules:
+            files.append(("macros", MACROS))
         changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
         return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
+
+    def macros(self, run, once, compiler, cache, folder):
+        """The compiler plugin for @Model, compiled once with the SwiftSyntax that every Swift toolchain has."""
+        if "SwiftData" not in self.modules:
+            return []
+        syntax = Path(compiler).resolve().parent.parent / "lib/swift/host"
+
+        def make():
+            made = folder / "macros"
+            made.mkdir()
+            run([compiler, "-O", "-swift-version", "5", "-parse-as-library", "-emit-library", "-module-name", "SwiftDataMacros", "-I", syntax,
+                 "-L", syntax, "-lSwiftSyntax", "-lSwiftSyntaxMacros", "-lSwiftDiagnostics", "-lSwiftSyntaxBuilder",
+                 "-Xlinker", "-rpath", "-Xlinker", syntax, MACROS, "-o", made / "libSwiftDataMacros.so"])
+            return made
+
+        plugin = once(cache / f"swiftdata-{hashlib.sha256(MACROS.read_bytes() + str(syntax).encode()).hexdigest()}", make) / "libSwiftDataMacros.so"
+        return ["-load-plugin-library", plugin]
 
     def core_data(self, run, compiler, cache, folder):
         """The file that joins the app to Core Data: the names it takes from there, and the classes that Xcode would
@@ -331,42 +370,43 @@ class Support:
         (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
         return ["-vfsoverlay", folder / "overlay.json"]
 
-    def build(self, run, flags, clang, library, work):
-        """Compile the small modules this app imports, once for all apps that import the same ones."""
+    def build(self, name, files, run, flags, clang, library, work, built):
+        """Compile one of the small modules that this app imports, once for all apps that import it."""
         work.mkdir()
-        for name, files in self.built():
-            if files[0].suffix == ".c":
-                run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
-                continue
-            options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
-                       "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
-            if name == "VPhoneNumbers" and self.view_locale:
-                options.extend(["-D", "VPHONE_VIEW_LOCALE"])
-            if len(files) == 1:
-                run([*options, "-o", work / f"{name}.o"])
-                continue
-            # One object per file, so that the linker takes only the files that the app uses.
-            objects = [work / name / f"{path.stem}.o" for path in files]
-            (work / name).mkdir()
-            run([*options, "-num-threads", "2", "-working-directory", work / name])
-            archiver = shutil.which("ar") or shutil.which("llvm-ar")
-            if archiver:
-                run([archiver, "rcs", work / f"{name}.a", *objects])
+        if files[0].suffix == ".c":
+            run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
+            return work
+        options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include",
+                   *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,
+                   "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+        if name == "VPhoneNumbers" and self.view_locale:
+            options.extend(["-D", "VPHONE_VIEW_LOCALE"])
+        if len(files) == 1:
+            run([*options, "-o", work / f"{name}.o"])
+            return work
+        # One object per file, so that the linker takes only the files that the app uses.
+        objects = [work / name / f"{path.stem}.o" for path in files]
+        (work / name).mkdir()
+        run([*options, "-num-threads", "2", "-working-directory", work / name])
+        archiver = shutil.which("ar") or shutil.which("llvm-ar")
+        if archiver:
+            run([archiver, "rcs", work / f"{name}.a", *objects])
         return work
 
     def link(self, built, whole=False):
         """Newest first: the linker reads an archive once, so a module comes before those it is built on.
         A --hot patch may need any part of a module, so those apps get all of it."""
-        found = ["-I", built]
+        found = [flag for folder in built.values() for flag in ("-I", folder)]
         for name, files in reversed(self.built()):
+            folder = built[name]
             if len(files) == 1:
-                found.append(built / f"{name}.o")
+                found.append(folder / f"{name}.o")
                 if name == "VPhoneDurations":
                     found.append("-l_FoundationICU")
-            elif not whole and (built / f"{name}.a").exists():
-                found.append(built / f"{name}.a")
+            elif not whole and (folder / f"{name}.a").exists():
+                found.append(folder / f"{name}.a")
             else:
-                found += [built / name / f"{path.stem}.o" for path in files]
+                found += [folder / name / f"{path.stem}.o" for path in files]
         return found
 
     def install(self, target):
