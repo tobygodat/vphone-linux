@@ -29,6 +29,8 @@ struct Typeface {
     var look: SymbolLook?
     /// How much `minimumScaleFactor` shrinks the text.
     var scale = 1.0
+    /// The Dynamic Type size, where an app chose one.
+    var typeSize: String?
 
     /// Takes what a node sets for itself and the views in it.
     mutating func take(_ node: Node) {
@@ -36,6 +38,7 @@ struct Typeface {
         if node.bold != nil || node.weight != nil { exactWeight = node.weight }
         isBold = node.bold ?? isBold
         style = node.style ?? style
+        typeSize = node.typeSize ?? typeSize
         if let look = node.look as? SymbolLook { self.look = self.look.map { look.inside($0) } ?? look }
         for setting in node.text { settings[setting.key] = setting.value }
     }
@@ -51,7 +54,19 @@ struct Typeface {
         return name("design").flatMap { Font.Design(rawValue: $0) } ?? .default
     }
 
-    var size: Double { (font?.exact?.size ?? style(of: font).size) * scale }
+    /// The size of the letters, and the distance between the baselines of a text style.
+    private var measures: (size: Double, pitch: Double?) {
+        let style = font.flatMap { Font.TextStyle(rawValue: $0.rawValue) } ?? .body
+        let own = font?.exact?.size ?? style.size
+        if let font, font.name != nil {
+            guard let typeSize, let scaling = font.scaling else { return (own, nil) }
+            return ((own * scaling.scaled(typeSize).pitch / scaling.lines[3] + 0.5).rounded(.down), nil)
+        }
+        guard own == style.size else { return (own, nil) }
+        return typeSize.map { style.scaled($0) } ?? (own, style.lines[3])
+    }
+
+    var size: Double { measures.size * scale }
     /// Bold text keeps a font that is heavier.
     var weight: Double {
         if let exactWeight { return Double(exactWeight.rawValue) }
@@ -63,25 +78,8 @@ struct Typeface {
         let spacing = number("lineSpacing") ?? 0
         return spacing == 0 ? ownPitch : max(ownPitch, roundedUp(size * 1.19336) + spacing)
     }
-    private var ownPitch: Double {
-        let style = style(of: font)
-        guard size == style.size, scale == 1 else { return size * 1.19336 }
-        return switch style {
-        case .largeTitle: 41
-        case .title: 34
-        case .title2: 28
-        case .title3: 25
-        case .headline, .body: 22
-        case .callout: 21
-        case .subheadline: 20
-        case .footnote: 18
-        case .caption: 16
-        case .caption2: 13
-        }
-    }
+    private var ownPitch: Double { (scale == 1 ? measures.pitch : nil) ?? size * 1.19336 }
     func height(_ lines: Int) -> Double { roundedUp(size * 1.19336 + Double(lines - 1) * pitch) }
-
-    private func style(of font: Font?) -> Font.TextStyle { font.flatMap { Font.TextStyle(rawValue: $0.rawValue) } ?? .body }
 }
 
 private func roundedUp(_ value: Double) -> Double { ((value * 3 - 1e-6).rounded(.up)) / 3 }
@@ -472,7 +470,7 @@ private final class FieldBox: Sized {
     init(_ label: Sized, _ pad: Double, _ form: FieldForm?, isEmpty: Bool) { (self.label, self.pad, self.form, self.isEmpty) = (label, pad, form, isEmpty) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let wide = width ?? label.size(nil, nil).width + 2 * pad
-        var high = 22.0
+        var high = max(22, (label.size(nil, nil).height - 1e-6).rounded(.up))
         switch form {
         case .editor: return Size(width: wide, height: height ?? label.size(max(1, wide - 10), nil).height + 16)
         case .search: return Size(width: wide, height: height ?? 44)
