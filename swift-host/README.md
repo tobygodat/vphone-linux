@@ -414,6 +414,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
+| [`import AppIntents`, `CoreSpotlight`](#app-intents-and-spotlight) | Buttons and toggles run intents in the app. No Siri, Shortcuts or Spotlight, no schemas, and no `EntityPropertyQuery`. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
 | `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
 | `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |
@@ -962,6 +963,17 @@ An app that imports `UserNotifications` gets a stand-in. Other apps don't compil
 - **`["did", "notification", "Drink water"]` checks that an app scheduled one**, by its title, or by its text if it has no title. No notification is shown, so the delegate is never called.
 - Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
 - `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
+
+### App Intents and Spotlight
+
+An app that imports `AppIntents` or `CoreSpotlight` gets a stand-in. Other apps don't compile or link it. A check that reaches Siri, Shortcuts or Spotlight prints a `Not real:` line.
+
+- **`Button(intent:)` and `Toggle(isOn:intent:)` run the intent in the app**, and then the intent it opens. `OpenURLIntent` counts as `["did", "open", "https://…"]`. An intent works after the tap has returned, so wait for what it changes with [`eventually`](#check-your-own-code). If it throws, the error is in the app log.
+- **Nothing outside the app runs an intent.** App shortcuts, phrases, summaries, widget configurations and Focus filters compile and are never asked for.
+- **Nobody answers a question.** `requestValue`, `requestConfirmation` and `requestChoice` throw. A dialog or a snippet that an intent returns is not shown, and `SiriTipView` shows nothing.
+- Reading a parameter that has neither a value nor a default stops the app with a message that names it.
+- `CSSearchableIndex` takes every item without an error and keeps none.
+- Without `@AppIntent(schema:)` and the other App Intents macros, `EntityPropertyQuery`, and `@Dependency` values that are made asynchronously.
 
 ### Files and health data
 
