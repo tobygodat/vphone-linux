@@ -810,6 +810,30 @@ extension TupleView: View {
             let _ = place?.drew(region, in: geometry)
             _MapTiles(region: region, size: geometry.size, items: items)
 """),
+    ("Sources/MapKit/MapKit.swift", "        let scaledTile = Double(Self.tileSize) * tileScale\n",
+     """\
+        let scaledTile = Double(Self.tileSize) * tileScale
+        let label = CGPoint(x: center.x, y: center.y - (items.isEmpty ? 0 : size.height / 4))
+"""),
+    ("Sources/MapKit/MapKit.swift", r'                        _Tile(url: "\(Self.tileURL)/\(level)/\(wrapped)/\(ty).png")',
+     """\
+                        let offset = CGPoint(x: label.x - Double(tx) * scaledTile, y: label.y - Double(ty) * scaledTile)
+                        let missing = (0..<scaledTile).contains(offset.x) && (0..<scaledTile).contains(offset.y)
+                        _Tile(url: "\\(Self.tileURL)/\\(level)/\\(wrapped)/\\(ty).png", label: missing ? offset : nil)"""),
+    ("Sources/MapKit/MapKit.swift", "struct _Tile: View {\n    let url: String",
+     "struct _Tile: View {\n    let url: String\n    let label: CGPoint?"),
+    ("Sources/MapKit/MapKit.swift", "        } placeholder: {\n            Color.clear\n",
+     """\
+        } placeholder: {
+            if let label {
+                Text("Map unavailable offline")
+                    .font(.footnote)
+                    .foregroundStyle(Color(red: 0.25, green: 0.27, blue: 0.3))
+                    .position(label)
+            } else {
+                Color.clear
+            }
+"""),
     # An app's closure need not be sendable, or start on the main actor.
     ("Sources/SwiftUIWebCore/API/Preferences.swift", "perform action: @escaping @MainActor (K.Value) -> Void) -> some View where K.Value: Equatable {\n",
      """\
