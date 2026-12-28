@@ -418,11 +418,11 @@ final class TouchMark: PlaceMark {
         if step[0] == "spread" { return .some(spread(step, in: tree, on: root)) }
         let found = targets(step[1], in: tree)
         if step[0] == "tap", found.allSatisfy({ $0.node.marks.isEmpty }) { return nil }
+        let isFree = step[0] == "drag" && !found.contains { $0.node.marks.contains { $0.touches?.contains("drag") == true } }
         #if VPHONE_EVENTUALLY
-        if step[0] == "drag", !found.contains(where: { $0.node.marks.contains { $0.touches?.contains("drag") == true } }),
-           let panned = root.panning?.drag(step, in: tree, on: root) { return .some(panned) }
+        if isFree, let panned = root.panning?.drag(step, in: tree, on: root) { return .some(panned) }
         #endif
-        if step[0] == "drag", found.isEmpty, let turned = tree.lazy.compactMap({ $0.page(showing: step[1]) }).first?(step) { return .some(turned) }
+        if isFree, let turned = tree.lazy.compactMap({ $0.page(showing: step[1]) }).first?(step) { return .some(turned) }
         guard found.count == 1 else { return "Expected one view with a gesture named \(step[1].debugDescription), found \(found.count)" }
         let (play, failure) = play(step)
         guard let play else { return .some(failure) }
