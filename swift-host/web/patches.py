@@ -409,6 +409,27 @@ import Foundation
      """\
         let y = chrome.source.inDrawer ? barHeight : frame.height - chrome.bottom
         let band = CGRect(x: 0, y: y, width: frame.width, height: chrome.fieldBand)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "    private var barTopInset: CGFloat {",
+     """\
+    private func enclosingToolbarItems() -> [_ToolbarItemData] {
+        var ancestor = parent
+        while let node = ancestor, !(node is PresentationNode) {
+            if let stack = node as? NavigationStackNode {
+                return stack.toolbarSources.filter { source in
+                    guard let wrapper = source.node, wrapper.isMounted else { return false }
+                    return _vphoneIsInside(wrapper)
+                }.flatMap(\\.items)
+            }
+            ancestor = node.parent
+        }
+        return []
+    }
+
+    private var barTopInset: CGFloat {"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let items = toolbarItems(over: nodes).filter(\\.placement.isInIOSNavigationBar)",
+     """\
+let inherited = index == 0 ? enclosingToolbarItems() : []
+        let items = (toolbarItems(over: nodes) + inherited).filter(\\.placement.isInIOSNavigationBar)"""),
     ("Sources/SwiftUIWebCore/API/Navigation.swift", "    @State private var localPath: [AnyHashable] = []\n",
      """\
     @State private var localPath: [AnyHashable] = []
@@ -774,6 +795,23 @@ options: Any?) -> CGColor? {
 """),
     # A navigation bar takes the space above the first section only, headers and footers wrap,
     # and a field's text follows the alignment set on it.
+    ("Sources/SwiftUIWebCore/API/LazyGrids.swift", "        let tracks = resolvedTracks(in: available)",
+     """\
+        var tracks = resolvedTracks(in: available)
+        if axis == .horizontal, available == nil, !tracks.isEmpty {
+            var row = 0
+            for subview in subviews {
+                if _lazySectionRole(of: subview.node, in: subview.container) != nil {
+                    row = 0
+                    continue
+                }
+                if case let .flexible(_, maximum) = self.tracks[row].size {
+                    let ideal = subview.sizeThatFits(.unspecified).height
+                    tracks[row].size = min(maximum, max(tracks[row].size, ideal))
+                }
+                row = (row + 1) % tracks.count
+            }
+        }"""),
     ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", "                        default: y += profile.topInset\n",
      "                        default: y += profile.cards ? PlatformMetrics.listGroupedTopInset : 0\n"),
     ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
@@ -1042,6 +1080,13 @@ public final class UITabBarAppearance {
 """),
     ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
      'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", """\
+    public func configureWithOpaqueBackground() {}
+    public func configureWithTransparentBackground() {}
+    public func configureWithDefaultBackground() {}""", """\
+    public func configureWithOpaqueBackground() { backgroundColor = nil }
+    public func configureWithTransparentBackground() { backgroundColor = .clear }
+    public func configureWithDefaultBackground() { backgroundColor = nil }"""),
     ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
      """\
             var colors = environment
@@ -1121,6 +1166,13 @@ struct ToolbarVisibilitySource {
      "    package var isInteractive: Bool { !bottomBar || !bar.isEmpty }\n    private var enabled: Bool { isInteractive && environment.isEnabled }"),
     ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2",
      "        guard !bar.isEmpty else { return }\n        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        for (spread, alpha) in [(2.0, 0.035), (6.0, 0.025), (11.0, 0.018), (17.0, 0.012)] {",
+     """\
+        let transparent = BarColors.transparentTabBackground
+        let shadows = [(2.0, 0.035), (6.0, 0.025), (11.0, 0.018), (17.0, 0.012)]
+        for (spread, alpha) in shadows where !transparent {"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        if let selectedIndex, selectedIndex < tabs.count {\n            let pill = context.absoluteRect",
+     "        if !transparent, let selectedIndex, selectedIndex < tabs.count {\n            let pill = context.absoluteRect"),
     ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let background = runtime.toolbarBackground(for: .tabBar)",
      """\
         let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
