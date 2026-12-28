@@ -20,7 +20,7 @@ from pathlib import Path
 from render import app_fonts, leaves, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -200,7 +200,7 @@ def make_once(target, make):
     return made
 
 
-def build(args, *, eventual=False, portable=False, flow=False):
+def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     import hashlib
 
     compiler = shutil.which("swiftc")
@@ -209,7 +209,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
     clang = shutil.which("clang")
     if not clang:
         raise ValueError("Put the Swift toolchain's clang on PATH")
-    if not args.sources:
+    if not args.sources and not host_only:
         raise ValueError("Provide one or more Swift source files")
     if args.view and not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
         raise ValueError("--view requires a type name, e.g. ContentView")
@@ -319,11 +319,15 @@ def build(args, *, eventual=False, portable=False, flow=False):
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
             raise ValueError("Source changed before compilation; rerun")
-        if (target / "app").is_file():
+        if host_only == "locate":
+            return library
+        if not host_only and (target / "app").is_file():
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
             library = make_once(library, lambda: compile_host(tmp / "module"))
+            if host_only == "prepare":
+                return library
             inputs = sources.copy()
             generated = []
             if args.view:
@@ -429,7 +433,7 @@ def screen(tree):
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field"):
+        if node["kind"] not in ("button", "toggle", "field", "slider"):
             continue
         item["disabled"] = disabled
         if "value" in node:
@@ -442,12 +446,16 @@ def screen(tree):
         if not disabled:
             enabled.update(aliases)
 
+    unnamed = 0
     for item, candidates in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
-        action = "enter" if item["kind"] == "field" else "tap"
+        action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
             target = next((key for key, alias in candidates.items() if enabled[alias] == 1), None)
             action = "enterEnabled"
+        if action == "slide" and not any(candidates):
+            unnamed += 1
+            target = f"Slider {unnamed}"
         item["target"] = target
         if target is not None and not item["disabled"]:
             item["action"] = action
@@ -641,12 +649,14 @@ def capture(app, directory, result, drawings=None):
         result["unanswered"] = trace["unanswered"].splitlines()
     if "effects" in trace:
         for effect in trace["effects"]:
-            if effect["kind"] == "ignored":
-                result.setdefault("ignored", []).append(effect["value"])
+            if effect["kind"] in ("ignored", "reached"):
+                result.setdefault(effect["kind"], []).append(effect["value"])
             else:
                 result.setdefault("effects", []).append(effect)
     if "reached" in trace:
         result["reached"] = trace["reached"]
+    if "warnings" in trace:
+        result["warnings"] = trace["warnings"]
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -715,7 +725,7 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
         report["ignored"] = ignored
-    for key in ("symbols_without_icon", "symbols_missing_on_ios"):
+    for key in ("symbols_without_icon", "symbols_missing_on_ios", "warnings"):
         if names := sorted({name for result in results for name in result.get(key, ())}):
             report[key] = names
     if reached := sorted({call for result in results for call in result.get("reached", ())}):

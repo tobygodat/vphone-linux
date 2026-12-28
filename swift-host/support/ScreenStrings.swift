@@ -51,3 +51,28 @@ extension View {
             Text(key), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions, message: message)
     }
 }
+
+extension View {
+    public func searchable(
+        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey
+    ) -> some View {
+        searchable(text: text, placement: placement, prompt: Text(prompt))
+    }
+    public func searchable(
+        text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey
+    ) -> some View {
+        searchable(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt))
+    }
+}
+
+extension LabeledContent {
+    public init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(content: content) { Text(title) } }
+    public init(_ title: LocalizedStringKey, value: some StringProtocol) { self.init(title) { Text(String(value)) } }
+}
+
+extension DisclosureGroup {
+    public init(_ title: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Group) {
+        self.init(isExpanded: isExpanded, content: content) { Text(title) }
+    }
+    public init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Group) { self.init(content: content) { Text(title) } }
+}

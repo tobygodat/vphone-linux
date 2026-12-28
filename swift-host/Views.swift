@@ -56,6 +56,7 @@ public struct Group: View, Primitive {
 
     let content: Content
     var tag: AnyHashable?
+    var badge: Badge?
     init(_ render: @escaping (ViewTree) -> [Node]) { content = .deferred(render) }
     init(_ children: [Node]) { content = .ready(children) }
     public init(@ViewBuilder content: () -> Group) { self = content() }
@@ -178,7 +179,10 @@ struct Node {
     /// A dialog points at this view.
     var isAnchor = false
     var tag: AnyHashable?
+    var badge: Badge?
     var isTabs = false
+    /// A tab draws its symbol, but checks don't read it as the value, as they do for other buttons.
+    var isTab = false
     /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
     var picker: String?
     /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
@@ -192,6 +196,8 @@ struct Node {
     /// A menu's item that shows another menu.
     var opensMenu = false
     var fieldForm: FieldForm?
+    var hidesLabel = false
+    var isDisclosure = false
     /// Where a group of items goes in its bar.
     var slot: String?
     var isProminent = false
@@ -199,6 +205,7 @@ struct Node {
     var sheetOptions: SheetOptions?
     var presentation: Presentation?
     var isHidden = false
+    var isRedacted: Bool?
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
@@ -210,6 +217,8 @@ struct Node {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    /// How a check changes the value of a slider, stepper or picker.
+    var adjust: Note?
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
@@ -219,6 +228,11 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Adjusting: AnyObject {
+    func perform(_ step: [String], in tree: [Node]) -> String?
+    /// The value of a control, or nil if there isn't exactly one with that name.
+    func value(of target: String, in tree: [Node]) -> String??
+}
 @MainActor protocol RowActing: AnyObject {
     func close()
     func perform(_ step: [String], in tree: [Node]) -> String?
@@ -316,8 +330,9 @@ extension View {
     }
     /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
     public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
-    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
-        if let color { tint(color) } else { self }
+    /// What `Color.accentColor` and controls without a tint are drawn in. The inner one wins, and nil is blue again.
+    public func accentColor(_ color: Color?) -> some View {
+        modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
@@ -337,9 +352,6 @@ extension View {
         modify { $0.autocapitalization = type }
     }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
-    public func onTapGesture(perform action: @escaping () -> Void) -> some View {
-        group.tapped(action)
-    }
 }
 
 @_spi(Resources) @MainActor public func rejectResource(_ problem: String) {
@@ -373,6 +385,7 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
+        if name.isEmpty { return Group([]) }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
     }
 }
@@ -418,6 +431,7 @@ public struct ResizableImage: View, Primitive {
 
     public var body: Group {
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
+        if image.name.isEmpty { return Group([Node.noImage(steps)]) }
         guard let box = image.picture else {
             return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
         }
@@ -432,6 +446,11 @@ public struct ResizableImage: View, Primitive {
     }
 }
 
+private extension Node {
+    /// As on iOS, an image without a name takes its room and shows nothing.
+    static func noImage(_ steps: [LayoutStep]) -> Node { Node(kind: "fill", foreground: .clear, steps: steps, ordered: true) }
+}
+
 public struct SizedImage: View, Primitive {
     fileprivate let name: String
     fileprivate var box: SymbolBox
@@ -443,6 +462,7 @@ public struct SizedImage: View, Primitive {
             Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
         }
+        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         if let steps {
             return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, stretch: (0, 0), steps: steps, ordered: true)])
         }
@@ -513,10 +533,10 @@ extension Node {
 }
 
 extension Group {
-    func control(_ kind: String, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
+    func control(_ kind: String, _ views: LabelMaker?, value: String? = nil, navigationLink: Bool = false, tap: @escaping () -> Void) -> Group {
         map { children in
             let short = children.count == 1 ? children[0].shortControl(kind, tap: tap) : nil
-            guard var control = short ?? Node.control(kind, holding: children) else { return [] }
+            guard var control = short ?? views?.make(kind, children) else { return [] }
             control.isNavigationLink = navigationLink
             if let value { control.value = value }
             control.tap = tap
@@ -528,10 +548,7 @@ extension Group {
 public struct Button: View, Primitive {
     public let body: Group
     @_disfavoredOverload public init(_ title: some StringProtocol, action: @escaping () -> Void) {
-        self.init(action: action) { Text(String(title)) }
-    }
-    public init(action: @escaping () -> Void, @ViewBuilder label: () -> Group) {
-        body = Self.styled(role: nil, label: label(), action: action)
+        body = Self.styled(role: nil, label: Text(String(title)).body, action: action)
     }
     init(body: Group) { self.body = body }
 }
@@ -539,13 +556,19 @@ public struct Button: View, Primitive {
 public struct Toggle: View, Primitive {
     public let body: Group
     @_disfavoredOverload public init(_ title: some StringProtocol, isOn: Binding<Bool>) {
-        self.init(isOn: isOn) { Text(String(title)) }
+        self.init(Text(String(title)).body, nil, isOn: isOn)
     }
-    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Group) {
-        let label = label()
+    init(_ label: Group, _ views: LabelMaker?, isOn: Binding<Bool>) {
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
-            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            if let maker = tree.environment.toggleMaker { return tree.render(maker.make(label, isOn)) }
+            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            guard tree.environment.hidesLabels else { return toggle }
+            return toggle.map { node in
+                var node = node
+                (node.hidesLabel, node.ordered) = (true, true)
+                return node
+            }
         }
     }
 }
@@ -559,6 +582,9 @@ public struct TextField: View, Primitive {
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
         let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
+    }
+    init(_ title: String, shown: @escaping () -> String, enter: @escaping (String) -> Void) {
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -602,6 +628,8 @@ public struct Divider: View, Primitive {
     public var body: Group { return Group([Node(kind: "divider")]) }
 }
 
+private struct RepeatedID: Hashable { let index: Int }
+
 public struct ForEach: View, Primitive {
     let rows: [(AnyHashable, Group)]
     private(set) var tagsAreOffsets = false
@@ -641,12 +669,16 @@ public struct ForEach: View, Primitive {
         var rows: [(AnyHashable, Group)] = []
         for element in data {
             let key = element[keyPath: id]
-            guard key == key, seen.insert(key).inserted else {
-                Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs."
-                self.rows = []
-                return
+            if key == key, seen.insert(key).inserted {
+                rows.append((AnyHashable(key), content(element)))
+                continue
             }
-            rows.append((AnyHashable(key), content(element)))
+            // iOS leaves open what it shows for the same ID again, but nothing is nothing.
+            rows.append((AnyHashable(RepeatedID(index: rows.count)), Group { [row = content(element)] tree in
+                let nodes = tree.render(row)
+                if !nodes.isEmpty { Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs." }
+                return []
+            }))
         }
         self.rows = rows
     }
@@ -674,14 +706,14 @@ struct Destination: View {
 }
 
 extension ViewTree {
-    func link(_ label: Group, destination: @escaping () -> Group) -> [Node] {
+    func link(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) -> [Node] {
         guard let selections = screen?.selections else {
             Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
             return []
         }
         let key = path
         report(link: destination)
-        return render(Button.styled(role: nil, label: label, isLink: true) { selections.wrappedValue.append(key) })
+        return render(Button.styled(role: nil, label: label, views, isLink: true) { selections.wrappedValue.append(key) })
     }
 
     func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
@@ -700,13 +732,14 @@ extension ViewTree {
             let start = reports.end
             let nodes = render(content, at: .screen(depth))
             let links = reports.removeLinks(since: start)
-            let items = reports.removeBars(since: start)
+            var items = reports.removeBars(since: start)
+            if depth == 0, let bar = environment.searchBar { items.append(bar.item) }
             if legacy && depth == 0 && nodes.count != 1 {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
             }
             guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty && items.isEmpty { return nodes }
+                if legacy && depth == 0 && links.isEmpty && items.isEmpty && !nodes.contains(where: \.namesScreen) { return nodes }
                 return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
             }
             inherited = displayMode(of: nodes) ?? inherited
@@ -734,6 +767,18 @@ extension ViewTree {
     func navigationColumn(
         for nodes: [Node], _ items: [BarItem], selections: Binding<[[Identity]]>, inherited: NavigationBarItem.TitleDisplayMode
     ) -> Node {
+        let low = Node.bar(items, [.lowSearch])
+        if !low.isEmpty {
+            let isOpen = low.contains { $0.children?.count == 2 }
+            let others = items.filter { $0.placement != .lowSearch }
+            if !Node.bar(others, [.bottom]).isEmpty {
+                Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
+            }
+            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, selections: selections, inherited: inherited)]
+            var column = Node(kind: "column", children: above + [Node(kind: "row", children: low)])
+            (column.isDocked, column.ordered) = (true, true)
+            return column
+        }
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
         func readTitles(_ nodes: [Node]) {
@@ -763,7 +808,14 @@ extension ViewTree {
                 selections.wrappedValue.removeLast()
             }))
         }
-        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])
+        let search = isHidden ? [] : Node.bar(items, [.search])
+        if search.contains(where: { $0.children?.count == 2 }) {
+            // An open search takes the whole bar.
+            var column = Node(kind: "column", children: [Node(kind: "row", children: search)] + nodes, gap: 18, alignment: .leading, ordered: true)
+            column.navigationBar = .inline
+            return column
+        }
+        let slots = (isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])) + search
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline
@@ -788,6 +840,10 @@ extension ViewTree {
         }
         return column
     }
+}
+
+private extension Node {
+    var namesScreen: Bool { navigationTitle?.isEmpty == false || (children ?? []).contains(where: \.namesScreen) }
 }
 
 public struct NavigationStack: View {
@@ -815,25 +871,20 @@ public struct NavigationView: View {
 public struct NavigationLink: View, Primitive {
     public let body: Group
 
-    public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        let label = label()
-        body = Group { $0.link(label, destination: destination) }
+    init(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) {
+        body = Group { $0.link(label, views, destination: destination) }
     }
 
     @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(String(title)) }
-    }
-
-    public init(destination: some View, @ViewBuilder label: () -> Group) {
-        self.init(destination: { destination }, label: label)
+        self.init(Text(String(title)).body, nil, destination: destination)
     }
 
     @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
-        self.init(destination: destination) { Text(String(title)) }
+        self.init(Text(String(title)).body, nil) { destination.group }
     }
 }
 
-private extension Locale {
+extension Locale {
     func resolved(for category: String) -> Locale {
         guard self == .autoupdatingCurrent else { return self }
         for key in ["LC_ALL", category, "LANG"] {

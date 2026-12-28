@@ -163,7 +163,7 @@ struct Changing: View {
         self.assertIn("Stale screen", error["error"])
         self.assertFalse(self.record.exists())
 
-    @unittest.skipUnless(platform.machine() == "x86_64", "packing needs x86-64 Linux")
+    @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "packing needs x86-64 or Arm64 Linux")
     def test_worker_discovers_and_replays_without_toolchain(self):
         self.invoke(*SWIFT, "--demo", "--pack", "app.tar.xz", "--json")
         subprocess.run(["tar", "xf", "app.tar.xz"], cwd=self.work, check=True)

@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
 ASSETS = {
     "/": ("index.html", "text/html"),
+    "/screen.js": ("screen.js", "text/javascript"),
     "/preview.js": ("preview.js", "text/javascript"),
     "/preview.css": ("preview.css", "text/css"),
     "/Inter.woff2": ("../font/Inter.woff2", "font/woff2"),
@@ -55,13 +56,19 @@ def validate(steps):
             arg.encode("utf-8")
 
 
-def item(node, disabled):
+def item(node, disabled, sliders):
+    name = node.get("label") if node.get("isSymbol") or node["kind"] == "slider" else None
+    target = node.get("identifier") or name or node["title"]
+    if node["kind"] == "slider" and not target:
+        target = f"Slider {next(sliders)}"
     return {
         "kind": node["kind"],
         "title": node["title"],
-        "target": node.get("identifier", node["title"] or node.get("label", "")),
+        **({"name": name} if name else {}),
+        "target": target,
         "value": node.get("value"),
         "disabled": disabled,
+        **({"fraction": node["fraction"]} if node["kind"] == "slider" else {}),
     }
 
 
@@ -107,7 +114,8 @@ def frame(app, steps, timeout):
 
 def screen(trace, app):
     tree, typefaces = trace["frames"][-1]["tree"], app_fonts(app.resolve().parent / "vphone-assets")
-    result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree, typefaces=typefaces),
+    sliders = itertools.count(1)
+    result = {"items": [item(*leaf, sliders) for leaf in leaves(tree)], "svg": render(tree, typefaces=typefaces),
               "phone": render(tree, phone=True, typefaces=typefaces)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
@@ -535,16 +543,15 @@ class Preview(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "Not found."})
         self.reply(200, *self.server.assets[self.path])
 
-    def do_POST(self):
+    def posted(self, paths):
+        """The JSON of a request that a page of this server sent, or None once refused."""
         if (
             not self.local()
             or not self.same_origin()
             or self.headers.get_all("Content-Type") != ["application/json"]
         ):
             return self.reply(403, {"error": "Only same-origin JSON requests are allowed."})
-        live = self.server.live
-        paths = ("/live/start", "/live/step", "/live/stop") if live else ("/frame",)
-        if self.path not in paths and not (self.server.hot and self.path == "/live/reload"):
+        if self.path not in paths:
             return self.reply(404, {"error": "Not found."})
         lengths = self.headers.get_all("Content-Length", [])
         if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
@@ -556,7 +563,20 @@ class Preview(BaseHTTPRequestHandler):
             data = self.rfile.read(size)
             if len(data) != size:
                 raise ValueError("Incomplete recording.")
-            steps = json.loads(data.decode())
+            body = json.loads(data.decode())
+            if body is None:
+                raise ValueError("Expected JSON other than null.")
+            return body
+        except (ValueError, RecursionError) as error:
+            return self.reply(400, {"error": str(error)})
+
+    def do_POST(self):
+        live = self.server.live
+        paths = ("/live/start", "/live/step", "/live/stop") if live else ("/frame",)
+        steps = self.posted((*paths, "/live/reload") if self.server.hot else paths)
+        if steps is None:
+            return
+        try:
             validate(steps)
         except (ValueError, RecursionError) as error:
             return self.reply(400, {"error": str(error)})
