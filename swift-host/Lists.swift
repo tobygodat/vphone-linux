@@ -41,6 +41,9 @@ struct RowTraits {
     var edits: (rows: RowEdits, offset: Int)?
     var staysPut = false
     var keeps = false
+    /// The round sign before a row that is being edited: `remove`, `picked` or `open`.
+    var mark: String?
+    var isPicked = false
 }
 
 struct ListTraits {
@@ -208,6 +211,36 @@ public struct List: View, Primitive {
     public let body: Group
 
     public init(@ViewBuilder content: () -> Group) { body = Self.make(content()) }
+    private init(_ picks: Picks?, _ content: Group) { body = Self.make(content, picks: picks) }
+
+    /// Tapping a row selects its tag, or its ID in a `ForEach`. A nil binding selects nothing.
+    public init<Value: Hashable>(selection: Binding<Value?>?, @ViewBuilder content: () -> Group) {
+        self.init(selection.map { Picks($0) }, content())
+    }
+    /// Several rows can be selected in edit mode.
+    public init<Value: Hashable>(selection: Binding<Set<Value>>?, @ViewBuilder content: () -> Group) {
+        self.init(selection.map { Picks($0) }, content())
+    }
+    public init<Data: RandomAccessCollection, Value: Hashable>(
+        _ data: Data, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init(selection: selection) { ForEach(data, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, Value: Hashable>(
+        _ data: Data, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init(selection: selection) { ForEach(data, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) {
+        self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) {
+        self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
+    }
 
     public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
         self.init { ForEach(data, content: rowContent) }
@@ -225,7 +258,7 @@ public struct List: View, Primitive {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
 
-    fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
+    fileprivate static func make(_ content: Group, isForm: Bool = false, picks: Picks? = nil) -> Group {
         Group { tree in
             let spot = tree.scrollSpot()
             let outer = tree.section
@@ -237,6 +270,9 @@ public struct List: View, Primitive {
             defer { tree.section = outer }
             var rows = Windows.rows(in: tree, spot) { tree.render(content) }
             if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
+            let isEditing = EditState.mode(in: tree).wrappedValue.isEditing
+            if let clear = picks?.clear { EditState.of(tree).clear = clear }
+            if isEditing || picks != nil { rows = rows.map { $0.edited(isEditing, picks) } }
             var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, spot: spot)
             list.changeLists { $0.isForm = isForm }
             return [list]
@@ -413,7 +449,7 @@ extension View {
     }
 }
 
-private extension Group {
+extension Group {
     /// The nodes of a group that needs no tree.
     var finished: [Node] { if case .ready(let nodes) = content { nodes } else { [] } }
 }
@@ -459,6 +495,8 @@ private extension RowTraits {
             if let color = separatorTints[edge] { parts.append("\"\(name)Tint\":\"\(color.rawValue)\"") }
         }
         if let spacing { parts.append("\"spacing\":\(spacing)") }
+        if let mark { parts.append("\"mark\":\"\(mark)\"") }
+        if isPicked { parts.append("\"picked\":true") }
         if let edge = opened { parts.append("\"opened\":\"\(edge == .leading ? "leading" : "trailing")\"") }
         if edits?.rows.move != nil, !staysPut { parts.append("\"moves\":true") }
         if let background {

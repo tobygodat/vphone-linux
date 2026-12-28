@@ -1844,6 +1844,16 @@ class Canvas:
         )
 
     @alone
+    def rounded(self, mark, x, y, size):
+        """The sign before a row in edit mode, around a middle."""
+        if mark == "open":
+            self.lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="{size / 2 - 0.75:g}" fill="none" stroke="{self.shade("#c6c6c8")}" stroke-width="1.5"/>')
+            return
+        self.lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="{size / 2:g}" fill="{self.color("red" if mark == "remove" else "accentColor")}"/>')
+        path = f"M{x - 5:g} {y:g}h10" if mark == "remove" else f"M{x - 5:g} {y:g}l3.5 4 6.5 -8"
+        self.lines.append(f'<path d="{path}" fill="none" stroke="#fffffe" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
+
+    @alone
     def arrows(self, x, y, env):
         self.lines.append(
             f'<path d="M{x - 3.5:g} {y - 2.5:g}l3.5 -3.5 3.5 3.5M{x - 3.5:g} {y + 2.5:g}l3.5 3.5 3.5 -3.5" fill="none" '

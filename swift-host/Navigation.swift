@@ -17,6 +17,7 @@ struct NavigationScreen {
     /// How long the place of the screen is. What follows is the place on it, which stays the same when a value opens a
     /// screen below.
     var base = 0
+    var scope = ScreenScope()
     let push: ([Identity]) -> Void
     /// Goes back from the screen that a link pushed last.
     let pop: () -> Void
@@ -54,6 +55,15 @@ struct PathAccess {
     fileprivate var closers: [() -> Void] = []
     /// The value of each screen that has been in front.
     fileprivate var seen: [Int: AnyHashable?] = [:]
+    private var scopes: [(value: AnyHashable?, scope: ScreenScope)] = []
+
+    /// A new screen starts without what the last one at its place had.
+    fileprivate func scope(of value: AnyHashable?, at depth: Int) -> ScreenScope {
+        if scopes.indices.contains(depth), scopes[depth].value == value { return scopes[depth].scope }
+        scopes = scopes.prefix(depth) + [(value, ScreenScope())]
+        return scopes[depth].scope
+    }
+    fileprivate func forget(above depth: Int) { scopes = Array(scopes.prefix(depth + 1)) }
 
     fileprivate weak var tree: ViewTree?
 
@@ -135,7 +145,7 @@ extension ViewTree {
 
         while true {
             let start = reports.end
-            screen!.base = self.path.count + 2
+            (screen!.base, screen!.scope) = (self.path.count + 2, memory.scope(of: value, at: depth))
             let nodes = render(Group { [content] in $0.render(content, at: .id(AnyHashable(value))) }, at: .screen(depth))
             ways += reports.removeLinks(since: start)
             let items = reports.removeBars(since: start)
@@ -147,6 +157,7 @@ extension ViewTree {
                 memory.seen = memory.seen.filter { $0.key < depth }
                 memory.seen[depth] = .some(value)
                 memory.closers = closers
+                memory.forget(above: depth)
                 memory.types = Set(ways.compactMap { if case .values(let type) = $0.kind { type } else { nil } })
                 let back = depth == 0 ? nil : { [depth] in memory.close(from: depth, inPath: values.count) }
                 return [navigationColumn(for: nodes, items, inherited: inherited, back: back)]

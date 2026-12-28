@@ -4,6 +4,14 @@ import FoundationEssentials
 // Preferences.swift, Changes.swift and Stored.swift hold the rest, which only apps that use it need.
 
 /// What a view passes down to everything inside it. Unset values read as an iPhone in portrait.
+public enum EditMode: Hashable, Sendable {
+    case inactive, transient, active
+    public var isEditing: Bool { self != .inactive }
+}
+
+/// Holds what the views of one screen share, such as whether its lists are being edited.
+final class ScreenScope { var editing: Source? }
+
 public struct EnvironmentValues {
     enum Slot: Hashable {
         case key(ObjectIdentifier)

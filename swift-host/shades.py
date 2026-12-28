@@ -17,6 +17,7 @@ DARK = {
     "#f2f2f7": "#000",  # behind cards
     "#f7f7f9": "#2c2c2e",  # an alert
     "#c6c6c8": "#38383a",  # a separator
+    "#d1d1d6": "#3a3a3c",  # a selected row
     "#3c3c434d": "#ebebf54c",  # third level, placeholder
     "#3c3c432e": "#ebebf528",
     "#3c3c4316": "#ebebf514",

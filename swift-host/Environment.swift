@@ -77,10 +77,6 @@ public enum DynamicTypeSize: Hashable, Comparable, Sendable, CaseIterable {
     case accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
 }
-public enum EditMode: Hashable, Sendable {
-    case inactive, transient, active
-    public var isEditing: Bool { self != .inactive }
-}
 
 @preconcurrency @MainActor public struct DismissAction {
     fileprivate let close: Close?

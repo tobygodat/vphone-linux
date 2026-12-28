@@ -43,6 +43,7 @@ struct SheetOptions {
 /// One place that can show a screen, and who is showing one over it.
 final class PresentationSlot: Source {
     var id: AnyHashable?
+    let scope = ScreenScope()
     weak var showing: PresentationSlot?
     var scheme: ColorScheme?
     /// Set once a view on this screen uses `preferredColorScheme`.

@@ -20,6 +20,8 @@ final class ListBox: ScrollBox {
     }
 
     static let row = 52.0
+    /// What the round sign of a row in edit mode takes from its text.
+    static let markRoom = 38.0
 
     private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
     private var parts: [Part] = []
@@ -95,7 +97,8 @@ final class ListBox: ScrollBox {
                 }
                 return
             }
-            let insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }
+            var insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }
+            if node.rowTraits?.mark != nil { insets[1] += Self.markRoom }
             var content = node
             if let edge = node.rowTraits?.opened, let children = node.children {
                 content = edge == .leading ? children[children.count - 1] : children[0]
