@@ -16,7 +16,7 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
-    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b"
+    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.atomicWrite\b"
                               r"|\.value\(\s*forKey\s*:|\.setValue\("),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
@@ -52,6 +52,8 @@ NEEDS = {
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
     "AuthenticationServices": re.compile(r"\bimport\s+(?:\w+\s+)?AuthenticationServices\b"),
     "BackgroundTasks": re.compile(r"\bimport\s+(?:\w+\s+)?BackgroundTasks\b"),
+    "EventKit": re.compile(r"\bimport\s+(?:\w+\s+)?EventKit\b"),
+    "EventKitUI": re.compile(r"\bimport\s+(?:\w+\s+)?EventKitUI\b"),
     "WeatherKit": re.compile(r"\bimport\s+(?:\w+\s+)?WeatherKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
     "CoreBluetooth": re.compile(r"\bimport\s+(?:\w+\s+)?CoreBluetooth\b"),
@@ -62,6 +64,8 @@ NEEDS = {
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
+            "EventKit": ("CoreLocation", "CoreGraphics", "VPhoneAssets"),
+            "EventKitUI": ("EventKit", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WeatherKit": ("CoreLocation",), "AuthenticationServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -98,6 +102,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "CryptoKit": "frameworks/CryptoKit/*.swift",
            "AuthenticationServices": "frameworks/AuthenticationServices/*.swift",
            "BackgroundTasks": "frameworks/BackgroundTasks/*.swift",
+           "EventKit": "frameworks/EventKit/*.swift",
+           "EventKitUI": "frameworks/EventKitUI/*.swift",
            "WeatherKit": "frameworks/WeatherKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
            "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",

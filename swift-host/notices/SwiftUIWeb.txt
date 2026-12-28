@@ -15,6 +15,8 @@ Changed here:
 swift-host/frameworks/StoreKit is adapted from Sources/StoreKit of commit cf16e9001b56. It builds on this host's SwiftUI and UIKit.
 Offers, billing plans and the older products and payment queue are left out. Updates never end.
 
+swift-host/frameworks/EventKit is adapted from Sources/EventKit of commit cf16e9001b56. Access is asked for before it is refused.
+
 swift-host/frameworks/WeatherKit is adapted from Sources/WeatherKit of commit cf16e9001b56. It builds on this host's SwiftUI and
 Foundation for Linux.
 
