@@ -1476,8 +1476,8 @@ class Builder:
     @staticmethod
     def fades(node, env):
         """Whether iOS draws the whole control fainter when it is disabled. The others change parts of it, or nothing."""
-        if node["kind"] != "button" or node.get("gesture") or node.get("styled"):
-            return False
+        if "fades" in node or node["kind"] != "button" or node.get("gesture"):
+            return node.get("fades", False)
         return "picker" in node or env.get("style") in (*CHROME, "plain") or env.get("row") and (node.get("navigationLink") or node.get("disclosure"))
 
     def badge(self, node, env):
@@ -2641,7 +2641,7 @@ def positions(tree, typefaces=None):
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "styled"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
@@ -2741,7 +2741,7 @@ def valid_node(node):
             good = value is True
         elif key == "touch":
             good = valid_touch(value)
-        elif key in ("disabled", "bold", "italic", "indicator"):
+        elif key in ("disabled", "bold", "italic", "indicator", "fades"):
             good = type(value) is bool
         elif key in ("foreground", "tint", "background"):
             good = valid_color(value) or key == "tint" and value == "automatic"

@@ -118,7 +118,7 @@ public struct DatePicker: View, Primitive {
         @MainActor func pill(_ text: String, _ name: String, _ high: Double, _ pad: Double) -> some View {
             Text(text).foregroundColor(.primary).lineLimit(1).padding(.horizontal, pad).frame(height: high).background(gray, in: Capsule())
                 .modify {
-                    ($0.kind, $0.labelSteps) = ("button", $0.steps.count)
+                    ($0.kind, $0.labelSteps, $0.fades) = ("button", $0.steps.count, true)
                     if day == nil || time == nil { $0.label = name }
                 }
         }
@@ -160,7 +160,7 @@ public struct DatePicker: View, Primitive {
                     .frame(maxWidth: .infinity).frame(height: 45.67)
                     .background { if isChosen { Circle().fill(.tint).opacity(0.15).frame(width: 44, height: 44) } }
             }
-            .modify { ($0.label, $0.isSelected) = (name, isChosen) }.disabled(!isAllowed)
+            .modify { ($0.label, $0.isSelected, $0.fades) = (name, isChosen, true) }.disabled(!isAllowed)
         }
         return VStack(spacing: 0) {
             HStack(spacing: 28) {

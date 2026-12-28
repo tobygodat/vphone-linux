@@ -220,6 +220,7 @@ class Labels(unittest.TestCase):
                         Text("Text")
                         TextField("Name", text: $note)
                         Toggle("Switch", isOn: $on)
+                        DatePicker("Day", selection: .constant(Date(timeIntervalSince1970: 1_790_000_000)), displayedComponents: .date)
                     }
                     .disabled(true)
                 }
@@ -250,7 +251,8 @@ class Labels(unittest.TestCase):
             self.assertEqual({(color[:4], opacity) for color, opacity in whole.values()}, {("#fff", 1)}, whole)
             self.assertEqual({found[name] for name in ("Default", "Borderless", "Delete")}, {(gray, 1)})
             self.assertEqual({opacity for name, (_, opacity) in found.items() if name in ("Tapped", "Text", "Field", "Switch")}, {1})
-            self.assertEqual(found["Plain"][1], 0.5)
+            pill, = [opacity for name, (_, opacity) in found.items() if name.startswith("Sep ")]
+            self.assertEqual((pill, found["Plain"][1]), (0.5, 0.5))
             self.assertTrue(found["Plain"][0].startswith(ink), found["Plain"])
             self.assertEqual(knobs, [("#fff", 0.5)])
 
