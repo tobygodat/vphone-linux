@@ -57,7 +57,7 @@ public struct FillShapeStyle: ShapeStyle {
     public var _paint: _Paint { .color(Color(hex: hex)) }
 }
 
-/// The style of the place it is used in, with a shadow: the background's in `.background`, and the foreground's elsewhere.
+/// The foreground's style with a shadow, also in `.background`, as in Apple's recording LevelPixels.
 public struct ShadowShapeStyle: ShapeStyle {
     let shadow: ShadowStyle
     public var _paint: _Paint { ForegroundStyle().shadow(shadow)._paint }
@@ -116,8 +116,6 @@ extension View {
         background(alignment: .center) { style.filling(edges) }
     }
     public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
-    public func background(_ style: ShadowShapeStyle) -> some View { background(BackgroundStyle().shadow(style.shadow)) }
-    public func background(_ style: ShadowShapeStyle, in shape: some Shape) -> some View { background(BackgroundStyle().shadow(style.shadow), in: shape) }
 }
 
 extension View {

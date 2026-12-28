@@ -137,6 +137,23 @@ class Pan(unittest.TestCase):
             ["pan", "1", "to 0 -30"], ["pan", "1", "end 0 -800"], ["expect", "row 1"])
         self.assertEqual([place[0][1] for place in places], [0, 170, 300, 1200, 600, 570, 300])
 
+    def test_a_drag_step_scrolls_unless_a_gesture_takes_it(self):
+        """The scroll view takes the finger at 10 points, which are lost, as recorded on iOS 27.2."""
+        places, printed = self.run_view(
+            "Rows", ["drag", "tap", "0 -70"], ["drag", "drag", "0 -60"], ["drag", "row 1", "0 -8"], ["drag", "row 1", "0 30"], ["expect", "row 1"])
+        self.assertEqual([place[0][1] for place in places], [0, 60, 60, 60, 40])
+        self.assertEqual(printed, ["dragged -60"])
+        places, _ = self.run_view("Nested", ["drag", "side 2", "-50 0"], ["drag", "in 1", "0 -60"], ["expect", "in 1"])
+        self.assertEqual([[outer[1], inner[1], side[0]] for outer, inner, side in places], [[0, 0, 0], [0, 0, 40], [0, 50, 40]])
+        self.assertIn("no view with a gesture", self.run_view("Nested", ["drag", "in 1", "50 0"], ["expect", "in 1"], status=1))
+        self.assertIn("drag takes how far", self.run_view("Nested", ["drag", "in 1", "far"], ["expect", "in 1"], status=1))
+
+    def test_a_drag_step_pulls_a_list_down(self):
+        """On iOS 27.2 a finger that moves 120 points does not refresh, and one that moves 140 does."""
+        places, _ = self.run_view(
+            "Pull", ["drag", "row 0", "0 120"], ["expect", "fresh 0 last 14"], ["drag", "row 0", "0 320"], ["expect", "fresh 1 last 14"])
+        self.assertEqual(places[-1], [[0, 0]])
+
     def test_pulling_down_at_the_top_refreshes_once(self):
         self.run_view("Pull", ["pan", "1", "to 0 -90"], ["pan", "1", "end"], ["expect", "fresh 0 last 14"], ["pan", "1", "to 0 -110"], ["pan", "1", "end"], ["expect", "fresh 0 last 14"], ["pan", "1", "to 0 -90 0 -130 0 -90 0 -200"], ["pan", "1", "end"],
                       ["expect", "fresh 1 last 14"], ["pan", "1", "by 0 300"], ["pan", "1", "end"], ["pan", "1", "by 0 -900"], ["pan", "1", "end"], ["expect", "row 0"])
