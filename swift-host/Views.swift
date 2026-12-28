@@ -360,7 +360,7 @@ extension View {
     @ViewBuilder public func accentColor(_ color: Color?) -> some View {
         if let color { tint(color) } else { self }
     }
-    @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
+    @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = $0.navigationTitle ?? title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
@@ -720,12 +720,8 @@ public enum NavigationBarItem {
 
 extension View {
     public func navigationBarTitleDisplayMode(_ mode: NavigationBarItem.TitleDisplayMode) -> some View {
-        modify { $0.titleDisplayMode = mode }
+        modify { $0.titleDisplayMode = $0.titleDisplayMode ?? mode }
     }
-}
-
-struct NavigationScreen {
-    let selections: Binding<[[Identity]]>
 }
 
 /// A pushed or presented screen. It runs the app's closure in its own body, so that only what the closure reads runs it
@@ -735,55 +731,7 @@ struct Destination: View {
     var body: Group { content() }
 }
 
-private extension ViewTree {
-    func link(_ label: Group, destination: @escaping () -> Group) -> [Node] {
-        guard let selections = screen?.selections else {
-            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
-            return []
-        }
-        let key = path
-        report(link: destination)
-        return render(Button.styled(role: nil, label: label, isLink: true) { selections.wrappedValue.append(key) })
-    }
-
-    func stack(_ root: Group, selections: Binding<[[Identity]]>, legacy: Bool = false) -> [Node] {
-        guard screen == nil else {
-            Host.unsupported = "Nested navigation containers are unsupported."
-            return []
-        }
-        let outerBars = hasBars
-        defer { (screen, hasBars) = (nil, outerBars) }
-        (screen, hasBars) = (NavigationScreen(selections: selections), true)
-        var inherited = NavigationBarItem.TitleDisplayMode.automatic
-        let keys = selections.wrappedValue
-        var content = root
-        var depth = 0
-        while true {
-            let start = reports.end
-            let nodes = render(content, at: .screen(depth))
-            let links = reports.removeLinks(since: start)
-            let items = reports.removeBars(since: start)
-            if legacy && depth == 0 && nodes.count != 1 {
-                Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
-                return []
-            }
-            guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty && items.isEmpty { return nodes }
-                return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
-            }
-            inherited = displayMode(of: nodes) ?? inherited
-            guard let link = links.last(where: { $0.key == keys[depth] }) else {
-                Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
-                return []
-            }
-            // Only the top screen is on show, so going Back makes the one below appear again.
-            reports.removeAppearing(since: start)
-            depth += 1
-            let below = Array(keys.prefix(depth - 1))
-            content = Destination(content: link.destination).group.closing { selections.wrappedValue = below }
-        }
-    }
-
+extension ViewTree {
     /// A screen without a mode of its own has that of the one below.
     func displayMode(of nodes: [Node]) -> NavigationBarItem.TitleDisplayMode? {
         for node in nodes {
@@ -794,36 +742,24 @@ private extension ViewTree {
     }
 
     func navigationColumn(
-        for nodes: [Node], _ items: [BarItem], selections: Binding<[[Identity]]>, inherited: NavigationBarItem.TitleDisplayMode
+        for nodes: [Node], _ items: [BarItem], inherited: NavigationBarItem.TitleDisplayMode, back: (() -> Void)?
     ) -> Node {
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
+        // The first title counts, and that of a view inside goes before that of its container.
         func readTitles(_ nodes: [Node]) {
             for node in nodes {
-                if let text = node.navigationTitle {
-                    if let title, title != text {
-                        Host.unsupported = "Use one navigation title per screen."
-                    }
-                    title = text
-                }
-                if let style = node.titleDisplayMode {
-                    if let mode, mode != style {
-                        Host.unsupported = "Use one title display mode per screen."
-                    }
-                    mode = style
-                }
-                if let children = node.children { readTitles(children) }
+                readTitles(node.children ?? [])
+                (title, mode) = (title ?? node.navigationTitle, mode ?? node.titleDisplayMode)
             }
         }
         readTitles(nodes)
         if mode ?? .automatic == .automatic, inherited == .inline { mode = .inline }
         let isHidden = nodes.contains { $0.hides(.navigationBar) }
         var header: [Node] = []
-        let isRoot = selections.wrappedValue.isEmpty
-        if !isRoot, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
-            header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: {
-                selections.wrappedValue.removeLast()
-            }))
+        let isRoot = back == nil
+        if let back, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
+            header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: back))
         }
         let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
@@ -849,49 +785,6 @@ private extension ViewTree {
             column.ordered = true
         }
         return column
-    }
-}
-
-public struct NavigationStack: View {
-    @State private var selections: [[Identity]] = []
-    private let root: Group
-
-    public init(@ViewBuilder root: () -> Group) { self.root = root() }
-
-    public var body: Group {
-        return Group { $0.stack(root, selections: $selections) }
-    }
-}
-
-public struct NavigationView: View {
-    @State private var selections: [[Identity]] = []
-    private let content: Group
-
-    public init(@ViewBuilder content: () -> Group) { self.content = content() }
-
-    public var body: Group {
-        return Group { $0.stack(content, selections: $selections, legacy: true) }
-    }
-}
-
-public struct NavigationLink: View, Primitive {
-    public let body: Group
-
-    public init(@ViewBuilder destination: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        let label = label()
-        body = Group { $0.link(label, destination: destination) }
-    }
-
-    @_disfavoredOverload public init(_ title: some StringProtocol, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { Text(String(title)) }
-    }
-
-    public init(destination: some View, @ViewBuilder label: () -> Group) {
-        self.init(destination: { destination }, label: label)
-    }
-
-    @_disfavoredOverload public init(_ title: some StringProtocol, destination: some View) {
-        self.init(destination: destination) { Text(String(title)) }
     }
 }
 
@@ -1087,12 +980,12 @@ public struct Picker<Selection: Hashable>: View {
             }.body
         case .navigationLink:
             return Group { tree in
-                let path = tree.screen?.selections
-                return tree.link(label) {
+                let pop = tree.screen?.pop
+                return tree.link(label, opens: {
                     VStack {
-                        choices(options, selected) { path?.wrappedValue.removeLast() }
+                        choices(options, selected) { pop?() }
                     }.padding().navigationTitle(title).group
-                }
+                })
             }
         }
     }

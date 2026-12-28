@@ -73,7 +73,7 @@ struct Reports {
     var presented: [Node] = []
     /// What the views put in the bars of their navigation screen.
     var bars: [BarItem] = []
-    var links: [(key: [Identity], destination: () -> Group)] = []
+    var links: [Way] = []
     #if VPHONE_COMBINE
     var receivers: [Receivers.Built] = []
     #endif
@@ -117,7 +117,7 @@ struct Reports {
     }
 
     /// Takes back the links of a screen, and what appeared on it when another screen covers it.
-    mutating func removeLinks(since start: Mark) -> ArraySlice<(key: [Identity], destination: () -> Group)> {
+    mutating func removeLinks(since start: Mark) -> ArraySlice<Way> {
         defer { links.removeSubrange(start.links...) }
         return links[start.links...]
     }
@@ -360,6 +360,8 @@ private final class ViewRecord<V: View>: Record {
     var namesRows = false
     let focusChange = Source()
     var screen: NavigationScreen?
+    /// Set by Back and `dismiss`, where the screen below appears before any `onChange` runs.
+    var isGoingBack = false
     var rowActions: RowActing?
     var windowing: Windowing?
     /// Whether the views being placed are rows of a list or lazy stack.
@@ -419,8 +421,6 @@ private final class ViewRecord<V: View>: Record {
         }
         Host.unsupported = "The rows in view never settle."
     }
-
-    func report(link destination: @escaping () -> Group) { reports.links.append((path, destination)) }
 
     /// Marks the views whose reads are out of date.
     private func mark() {
@@ -501,8 +501,9 @@ private final class ViewRecord<V: View>: Record {
                 changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
             }
         }
-        actions = changes.map(\.action) + actions + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
-        shown = appearing
+        let changing = changes.map(\.action)
+        actions = (isGoingBack ? actions + changing : changing + actions) + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
+        (shown, isGoingBack) = (appearing, false)
         for action in actions { action() }
         return !actions.isEmpty
     }

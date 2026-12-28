@@ -131,6 +131,31 @@ struct Chooses: View {
     var body: some View { Picker("choose", selection: $choice) { Choices() }.pickerStyle(.segmented) }
 }
 struct Opens: View { var body: some View { Presents(); Tabbed(); Barred(); Chooses() } }
+// Screens above the first one. Values, links and bindings open them.
+struct Routes: View {
+    @State private var on = false
+    @State private var entry: Entry?
+    @EnvironmentObject private var store: Store
+    var body: some View {
+        NavigationLink("route \\(store.number)", value: store.number)
+        NavigationLink("bound", isActive: $on) { Routed(name: "bound \\(store.text)") }
+        Button("item") { entry = Entry(id: store.number) }
+            .navigationDestination(for: Int.self) { Routed(name: "number \\($0)") }
+            .navigationDestination(for: String.self) { Routed(name: "word \\($0)") }
+            .navigationDestination(item: $entry) { Routed(name: "entry \\($0.id) \\(store.number)") }
+    }
+}
+struct Routed: View {
+    let name: String
+    @State private var visits = 0
+    @Environment(\\.dismiss) private var dismiss
+    @EnvironmentObject private var store: Store
+    var body: some View {
+        VStack { Text("\\(name) \\(visits) \\(store.number)"); ReadsLevel(); NavigationLink("next", value: "w\\(store.number)"); NavigationLink("inner") { Routed(name: "inner") }
+            Button("add") { store.number += 1 }; Button("close") { dismiss() } }
+            .navigationTitle(name).onAppear { visits += 1 }
+    }
+}
 struct Unchanging: View {
     var body: some View { ReadsLevel(); ReadsWord(); ReadsLoose(); ReadsStore(); ReadsModel(); ReadsDefaults(); ReadsScene(); Writes() }
 }
@@ -505,6 +530,7 @@ def source(seed):
     body = "\n            ".join([*shared, *children, *more, *buttons])
     body = f"VStack {{\n            {body}\n        }}"
     if writer.stacked:
+        body = body.replace("Opens()", "Routes().environment(\\.level, n)\n            Opens()", 1)
         body = f"NavigationStack {{ {body} }}"
     body += "\n        .environment(m)\n        .environmentObject(o)"
     body += "\n        .onPreferenceChange(Sum.self) { total = $0 }\n        .onPreferenceChange(Names.self) { joined = $0 }"
