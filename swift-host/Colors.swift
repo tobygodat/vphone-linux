@@ -27,7 +27,7 @@ public struct Color: Hashable, Sendable {
     public static let brown = Color(hex: "brown")
 
     public func cornerRadius(_ radius: Double) -> RoundedColor {
-        RoundedColor(color: self, radius: radius)
+        RoundedColor(color: self, radius: min(radius, 10_000))
     }
 }
 

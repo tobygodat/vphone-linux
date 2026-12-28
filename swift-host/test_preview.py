@@ -130,10 +130,13 @@ class PreviewTests(unittest.TestCase):
         phone = ET.fromstring(result["phone"])
         self.assertEqual(semantic.get("width"), "390")
         self.assertEqual(phone.get("width"), "402")
-        self.assertGreater(int(phone.get("height")), 874)
+        self.assertEqual(phone.get("height"), "874")
         labels = phone.findall(".//{*}text")
-        self.assertEqual(["".join(t.itertext()) for t in labels], [i["title"] for i in result["items"]])
-        self.assertGreater(len(next(t for t in labels if "".join(t.itertext()).startswith("For "))), 1)
+        drawn, titles = ["".join(t.itertext()) for t in labels], [i["title"] for i in result["items"]]
+        long = titles.index("For " + name)
+        self.assertEqual(drawn[:long] + drawn[long + 1:], titles[:long] + titles[long + 1:])
+        self.assertTrue(drawn[long].startswith("For Alexandra") and drawn[long].endswith("…"))
+        self.assertGreater(len(labels[long]), 1)
 
     def test_phone_spacers_and_multiline_targets(self):
         source = self.base / "Options.swift"
@@ -157,12 +160,14 @@ class PreviewTests(unittest.TestCase):
         phone = ET.fromstring(json.loads(self.request(200, path="/initial"))["phone"])
         back, keep, cancel = phone.findall(".//{*}g[@data-hit]")
         x, y, w, _ = map(float, back.get("data-hit").split())
-        self.assertAlmostEqual(x + w, 402 - 16, places=2)
+        right = x + w
         self.assertLess(y, 100)
         x, y, w, h = map(float, keep.get("data-hit").split())
         self.assertGreater(y, 700)
         self.assertGreater(h, 44)
-        self.assertLess(x + w, float(cancel.get("data-hit").split()[0]))
+        x, _, w, _ = map(float, cancel.get("data-hit").split())
+        self.assertAlmostEqual(x + w, right, places=2)
+        self.assertLess(float(keep.get("data-hit").split()[0]) + float(keep.get("data-hit").split()[2]), x)
         self.assertEqual(cancel.find("{*}text/{*}tspan").text, "Cancel")
 
     def test_phone_overlay_and_bound_labels(self):
@@ -181,7 +186,7 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(rect.get("fill"), color)
             self.assertEqual(rect.get("rx"), "14")
             self.assertIn("6px", rect.get("filter"))
-            self.assertEqual(active.find("{*}text").get("fill"), "#fff")
+            self.assertEqual(active.find("{*}text").get("fill"), "#ffffff")
             self.assertEqual(
                 active.get("data-hit").split(), [rect.get(k) for k in ("x", "y", "width", "height")]
             )

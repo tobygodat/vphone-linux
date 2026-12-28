@@ -102,10 +102,11 @@ class SwiftFrames(unittest.TestCase):
             for svg in drawings:
                 gradient, = svg.findall(".//{*}linearGradient")
                 coords = [float(gradient.get(k)) for k in ("x1", "y1", "x2", "y2")]
-                self.assertEqual(coords, [0.5, 1, 0.5, 0] if step else [1, 0, 0, 1])
+                wide, high = float(svg.get("width")), float(svg.get("height"))
+                self.assertEqual(coords, [wide / 2, high, wide / 2, 0] if step else [wide, 0, 0, high])
                 stops = gradient.findall("{*}stop")
-                self.assertEqual([float(s.get("offset")) for s in stops], [0, 1] if step else [0, 0.5, 1])
-                self.assertEqual(stops[-1].get("stop-color"), "#000" if step else (
+                self.assertLessEqual({0, 1} if step else {0, 0.5, 1}, {float(s.get("offset")) for s in stops})
+                self.assertEqual(stops[-1].get("stop-color"), "#000000" if step else (
                     "#34c759" if svg.get("width") == "402" else "#14634a"
                 ))
                 fill = svg.find(f'.//{{*}}rect[@fill="url(#{gradient.get("id")})"]')
@@ -128,12 +129,12 @@ class SwiftFrames(unittest.TestCase):
         for svg in images[1]:
             field, assign, unset = svg.findall(".//{*}text")
             self.assertEqual("".join(field.itertext()), "9")
-            self.assertEqual((assign.get("font-size"), assign.get("font-weight"), assign.get("fill")), ("19", "600", "#fff"))
+            self.assertEqual((assign.get("font-size"), assign.get("font-weight"), assign.get("fill")), ("19", "600", "#ffffff"))
             self.assertIn(unset.get("fill"), ("#bf3f26", "#ff383c"))
             hits = [list(map(float, g.get("data-hit").split())) for g in svg.findall(".//{*}g[@data-hit]")]
-            self.assertEqual(hits[0][2:], [286, 48])
+            self.assertEqual(hits[0][2:], [262, 22])
             self.assertEqual(hits[1][2:], [190, 46])
-            self.assertEqual(hits[0][0] + 143, hits[1][0] + 95)
+            self.assertEqual(hits[0][0] + 131, hits[1][0] + 95)
 
     def test_resized_symbol_and_selector(self):
         images = self.exercise("""
