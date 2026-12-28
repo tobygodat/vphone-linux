@@ -156,6 +156,7 @@ struct Reports {
     private var next = 0
     private var places: [[Identity]: Int]?
     private var isPlaced = false
+    fileprivate var skipping: [(path: ArraySlice<Identity>, rows: RowShowing)] = []
     /// Whether this view was on screen before the current build.
     private(set) var isRepeated = false
 
@@ -230,7 +231,9 @@ struct Reports {
         (before, children, next, places) = (children, [], 0, nil)
         for child in before { child.isPlaced = false }
         (keptBefore, kept) = (kept, [:])
+        skipping = []
         nodes = place(result)
+        if !skipping.isEmpty { keepSkipped() }
         #if VPHONE_HOT
         if tree.isRedrawing, before.contains(where: { !$0.isPlaced && $0.hasState }) {
             Host.unsupported = "A child view would lose its state."
@@ -239,6 +242,21 @@ struct Reports {
         isRepeated = true
         (before, places, keptBefore) = ([], nil, [:])
         last?.stop()
+    }
+
+    /// The state of a row outlasts its time out of view.
+    private func keepSkipped() {
+        func isSkipped(_ key: [Identity]) -> Bool {
+            skipping.contains { path, rows in
+                guard key.count > path.count, key.starts(with: path), case .item(let id) = key[path.count] else { return false }
+                return rows.isSkipped(id)
+            }
+        }
+        for child in before where !child.isPlaced && isSkipped(child.key) {
+            child.isPlaced = true
+            children.append(child)
+        }
+        for (key, object) in keptBefore where kept[key] == nil && isSkipped(key) { kept[key] = object }
     }
 
     /// The child that was at this place before. Usually that is the one after the child placed last.
@@ -345,6 +363,14 @@ private final class ViewRecord<V: View>: Record {
     let focusChange = Source()
     var screen: NavigationScreen?
     var rowActions: RowActing?
+    var windowing: Windowing?
+    /// Whether the views being placed are rows of a list or lazy stack.
+    var windows = false
+    /// Whether a scroll reader may look for a row.
+    var namesCells = false
+    /// The screen as it shows, without the rows out of view.
+    private var screenNodes: [Node] = []
+    private var hidden: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
     var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
@@ -377,6 +403,27 @@ private final class ViewRecord<V: View>: Record {
     func report(_ receiver: any Subscribing) { reports.receivers.append((Place(path), receiver)) }
     #endif
 
+    func skips(_ rows: RowShowing) {
+        if let record = Reading.record { record.skipping.append((path[record.depth...], rows)) }
+    }
+
+    /// Leaves out the rows out of view, and builds those that came into view.
+    private func settleRows() {
+        guard let windowing else {
+            screenNodes = root.nodes
+            return
+        }
+        for _ in 0..<50 {
+            if let settled = windowing.settle(root.nodes) {
+                (screenNodes, hidden) = settled
+                return
+            }
+            mark()
+            build()
+        }
+        Host.unsupported = "The rows in view never settle."
+    }
+
     func report(link destination: @escaping () -> Group) { reports.links.append((path, destination)) }
 
     /// Marks the views whose reads are out of date.
@@ -390,10 +437,10 @@ private final class ViewRecord<V: View>: Record {
         receivers.deliver()
         #endif
         mark()
-        if !root.isMarked && !rebuildsAll {
-            guard tasks.rest() else { return root.nodes }
+        if !root.isMarked && !rebuildsAll && windowing?.isDue != true {
+            guard tasks.rest() else { return screenNodes }
             mark()
-            guard root.isMarked else { return root.nodes }
+            guard root.isMarked else { return screenNodes }
         }
         var cause = ""
         #if VPHONE_HOT
@@ -403,11 +450,12 @@ private final class ViewRecord<V: View>: Record {
             #if VPHONE_HOT
             turn += 1
             #endif
-            build()
+            if root.isMarked || rebuildsAll { build() }
+            settleRows()
             cause = "A view changes a value each time it is built"
             var again = false
             #if VPHONE_COMBINE
-            if receivers.subscribe(reports.receivers, showing: root.nodes) {
+            if receivers.subscribe(reports.receivers, showing: screenNodes) {
                 again = true
                 cause = "onReceive gets a new value each time the view is built"
             }
@@ -419,7 +467,7 @@ private final class ViewRecord<V: View>: Record {
             #if VPHONE_HOT
             if isRedrawing, turn == 0, again {
                 Host.unsupported = "The new code would run an action again, such as that of onAppear, onChange or onReceive."
-                return root.nodes
+                return screenNodes
             }
             #endif
             if tasks.rest(), !again {
@@ -427,15 +475,15 @@ private final class ViewRecord<V: View>: Record {
                 cause = "A task changes the views each time they are built"
             }
             mark()
-            guard root.isMarked || rebuildsAll && again else { return root.nodes }
+            guard root.isMarked || rebuildsAll && again || windowing?.isDue == true else { return screenNodes }
         }
         Host.unsupported = cause + ", so the view never settles."
-        return root.nodes
+        return screenNodes
     }
 
     /// Runs the actions of views that were not on the previous screen, then of those that left it.
     private func runAppearing() -> Bool {
-        let appearing = reports.appearing
+        let appearing = hidden.isEmpty ? reports.appearing : reports.appearing.filter { !hidden.contains($0.place) }
         guard !appearing.isEmpty || !shown.isEmpty else { return false }
         var before: [[Identity]: Report] = [:]
         for view in shown { before[view.place] = view.report }
@@ -473,7 +521,8 @@ private final class ViewRecord<V: View>: Record {
         path.append(.appear)
         defer { path.removeLast() }
         let (start, before) = (reports.appearing.count, choices)
-        let nodes = content()
+        var nodes = content()
+        for index in nodes.indices { nodes[index].appears = AppearMark(path, nodes[index].appears) }
         let report = report()
         var index = first || choices == before ? start : reports.appearing.count
         if index > start, !report.outerFirst {
@@ -487,15 +536,15 @@ private final class ViewRecord<V: View>: Record {
 
     /// Builds a screen of its own. Returns the screens that it shows over itself.
     func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ content: () -> Void) -> [Node] {
-        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows), reports.end)
-        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows) = (slot, nil, PreferenceValues(), false, nil, nil, false)
+        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows), reports.end)
+        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, nil, nil, false, false)
         path.append(.presented(id))
         let list = section
         section = nil
         defer {
             section = list
             path.removeLast()
-            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows) = outer
+            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = outer
         }
         content()
         return reports.removePresented(since: start)
@@ -522,6 +571,12 @@ private final class ViewRecord<V: View>: Record {
         return content()
     }
 
+    func render(_ group: Group, id: some Hashable) -> [Node] {
+        var nodes = render(group, at: .id(AnyHashable(id)))
+        for index in nodes.indices { nodes[index].cell = Cell(AnyHashable(id), of: nil, in: nodes[index].cell) }
+        return nodes
+    }
+
     /// Light or dark for every view that does not choose for itself.
     func use(_ scheme: ColorScheme) {
         guard environment.colorScheme != scheme else { return }
@@ -529,7 +584,6 @@ private final class ViewRecord<V: View>: Record {
         root?.mark(.result)
     }
 
-    func render(_ group: Group, id: some Hashable) -> [Node] { render(group, at: .id(AnyHashable(id))) }
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
     private func build() {
@@ -603,6 +657,16 @@ private final class ViewRecord<V: View>: Record {
         let object = update(record.keptBefore[key] as? T)
         record.kept[key] = object
         return content(object)
+    }
+
+    /// How far the list or scroll view at this place is scrolled. Unlike `keep`, it gives the views inside no other identity.
+    func scrollSpot() -> ScrollSpot {
+        guard let record = Reading.record else { return ScrollSpot() }
+        var key = Array(path[record.depth...]) + [.receiver]
+        while record.kept[key] != nil { key.append(.receiver) }
+        let spot = record.keptBefore[key] as? ScrollSpot ?? ScrollSpot()
+        record.kept[key] = spot
+        return spot
     }
 
     func watch(_ object: some ObservableObject) -> Watch { Watch(object, for: Reading.record!.watcher) }

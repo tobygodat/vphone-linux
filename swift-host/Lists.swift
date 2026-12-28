@@ -85,7 +85,15 @@ final class RowEdits: RowMarking {
 }
 
 extension Node {
+    /// What stands for this header or footer while it is out of view.
+    var partNote: Note? {
+        guard let part = rowTraits?.part else { return nil }
+        var traits = RowTraits()
+        traits.part = part
+        return RowNote(traits)
+    }
     var rowTraits: RowTraits? { (row as? RowNote)?.traits }
+    var listTraits: ListTraits? { (list as? ListNote)?.traits }
 
     mutating func changeRow(_ change: (inout RowTraits) -> Void) {
         var traits = rowTraits ?? RowTraits()
@@ -96,7 +104,7 @@ extension Node {
     /// Changes this list, or the lists inside this view that the app put the modifier around.
     fileprivate mutating func changeLists(_ change: (inout ListTraits) -> Void) {
         if isList {
-            var traits = (list as? ListNote)?.traits ?? ListTraits()
+            var traits = listTraits ?? ListTraits()
             change(&traits)
             list = ListNote(traits)
         } else if let children {
@@ -129,6 +137,7 @@ extension Node {
             $0 = row
             $0.opened = edge
         }
+        (opened.cell, opened.appears) = (content.cell, content.appears)
         return opened
     }
 }
@@ -218,6 +227,7 @@ public struct List: View, Primitive {
 
     fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
         Group { tree in
+            let spot = tree.scrollSpot()
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title
@@ -225,9 +235,9 @@ public struct List: View, Primitive {
                 return Node(kind: "column", children: [title] + rows, alignment: .leading, isSection: true, ordered: true)
             }
             defer { tree.section = outer }
-            var rows = tree.render(content)
+            var rows = Windows.rows(in: tree, spot) { tree.render(content) }
             if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
-            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true)
+            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, spot: spot)
             list.changeLists { $0.isForm = isForm }
             return [list]
         }

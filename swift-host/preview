@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from render import leaves, render
+from lists import skips
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -115,6 +116,7 @@ def screen(trace):
     tree = trace["frames"][-1]["tree"]
     sliders = itertools.count(1)
     result = {"items": [item(*leaf, sliders) for leaf in leaves(tree)], "svg": render(tree), "phone": render(tree, phone=True)}
+    result["scrolls"] = skips(tree)
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1

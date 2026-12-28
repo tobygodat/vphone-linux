@@ -208,6 +208,55 @@ struct Node {
     var list: Note?
     /// How a check changes the value of a slider, stepper or picker.
     var adjust: Note?
+    /// How far this list or scroll view is scrolled.
+    var spot: ScrollSpot?
+    /// The IDs that name this view, for `scrollTo` and for building only the rows in view.
+    var cell: Cell?
+    /// The `onAppear` and similar modifiers around this view.
+    var appears: AppearMark?
+}
+
+/// A row of a `ForEach`, or a view with an `.id`.
+final class Cell {
+    let id: AnyHashable
+    let rows: RowShowing?
+    let outer: Cell?
+    init(_ id: AnyHashable, of rows: RowShowing?, in outer: Cell?) { (self.id, self.rows, self.outer) = (id, rows, outer) }
+}
+
+final class AppearMark {
+    let place: [Identity]
+    let next: AppearMark?
+    init(_ place: [Identity], _ next: AppearMark?) { (self.place, self.next) = (place, next) }
+}
+
+/// How far a list or scroll view is scrolled, in points.
+final class ScrollSpot {
+    var x = 0.0, y = 0.0
+}
+
+/// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
+@MainActor protocol RowShowing: AnyObject {
+    /// Takes the IDs of all rows and says which to build, or nil for all of them.
+    func shown(of ids: [AnyHashable]) -> Set<AnyHashable>?
+    #if VPHONE_HOT
+    /// New code has to reach rows out of view too, and be refused if it would lose their state.
+    func wantKnown()
+    #endif
+    /// One node in the place of rows that are not built.
+    func skip(_ ids: ArraySlice<AnyHashable>) -> Node
+    /// Whether this row is there but not built, so that its state has to stay.
+    func isSkipped(_ id: AnyHashable) -> Bool
+}
+@MainActor protocol Windowing: AnyObject {
+    func rows(at path: [Identity]) -> RowShowing
+    /// The screen without the views out of view, and the places of those. nil if rows have to be built first.
+    func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)?
+    /// Whether something scrolled since `settle`.
+    var isDue: Bool { get }
+    /// How far the largest list or scroll view is scrolled. nil without one.
+    var place: Double? { get }
+    func perform(_ step: [String], on tree: ViewTree) -> String?
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
@@ -619,18 +668,40 @@ public struct ForEach: View, Primitive {
 
     public var body: Group {
         return Group { tree in
-            rows.enumerated().flatMap { offset, item in
-                let (key, row) = item
-                var nodes = tree.render(row, at: .item(key))
-                nodes = edits?.mark(nodes, offset, at: tree.path + [.item(key)]) ?? nodes
-                if tree.namesRows {
-                    if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
-                    let tag = tagsAreOffsets ? AnyHashable(offset) : key
-                    for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
-                }
-                return nodes
+            guard tree.windows, !tree.namesRows, tree.tabs == nil, let window = tree.windowing?.rows(at: tree.path) else {
+                return rows.enumerated().flatMap { row($0, $1, in: tree) }
             }
+            let ids = rows.map(\.0)
+            #if VPHONE_HOT
+            if tree.isRedrawing { window.wantKnown() }
+            #endif
+            let shown = window.shown(of: ids)
+            tree.skips(window)
+            var (nodes, start): ([Node], Int) = ([], 0)
+            for (offset, item) in rows.enumerated() where shown?.contains(item.0) != false {
+                if start < offset { nodes.append(window.skip(ids[start..<offset])) }
+                start = offset + 1
+                nodes += row(offset, item, in: tree).map {
+                    var node = $0
+                    node.cell = Cell(item.0, of: window, in: node.cell)
+                    return node
+                }
+            }
+            if start < ids.count { nodes.append(window.skip(ids[start...])) }
+            return nodes
         }
+    }
+
+    private func row(_ offset: Int, _ item: (AnyHashable, Group), in tree: ViewTree) -> [Node] {
+        var nodes = tree.render(item.1, at: .item(item.0))
+        nodes = edits?.mark(nodes, offset, at: tree.path + [.item(item.0)]) ?? nodes
+        if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(item.0, of: nil, in: nodes[index].cell) } }
+        if tree.namesRows {
+            if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
+            let tag = tagsAreOffsets ? AnyHashable(offset) : item.0
+            for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
+        }
+        return nodes
     }
 
     public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
