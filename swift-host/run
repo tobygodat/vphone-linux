@@ -58,7 +58,10 @@ ASKS_ICU = [
 ]
 
 TRACED = tuple(f" {name}" for name in ASKS_ICU)
-LINK_ICU = ["-Xlinker", "-u", "-Xlinker", "swift_host_icu"]
+DEVICE = [f"--defsym=$s20FoundationEssentials{name}V{part}=swift_host_{name[1:].lower()}"
+          for name in ("6Locale", "8Calendar") for part in ("7currentACvgZ", "19autoupdatingCurrentACvgZ")]
+# The defsyms put the locale and calendar of the device in place of Foundation's. See Currency.swift.
+LINK_ICU = [part for flag in ("-u", "swift_host_icu", *DEVICE) for part in ("-Xlinker", flag)]
 
 
 def asks_icu(traced):

@@ -23,18 +23,9 @@ private let calendar = {
     return calendar
 }()
 
-// These replace Linux Foundation's getters, which always answer en_001, for the app and for Foundation itself.
-@_silgen_name("$s20FoundationEssentials6LocaleV7currentACvgZ")
-public func currentLocale() -> Locale { device }
-
-@_silgen_name("$s20FoundationEssentials6LocaleV19autoupdatingCurrentACvgZ")
-public func autoupdatingLocale() -> Locale { device }
-
-@_silgen_name("$s20FoundationEssentials8CalendarV7currentACvgZ")
-public func currentCalendar() -> Calendar { calendar }
-
-@_silgen_name("$s20FoundationEssentials8CalendarV19autoupdatingCurrentACvgZ")
-public func autoupdatingCalendar() -> Calendar { calendar }
+// `run` links these in place of Linux Foundation's getters, which always answer en_001, for the app and for Foundation itself.
+@_silgen_name("swift_host_locale") public func deviceLocale() -> Locale { device }
+@_silgen_name("swift_host_calendar") public func deviceCalendar() -> Calendar { calendar }
 
 extension Locale {
     /// The locale for one kind of format, unless the app chose one.
