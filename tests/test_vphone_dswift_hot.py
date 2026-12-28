@@ -901,6 +901,37 @@ class HotTests(unittest.TestCase):
                 self.finish(process)
                 self.assertEqual(reply["items"], items)
 
+    def test_return_runs_the_edited_action(self):
+        text = """import SwiftUI
+struct Ask: View {
+    @State private var term = ""
+    @State private var found = "None"
+    @FocusState private var focus: Int?
+    var body: some View {
+        VStack {
+            TextField("Term", text: $term).focused($focus, equals: 1).onSubmit { found = "Old \\(term)" }
+            Text(found)
+            Text("At \\(focus ?? 0)")
+        }
+    }
+}
+@main struct AskApp: App { var body: some Scene { WindowGroup { Ask() } } }
+"""
+        app = self.work / "Ask.swift"
+        for name, old, new in (("action", '"Old ', '"New '), ("added", 'Text(found)', 'Text(found).onSubmit {}')):
+            with self.subTest(name):
+                app.write_text(text)
+                process, _ = self.start([app], "--hot")
+                self.send(process, "enter", "Term", "tea")
+                app.write_text(text.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertIn(reply["reload"], ("patched", "restarted"), reply)
+                self.send(process, "enter", "Term", "tea")
+                items = json.dumps(self.send(process, "submit", "Term")["items"])
+                self.finish(process)
+                self.assertIn("New tea" if name == "action" else "Old tea", items)
+                self.assertIn("At 0", items)
+
     def test_edits_of_picker_styles_and_pages(self):
         app, other = self.work / "Paged.swift", self.work / "fresh" / "Paged.swift"
         other.parent.mkdir()
