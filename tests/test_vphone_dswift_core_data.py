@@ -90,7 +90,8 @@ class Apps(unittest.TestCase):
     def run_app(self, *arguments, checks):
         work = Path(tempfile.mkdtemp(dir=self.base))
         shutil.copytree(FIXTURE, work / "app")
-        (work / "app/Stack.txt").rename(work / "Stack.swift")
+        for name in ("Stack", "Contexts"):
+            (work / f"app/{name}.txt").rename(work / f"{name}.swift")
         (work / "app/Shop.xcodeproj").mkdir()
         (work / "app/Shop.xcodeproj/project.pbxproj").write_text(PROJECT)
         (work / "checks.json").write_text(json.dumps({"main": checks}))
@@ -106,6 +107,43 @@ class Apps(unittest.TestCase):
         printed = [line.replace(": work]", ': "work"]').replace(": home]", ': "home"]')
                    for line in json.loads((FIXTURE / "printed.json").read_text())]
         self.assertEqual(log.splitlines(), printed)
+
+    def test_conflicts_and_batches_match_ios(self):
+        _, log = self.run_app("Contexts.swift", "--view", "Contexts", checks=[["expect", "ran"]])
+        # A fetch here takes what other contexts saved. On iOS a context without automatic merging keeps the old value.
+        printed = [line.replace("fetched again a:1 b", "fetched again a:100") for line in json.loads((FIXTURE / "contexts.json").read_text())]
+        self.assertEqual(log.splitlines(), printed)
+
+    def test_names_and_constraints_from_objective_c_and_the_model(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        model = work / "Shop.xcdatamodeld/Shop.xcdatamodel"
+        model.mkdir(parents=True)
+        (model / "contents").write_text("""<?xml version="1.0"?><model>
+<entity name="Item" representedClassName="SHOPItem">
+<attribute name="name" optional="YES" attributeType="String"/><attribute name="count" optional="YES" attributeType="Integer 64" usesScalarValueType="YES"/>
+<uniquenessConstraints><uniquenessConstraint><constraint value="name"/></uniquenessConstraint></uniquenessConstraints>
+</entity></model>""")
+        (work / "App.swift").write_text("""import CoreData
+import SwiftUI
+@objc(SHOPItem) final class Item: NSManagedObject { @NSManaged var name: String?; @NSManaged var count: Int64 }
+@MainActor func play() -> String {
+    let container = NSPersistentContainer(name: "Shop")
+    container.loadPersistentStores { _, _ in }
+    let context = container.viewContext
+    for count in [1, 2] { let item = Item(context: context); (item.name, item.count) = ("pear", Int64(count)) }
+    let failed = (try? context.save()) == nil
+    context.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
+    try! context.save()
+    let items = try! context.fetch(NSFetchRequest<Item>(entityName: "Item"))
+    return "\\(failed) \\(items.map(\\.count))"
+}
+struct Root: View { @State private var text = ""; var body: some View { Text(verbatim: text).onAppear { text = play() } } }
+""".replace("\\\\", "\\"))
+        (work / "checks.json").write_text(json.dumps({"main": [["expect", "true [2]"]]}))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "App.swift", "--view", "Root", "--resources", "Shop.xcdatamodeld", "--checks", "checks.json", "--output", "out"],
+            cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(self.base / "cache")), capture_output=True, text=True, timeout=240, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_fetched_rows_follow_every_change(self):
         report, _ = self.run_app("app/Shop.xcodeproj", checks=[

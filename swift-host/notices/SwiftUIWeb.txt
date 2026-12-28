@@ -6,6 +6,8 @@ Changed here:
 - A fetch request fetches again when a body reads it after a change.
 - Contexts post NSManagedObjectContextObjectsDidChange. Objects are faults after a refresh.
 - Views hear of values that a rollback, a refresh or another context puts back.
+- Saves follow merge policies and uniqueness constraints. There are batch inserts and dictionary fetches that sum up.
+- Classes are found by their @objc names.
 - changedValues() leaves out values equal to the saved ones.
 - NSAttributeDescription has its newer type names. Managed objects are not Sendable.
 - The changes that swift-host/web/patches.py makes to the same files are included.

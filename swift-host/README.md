@@ -655,13 +655,13 @@ An app that imports `CoreData` gets managed objects, contexts, stores, predicate
 - **Stores last as long as the process**, whatever their type or URL, so each scenario starts with an empty one.
 - `@FetchRequest`, `@SectionedFetchRequest` and `FetchedResults` follow every change in the context. An action still sees the results from before its own change, so `items.count` right after an insert is the old count.
 - Saving, `rollback`, delete rules, inverse relationships and the order of the change notifications follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CoreDataStack.main.json).
+- Merge policies, uniqueness constraints, child contexts, sums, batch inserts and batch deletes follow [another](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CoreDataContexts.main.json).
 
 These differ from iOS:
 
 - `perform` and `performBackgroundTask` run their block at once, on the calling thread.
 - A fetched object already holds its values, so `isFault` is false until you refresh it.
-- Merge policies are recorded but have no effect. The values being saved win, and uniqueness constraints are not enforced.
-- A model built in code has to name its classes with `NSStringFromClass(Item.self)`. With `"Item"` or an `@objc` name, `Item(context:)` stops the app.
+- A fetch gives objects without unsaved changes the values that other contexts saved. On iOS, a context that doesn't merge changes automatically keeps the old ones until you refresh them.
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
