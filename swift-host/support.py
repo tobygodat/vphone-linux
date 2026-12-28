@@ -62,7 +62,21 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MapKit": "frameworks/MapKit/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
-           "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift"}
+           "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
+           "Security": "frameworks/Security/*.swift"}
+
+# The frameworks that come with iOS.
+APPLE = set("""
+ARKit AVFAudio AVFoundation AVKit Accelerate AccessorySetupKit ActivityKit AppIntents AudioToolbox AuthenticationServices
+BackgroundTasks CFNetwork CallKit Charts CloudKit Combine CommonCrypto Compression Contacts CoreAudio CoreBluetooth CoreData 
+CoreGraphics CoreHaptics CoreImage CoreLocation CoreLocationUI CoreML CoreMedia CoreMotion CoreSpotlight
+CoreTelephony CoreText CoreTransferable CoreVideo CryptoKit Darwin DeviceCheck EventKit EventKitUI ExternalAccessory FoundationModels
+GameController GameKit HealthKit ImageIO Intents IntentsUI JavaScriptCore LinkPresentation LocalAuthentication MachO MapKit
+MediaPlayer MessageUI Metal MetalKit MetricKit MobileCoreServices MultipeerConnectivity NaturalLanguage Network NetworkExtension
+ObjectiveC OSLog PDFKit PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook RealityKit SafariServices SceneKit
+ScreenCaptureKit Security Social Speech SpriteKit StoreKit SwiftData SystemConfiguration TipKit Translation UIKit
+UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd
+""".split())
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
@@ -75,16 +89,20 @@ COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"
 # What a view may read as Markdown in a string literal. A match too many only makes the app larger.
 MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
-# from the compiler still points at the right place. Any other #selector fails to compile.
+# from the compiler still points at the right place. `_S` takes the method itself. See UIKit/Selectors.swift.
 REWRITES = [
     (re.compile(r"@UIApplicationMain\b"), "@main"),
     (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
     (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
+    (re.compile(r"#selector\((?=\s*\w+(?:\([\w:]*\))?\s*\))"), "  _S(Self."),
+    (re.compile(r"#selector\(self\.(?=\w+(?:\([\w:]*\))?\s*\))"), "       _S(Self."),
+    (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
     (re.compile(r"(?<=import )os\.(?:log|signpost|lock)\b"), "os"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+NEEDS.update({'Security': re.compile('\\bimport\\s+(?:\\w+\\s+)?Security\\b|\\bkSec[A-Z]\\w+|\\bSec(?:Item|Random)[A-Z]\\w+', re.NOFLAG)})
 
 
 def managed(text):
@@ -151,7 +169,7 @@ def needed(text):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
-    def __init__(self, sources, compiled=None):
+    def __init__(self, sources, compiled=None, more=()):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
@@ -166,6 +184,8 @@ class Support:
             if name not in self.modules:
                 self.modules.append(name)
         self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        # What only a package needs is built and linked, but not visible in the app's own files.
+        self.modules += [name for name in more if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS

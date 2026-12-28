@@ -42,6 +42,10 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     public static func buildOptional(_ view: Group?) -> Group { (view ?? Group([])).branch(view != nil) }
     public static func buildEither(first: Group) -> Group { first.branch(true) }
     public static func buildEither(second: Group) -> Group { second.branch(false) }
+
+    public static func buildFinalResult(_ view: Group) -> Group { view }
+    /// `extension Card where Content == EmptyView` needs this type. Everywhere else a Group wins.
+    @_disfavoredOverload public static func buildFinalResult(_ view: Group) -> EmptyView { EmptyView() }
 }
 
 protocol Primitive: View where Body == Group {}
