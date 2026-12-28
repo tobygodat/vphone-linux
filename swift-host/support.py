@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NEEDS = {
     "VPhoneAssets": re.compile(r"\b(?:Color|Image)\(\s*(?:decorative\s*:|(?!\w+\s*:)[^\s)])|\b(?:Color|Image)Resource\b"),
-    "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:"),
+    "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:|\bAttributedString\b"),
     "VPhoneStorage": re.compile(r"\bAppStorage\b"),
     "VPhoneRelativeDates": re.compile(r"\bRelativeDateTimeFormatter\b"),
     "FoundationNetworking": re.compile(
