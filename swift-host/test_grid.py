@@ -320,6 +320,17 @@ class GridTests(unittest.TestCase):
             self.assertEqual(self.titles(self.step(1, "tap", "Call", revision=2))[0], "-1")
         self.finish()
 
+    def test_apps_with_and_without_a_locale_of_their_own_share_the_library(self):
+        apps = [self.root / "Plain.swift", self.root / "German.swift"]
+        for app, locale in zip(apps, ("", '.environment(\\.locale, Locale(identifier: "de_DE"))'), strict=True):
+            app.write_text(SOURCE.replace("import Glibc", "import Foundation").replace("count = 0", "count = 1234567")
+                           .replace("{ Panel() }", "{ Panel()" + locale + " }"))
+        self.serve(*apps, "--sessions", "2")
+        self.settled()
+        self.assertEqual(len(set(self.parents())), 1)
+        self.assertEqual([self.titles(self.request(f"/screens/{number}"))[0] for number in (1, 2)], ["Count 1,234,567", "Count 1.234.567"])
+        self.finish()
+
     def test_a_new_launcher_takes_over(self):
         self.serve(self.source, self.folder, "--sessions", "3")
         self.settled()
