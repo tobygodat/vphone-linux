@@ -20,6 +20,7 @@ import UIKit
                 let rejected = await withCheckedContinuation { continuation in
                     session.showPicker(for: [item]) { continuation.resume(returning: $0 != nil) }
                 }
+                session.invalidate()
                 if rejected && session.accessories.isEmpty { state = "No accessories" }
             }
         }

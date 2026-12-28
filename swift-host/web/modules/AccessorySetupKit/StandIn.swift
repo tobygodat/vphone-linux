@@ -48,6 +48,8 @@ public final class ASAccessorySession: Sendable {
         }
     }
 
+    public func invalidate() {}
+
     public func showPicker(for displayItems: [ASPickerDisplayItem], completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
         report("ASAccessorySession.showPicker", "there is no accessory picker")
         DispatchQueue.main.async { completionHandler(SetupError.unavailable) }
