@@ -1084,6 +1084,12 @@ open class UIResponderBase {
         fatalError("vphone: \\(type(of: self)) did not handle a change of \\(keyPath ?? "a value")")
     }
 """),
+    ("@/UIKitWebCore/Views/UIResponder.swift", "extension UIResponderBase: Hashable {\n", """\
+extension UIResponderBase: Hashable, NSObjectProtocol {
+    nonisolated public func `self`() -> Self { self }
+    nonisolated public func isProxy() -> Bool { false }
+    nonisolated public var description: String { String(describing: type(of: self)) }
+"""),
     ("@/UIKitWebCore/Controls/UIControl.swift", """\
     #if canImport(ObjectiveC)
     /// The targets""",

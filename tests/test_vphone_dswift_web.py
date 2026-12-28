@@ -510,6 +510,11 @@ class RealEngine(WebEngine):
         marker = next(item for item in frames[-1]["tree"] if item["title"] == "Trailhead")
         self.assertGreater(marker["rect"][1] - labels[-1][0]["rect"][1], 40)
 
+    def test_view_controllers_can_be_camera_delegates(self):
+        report = self.report(FIXTURE / "CameraDelegate.swift", "--checks", FIXTURE / "camera-delegate.json")
+        self.assertIn("AVCaptureDevice.requestAccess: there is no camera or microphone", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_layers_draw_themselves_and_animate_their_own_properties(self):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
