@@ -822,7 +822,7 @@ extension TextField {
             let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
-        }, number: { value.wrappedValue }) }
+        }, extras: NodeExtrasBox(NodeExtras(number: { value.wrappedValue }))) }
     }
 }
 
