@@ -21,6 +21,7 @@ DARK = {
     "#cecece": "#3c3c3c",  # its buttons
     "#fdfeff": "#1f2121",  # a dialog
     "#dfdfdf": "#3c3c3c",  # its buttons
+    "#fbfbfd": "#2c2c2e",  # a menu
     "#c6c6c8": "#38383a",  # a separator
     "#3c3c434d": "#ebebf54c",  # third level, placeholder
     "#3c3c432e": "#ebebf528",
