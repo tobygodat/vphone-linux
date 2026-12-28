@@ -37,3 +37,5 @@ A pack takes only the icons whose names can come from the app's sources and data
 ## Adding a name
 
 Add a line to `names.txt`, then run `make.py` as its first lines say. It needs `fonttools`. `tests/test_vphone_dswift_icons.py` checks that every name draws.
+
+`applelogo` has a size but no icon on purpose. It is Apple's trademark, so it stays a plate with its name.
