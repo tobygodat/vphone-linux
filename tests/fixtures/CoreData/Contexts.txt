@@ -1,0 +1,137 @@
+import SwiftUI
+import CoreData
+
+/// CoreDataContexts of swiftui-reference, without its part about undo.
+@MainActor func play() throws {
+    func attribute(_ name: String, _ type: NSAttributeDescription.AttributeType, optional: Bool = true) -> NSAttributeDescription {
+        let attribute = NSAttributeDescription()
+        attribute.name = name
+        attribute.type = type
+        attribute.isOptional = optional
+        return attribute
+    }
+
+    let entity = NSEntityDescription()
+    entity.name = "Item"
+    entity.properties = [attribute("name", .string, optional: false), attribute("count", .integer64), attribute("day", .date)]
+    entity.uniquenessConstraints = [["name"]]
+    let model = NSManagedObjectModel()
+    model.entities = [entity]
+    let container = NSPersistentContainer(name: "Items", managedObjectModel: model)
+    container.persistentStoreDescriptions[0].url = URL.temporaryDirectory.appending(path: "\(UUID()).sqlite")
+    container.loadPersistentStores { _, error in print("loaded, error \(error as Any)") }
+    let main = container.viewContext
+
+    @discardableResult func add(_ name: String?, _ count: Int, to context: NSManagedObjectContext) -> NSManagedObject {
+        let item = NSEntityDescription.insertNewObject(forEntityName: "Item", into: context)
+        item.setValue(name, forKey: "name")
+        item.setValue(count, forKey: "count")
+        return item
+    }
+    func request(_ format: String? = nil) -> NSFetchRequest<NSManagedObject> {
+        let request = NSFetchRequest<NSManagedObject>(entityName: "Item")
+        request.predicate = format.map { NSPredicate(format: $0) }
+        request.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
+        return request
+    }
+    func rows(_ context: NSManagedObjectContext) -> String {
+        let found = (try? context.fetch(request())) ?? []
+        return found.map { "\($0.value(forKey: "name") ?? "nil"):\($0.value(forKey: "count") ?? "nil")" }.joined(separator: " ")
+    }
+    func save(_ name: String, _ context: NSManagedObjectContext) {
+        do { try context.save(); print("\(name): saved") } catch let error as NSError {
+            print("\(name): \(error.domain) \(error.code), key \(error.userInfo[NSValidationKeyErrorKey] ?? "none"), conflicts \((error.userInfo["conflictList"] as? [Any])?.count ?? 0)")
+        }
+    }
+
+    print("# validation")
+    let bad = add(nil, 1, to: main)
+    save("missing name", main)
+    main.delete(bad)
+    print("changes after deleting it \(main.hasChanges)")
+    save("nothing", main)
+
+    print("# requests")
+    for (name, count) in [("a", 1), ("b", 2), ("c", 3), ("d", 4), ("e", 5)] { add(name, count, to: main) }
+    print("count before saving \(try main.count(for: request()))")
+    let stored = request()
+    stored.includesPendingChanges = false
+    print("stored only \(try main.fetch(stored).count)")
+    save("five", main)
+    let part = request()
+    part.fetchOffset = 1
+    part.fetchLimit = 2
+    print("offset 1 limit 2: \(try main.fetch(part).map { $0.value(forKey: "name") as! String })")
+    let sums = NSFetchRequest<NSDictionary>(entityName: "Item"), sum = NSExpressionDescription()
+    sum.name = "total"
+    sum.expression = NSExpression(forFunction: "sum:", arguments: [NSExpression(forKeyPath: "count")])
+    sum.expressionResultType = .integer64AttributeType
+    sums.resultType = .dictionaryResultType
+    sums.propertiesToFetch = [sum]
+    print("sum \(try main.fetch(sums).map { $0["total"] ?? "nil" })")
+    print("count > 2 \(try main.count(for: request("count > 2")))")
+    print("same object twice \(try main.fetch(request("name == 'a'")).first === main.fetch(request("name == 'a'")).first)")
+
+    print("# child context")
+    let child = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+    child.parent = main
+    add("child", 10, to: child)
+    print("before: parent \(rows(main))")
+    save("child", child)
+    print("after: parent \(rows(main)), parent changes \(main.hasChanges)")
+    save("parent", main)
+
+    print("# background context")
+    let first = try main.fetch(request("name == 'a'"))[0]
+    print("a \(first.value(forKey: "count")!)")
+    func behind(_ count: Int) {
+        let other = container.newBackgroundContext()
+        other.performAndWait {
+            let item = try! other.fetch(request("name == 'a'"))[0]
+            item.setValue(count, forKey: "count")
+            try! other.save()
+        }
+    }
+    behind(100)
+    print("without merging \(first.value(forKey: "count")!), fetched again \(rows(main).prefix(5))")
+    main.refresh(first, mergeChanges: true)
+    print("refreshed \(first.value(forKey: "count")!)")
+
+    print("# conflicts")
+    behind(200)
+    first.setValue(7, forKey: "count")
+    save("error policy", main)
+    main.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
+    save("object wins", main)
+    print("a \(first.value(forKey: "count")!)")
+    behind(300)
+    first.setValue(8, forKey: "count")
+    main.mergePolicy = NSMergePolicy.mergeByPropertyStoreTrump
+    save("store wins", main)
+    print("a \(first.value(forKey: "count")!)")
+
+    print("# unique names")
+    main.mergePolicy = NSMergePolicy.error
+    let double = add("b", 20, to: main)
+    save("second b", main)
+    main.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
+    save("second b, object wins", main)
+    print("\(rows(main)), second deleted \(double.isDeleted || double.managedObjectContext == nil)")
+
+    print("# batch")
+    let gone = NSBatchDeleteRequest(fetchRequest: NSFetchRequest<NSFetchRequestResult>(entityName: "Item"))
+    gone.resultType = .resultTypeCount
+    print("deleted \((try main.execute(gone) as! NSBatchDeleteResult).result ?? "nil"), fetched \(try main.fetch(request()).count), first still says \(first.value(forKey: "count") ?? "nil")")
+    main.reset()
+    let many = NSBatchInsertRequest(entity: entity, objects: [["name": "x", "count": 1], ["name": "y", "count": 2]])
+    many.resultType = .count
+    print("inserted \((try main.execute(many) as! NSBatchInsertResult).result ?? "nil"), fetched \(rows(main))")
+}
+
+struct Contexts: View {
+    var body: some View {
+        Text("ran").onAppear {
+            do { try play() } catch { print("threw \(error)") }
+        }
+    }
+}

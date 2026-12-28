@@ -157,6 +157,7 @@ const message = $("#message");
 const image = $("img");
 const layout = $("#phone");
 const verbs = {appearance: "Switch the phone to", swipe: "Swipe", move: "Move", scroll: "Scroll to", tap: "Tap", submit: "Press Return in", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
+               taps: "Tap", press: "Press", drag: "Drag",
                slide: "Slide", adjust: "Adjust", pick: "Set",
                expect: "Expect", absent: "Expect absent", eventually: "Wait for", pump: "Move the clock by", did: "Check that the app did"};
 let current, selected, last, layouts, variants;
@@ -176,6 +177,12 @@ function describe(i) {
   const [op, target, value] = current.steps[i - 1];
   if (op === "maestro") return `${value} (${target})`;
   let label = `${verbs[op]} ${target}`;
+  if (op === "taps") return value === "1" ? label : `${label} ${value} times`;
+  if (op === "press") return `${label} for ${value} s`;
+  if (op === "drag") {
+    const [x, y, hold] = value.split(" ");
+    if (y) return `${label} by (${x}, ${y}) points` + (hold ? ` after holding for ${hold} s` : "");
+  }
   if (op === "scroll" && !isNaN(target)) return `Scroll by ${target} points`;
   if (op === "swipe" || op === "adjust") return `${label} ${value}`;
   if (op === "move" || op === "slide" || op === "pick") return `${label} to ${value}`;
