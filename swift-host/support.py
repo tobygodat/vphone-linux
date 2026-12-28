@@ -34,6 +34,7 @@ NEEDS = {
     "CoreMedia": re.compile(r"\bimport\s+(?:\w+\s+)?CoreMedia\b"),
     "AVFoundation": re.compile(r"\bimport\s+(?:\w+\s+)?AVFoundation\b"),
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
+    "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
     "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
@@ -42,6 +43,7 @@ BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
@@ -51,6 +53,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
+           "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
     from support import Support
 
-NAMES = {"AVFAudio", "AudioToolbox", "CoreMedia", "AVFoundation", "AVKit"}
+NAMES = {"AVFAudio", "AudioToolbox", "CoreMedia", "AVFoundation", "AVKit", "Speech"}
 
 
 class Choice(unittest.TestCase):
@@ -22,7 +22,7 @@ class Choice(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "App.swift"
             for line, modules in (("// AVKit", set()), ("import CoreMedia", {"CoreMedia"}), ("import AudioToolbox", {"AVFAudio", "AudioToolbox"}),
-                                  ("import AVFoundation", NAMES - {"AVKit"}), ("import AVKit", NAMES)):
+                                  ("import AVFoundation", NAMES - {"AVKit", "Speech"}), ("import AVKit", NAMES - {"Speech"}), ("import Speech", NAMES - {"AVKit"})):
                 path.write_text(f"import SwiftUI\n{line}\n")
                 self.assertEqual(set(Support([path]).modules) & NAMES, modules, line)
 
@@ -162,6 +162,39 @@ struct Root: View {
                                "true", "16 true 11 0.25 0.002"])
         for line in ("AVAudioEngine: nothing is heard", "AVAudioInputNode.installTap: there is no microphone, so the tap is never called",
                      "AVAudioConverter: there is no AAC or other packed sound, so the app gets nil"):
+            self.assertIn("Not real: " + line, self.output)
+
+    def test_speech_recognition_is_refused(self):
+        log = self.run_app("""import SwiftUI
+import Speech
+struct Root: View {
+    @State private var state = "quiet"
+    @State private var task: SFSpeechRecognitionTask?
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    private let audio = AVAudioEngine()
+    private func start(_ note: String) -> SFSpeechRecognitionTask {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        audio.inputNode.installTap(onBus: 0, bufferSize: 1024, format: audio.inputNode.outputFormat(forBus: 0)) { buffer, _ in request.append(buffer) }
+        return recognizer!.recognitionTask(with: request) { result, error in
+            print(note, result?.bestTranscription.formattedString ?? "no words", error!.localizedDescription)
+            state = "failed"
+        }
+    }
+    var body: some View { VStack {
+        Text(state)
+        Button("Ask") {
+            print(SFSpeechRecognizer.authorizationStatus() == .notDetermined, recognizer!.isAvailable)
+            SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { state = status == .denied ? "refused" : "allowed" } }
+        }
+        Button("Listen") {
+            start("cancelled").cancel()
+            task = start("kept")
+        }
+    } }
+}""", [["tap", "Ask"], ["eventually", "refused", "10000"], ["tap", "Listen"], ["eventually", "failed", "10000"]])
+        self.assertEqual(log, ["true false", "kept no words User denied access to speech recognition"])
+        for line in ("SFSpeechRecognizer.requestAuthorization: speech recognition is refused", "SFSpeechRecognizer.recognitionTask: nothing is recognized, and the task fails"):
             self.assertIn("Not real: " + line, self.output)
 
     def test_a_film_from_the_web_waits(self):
