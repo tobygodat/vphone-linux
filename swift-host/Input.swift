@@ -59,7 +59,7 @@ extension View {
 
 extension Node {
     fileprivate mutating func ignoreTaps() {
-        (tap, enter) = (nil, nil)
+        (tap, enter, adjust) = (nil, nil, nil)
         func quiet(_ nodes: [Node]) -> [Node] {
             nodes.map { node in
                 var node = node
