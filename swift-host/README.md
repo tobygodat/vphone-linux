@@ -475,6 +475,8 @@ ZStack(alignment: .bottomTrailing) {
 
 Runs saved by older versions of the host may hold screens without `"ordered": true`. They keep their simpler drawing.
 
+In a scroll view, where no height is proposed, `.frame(minHeight: 60)` makes a color, a chart or a `GeometryReader` 60 high, as recorded.
+
 A background's controls and texts come before those of the view in front of it, in `trace.json` and in checks. A check can tap a control that another view covers. Materials are flat translucent colors without blur. `firstTextBaseline` aligns bottoms.
 
 ### Effects and styles

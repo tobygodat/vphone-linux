@@ -704,10 +704,16 @@ private final class LimitsBox: Around {
         self.alignment = alignment
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
-        func proposal(_ size: Double?, _ first: Int) -> Double? {
-            (size ?? limits[first + 1]).map { max(limits[first] ?? 0, min($0, limits[first + 2] ?? .infinity)) }
+        func proposal(_ size: Double?, _ first: Int, own: () -> Double) -> Double? {
+            let (low, ideal, high) = (limits[first] ?? 0, limits[first + 1], limits[first + 2] ?? .infinity)
+            if let size = size ?? ideal { return max(low, min(size, high)) }
+            guard low > 0 || high < .infinity else { return nil }
+            // As recorded, a child whose ideal length is outside the limits gets the nearest one inside.
+            let own = own(), inside = max(low, min(own, high))
+            return inside == own ? nil : inside
         }
-        return (proposal(width, 0), proposal(height, 3))
+        let width = proposal(width, 0) { child.size(width, height).width }
+        return (width, proposal(height, 3) { child.size(width, height).height })
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = super.measure(width, height)

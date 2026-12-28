@@ -533,13 +533,18 @@ class Limits(Aligned):
         self.limits = limits[:3], limits[3:]
 
     def inner(self, width, height):
-        proposals = []
-        for proposed, (low, ideal, high) in zip((width, height), self.limits):
-            if proposed is None:
-                proposed = ideal
-            if proposed is not None:
-                proposed = max(low or 0, min(proposed, math.inf if high is None else high))
-            proposals.append(proposed)
+        proposals = [width, height]
+        for axis, (low, ideal, high) in enumerate(self.limits):
+            own = None
+            if proposals[axis] is None:
+                if ideal is None and (low or high is not None):
+                    # As recorded, a child whose ideal length is outside the limits gets the nearest one inside.
+                    own = self.child.size(*proposals)[axis]
+                proposals[axis] = own if ideal is None else ideal
+            if proposals[axis] is not None:
+                proposals[axis] = max(low or 0, min(proposals[axis], math.inf if high is None else high))
+                if proposals[axis] == own:
+                    proposals[axis] = None
         return tuple(proposals)
 
     def measure(self, width, height):

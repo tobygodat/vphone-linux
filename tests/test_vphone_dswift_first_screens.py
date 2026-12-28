@@ -103,6 +103,43 @@ struct Root: View {
         clip = re.search(r'<clipPath id="[^"]*"><path d="M([\d.]+) [\d.]+L[\d.]+ [\d.]+C[^L]*?[ ,]([\d.]+) [\d.]+L', svg)
         self.assertAlmostEqual(float(clip[1]) - float(clip[2]), 30, 1, svg)
 
+    def test_a_minimum_fills_a_view_that_gets_no_proposal(self):
+        """The sizes are those of the FlexFrames recording in swiftui-reference."""
+        tree = self.check({"look": [["expect", "geometry 60"], ["expect", "end"]]}, """
+import SwiftUI
+struct Root: View {
+    var body: some View {
+        ScrollView {
+            VStack {
+                GeometryReader { Text("geometry \\(Int($0.size.height))") }.frame(minHeight: 60)
+                Color.red.frame(minHeight: 60)
+                Color.red.frame(maxHeight: 60)
+                Color.red.frame(minHeight: 60, maxHeight: 90)
+                Color.red.frame(minHeight: 60, idealHeight: 75, maxHeight: 90)
+                Color.red.frame(minHeight: 5)
+                Color.red.frame(maxHeight: .infinity)
+                ScrollView(.horizontal) { Color.red.frame(minWidth: 60, minHeight: 20) }
+                Text("end")
+            }
+        }
+    }
+}
+""")["look"]
+        sizes = re.findall(r'width="([\d.]+)" height="([\d.]+)" rx="0" fill="#ff[23]', render(tree, phone=True))
+        self.assertEqual([float(height) for _, height in sizes], [60, 10, 60, 75, 10, 10, 20])
+        self.assertEqual(sizes[-1][0], "60")
+
+    def test_an_alert_shows_the_first_text_of_its_message(self):
+        """As the AlertViews recording in swiftui-reference."""
+        messages = {"stack": 'VStack { Text("First").padding(); Text("Second").font(.caption) }', "pair": 'Text("First"); Text("Second")',
+                    "label": 'Label("First", systemImage: "star")'}
+        views = "\n".join(f"""
+            Button("{name}") {{ {name} = true }}.alert("Error", isPresented: ${name}) {{ Button("OK") {{}} }} message: {{ {message} }}"""
+                          for name, message in messages.items())
+        states = "\n".join(f"    @State private var {name} = false" for name in messages)
+        self.check({name: [["tap", name], ["expect", "Error"], ["expect", "First"], ["absent", "Second"]] for name in messages},
+                   f"import SwiftUI\nstruct Root: View {{\n{states}\n    var body: some View {{\n        VStack {{{views}\n        }}\n    }}\n}}\n")
+
     def test_picker_sections_and_darker_blending(self):
         self.check({
             "pick": [["expect", "chose none"], ["tap", "Glaze"], ["tap", "Blue"], ["expect", "chose Blue"]],
