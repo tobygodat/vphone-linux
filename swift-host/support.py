@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -82,7 +83,13 @@ NEEDS = {
     "MessageUI": re.compile(r"\bimport\s+(?:\w+\s+)?MessageUI\b"),
     "MultipeerConnectivity": re.compile(r"\bimport\s+(?:\w+\s+)?MultipeerConnectivity\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
+    "zlib": re.compile(r"\bimport\s+(?:\w+\s+)?zlib\b"),
+    "SQLite3": re.compile(r"\bimport\s+(?:\w+\s+)?SQLite3\b"),
 }
+# C libraries of the system: what a module map calls them, their module, the files to link in the order of choice, and their package.
+LIBRARIES = {"z": ("zlib", ("libz.a", "libz.so", "libz.so.1"), "zlib1g-dev"),
+             "sqlite3": ("SQLite3", ("libsqlite3.so", "libsqlite3.so.0"), "libsqlite3-0")}
+C_MODULES = {name: rest for name, *rest in LIBRARIES.values()}
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
@@ -153,7 +160,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",
            "MessageUI": "web/modules/MessageUI/*.swift",
            "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
-           "simd": "frameworks/simd/*.swift"}
+           "simd": "frameworks/simd/*.swift",
+           "zlib": "frameworks/zlib/module.modulemap", "SQLite3": "frameworks/SQLite3/*"}
 
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
@@ -167,7 +175,7 @@ GameController GameKit HealthKit ImageIO Intents IntentsUI JavaScriptCore LinkPr
 MediaPlayer MessageUI Metal MetalKit MetricKit MobileCoreServices MultipeerConnectivity NaturalLanguage Network NetworkExtension
 ObjectiveC OSLog PDFKit PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook RealityKit SafariServices SceneKit
 ScreenCaptureKit Security Social Speech SpriteKit StoreKit SwiftData SystemConfiguration TipKit Translation UIKit
-UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd
+UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd SQLite3 zlib
 """.split())
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
@@ -359,7 +367,7 @@ class Support:
 
     @property
     def flags(self):
-        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit", *C_MODULES) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
 
     def __bool__(self):
         return bool(self.modules or self.compiled or self.rewritten)
@@ -436,6 +444,16 @@ class Support:
     def build(self, name, files, run, flags, clang, library, work, built):
         """Compile one of the small modules that this app imports, once for all apps that import it."""
         work.mkdir()
+        if name in C_MODULES:
+            for path in files:
+                shutil.copyfile(path, work / path.name)
+            names, package = C_MODULES[name]
+            found = (Path(subprocess.check_output([clang, f"-print-file-name={file}"], text=True).strip()) for file in names)
+            place = next((path for path in found if path.is_absolute()), None)
+            if not place or name == "zlib" and not Path("/usr/include/zlib.h").is_file():
+                raise ValueError(f"{name} isn't installed on this computer. On Ubuntu and Debian it is in {package}")
+            (work / place.name).symlink_to(place)
+            return work
         if files[0].suffix == ".c":
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
@@ -459,10 +477,12 @@ class Support:
     def link(self, built, whole=False):
         """Newest first: the linker reads an archive once, so a module comes before those it is built on.
         A --hot patch may need any part of a module, so those apps get all of it."""
-        found = [flag for folder in built.values() for flag in ("-I", folder)]
+        found, libraries = [flag for folder in built.values() for flag in ("-I", folder)], []
         for name, files in reversed(self.built()):
             folder = built[name]
-            if len(files) == 1:
+            if name in C_MODULES:
+                libraries.append(next(folder.glob("lib*")))
+            elif len(files) == 1:
                 found.append(folder / f"{name}.o")
                 if name == "VPhoneDurations":
                     found.append("-l_FoundationICU")
@@ -470,7 +490,7 @@ class Support:
                 found.append(folder / f"{name}.a")
             else:
                 found += [folder / name / f"{path.stem}.o" for path in files]
-        return found
+        return found + libraries
 
     def install(self, target):
         """Put the executable beside its files, where Bundle.main looks, and leave a link in its usual place."""

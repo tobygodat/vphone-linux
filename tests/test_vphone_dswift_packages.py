@@ -447,6 +447,67 @@ public struct Greeting {
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_the_c_libraries_of_the_system(self):
+        """ZIPFoundation and GRDB have a module map of their own for each, Gzip a target in C. The app imports Apple's modules."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import CSmall
+import CSQL
+import CZlib
+import Foundation
+public func word(_ n: Int) -> String {
+    let given = Array("Hello \\(n)".utf8)
+    var (packed, size) = ([UInt8](repeating: 0, count: 99), uLong(99))
+    guard CZlib.compress(&packed, &size, given, uLong(given.count)) == Z_OK, crc32(0, given, 5) == small_sum() else { return "not packed" }
+    var (text, length) = ([UInt8](repeating: 0, count: 99), uLong(99))
+    guard uncompress(&text, &length, packed, size) == Z_OK else { return "not read" }
+    var base: OpaquePointer?
+    guard sqlite3_open(":memory:", &base) == SQLITE_OK, limit() == 7 else { return "not opened" }
+    defer { sqlite3_close(base) }
+    return String(decoding: text.prefix(Int(length)), as: UTF8.self)
+}
+""", "Sources/CSQL/module.modulemap": 'module CSQL [system] {\n    header "shim.h"\n    link "sqlite3"\n    export *\n}\n',
+                               "Sources/CSQL/shim.h": "#include <sqlite3.h>\nstatic inline int limit(void) { return SQLITE_FULL - 6; }\n",
+                               "Sources/CZLib/module.modulemap": 'module CZlib { header "shim.h" link "z" export * }\n',
+                               "Sources/CZLib/shim.h": "#import <zlib.h>\n",
+                               "Sources/CSmall/small.c": '#include "small.h"\n#include <zlib.h>\n'
+                                                         'unsigned long small_sum(void) { return crc32(0, (const unsigned char *)"Hello", 5); }\n',
+                               "Sources/CSmall/include/small.h": "unsigned long small_sum(void);\n",
+                               "Sources/CSmall/include/module.modulemap": 'module CSmall {\n    header "small.h"\n    link "z"\n}\n'})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": [name, None]} for name in ("CSQL", "CZLib", "CSmall")]
+        targets += [{"name": "CSQL", "type": "system"}, {"name": "CZLib", "type": "system"}, {"name": "CSmall", "type": "regular"}]
+        plan.write_text(json.dumps(data))
+        self.source.write_text("""import Greetings
+import SQLite3
+import SwiftUI
+import zlib
+
+@main struct Hello: App {
+    @State private var count = 0
+    var saved: Int32 {
+        var (base, query): (OpaquePointer?, OpaquePointer?)
+        sqlite3_open_v2(":memory:", &base, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        sqlite3_exec(base, "create table t (n integer); insert into t values (20), (22)", nil, nil, nil)
+        sqlite3_prepare_v2(base, "select sum(n) from t", -1, &query, nil)
+        defer { sqlite3_finalize(query); sqlite3_close(base) }
+        return sqlite3_step(query) == SQLITE_ROW ? sqlite3_column_int(query, 0) : -1
+    }
+    var body: some Scene {
+        WindowGroup {
+            Button(Greeting(count: count).text) { count += 1 }
+            Text("sum \\(saved)")
+            Text("check \\(adler32(1, Array("Wikipedia".utf8), 9))")
+        }
+    }
+}
+""")
+        built = self.run_app(plan, "system", steps=[["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"], ["expect", "sum 42"], ["expect", "check 300286872"]])
+        self.assertTrue(built["ok"], built)
+        (self.work / "greetings/Sources/CSQL/module.modulemap").write_text('module CSQL { header "shim.h" link "ssh2" export * }\n')
+        with self.assertRaisesRegex(ValueError, "package CSQL needs the system library ssh2"):
+            thirdparty.Packages(plan)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_an_app_uses_a_package(self):
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
             built = self.run_app(self.package(), "one")

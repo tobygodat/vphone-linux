@@ -20,13 +20,15 @@ from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
 from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
-from support import APPLE, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
+from support import APPLE, LIBRARIES, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
 BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift", "Glibc"}
 OURS = {*BUILTIN, *APPLE, *SOURCES}
 NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Another package that needs one gets those.
+
+LINK = re.compile(r'\blink\s+"([^"]+)"')  # In a module map.
 
 # Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
 RETYPED = [
@@ -38,6 +40,11 @@ RETYPED = [
     # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
     (re.compile(r"\bcanImport\(Security\)"), "false"),
 ]
+
+
+def unlinked(text):
+    """A module map without the libraries that the host gives to the linker itself."""
+    return LINK.sub(lambda match: "" if match[1] in LIBRARIES else match[0], text)
 
 
 def portable(path):
@@ -201,6 +208,7 @@ class Packages(Builder):
             if NEEDS["CoreData"].search(text):
                 self.managed[key] = managed_names(text, module(key[1]))
         self.support.managed = [module(key[1]) for key, text in self.managed.items() if "_VPhoneClassNames_" in text]
+        self.support.add(LIBRARIES[name][0] for key in self.order for name in self.linked(key) if name in LIBRARIES)
         self.language = language or "en"
         self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
         self.support.add(name for found in self.resources.values() for path, _ in found
@@ -217,7 +225,22 @@ class Packages(Builder):
                 self.visit(needed)
         self.order.append(key)
 
+    def linked(self, key):
+        """The C libraries of the system that a target links, by the names that the linker has for them."""
+        if self.targets[key]["type"] == "system":
+            return LINK.findall(self.sources[key][0].read_text(encoding="utf-8", errors="replace"))
+        named = self.root(key) / (self.targets[key].get("publicHeadersPath") or "include") / "module.modulemap"
+        found = LINK.findall(named.read_text(encoding="utf-8", errors="replace")) if named.is_file() else []
+        return found + [value for kind, value in self.settings(self.targets[key], ("linker",)) if kind == "linkedLibrary"]
+
     def swift(self, key):
+        if self.targets[key]["type"] == "system":
+            place = self.root(key) / "module.modulemap"
+            if not place.is_file():
+                raise ValueError(f"package {key[1]} has no module.modulemap")
+            if other := next((name for name in LINK.findall(place.read_text(encoding="utf-8", errors="replace")) if name not in LIBRARIES), None):
+                raise ValueError(f"package {key[1]} needs the system library {other}, which the host doesn't have")
+            return [place]
         change = self.adaptation(key)
         files = [path for path in self.files(self.root(key), self.targets[key]) if (not change or change.keeps(path)) and path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
         if files and all(path.suffix == ".c" for path in files):
@@ -303,6 +326,8 @@ class Packages(Builder):
     def changed(self, key):
         """Each file of a package with the text that is compiled, and the files this host adds."""
         name, change = self.packages[key[0]][1]["name"], self.adaptation(key)
+        if self.targets[key]["type"] == "system":
+            return [(path, path.read_text(encoding="latin-1")) for path in sorted(self.root(key).rglob("*")) if path.is_file()]
         if self.sources[key][0].suffix == ".c":
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
@@ -338,8 +363,11 @@ class Packages(Builder):
         for key in self.sources:
             files = self.changed(key)
             name, manifest = module(key[1]), self.packages[key[0]][1]
+            if self.targets[key]["type"] == "system":
+                found.append(self.place_system(once, key, files, cache, tmp))
+                continue
             if self.sources[key][0].suffix == ".c":
-                found.append(self.build_c(run, once, clang, key, files, [folder for folder in found if (folder / "module.modulemap").exists()], cache, tmp))
+                found.append(self.build_c(run, once, clang, key, files, [folder for folder in (*shared, *found) if (folder / "module.modulemap").exists()], cache, tmp))
                 continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             language = self.options(self.targets[key], manifest)
@@ -351,6 +379,21 @@ class Packages(Builder):
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
+
+    def place_system(self, once, key, files, cache, tmp):
+        """The headers and the module map of a target that stands for a C library of the system. The library itself comes from the host."""
+        root = self.root(key)
+        files = [(path, unlinked(text) if path == root / "module.modulemap" else text) for path, text in files]
+        digest = hashlib.sha256(json.dumps([key[1], [(str(path.relative_to(root)), text) for path, text in files]]).encode()).hexdigest()
+
+        def place():
+            work = tmp / f"package-{module(key[1])}"
+            for path, text in files:
+                (work / path.relative_to(root)).parent.mkdir(parents=True, exist_ok=True)
+                (work / path.relative_to(root)).write_text(text, encoding="latin-1")
+            return work
+
+        return once(cache / f"package-{digest}", place)
 
     def build_c(self, run, once, clang, key, files, others, cache, tmp):
         """Compile a C target. Its public headers go beside the library, so that one folder is all that Swift needs."""
@@ -367,7 +410,9 @@ class Packages(Builder):
             if not headers.is_dir():
                 raise ValueError(f"package {key[1]} has no public headers")
             shutil.copytree(headers, work)
-            if not (work / "module.modulemap").exists():
+            if (work / "module.modulemap").exists():
+                (work / "module.modulemap").write_text(unlinked((work / "module.modulemap").read_text()))
+            else:
                 umbrella = f'umbrella header "{name}.h"' if (work / f"{name}.h").exists() else 'umbrella "."'
                 (work / "module.modulemap").write_text(f"module {name} {{\n    {umbrella}\n    export *\n}}\n")
             objects = []
