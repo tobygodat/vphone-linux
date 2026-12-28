@@ -178,6 +178,8 @@ struct Node {
     /// A dialog points at this view.
     var isAnchor = false
     var tag: AnyHashable?
+    /// `AnyHashable` drops the optional around a tag, but a list doesn't.
+    var hasOptionalTag = false
     var isTabs = false
     /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
     var picker: String?

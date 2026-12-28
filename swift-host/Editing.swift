@@ -68,6 +68,7 @@ public struct EditButton: View, Primitive {
 
     /// The tag of a row, or else its ID in the `ForEach`. Another type can't be selected.
     fileprivate func value(of row: Node) -> AnyHashable? {
+        if row.hasOptionalTag { return nil }
         var (value, cell) = (row.tag, row.cell)
         while value == nil, let known = cell { (value, cell) = (known.rows == nil ? nil : known.id, known.outer) }
         return value.flatMap { ObjectIdentifier(Swift.type(of: $0.base)) == type ? $0 : nil }
