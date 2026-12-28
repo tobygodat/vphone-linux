@@ -87,17 +87,9 @@ public struct EnvironmentValues {
         get { self[.hidesLabels, default: false] }
         set { self[.hidesLabels, default: false] = newValue }
     }
-    var search: (isActive: Bool, close: () -> Void)? {
-        get { self[.search, default: nil] }
-        set { self[.search, default: nil] = newValue }
-    }
     var searchBar: SearchBar? {
         get { self[.searchBar, default: nil] }
         set { self[.searchBar, default: nil] = newValue }
-    }
-    public var redactionReasons: RedactionReasons {
-        get { self[.redaction, default: []] }
-        set { self[.redaction, default: []] = newValue }
     }
     /// The menu whose items are being built.
     var menu: OpenMenu? {

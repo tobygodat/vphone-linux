@@ -109,6 +109,8 @@ struct BarItem {
     let nodes: [Node]
     /// Whether no bar shows it. A failing check then says why.
     var isLost = false
+    /// Lays out a screen with a search field, with the other items and the usual layout given to it. So other apps don't link the code.
+    var search: (@MainActor ([Node], [BarItem], ([BarItem]) -> Node) -> Node)?
 }
 
 extension Node {
