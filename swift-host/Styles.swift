@@ -118,7 +118,7 @@ extension View {
 
 extension ShapeStyle {
     /// Fills a view, and the safe area at the edges that it touches.
-    func filling(_ edges: Edge.Set) -> Group {
+    @MainActor func filling(_ edges: Edge.Set) -> Group {
         let fill = Rectangle().fill(self).group
         let names = edges.names.sorted().map { ",\"\($0)\"" }.joined()
         return edges.isEmpty ? fill : fill.modify { $0.order(.effect("[\"safeArea\",\"kept\"\(names)]")) }
