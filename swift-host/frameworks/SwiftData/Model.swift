@@ -26,6 +26,10 @@ public macro _PersistedProperty() = #externalMacro(module: "SwiftDataMacros", ty
 ) = #externalMacro(module: "SwiftDataMacros", type: "NoteMacro")
 
 @freestanding(declaration) public macro Index<T: PersistentModel>(
+    _ indices: Schema.Index<T>.Types<T>...
+) = #externalMacro(module: "SwiftDataMacros", type: "NoteMacro")
+
+@freestanding(declaration) public macro Index<T: PersistentModel>(
     _ indices: [PartialKeyPath<T>]...
 ) = #externalMacro(module: "SwiftDataMacros", type: "NoteMacro")
 
@@ -139,8 +143,8 @@ public final class _Backing {
     }
 }
 
-protocol OptionalValue { static var wrapped: Any.Type { get }; static var empty: Self { get } }
-extension Optional: OptionalValue { static var wrapped: Any.Type { Wrapped.self }; static var empty: Self { nil } }
+protocol OptionalValue { static var wrapped: Any.Type { get }; static var empty: Self { get }; var content: Any? { get } }
+extension Optional: OptionalValue { static var wrapped: Any.Type { Wrapped.self }; static var empty: Self { nil }; var content: Any? { self } }
 protocol ArrayValue { static var element: Any.Type { get } }
 extension Array: ArrayValue { static var element: Any.Type { Element.self } }
 
@@ -172,8 +176,7 @@ enum Value {
     }
 
     private static func unwrapped(_ value: Any) -> Any? {
-        guard Swift.type(of: value) is OptionalValue.Type else { return value }
-        return Mirror(reflecting: value).children.first?.value
+        (value as? any OptionalValue).map { $0.content } ?? value
     }
 
     static func read<V>(_ raw: Any?) -> V {
@@ -295,32 +298,11 @@ enum Entities {
 
     /// The other side names this one, or is the only pair between the two that nobody names.
     private static func inverse(of property: _Property, in type: any PersistentModel.Type, at destination: any PersistentModel.Type) -> String? {
-        if let path = property.relationship?.inverse { return destination._properties.first { $0.keyPath == path }?.name }
+        if let path = property.relationship?.inverseKeyPath { return destination._properties.first { $0.keyPath == path }?.name }
         let back = destination._properties.filter { $0.destination == type }
-        if let named = back.first(where: { $0.relationship?.inverse == property.keyPath }) { return named.name }
-        let open = back.filter { $0.relationship?.inverse == nil }
-        let mine = type._properties.filter { $0.destination == destination && $0.relationship?.inverse == nil }
+        if let named = back.first(where: { $0.relationship?.inverseKeyPath == property.keyPath }) { return named.name }
+        let open = back.filter { $0.relationship?.inverseKeyPath == nil }
+        let mine = type._properties.filter { $0.destination == destination && $0.relationship?.inverseKeyPath == nil }
         return open.count == 1 && mine.count == 1 && (type != destination) ? open[0].name : nil
-    }
-}
-
-public final class Schema: @unchecked Sendable {
-    let types: [any PersistentModel.Type]
-    public init(_ types: [any PersistentModel.Type]) { self.types = types }
-
-    public struct Attribute: Sendable {
-        public enum Option: Sendable { case unique, externalStorage, ephemeral, spotlight, allowsCloudEncryption, preserveValueOnDeletion }
-        public let options: [Option]
-        public init(_ options: Option..., originalName: String? = nil, hashModifier: String? = nil) { self.options = options }
-    }
-
-    public struct Relationship: @unchecked Sendable {
-        public enum Option: Sendable { case unique }
-        public enum DeleteRule: String, Sendable { case noAction, nullify, cascade, deny }
-        public let deleteRule: DeleteRule, inverse: AnyKeyPath?
-        public init(
-            _ options: Option..., deleteRule: DeleteRule = .nullify, minimumModelCount: Int? = 0, maximumModelCount: Int? = 0,
-            originalName: String? = nil, inverse: AnyKeyPath? = nil, hashModifier: String? = nil
-        ) { (self.deleteRule, self.inverse) = (deleteRule, inverse) }
     }
 }

@@ -143,3 +143,26 @@ public struct MarkMacro: PeerMacro {
 public struct NoteMacro: DeclarationMacro {
     public static func expansion(of node: some FreestandingMacroExpansionSyntax, in context: some MacroExpansionContext) throws -> [DeclSyntax] { [] }
 }
+
+public struct ModelActorMacro: MemberMacro, ExtensionMacro {
+    public static func expansion(
+        of node: AttributeSyntax, providingMembersOf declaration: some DeclGroupSyntax, conformingTo protocols: [TypeSyntax],
+        in context: some MacroExpansionContext
+    ) throws -> [DeclSyntax] {
+        ["nonisolated public let modelExecutor: any SwiftData.ModelExecutor", "nonisolated public let modelContainer: SwiftData.ModelContainer",
+         """
+         public init(modelContainer: SwiftData.ModelContainer) {
+             modelExecutor = SwiftData.DefaultSerialModelExecutor(modelContext: SwiftData.ModelContext(modelContainer))
+             self.modelContainer = modelContainer
+         }
+         """]
+    }
+
+    public static func expansion(
+        of node: AttributeSyntax, attachedTo declaration: some DeclGroupSyntax, providingExtensionsOf type: some TypeSyntaxProtocol,
+        conformingTo protocols: [TypeSyntax], in context: some MacroExpansionContext
+    ) throws -> [ExtensionDeclSyntax] {
+        let extended: DeclSyntax = "extension \(raw: type.trimmedDescription): SwiftData.ModelActor {}"
+        return [extended.cast(ExtensionDeclSyntax.self)]
+    }
+}
