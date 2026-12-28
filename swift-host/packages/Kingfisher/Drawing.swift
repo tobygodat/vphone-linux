@@ -65,7 +65,9 @@ protocol NSDiscardableContent: AnyObject {
 }
 
 /// Shows a still picture. UIImage refuses animated ones with a message.
-open class AnimatedImageView: UIImageView {}
+open class AnimatedImageView: UIImageView {
+    public var purgeFramesOnBackground = false
+}
 
 /// Holds a picture for text. The host's text has no attachments, so nothing shows it.
 open class NSTextAttachment: NSObject {
@@ -105,4 +107,42 @@ final class NWPathMonitor: @unchecked Sendable {
     var pathUpdateHandler: (@Sendable (NWPath) -> Void)?
     func start(queue: DispatchQueue) { queue.async { [self] in pathUpdateHandler?(currentPath) } }
     func cancel() { pathUpdateHandler = nil }
+}
+
+/// Values attached to objects, in place of the Objective-C runtime's. An entry goes once its object is gone.
+private final class Attached: @unchecked Sendable {
+    struct Key: Hashable { let object: ObjectIdentifier, name: UnsafeRawPointer }
+    struct Entry { weak var object: AnyObject?; let value: Any }
+    static let shared = Attached()
+    private let lock = NSRecursiveLock()
+    private var entries: [Key: Entry] = [:]
+    private var limit = 256
+
+    func get(_ object: AnyObject, _ name: UnsafeRawPointer) -> Any? {
+        lock.withLock {
+            guard let entry = entries[Key(object: ObjectIdentifier(object), name: name)], entry.object === object else { return nil }
+            return entry.value
+        }
+    }
+    func set(_ object: AnyObject, _ name: UnsafeRawPointer, _ value: Any?) {
+        // What is dropped is released after the lock, because its deinit may come back here.
+        let dropped = lock.withLock { () -> [Any] in
+            let key = Key(object: ObjectIdentifier(object), name: name)
+            var dropped: [Any] = entries[key].map { [$0] } ?? []
+            entries[key] = value.map { Entry(object: object, value: $0) }
+            if entries.count > limit {
+                dropped += entries.values.filter { $0.object == nil }
+                entries = entries.filter { $0.value.object != nil }
+                limit = max(256, entries.count * 2)
+            }
+            return dropped
+        }
+        _ = dropped
+    }
+}
+
+func getAssociatedObject<T>(_ object: Any, _ key: UnsafeRawPointer) -> T? { Attached.shared.get(object as AnyObject, key) as? T }
+func setRetainedAssociatedObject<T>(_ object: Any, _ key: UnsafeRawPointer, _ value: T) {
+    let shown = Mirror(reflecting: value)
+    Attached.shared.set(object as AnyObject, key, shown.displayStyle == .optional ? shown.children.first?.value : value)
 }

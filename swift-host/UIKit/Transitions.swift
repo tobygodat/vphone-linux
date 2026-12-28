@@ -19,3 +19,10 @@ extension UIView {
         completion?(true)
     }
 }
+
+public struct UIRectCorner: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let topLeft = Self(rawValue: 1), topRight = Self(rawValue: 2), bottomLeft = Self(rawValue: 4), bottomRight = Self(rawValue: 8)
+    public static let allCorners = Self(rawValue: .max)
+}

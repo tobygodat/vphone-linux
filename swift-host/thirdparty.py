@@ -15,6 +15,7 @@ if str(HERE / "web") not in sys.path:
     sys.path.append(str(HERE / "web"))
 
 import source  # noqa: E402
+from adapted import ADAPTED  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import first, named, normal, numbers, resolve  # noqa: E402
 from packages import Builder, Unusable, module  # noqa: E402
@@ -138,7 +139,8 @@ class Packages(Builder):
         self.order.append(key)
 
     def swift(self, key):
-        files = [path for path in self.files(self.root(key), self.targets[key]) if path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
+        change = self.adaptation(key)
+        files = [path for path in self.files(self.root(key), self.targets[key]) if (not change or change.keeps(path)) and path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
         if other := next((path for path in files if path.suffix != ".swift"), None):
             raise ValueError(f"package {key[1]} is not only Swift: {other.name}")
         if any(not item["path"].endswith(".xcprivacy") for item in self.targets[key].get("resources", [])):
@@ -147,8 +149,19 @@ class Packages(Builder):
             raise ValueError(f"package {key[1]} has no sources")
         return files
 
+    def adaptation(self, key):
+        return ADAPTED.get(self.packages[key[0]][1]["name"])
+
+    def ours(self, key):
+        """What decides how a package is changed: this host's own files for it and the shared rewriting."""
+        if not self.adaptation(key):
+            return []
+        own = [HERE / "adapted.py", HERE / "web/packages.py", Path(source.__file__),
+               *sorted((HERE / "packages" / self.packages[key[0]][1]["name"]).glob("*.swift"))]
+        return [hashlib.sha256(path.read_bytes()).hexdigest() for path in own]
+
     def identity(self):
-        return [(*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files]
+        return [*(digest for key in self.sources for digest in self.ours(key)), *((*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files)]
 
     def build(self, run, once, flags, library, shared, cache, tmp):
         """Compile each package once for all apps that use it. Return the folders with what the linker and the app's imports read."""
@@ -159,7 +172,7 @@ class Packages(Builder):
             options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
             contents = [(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]
-            digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
+            digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents, self.ours(key)]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
 
@@ -167,6 +180,10 @@ class Packages(Builder):
         name = module(key[1])
         (work / "objects").mkdir(parents=True)
         copies = []
+        if change := self.adaptation(key):
+            texts = [path.read_text(encoding="utf-8", errors="replace") for path in files]
+            self.copy(work / "changed", self.root(key), files, texts, name, True)
+            files = change.apply(work / "changed", self.packages[key[0]][1]["name"], {*OURS, "Glibc", *self.order_names()})
         for number, path in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
             shutil.copyfile(path, copies[-1])
@@ -177,10 +194,15 @@ class Packages(Builder):
             errors = re.findall(r"/\d+-([^/\s]+\.swift:\d+):\d+: error: (.*)", str(error))
             if not errors:
                 raise
+            print(error, file=sys.stderr)
             raise ValueError(f"package {key[1]} does not compile: {len(errors)} errors, first {errors[0][0]}: {errors[0][1]}") from error
         run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *sorted((work / "objects").glob("*.o"))])
-        shutil.rmtree(work / "objects")
+        for folder in ("objects", "changed"):
+            shutil.rmtree(work / folder, ignore_errors=True)
         return work
+
+    def order_names(self):
+        return {module(key[1]) for key in self.order}
 
     @staticmethod
     def link(folders, whole=False):

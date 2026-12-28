@@ -41,6 +41,10 @@ open class UILabel: UIView {
 open class UIImageView: UIView {
     open var image: UIImage? { didSet { changed() } }
     open var highlightedImage: UIImage?
+    /// The host shows the first frame, so these only keep track.
+    public private(set) var isAnimating = false
+    open func startAnimating() { isAnimating = true }
+    open func stopAnimating() { isAnimating = false }
     public init(image: UIImage?) {
         self.image = image
         super.init(frame: .zero)
