@@ -6,6 +6,7 @@ const visible = new Set();
 const names = {starting: "Starting…", running: "Running", stopped: "Stopped", failed: "Failed"};
 let current;
 let loading = false;
+let comparison;
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -51,10 +52,11 @@ const watcher = new IntersectionObserver(entries => {
 
 function describe(session) {
   const {number, app, state, error, row, button, why, is} = session;
-  row.className = state;
+  const difference = comparison?.different[number];
+  row.className = difference ? `${state} different` : state;
   is.textContent = names[state];
-  why.textContent = error ?? "";
-  why.hidden = !error;
+  why.textContent = error ?? difference ?? "";
+  why.hidden = !why.textContent;
   button.setAttribute("aria-label", `Open ${number}, ${app}. ${names[state]}`);
   if (session === current) describeCurrent();
 }
@@ -67,7 +69,83 @@ function describeCurrent() {
   $("#error").hidden = !error;
   $("#screen").classList.toggle("ended", state === "stopped" || state === "failed");
   $("#stop").disabled = state !== "running" && state !== "starting";
-  controls.inert = state !== "running";
+  controls.inert = state !== "running" || busy();
+  const difference = comparison?.different[number];
+  $("#difference").textContent = difference ? `Differs at step ${comparison.step}. ${difference}` : "";
+  $("#difference").hidden = !difference;
+  for (const node of document.querySelectorAll("#steps button, #restart, #share")) node.disabled = busy() || !current.revision;
+}
+
+const busy = () => comparison?.state === "running";
+
+/** Lists the steps of the open session. Going back to one keeps those after it, so that you can go forward again. */
+async function listSteps(session) {
+  const steps = await (await fetch(`/steps/${session.number}`)).json();
+  if (session !== current) return;
+  const kept = session.recording ?? [];
+  if (!steps.every((step, i) => JSON.stringify(step) === JSON.stringify(kept[i]))) session.recording = steps;
+  else session.recording = kept;
+  const rows = [["start"], ...session.recording].map(([op, ...args], i) => {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    button.append(element("span", String(i)), element("span", op), element("span", args.map(arg => JSON.stringify(arg)).join(" ")));
+    if (i > steps.length) row.className = "later";
+    if (i === steps.length) button.setAttribute("aria-current", "step");
+    button.onclick = () => open(session, session.recording.slice(0, i));
+    row.append(button);
+    return row;
+  });
+  $("#steps").replaceChildren(...rows);
+  const now = rows[steps.length];
+  $("#steps").scrollTop = now.offsetTop - $("#steps").offsetTop - $("#steps").clientHeight / 2;
+  $("#share").hidden = !steps.length;
+  describeCurrent();
+}
+
+async function open(session, steps) {
+  session.queue.length = 0;
+  say(session, steps.length ? "Running the steps…" : "Starting again…");
+  const response = await post("/open", {session: session.number, steps});
+  const result = await response.json();
+  if (response.ok) show(result);
+  say(session, response.ok ? "" : result.error);
+}
+
+function post(path, body) {
+  return fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+}
+
+async function compare(steps) {
+  const response = await post("/compare", {steps});
+  if (!response.ok) {
+    $("#run").hidden = false;
+    $("#result").textContent = (await response.json()).error;
+  }
+}
+
+function showComparison(next) {
+  comparison = next;
+  const {state, step, steps, error} = next;
+  const found = Object.keys(next.different);
+  const result = $("#result");
+  $("#run").hidden = false;
+  $("#cancel").hidden = !busy();
+  $("#compare").disabled = busy();
+  result.className = state;
+  result.replaceChildren({
+    running: `Step ${step} of ${steps}: all the same so far.`,
+    same: `All screens were the same after each of the ${steps} steps.`,
+    cancelled: `Stopped at step ${step} of ${steps}.`,
+    failed: `Every app failed at step ${step} of ${steps}. ${error}`,
+    different: `Step ${step} of ${steps}: different in `,
+  }[state]);
+  found.slice(0, 12).forEach((number, i) => {
+    const link = element("a", number);
+    link.href = `#${number}`;
+    result.append(i ? ", " : "", link);
+  });
+  if (found.length > 12) result.append(` and ${found.length - 12} more`);
+  for (const session of sessions.values()) describe(session);
 }
 
 function count() {
@@ -78,10 +156,10 @@ function count() {
     .map(state => `${totals[state]} ${names[state].toLowerCase()}`).join(" · ");
 }
 
-function apply({session: number, revision, state, error}) {
+function apply({session: number, revision, state, error, step}) {
   const session = sessions.get(number);
   if (!session) return location.reload();
-  Object.assign(session, {revision, state, error});
+  Object.assign(session, {revision, state, error, step});
   if (state !== "running") session.queue.length = 0;
   describe(session);
 }
@@ -146,11 +224,7 @@ async function run(session) {
         break;
       }
       say(session, "");
-      const response = await fetch("/step", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({session: session.number, revision: session.revision, step}),
-      });
+      const response = await post("/step", {session: session.number, revision: session.revision, step});
       const result = await response.json();
       if (!response.ok) {
         session.queue.length = 0;
@@ -196,6 +270,7 @@ function showCurrent(picture, items) {
   const labels = picture.querySelectorAll("text:not([data-aside])");
   const old = new Map([...controls.children].map(node => [node.dataset.key, node]));
   current.items = items;
+  listSteps(current);
   $("#picture").replaceChildren(picture);
   const nodes = [];
   if (labels.length === items.length) {
@@ -238,6 +313,8 @@ function route() {
   } else {
     describeCurrent();
     current.drawn = 0;
+    $("#steps").replaceChildren();
+    listSteps(current);
     if (!dialog.open) dialog.showModal();
   }
   load();
@@ -276,7 +353,9 @@ async function start() {
   count();
   const events = new EventSource("/events");
   events.onmessage = ({data}) => {
-    JSON.parse(data).forEach(apply);
+    const message = JSON.parse(data);
+    message.sessions.forEach(apply);
+    if (message.comparison) showComparison(message.comparison);
     count();
     load();
   };
@@ -294,11 +373,22 @@ async function start() {
   };
   dialog.onclose = () => current && !dialog.open && back();
   $("#close").onclick = back;
-  $("#stop").onclick = async () => {
-    const {number} = current;
-    const headers = {"Content-Type": "application/json"};
-    await fetch("/stop", {method: "POST", headers, body: JSON.stringify({session: number})});
+  $("#stop").onclick = () => post("/stop", {session: current.number});
+  $("#restart").onclick = () => open(current, []);
+  $("#share").onclick = () => {
+    const steps = current.recording.slice(0, current.step);
+    back();
+    compare(steps);
   };
+  const recordings = await (await fetch("/recordings")).json();
+  const known = Object.keys(recordings);
+  $("#recording").append(...known.map(name => new Option(name)));
+  $("#run").hidden = $("#choice").hidden = $("#compare").hidden = !known.length;
+  $("#run").onsubmit = event => {
+    event.preventDefault();
+    compare(recordings[$("#recording").value]);
+  };
+  $("#cancel").onclick = () => post("/cancel", {});
   route();
   measure();
 }

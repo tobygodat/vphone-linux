@@ -7,6 +7,7 @@
   --rule: #c4cfc5;
   --tint: #dbe6dc;
   --error: #9b351d;
+  --differs: #7a5200;
   background: #edf0e9;
   color: var(--ink);
   font: 16px/1.5 Inter, system-ui, sans-serif;
@@ -37,6 +38,19 @@ header p.error { color: var(--error); }
 dl { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-left: auto; }
 dl div { display: flex; gap: 6px; }
 dd { color: var(--ink); font-weight: 600; }
+#run:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 24px 0;
+  font-size: .875rem;
+}
+#run button, #share { min-height: 36px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 9px; font-weight: 600; font-size: .875rem; }
+select { min-height: 36px; margin-left: 6px; padding: 0 8px; font: inherit; color: inherit; background: #fffefa; border: 1px solid var(--rule); border-radius: 9px; }
+#result a { color: inherit; font-weight: 700; }
+#result.different { color: var(--differs); font-weight: 600; }
+#result.failed { color: var(--error); }
 #tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -56,6 +70,7 @@ dd { color: var(--ink); font-weight: 600; }
   border-radius: 12px;
 }
 .failed .shot { border-color: var(--error); }
+.different .shot { border-color: var(--differs); box-shadow: 0 0 0 2px var(--differs); }
 .stopped .picture, .failed .picture { opacity: .35; }
 .why {
   position: absolute;
@@ -70,6 +85,7 @@ dd { color: var(--ink); font-weight: 600; }
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+.different:not(.failed) .why, #difference { background: #f6e7bd; color: var(--differs); }
 .caption { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 6px; padding: 6px 2px 0; font-size: .8125rem; }
 .caption b { font-weight: 650; }
 .caption .app { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -117,15 +133,33 @@ h2 { font-size: 1.5rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
 }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .tools button { min-height: 44px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 9px; font-size: .875rem; font-weight: 600; }
+#difference { margin-top: 14px; padding: 12px; border-radius: 8px; font-size: .875rem; overflow-wrap: anywhere; }
+h3 { margin: 24px 0 0; font-size: 1rem; }
+h3 + p { color: var(--muted); font-size: .8125rem; }
+#steps { max-height: 34dvh; margin: 8px 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--rule); border-radius: 9px; }
+#steps button {
+  display: grid;
+  grid-template-columns: 3ch 6ch minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  text-align: start;
+  align-items: baseline;
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+#steps button span:first-child, #steps .later button { color: var(--muted); }
+#steps [aria-current] { background: var(--tint); font-weight: 650; }
 .tools #close { background: var(--accent); border-color: var(--accent); color: #fff; }
 @media (hover: hover) and (pointer: fine) {
   .tile:hover .shot { border-color: var(--accent); }
-  #stop:enabled:hover { background: var(--tint); }
+  #stop:enabled:hover, #restart:enabled:hover, #share:enabled:hover, #run button:enabled:hover, #steps button:enabled:hover { background: var(--tint); }
   #controls :enabled:hover { box-shadow: inset 0 0 0 2px #14634a; }
   #controls input:enabled:hover:not(:focus) { opacity: 1; background: #fff; }
 }
 @media (max-width: 735px) {
-  header, #tiles { padding-left: 12px; padding-right: 12px; }
+  header, #tiles, #run:not([hidden]) { padding-left: 12px; padding-right: 12px; }
   #tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 10px; }
   dl { margin-left: 0; }
   dialog { grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; padding: 12px; }
