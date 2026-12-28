@@ -152,7 +152,7 @@ static void prepare(int index, const char *steps, size_t size) {
 }
 
 int __wrap_main(int argc, char **argv) {
-    if (argc == 5 && !strcmp(argv[1], "--swift-host-live")) {
+    if (argc >= 5 && !strcmp(argv[1], "--swift-host-live")) {
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != atoi(argv[4])) _exit(2);
         if (fcntl(atoi(argv[2]), F_SETFD, FD_CLOEXEC) ||
             fcntl(atoi(argv[3]), F_SETFD, FD_CLOEXEC)) fail("live pipes");

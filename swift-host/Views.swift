@@ -16,7 +16,7 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 /// For a preview that prepares something and then returns its view.
 @freestanding(declaration)
-public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
+public macro Preview(_ name: String? = nil, body: @MainActor () -> any View) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 /// Marks the state of a preview, which never runs here.
 @attached(peer)
@@ -367,12 +367,21 @@ extension View {
     @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
     public func accessibilityHint(_ hint: Text) -> some View { self }
     /// Every view is in the trace either way, so this changes nothing there.
-    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self }
+    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View {
+        #if VPHONE_TESTS
+        // A UI test finds one element for these views.
+        return modify { $0.text.set("element", "\"\(children)\"") }
+        #else
+        return self
+        #endif
+    }
     public func disabled(_ flag: Bool) -> some View {
         group.environment { $0.isEnabled = $0.isEnabled && !flag }.modify { $0.disabled = flag || $0.disabled == true }
     }
-    public func font(_ font: Font) -> some View {
-        modify {
+    /// `nil` is the standard font, also inside a view with another one.
+    public func font(_ font: Font?) -> some View {
+        let font = font ?? .body
+        return modify {
             if let size = font.exact?.size, !(1...1024).contains(size) {
                 Host.unsupported = "Use a system font size from 1 to 1024."
                 return

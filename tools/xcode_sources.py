@@ -15,7 +15,8 @@ UNUSED_SETTINGS = {
 }
 SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2"}
 APP = "com.apple.product-type.application"
-TESTS = {"com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"}
+UNIT_TESTS, UI_TESTS = "com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"
+TESTS = {UNIT_TESTS, UI_TESTS}
 RESOURCES = {".plist", ".entitlements", ".strings", ".stringsdict", ".xcstrings", ".md", ".txt", ".json",
              ".png", ".jpg", ".jpeg", ".pdf", ".svg", ".gif", ".csv", ".xml", ".html", ".css", ".geojson",
              ".ttf", ".otf", ".mp3", ".m4a", ".wav", ".mp4", ".mov", ".storekit", ".xcprivacy"}
@@ -104,17 +105,30 @@ def within(name):
     return "/".join(parts)
 
 
+def other_case(base, parts):
+    """The same path in other upper and lower case, as a Mac finds it. Folders that differ only in case are one there."""
+    if not parts:
+        return base
+    if base.is_symlink() or not base.is_dir():
+        return None
+    names = sorted(path for path in base.iterdir() if path.name.casefold() == parts[0].casefold())
+    return next(filter(None, (other_case(path, parts[1:]) for path in names)), None)
+
+
 def local_path(base, name, observe):
     name = within(name)
     if (not name or not name.isprintable() or any(c in name for c in "$\\~")
             or any(part in ("", ".", "..") for part in name.split("/"))):
         raise ValueError(f"unsafe project path: {name!r}")
+    path = base
     for part in name.split("/"):
-        base /= part
-        observe(base)
-        if base.is_symlink():
-            raise ValueError(f"symlink in project path: {base}")
-    return base
+        path /= part
+        observe(path)
+        if path.is_symlink():
+            raise ValueError(f"symlink in project path: {path}")
+    if not path.exists() and (found := other_case(base, name.split("/"))):
+        return local_path(base, str(found.relative_to(base)), observe)
+    return path
 
 
 def synchronized_files(folder, excluded, observe, skip):
@@ -240,6 +254,43 @@ class Project:
         for name in sorted([*beside, *(name for ref, name in apps.items() if ref != chosen[0])]):
             self.skip(f"target {name}")
         return chosen[0]
+
+    def test_targets(self, app, wanted=()):
+        """The test targets of this app, and whether each holds UI tests."""
+        found = {}
+        for ref in field(self.root, "targets", list):
+            target = self.obj(ref)
+            if target.get("productType") not in TESTS:
+                continue
+            tested = {self.obj(item).get("target") for item in optional_refs(target, "dependencies")}
+            if app not in tested and any(self.objects.get(other, {}).get("productType") == APP for other in tested):
+                continue
+            found[field(target, "name")] = ref, target["productType"] == UI_TESTS
+        if missing := set(wanted) - set(found):
+            raise ValueError(f"no test target named {', '.join(map(repr, sorted(missing)))}. The project has: {', '.join(map(repr, found)) or 'none'}")
+        if not found:
+            raise ValueError("the project has no test target for this app")
+        return [target for name, target in found.items() if not wanted or name in wanted]
+
+    def conditions(self, target):
+        """What `#if` finds set in a Debug build, which is what Xcode tests."""
+        found = []
+        for owner in (self.root, target):
+            refs = self.obj(field(owner, "buildConfigurationList"))["buildConfigurations"]
+            config = min(map(self.obj, refs), key=lambda config: config.get("name") != "Debug")
+            value = config["buildSettings"].get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+            if value is not None:
+                names = (value if isinstance(value, str) else " ".join(value)).split()
+                found = [*(found if "$(inherited)" in names else []), *(name for name in names if re.fullmatch(r"\w+", name))]
+        return list(dict.fromkeys(found))
+
+    @staticmethod
+    def module(settings):
+        """The name by which tests import a target."""
+        name = settings.get("PRODUCT_MODULE_NAME") or settings["PRODUCT_NAME"]
+        for _ in range(4):
+            name = re.sub(r"\$[({](\w+)[^)}]*[)}]", lambda match: settings.get(match[1], ""), name)
+        return re.sub(r"^(?=\d)|\W", "_", name)
 
     def dependencies(self, target):
         """Other targets are not built. An app that imports one says so when it is compiled."""
@@ -424,6 +475,22 @@ class Project:
         return [*found, *self.borrowed(groups, target)]
 
 
+def checked(paths, observe):
+    """The paths, if they can be the files of one Swift module."""
+    names, files = set(), set()
+    for path in paths:
+        observe(path)
+        if path.suffix != ".swift" or path.name == "Package.swift" or not path.is_file():
+            raise ValueError(f"expected a regular Swift source: {path}")
+        stat = path.stat()
+        identity = stat.st_dev, stat.st_ino
+        if identity in files or path.name in names:
+            raise ValueError(f"duplicate Swift source or filename: {path}")
+        names.add(path.name)
+        files.add(identity)
+    return paths
+
+
 def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda project, target: None):
     """Report paths before inspecting them so a watcher can invalidate the selection."""
     base = bundle.parent.resolve(strict=True)
@@ -436,17 +503,7 @@ def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda proj
     visit(project, target)
     if not paths:
         raise ValueError(": ".join(["no Swift sources in app target", *([", ".join(project.left_out)] if project.left_out else [])]))
-    names, files = set(), set()
-    for path in paths:
-        observe(path)
-        if path.suffix != ".swift" or path.name == "Package.swift" or not path.is_file():
-            raise ValueError(f"expected a regular Swift source: {path}")
-        stat = path.stat()
-        identity = stat.st_dev, stat.st_ino
-        if identity in files or path.name in names:
-            raise ValueError(f"duplicate Swift source or filename: {path}")
-        names.add(path.name)
-        files.add(identity)
+    checked(paths, observe)
     app = project.obj(target)
     language = project.language(app)
     return paths, {

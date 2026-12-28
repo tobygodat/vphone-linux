@@ -55,7 +55,13 @@ extension View {
 
     /// The view is drawn and found in checks as before. Only the comparison with Apple's recordings leaves it out.
     public func accessibilityHidden(_ hidden: Bool) -> some View { modify { $0.isUnspoken = hidden || $0.isUnspoken } }
-    public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { self }
+    public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View {
+        #if VPHONE_TESTS
+        return modify { if traits.contains(.isButton) { $0.text.set("trait", "\"button\"") } }
+        #else
+        return self
+        #endif
+    }
     public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { self }
     public func accessibilityAction(_ kind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> some View { self }
     public func accessibilityAction(named name: Text, _ handler: @escaping () -> Void) -> some View { self }
@@ -63,7 +69,7 @@ extension View {
 
     // The names before iOS 14.
     public func accessibility(hidden: Bool) -> some View { accessibilityHidden(hidden) }
-    public func accessibility(addTraits traits: AccessibilityTraits) -> some View { self }
+    public func accessibility(addTraits traits: AccessibilityTraits) -> some View { accessibilityAddTraits(traits) }
     public func accessibility(removeTraits traits: AccessibilityTraits) -> some View { self }
     public func accessibility(hint: Text) -> some View { self }
     public func accessibility(label: Text) -> some View { accessibilityLabel(label) }

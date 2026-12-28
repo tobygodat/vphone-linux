@@ -19,10 +19,19 @@ struct FlowRequest: Decodable {
     var count: Int?
     /// Points to scroll, negative towards the start.
     var scroll: Double?
+    #if VPHONE_TESTS
+    var leaf: LeafName?
+    /// The number of a scroll view.
+    var place: Int?
+    var way: String?
+    var seconds: Double?
+    /// The first character to select, and the one after the last.
+    var characters: [Int]?
+    #endif
 }
 
 /// A leaf of the screen with everything a selector can match.
-private struct Element {
+struct Element {
     var node: Node
     var identifier: String?
     var texts: [String]
@@ -61,26 +70,30 @@ private struct Pattern {
 
 @MainActor final class Flow {
     /// The text field tapped last. The host rebuilds its views, so this finds the field again by its place.
-    private struct Focus {
+    struct Focus {
         let name: String
         let place: Int
         let screen: [String]
         var otherTaps = false
     }
 
-    private enum Lookup {
+    enum Lookup {
         case field(Int)
         case none(String)
     }
 
-    private enum Outcome {
+    enum Outcome {
         case done(note: String? = nil)
         case unmet(String)
     }
 
-    private let root: ViewTree
-    private var tree: [Node]
-    private var focus: Focus?
+    let root: ViewTree
+    var tree: [Node]
+    var focus: Focus?
+    #if VPHONE_TESTS
+    /// The characters of the field with the focus that are selected. The next text replaces them.
+    var selected = 0..<0
+    #endif
 
     private init(_ root: ViewTree) {
         self.root = root
@@ -105,7 +118,11 @@ private struct Pattern {
             case .unmet(let reason): (reply.completed, reply.failure) = (0, reason)
             }
             if let unsupported = Host.unsupported { (reply.completed, reply.failure) = (-1, unsupported) }
-            try output.write(contentsOf: Data((try reply.encoded() + "\n").utf8))
+            var json = try reply.encoded()
+            #if VPHONE_TESTS
+            if let place = flow.focusedPlace { json = String(json.dropLast()) + ",\"focused\":\(place)}" }
+            #endif
+            try output.write(contentsOf: Data((json + "\n").utf8))
             let size = getline(&line, &capacity, input)
             guard size >= 0, let line else {
                 guard feof(input) != 0 else { throw POSIXError(.EIO) }
@@ -153,7 +170,11 @@ private struct Pattern {
             }
             press(back)
             return .done()
+        #if VPHONE_TESTS
+        default: return try play(request)
+        #else
         default: throw POSIXError(.EINVAL)
+        #endif
         }
     }
 
@@ -168,7 +189,7 @@ private struct Pattern {
     }
 
     /// Elements in reading order. A leaf without an identifier takes the one of the nearest group around it.
-    private func elements(_ nodes: [Node], disabled: Bool = false, group: String? = nil, tap: (() -> Void)? = nil) -> [Element] {
+    func elements(_ nodes: [Node], disabled: Bool = false, group: String? = nil, tap: (() -> Void)? = nil) -> [Element] {
         nodes.flatMap { node -> [Element] in
             let disabled = disabled || node.disabled == true
             if let children = node.children {
@@ -246,7 +267,7 @@ private struct Pattern {
         return .unmet("the element is still visible. \(visible)")
     }
 
-    private func press(_ action: () -> Void) {
+    func press(_ action: () -> Void) {
         action()
         focus?.otherTaps = true
         tree = Host.settled(root)
@@ -279,7 +300,7 @@ private struct Pattern {
     }
 
     /// Titles, Back and fields. A change means that another screen or form took the place of the tapped one.
-    private func outline(_ nodes: [Node]) -> [String] {
+    func outline(_ nodes: [Node]) -> [String] {
         nodes.flatMap { node -> [String] in
             var parts = node.navigationTitle.map { ["title", $0] } ?? []
             if node.identifier == "vphone.back" { parts.append("back") }
@@ -289,7 +310,7 @@ private struct Pattern {
     }
 
     /// Where typed text goes: the field the app itself focuses, or else the one tapped last.
-    private func focusedField(_ nodes: [Node]) -> Lookup {
+    func focusedField(_ nodes: [Node]) -> Lookup {
         let all = elements(nodes)
         if let place = all.firstIndex(where: { $0.node.focus?.active == true }) { return .field(place) }
         guard let focus else { return .none("tap a text field first") }
@@ -306,7 +327,7 @@ private struct Pattern {
         return .field(fields[focus.place])
     }
 
-    private func edit(_ change: (String) -> String) -> Outcome {
+    func edit(_ change: (String) -> String) -> Outcome {
         switch focusedField(tree) {
         case .none(let reason): return .unmet("no text field has the focus: \(reason)")
         case .field(let place):

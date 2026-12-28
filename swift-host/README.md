@@ -327,6 +327,10 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 - **Some warnings do not appear on Apple.** Apple ties `@State`, `Binding`, `@ViewBuilder`, `@Environment`, `@FocusState`, `@SceneStorage`, `@Bindable`, `PresentationMode`, `ToolbarItemGroup`, `@ToolbarContentBuilder`, `Alert`, `ActionSheet` and the binding of `@AppStorage` to no actor. Here they belong to the main actor, so Swift 6 mode warns about code that Apple accepts silently.
 - **Using state from a background thread stops the app.** Apple updates the screen when `DispatchQueue.global().async { count = 1 }` sets a `@State`. Here `app.log` says "@State was set from a background thread". The same goes for reading it, for setting it through a `Binding`, and for `@SceneStorage`, `@FocusState`, `dismiss` and `openURL`. Move the change into `DispatchQueue.main.async` and check it with [`eventually`](#check-a-delayed-update).
 
+## Run the app's own tests
+
+`./vphone swift test Store.xcodeproj` runs the project's unit tests in the started app, and its UI tests against a live session. See [Run an app's own tests](TESTS.md) for what runs and what differs from Xcode.
+
 ## Run Maestro flows
 
 If you already have [Maestro](https://github.com/mobile-dev-inc/Maestro) flows, pass the YAML file to `--checks`:
@@ -1198,7 +1202,7 @@ Button(action: { editing = false }) { Text("Finish") }
     .disabled(!editing)
 ```
 
-The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text.
+The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text. As on iOS, `.font(nil)` goes back to the body font, also inside a view with another one.
 
 Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. [Other views and alignments](#layers-frames-and-shapes) work too. The frame counts from the inside out, as on iOS: `.padding().frame(width: 100)` includes the padding. A fixed height reserves space but does not clip overflowing content.
 

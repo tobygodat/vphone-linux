@@ -34,7 +34,11 @@ public struct Menu: View {
                 outer?.close()
             }
             let menu = OpenMenu(close: close)
+            #if VPHONE_TESTS
+            let button = Button.styled(role: nil, label: label, .anyViews) { if let primary { primary() } else { isOpen = true } }.modify { $0.text.set("menu", "true") }
+            #else
             let button = Button.styled(role: nil, label: label, .anyViews) { if let primary { primary() } else { isOpen = true } }
+            #endif
             let content = Group { tree in Self.items(of: tree.render(items), close: close) }
                 .environment { ($0.menu, $0.menuMaker, $0.buttonMaker) = (menu, nil, nil) }
             let nodes = tree.present(over: button, .menu, id: isOpen ? true : nil, close: close, content: content)

@@ -111,6 +111,7 @@ Examples:
   ./vphone swift --demo --docker  # no VM setup; pulls pinned Swift if missing
   ./vphone swift explore --demo   # inspect and record with JSON lines, local Swift
   ./vphone swift grid App.swift   # drive many live apps in one local page
+  ./vphone swift test My.xcodeproj  # run the app's own tests
   ./vphone swift --demo --docker --pack runs/market.tar.xz  # private offline worker
   ./vphone
   ./vphone --fast                 # same as: ./vphone start --fast

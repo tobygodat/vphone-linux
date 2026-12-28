@@ -106,6 +106,7 @@ Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an a
 
 - `pngData()` and `jpegData()` give the bytes of the SVG. `UIImage(data:)` reads them again, but no other program sees a PNG or JPEG in them.
 - `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
+- `preparingThumbnail(of:)` gives a picture of exactly the size asked for. That was not compared with a recording.
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
 
@@ -169,7 +170,6 @@ Differences from Apple:
 ## Differences from Apple
 
 - `UIColor(someColor)` can differ by 0.002 per channel, because the host keeps a SwiftUI `Color` in 8 bits per channel.
-- `getWhite` on a color that is not gray stops the app. Apple gives a gray, but we have not recorded which.
 - A `CGRect`, `CGSize` or `CGPoint` prints in the longer form of Foundation on Linux.
 - `UIImage(systemName:)` never gives nil, because the host can't tell which symbols exist. Asking for its `size` stops the app.
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.

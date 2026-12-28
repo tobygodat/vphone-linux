@@ -23,6 +23,7 @@ protocol NSDiscardableContent: AnyObject {
 /// Shows a still picture. UIImage refuses animated ones with a message.
 open class AnimatedImageView: UIImageView {
     public var purgeFramesOnBackground = false
+    public var framePreloadCount = 10
 }
 
 /// Holds a picture for text. The host's text has no attachments, so nothing shows it.

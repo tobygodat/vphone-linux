@@ -17,7 +17,7 @@ NEEDS = {
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
-                              r"|\.value\(\s*forKey\s*:|\.setValue\("),
+                              r"|\.value\(\s*forKey\s*:|\.setValue\(|\bmach_task_basic_info\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
@@ -111,7 +111,7 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift", "VPhoneXML": "support/XML.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift", "VPhoneXML": "support/XML.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
@@ -283,12 +283,13 @@ def module_files(name):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
-    def __init__(self, sources, compiled=None, package=None):
+    def __init__(self, sources, compiled=None, others=()):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old, phone=True)) != old}
         self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
+        self.module = "app"
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
@@ -296,21 +297,24 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+            if any((compiled / "bundle").glob("*.lproj")) and "VPhoneStrings" not in self.modules:
+                self.modules.append("VPhoneStrings")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
         if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
             self.modules.remove("VPhoneNumbers")
-        if package:
-            # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
-            for names in (self.modules, package.modules):
-                if "VPhoneNumbers" in names and "VPhoneStrings" in (*self.modules, *package.modules):
+        # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
+        every = [self.modules, *(other.modules for other in others)]
+        if others and any("VPhoneStrings" in names for names in every):
+            for names in every:
+                if "VPhoneNumbers" in names:
                     names[names.index("VPhoneNumbers")] = "VPhoneStrings"
         self.visible = sorted(self.modules)
-        if package:
-            # What only a package needs is built and linked, but not visible in the app's own files.
-            package.visible = sorted(package.modules)
-            self.modules += [name for name in package.modules if name not in self.modules]
+        for other in others:
+            # What only a package or the tests need is built and linked, but not visible in the app's own files.
+            other.visible = sorted(other.modules)
+            self.modules += [name for name in other.modules if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
@@ -388,7 +392,7 @@ class Support:
             if not tool.exists():
                 run([compiler, "-O", program, "-o", folder / "modelgen"])
                 (folder / "modelgen").rename(tool)
-            run([tool, folder / "Models.swift", "app", *self.models])
+            run([tool, folder / "Models.swift", self.module, *self.models])
             made = (folder / "Models.swift").read_text(encoding="utf-8")
             made = re.sub(r"\nextension (\w+): Identifiable \{\}", lambda match: "" if match[1] in self.identified else match[0], made)
             text += re.sub(r"(public var \w+: )Decimal\?(.*?\n    \})", decimal, made, flags=re.S)
