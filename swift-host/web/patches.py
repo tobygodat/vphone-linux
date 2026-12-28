@@ -407,6 +407,23 @@ import Foundation
             image = Image(source: .url(uiImage.name, pixelSize: pixels, scale: uiImage.scale), label: nil)
         } else {
             image = uiImage.isSystemSymbol ?"""),
+    ("Sources/SwiftUIWebCore/Layout/StackLayout.swift", "            p[axis] = size[axis]\n",
+     "            if proposal[axis] != nil { p[axis] = size[axis] }\n"),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+            cairo_set_source_surface(context, surface, 0, 0)
+            cairo_paint(context)
+        }
+        cairo_restore(context)""",
+     """\
+            if let tint = draw.tint {
+                setColor(context, tint)
+                cairo_mask_surface(context, surface, 0, 0)
+            } else {
+                cairo_set_source_surface(context, surface, 0, 0)
+                cairo_paint(context)
+            }
+        }
+        cairo_restore(context)"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func surface(for file: String) -> OpaquePointer? {",
      """\
     public func loadPNG(_ data: Data, for url: String) -> CGSize? {
