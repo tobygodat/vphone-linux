@@ -27,7 +27,7 @@ extension MapContent {
 }
 
 extension MapContent where Body == Never { public var body: Never { fatalError() } }
-extension Never: MapContent { public var _items: [_MapItem] { [] } }
+extension Never: MapContent { public typealias Body = Never; public var _items: [_MapItem] { [] } }
 
 public struct _MapItem {
     enum Place {

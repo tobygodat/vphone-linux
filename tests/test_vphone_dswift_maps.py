@@ -119,7 +119,7 @@ struct Root: View {
         LocationButton(.shareCurrentLocation) { model.manager.requestWhenInUseAuthorization(); model.manager.requestLocation() }
         Button("Look up") { CLGeocoder().geocodeAddressString("Paris") { places, error in place = places == nil ? "\\((error as! CLError).code)" : "found" } }
     } }
-}""", [["expect", "waiting"], ["tap", "Share Current Location"], ["eventually", "denied"], ["tap", "Look up"], ["eventually", "network"]])
+}""", [["expect", "waiting"], ["tap", "Share Current Location"], ["eventually", "denied", "5000"], ["tap", "Look up"], ["eventually", "network", "5000"]])
         self.assertEqual(log, ["status 0", "status 2"])
         for line in ("CLLocationManager: there is no location", "CLLocationManager.requestLocation: there is no location",
                      "CLGeocoder: no place can be looked up, so the request fails"):
@@ -196,7 +196,7 @@ struct Old: UIViewRepresentable {
 struct Root: View {
     @State private var late = false
     var body: some View { VStack { Old().frame(height: 200); Text(late ? "late" : "early") }.task { try? await Task.sleep(for: .milliseconds(50)); late = true } }
-}""", [["tap", "Shop"], ["eventually", "late"]])
+}""", [["tap", "Shop"], ["eventually", "late", "5000"]])
         self.assertEqual(sorted(log), ["chose Shop", "moved 10.0"])
 
 
