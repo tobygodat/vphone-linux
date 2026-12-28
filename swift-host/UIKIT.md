@@ -2,7 +2,7 @@
 
 Many SwiftUI apps use a few pieces of UIKit: a system color, a picture from bytes, the screen size, the pasteboard, a haptic. `import UIKit` works on the default host for these. As on Apple, `import SwiftUI` alone is enough too, and UIKit brings Foundation and `CGColor` with it.
 
-**This is not UIKit's view system.** An app can [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. The host draws nothing that UIKit's own views would draw, and there is no `UIViewRepresentable`, so code that uses it does not compile here.
+**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no Core Graphics drawing and no gesture recognizers, so code that uses them does not compile here.
 
 Apps that name none of this are built and linked as before. Other apps link only the files of the module that they use.
 
@@ -28,11 +28,36 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | --- | --- |
 | `["did", "open", URL]` | `UIApplication.shared.open` |
 | `["did", "copy", text]` | Setting `UIPasteboard.general.string`, `.url`, `.strings` or `.urls`. A picture is `image`. |
-| `["did", "haptic", kind]` | `impact light`, `medium`, `heavy`, `soft` or `rigid`, `notification success`, `warning` or `error`, `selection` |
+| `["did", "share", items]` | Showing a `UIActivityViewController`. Items are joined with a comma, and a picture is `image`. |
+| `["did", "haptic", kind]` | `impact light`, `medium`, `heavy`, `soft` or `rigid`, `notification success`, `warning` or `error`, `selection`. SwiftUI's `.sensoryFeedback` records the same words. |
 
 `--engine web` does not have this step. The [Arm guest experiment](../experiments/arm-restore/README.md) does not build UIKit at all.
 
 **Some calls are accepted and ignored.** The command prints them as `Ignored:` and the report lists them under `ignored`. Today these are the keyboard notifications, because the host shows no keyboard.
+
+**Other calls reach something that is not there**, such as the camera. The command prints them as `Not real:` with what the app got instead, and the report lists them under `reached`.
+
+## Show UIKit views in SwiftUI
+
+`UIViewRepresentable` and `UIViewControllerRepresentable` work, with coordinators, `dismantle` and the environment. Their calls run in the order that iOS 27.2 gave: make, update, then `viewWillAppear` and `viewDidAppear`. A view that goes away gets one more update before it is dismantled.
+
+| View | Here |
+| --- | --- |
+| `UIView` | Background, alpha, corners, border, shadow, clipping, `CAGradientLayer`, sublayers and subviews |
+| `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
+| `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
+| `UIButton`, `UIStackView` | Titles, images and `UIAction`. There is no `addTarget`. |
+| `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
+| `UIHostingController` | Its SwiftUI view, with its own state |
+| `UINavigationController` | Its top screen, without a bar |
+| `UIActivityViewController`, `UIImagePickerController`, `SFSafariViewController` | A placeholder that names it, with a button that closes it |
+
+**SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
+
+- Constraints work if they fix a size or tie a view to the same edge of its superview. Others are listed under `Not real:`.
+- `layoutSubviews` hears the size of the screen, because the host knows a view's own size only when it draws. A subview or sublayer that gets the view's `bounds` still fills it. Any other frame set there is listed under `Not real:`. The same goes for `sizeThatFits`.
+- A label inside `.disabled(true)` reads as disabled. Apple's does not.
+- The search bar's height and corners are not checked against a recording.
 
 ## What works
 
@@ -46,6 +71,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIApplication.shared` | `open`, `canOpenURL`, `isIdleTimerDisabled`, background task numbers, `openSettingsURLString`. The app is always active. |
 | `UIPasteboard.general` | Text, URLs and pictures. Empty when a run starts. |
 | Haptic generators | Recorded. |
+| `CALayer` | What [views](#show-uikit-views-in-swiftui) need |
 | `UIEdgeInsets`, `UITraitCollection` | Values only. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
@@ -84,4 +110,4 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - In a SwiftUI app without a delegate, the host never posts notifications such as `UIApplication.didBecomeActiveNotification`.
 - There is no `cgImage` and nothing that draws into a picture, such as `UIGraphicsImageRenderer`. That code does not compile.
 
-The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.
+The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v`, `python3 tests/test_vphone_dswift_uikit_views.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.
