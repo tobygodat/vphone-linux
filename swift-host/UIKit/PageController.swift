@@ -39,7 +39,8 @@ extension UIPageViewControllerDelegate {
 
     public let transitionStyle: TransitionStyle
     public let navigationOrientation: NavigationOrientation
-    open weak var dataSource: (any UIPageViewControllerDataSource)?
+    /// Setting it again makes the controller ask for the neighbors again.
+    open weak var dataSource: (any UIPageViewControllerDataSource)? { didSet { neighbors = [:] } }
     open weak var delegate: (any UIPageViewControllerDelegate)?
     open var isDoubleSided = false
     open private(set) var viewControllers: [UIViewController]?
@@ -48,6 +49,8 @@ extension UIPageViewControllerDelegate {
     fileprivate private(set) var visited: [UIViewController] = []
     fileprivate private(set) var dots: (count: Int, index: Int)?
     private var isShown = false
+    /// The pages before (-1) and after (1) this one, as far as the data source was asked. nil inside means that there is none.
+    private var neighbors: [Int: UIViewController?] = [:]
 
     public init(transitionStyle: TransitionStyle, navigationOrientation: NavigationOrientation, options: [OptionsKey: Any]? = nil) {
         (self.transitionStyle, self.navigationOrientation) = (transitionStyle, navigationOrientation)
@@ -64,31 +67,47 @@ extension UIPageViewControllerDelegate {
         guard let page = viewControllers?.first, viewControllers?.count == 1 else {
             return Launch.fail("UIPageViewController.setViewControllers: the host shows one page at a time.")
         }
-        put(page)
+        put(page, animated: animated && self.viewControllers != nil)
         countPages()
         completion?(true)
     }
 
+    /// Asks for both neighbors at the first swipe, and after a turn only for the one that is new, as iOS does.
     fileprivate func turn(_ step: Int) {
-        guard let dataSource, let page = viewControllers?.first,
-              let next = step > 0 ? dataSource.pageViewController(self, viewControllerAfter: page) : dataSource.pageViewController(self, viewControllerBefore: page)
-        else { return }
+        guard let page = viewControllers?.first else { return }
+        ask(1)
+        ask(-1)
+        guard let next = neighbors[step] ?? nil else { return }
         delegate?.pageViewController(self, willTransitionTo: [next])
-        put(next)
+        put(next, animated: true)
+        neighbors = [-step: .some(page)]
         if let dots { self.dots?.index = min(max(dots.index + step, 0), dots.count - 1) }
         delegate?.pageViewController(self, didFinishAnimating: true, previousViewControllers: [page], transitionCompleted: true)
+        if viewControllers?.first === next { ask(step) }
     }
 
-    private func put(_ page: UIViewController) {
+    private func ask(_ step: Int) {
+        guard neighbors[step] == nil, let dataSource, let page = viewControllers?.first else { return }
+        let next = step > 0 ? dataSource.pageViewController(self, viewControllerAfter: page) : dataSource.pageViewController(self, viewControllerBefore: page)
+        next?.loadViewIfNeeded()
+        neighbors[step] = .some(next)
+    }
+
+    private func put(_ page: UIViewController, animated: Bool) {
         let old = viewControllers?.first
+        neighbors = [:]
         guard page !== old else { return }
         addChild(page)
+        page.loadViewIfNeeded()
         viewControllers = [page]
         if !visited.contains(where: { $0 === page }) { visited.append(page) }
         if isShown {
             page.view.enterWindow(true)
-            page.show(true)
-            old?.show(false)
+            page.startShowing(true, animated: animated)
+            old?.startShowing(false, animated: animated)
+            if animated { page.endShowing(true, animated: true) }
+            old?.endShowing(false, animated: animated)
+            if !animated { page.endShowing(true, animated: false) }
             old?.view.enterWindow(false)
         }
         old?.removeFromParent()
@@ -103,10 +122,10 @@ extension UIPageViewControllerDelegate {
         viewIfLoaded?.changed()
     }
 
-    override func show(_ isShown: Bool) {
+    override func startShowing(_ isShown: Bool, animated: Bool) {
         self.isShown = isShown
         viewControllers?.first?.view.enterWindow(isShown)
-        super.show(isShown)
+        super.startShowing(isShown, animated: animated)
     }
 }
 

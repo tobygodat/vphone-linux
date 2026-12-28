@@ -446,6 +446,77 @@ struct Root: View {
         self.assertEqual([line for line in lines if line.startswith("turned")], [
             "turned from 0 to 1", "turned from 1 to 2", "turned from 2 to 0", "turned from 0 to 1"])
 
+    def test_a_page_controller_calls_like_apples(self):
+        # The lines are from PageControllers in swiftui-reference, without the pages' onAppear, which comes later here.
+        source = """import SwiftUI
+import UIKit
+final class Page: UIHostingController<Text> {
+    let name: String
+    init(_ name: String) { self.name = name; super.init(rootView: Text("page \\(name)")) }
+    required init?(coder: NSCoder) { nil }
+    override func viewDidLoad() { super.viewDidLoad(); print("\\(name) loaded") }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); print("\\(name) will appear \\(animated)") }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); print("\\(name) did appear \\(animated)") }
+    override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); print("\\(name) will disappear \\(animated)") }
+    override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); print("\\(name) did disappear \\(animated)") }
+}
+struct Pager: UIViewControllerRepresentable {
+    let pages: [Page]
+    @Binding var shown: Int
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> UIPageViewController {
+        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
+        pager.dataSource = context.coordinator
+        pager.delegate = context.coordinator
+        return pager
+    }
+    func updateUIViewController(_ pager: UIPageViewController, context: Context) {
+        context.coordinator.parent = self
+        guard pager.viewControllers?.first !== pages[shown] else { return }
+        pager.setViewControllers([pages[shown]], direction: .forward, animated: false) { print("set \\($0)") }
+    }
+    class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+        var parent: Pager
+        init(_ parent: Pager) { self.parent = parent }
+        private func page(_ controller: UIViewController, _ step: Int) -> UIViewController? {
+            let index = parent.pages.firstIndex(of: controller as! Page)! + step
+            return parent.pages.indices.contains(index) ? parent.pages[index] : nil
+        }
+        func pageViewController(_ pager: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? {
+            print("before \\((controller as! Page).name)")
+            return page(controller, -1)
+        }
+        func pageViewController(_ pager: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? {
+            print("after \\((controller as! Page).name)")
+            return page(controller, 1)
+        }
+        func pageViewController(_ pager: UIPageViewController, willTransitionTo pending: [UIViewController]) { print("will turn to \\((pending[0] as! Page).name)") }
+        func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            print("turned from \\((previousViewControllers[0] as! Page).name)")
+            parent.shown = parent.pages.firstIndex(of: pager.viewControllers!.first as! Page)!
+        }
+    }
+}
+struct Root: View {
+    @State private var shown = 0
+    @State private var pages = ["one", "two", "three"].map(Page.init)
+    var body: some View { VStack { Text("Shown \\(shown)"); Button("First") { print("tap"); shown = 0 }; Pager(pages: pages, shown: $shown) } }
+}
+"""
+        def turn(old, new):
+            return [f"will turn to {new}", f"{new} will appear true", f"{old} will disappear true", f"{new} did appear true", f"{old} did disappear true", f"turned from {old}"]
+
+        self.run_app(source, [
+            ["swipe", "page one", "left"], ["expect", "Shown 1"], ["swipe", "page two", "left"], ["expect", "Shown 2"], ["swipe", "page three", "left"],
+            ["swipe", "page three", "right"], ["expect", "Shown 1"], ["tap", "First"], ["expect", "page one"], ["swipe", "page one", "left"], ["expect", "Shown 1"]])
+        self.assertEqual((self.host / "0001/app.log").read_text().splitlines(), [
+            "one loaded", "set true", "one will appear false", "one did appear false",
+            "after one", "two loaded", "before one", *turn("one", "two"), "after two", "three loaded",
+            *turn("two", "three"), "after three",
+            *turn("three", "two"), "before two",
+            "tap", "one will appear false", "two will disappear false", "two did disappear false", "one did appear false", "set true",
+            "after one", "before one", *turn("one", "two"), "after two"])
+
     def test_hot_edits_of_uikit_code_rebuild(self):
         source = """import SwiftUI
 import UIKit
