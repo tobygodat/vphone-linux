@@ -148,7 +148,7 @@ public struct GraphicsContext {
         }
     }
     private func draw(_ path: Path, _ shading: Shading, _ change: (inout Outline) -> Void) {
-        var node = Node(kind: "fill", shape: path.outline, ordered: true)
+        var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: path.outline)))
         change(&node.shape!)
         if let paint = shading.paint(size) { node.style(paint) }
         add(node)
