@@ -245,6 +245,52 @@ nonisolated(unsafe) public var _vphoneSceneHost: (@MainActor (Bool) -> Void)?
      """\
 public typealias UIVibrancyEffectStyle = UIVibrancyEffect.Style
 open class UIVibrancyEffect: UIVisualEffect {"""),
+    ("Sources/SwiftUIWebCore/API/State.swift", "    package nonisolated(unsafe) var value: Value {\n        didSet { invalidateNode() }\n    }",
+     """\
+    private let lock = NSLock()
+    private var current: Value
+
+    package var value: Value {
+        get { lock.withLock { current } }
+        set { set(newValue, transaction: nil) }
+    }"""),
+    ("Sources/SwiftUIWebCore/API/State.swift", "    package nonisolated(unsafe) private(set) var lastTransaction: Transaction?",
+     """\
+    private var previous: Transaction?
+    package var lastTransaction: Transaction? { lock.withLock { previous } }"""),
+    ("Sources/SwiftUIWebCore/API/State.swift", "        self.value = value\n", "        current = value\n"),
+    ("Sources/SwiftUIWebCore/API/State.swift", """\
+    package func set(_ newValue: Value, transaction: Transaction) {
+        lastTransaction = transaction
+        value = newValue
+    }
+
+    private func invalidateNode() {
+        guard let node else { return }
+        MainActor.assumeIsolated { node.invalidate() }
+    }
+}""",
+     """\
+    package func set(_ newValue: Value, transaction: Transaction?) {
+        var value = newValue
+        var update = transaction
+        lock.withLock {
+            swap(&current, &value)
+            if update != nil { swap(&previous, &update) }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { node?.invalidate() }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                _vphoneBackgroundState = true
+                self?.node?.invalidate()
+            }
+        }
+    }
+}
+
+import Foundation
+@MainActor public private(set) var _vphoneBackgroundState = false"""),
     ("Sources/SwiftUIWebCore/API/Navigation.swift", "    @State private var localPath: [AnyHashable] = []\n",
      """\
     @State private var localPath: [AnyHashable] = []

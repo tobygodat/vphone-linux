@@ -377,6 +377,15 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_background_state_writes_redraw_and_warn(self):
+        report = self.report(FIXTURE / "BackgroundState.swift", "--checks", FIXTURE / "background-state.json")
+        warning = "The app changed @State on a background thread"
+        main, queue, binding = report["results"]
+        self.assertNotIn("warnings", main)
+        for result in (queue, binding, report):
+            self.assertEqual(result["warnings"], [warning])
+            self.assertNotIn("reached", result)
+
     def test_calls_that_outside_apps_need(self):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
