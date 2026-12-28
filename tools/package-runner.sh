@@ -53,6 +53,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/notices/SwiftUIWeb.txt
         swift-host/pack.py
         swift-host/paint.py
+        swift-host/prebuilt.json
         swift-host/preview
         swift-host/preview_macro.py
         swift-host/recorder/film.js
