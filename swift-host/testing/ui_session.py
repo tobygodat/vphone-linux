@@ -32,6 +32,8 @@ SCROLLER = re.compile(r'<rect data-scroll="(\d+)" data-room="([^"]*)" x="([^"]*)
 SYMBOLS = json.loads(Path(__file__).with_name("symbols.json").read_text())
 # How far a swipe scrolls at each speed in points a second, as a share of the scroll view. Recorded for a swipe up over a whole screen.
 SWIPES = (500, 0.72), (1000, 0.92), (2000, 1.11)
+# How far from the edge of its scroll view iOS puts an element that it scrolls into view.
+MARGIN = 40
 
 
 class Element:
@@ -189,7 +191,7 @@ class Screen:
         return [one for node in nodes for one in self.view(node, group)]
 
     def view(self, node, group):
-        if node.get("hidden") or node.get("redacted") or node.get("unspoken"):
+        if node.get("hidden") or node.get("redacted"):
             return []
         group = node.get("identifier") or group if "children" in node else group
         steps = node.get("steps", ())
@@ -237,7 +239,11 @@ class Screen:
             return [Element("datePicker", identifier=group, children=self.views(children, None))]
         if any(self.has_dates(child) for child in children):
             return [one for child in children for one in self.view(child, group if self.has_dates(child) else None)]
-        return self.stepper(node, group) or self.views(children, group)
+        found = self.stepper(node, group) or self.views(children, group)
+        if "label" in node:
+            for one in found:
+                one.values["label"] = node["label"]
+        return found
 
     @staticmethod
     def has_dates(node):
@@ -585,18 +591,37 @@ class Phone:
         if request["screen"] != before.number:
             raise Failed("The screen changed. Look again")
         element = before.all[request["element"]]
+
+        def again():
+            place = sum(one.same(element) for one in before.all[:request["element"]])
+            found = [one for one in self.look().all if one.same(element)]
+            if place >= len(found):
+                raise Failed("It went away before it could be used")
+            return found[place]
+
+        if op in ("tap", "doubleTap", "press") and "part" not in request and self.reveal(element):
+            element = again()
         for _ in range(3):
             reply = self.touch(op, request, element)
             if reply is None or reply["completed"] or reply.get("failure") != "the screen changed":
                 break
-            place = sum(one.same(element) for one in before.all[:request["element"]])
-            again = [one for one in self.look().all if one.same(element)]
-            if place >= len(again):
-                raise Failed("It went away before it could be used")
-            element = again[place]
+            element = again()
         if reply is not None and not reply["completed"]:
             raise Failed(reply["failure"])
         return {}
+
+    def reveal(self, element):
+        """iOS scrolls an element into view before it touches it. Returns whether the screen changed."""
+        screen = self.look()
+        if element.box is None or element.clip is None or element.scroller not in screen.scrollers or holds(element.clip, *middle(element.box)):
+            return False
+        place, ways = screen.scrollers[element.scroller][0], []
+        for axis in (0, 1):
+            start, room, at, size = place[axis], place[axis + 2], element.box[axis], element.box[axis + 2]
+            within = start <= at + size / 2 <= start + room
+            ways.append(0 if within else at - start - MARGIN if at < start else at + size - start - room + MARGIN)
+        self.ask(op="pan", place=element.scroller, way=f"{ways[0]:g} {ways[1]:g}")
+        return self.look() is not screen
 
     def touch(self, op, request, element):
         screen = self.look()
