@@ -63,16 +63,20 @@ open class UIColor: NSObject, _ExpressibleByColorLiteral, @unchecked Sendable {
         source = .fixed(.rgb(red: red, green: green, blue: blue, alpha: min(max(alpha, 0), 1)))
     }
 
+    private static func linear(_ value: Double) -> Double {
+        let size = abs(value)
+        return (size <= 0.04045 ? size / 12.92 : pow((size + 0.055) / 1.055, 2.4)) * (value < 0 ? -1 : 1)
+    }
+    private static func encoded(_ value: Double) -> Double {
+        let size = abs(value)
+        return (size <= 0.0031308 ? size * 12.92 : 1.055 * pow(size, 1 / 2.4) - 0.055) * (value < 0 ? -1 : 1)
+    }
+
     /// Keeps the color in sRGB, as Apple does, where a strong one has channels below 0 or above 1.
     public init(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
-        func linear(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
-        func encoded(_ value: Double) -> Double {
-            let size = abs(value)
-            return (size <= 0.0031308 ? size * 12.92 : 1.055 * pow(size, 1 / 2.4) - 0.055) * (value < 0 ? -1 : 1)
-        }
-        let (r, g, b) = (linear(red), linear(green), linear(blue))
-        source = .fixed(.rgb(red: encoded(1.2249402 * r - 0.2249402 * g), green: encoded(-0.0420570 * r + 1.0420570 * g),
-                             blue: encoded(-0.0196376 * r - 0.0786361 * g + 1.0982736 * b), alpha: min(max(alpha, 0), 1)))
+        let (r, g, b) = (Self.linear(red), Self.linear(green), Self.linear(blue))
+        source = .fixed(.rgb(red: Self.encoded(1.2249402 * r - 0.2249402 * g), green: Self.encoded(-0.0420570 * r + 1.0420570 * g),
+                             blue: Self.encoded(-0.0196376 * r - 0.0786361 * g + 1.0982736 * b), alpha: min(max(alpha, 0), 1)))
     }
 
     public init(white: CGFloat, alpha: CGFloat) { source = .fixed(.white(white, alpha: min(max(alpha, 0), 1))) }
@@ -240,8 +244,8 @@ open class UIColor: NSObject, _ExpressibleByColorLiteral, @unchecked Sendable {
     @discardableResult
     open func getWhite(_ white: Channel?, alpha: Channel?) -> Bool {
         let (r, g, b) = current.channels
-        if r != g || g != b { reportResource("UIColor.getWhite: the host does not know how Apple turns \(self) into gray.") }
-        white?.pointee = r
+        // The shares of the three channels are those of an sRGB color profile. They match Apple's grays to 0.00002.
+        white?.pointee = r == g && g == b ? r : Self.encoded(0.22249 * Self.linear(r) + 0.71687 * Self.linear(g) + 0.06061 * Self.linear(b))
         alpha?.pointee = current.alpha
         return true
     }

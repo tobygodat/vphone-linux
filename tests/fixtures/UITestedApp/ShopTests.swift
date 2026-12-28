@@ -22,9 +22,13 @@ import XCTest
     func testControls() {
         app.launch()
         app.tabBars.buttons["Order"].tap()
-        XCTAssertEqual(app.switches["Gift"].value as? String, "0")
-        app.switches["Gift"].tap()
-        XCTAssertEqual(app.switches["Gift"].value as? String, "1")
+        let gift = app.switches["Gift"]
+        XCTAssertEqual(gift.value as? String, "0")
+        // This touches the middle of the row, which isn't the switch.
+        gift.tap()
+        XCTAssertEqual(gift.value as? String, "0")
+        gift.switches.firstMatch.tap()
+        XCTAssertEqual(gift.value as? String, "1")
         app.segmentedControls.buttons["Iced"].tap()
         XCTAssertTrue(app.segmentedControls.buttons["Iced"].isSelected)
         app.sliders["Warmth"].adjust(toNormalizedSliderPosition: 1)

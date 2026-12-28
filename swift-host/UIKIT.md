@@ -170,7 +170,6 @@ Differences from Apple:
 ## Differences from Apple
 
 - `UIColor(someColor)` can differ by 0.002 per channel, because the host keeps a SwiftUI `Color` in 8 bits per channel.
-- `getWhite` on a color that is not gray stops the app. Apple gives a gray, but we have not recorded which.
 - A `CGRect`, `CGSize` or `CGPoint` prints in the longer form of Foundation on Linux.
 - `UIImage(systemName:)` never gives nil, because the host can't tell which symbols exist. Asking for its `size` stops the app.
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.

@@ -85,6 +85,33 @@ def everything(nodes):
             yield from everything(part)
 
 
+def seen(canvas, box):
+    return tuple(canvas.shrunk(canvas.seen(box)) if canvas.shrink else canvas.seen(box))
+
+
+class Canvas(layout.Canvas):
+    """Also tells where a field is inside its row, and where the switch of a toggle is."""
+
+    def __init__(self, typefaces):
+        self.insides, self.switches = {}, {}
+        super().__init__(True, typefaces=typefaces)
+
+    def mark(self, node, box):
+        if "place" in node:
+            self.insides.setdefault(node["place"], seen(self, box))
+        super().mark(node, box)
+
+    def control(self, node, env, box, chrome):
+        if "place" in node:
+            self.insides.setdefault(node["place"], seen(self, box))
+        return super().control(node, env, box, chrome)
+
+    def switch(self, node, env, box, share=None):
+        if "place" in node:
+            self.switches[node["place"]] = seen(self, box)
+        super().switch(node, env, box, share)
+
+
 class Screen:
     """One screen of the app as a tree of elements."""
 
@@ -92,9 +119,9 @@ class Screen:
         self.number, self.tree, self.stacks, self.tab = number, tree, stacks, None
         for place, node in enumerate(everything(tree)):
             node["place"] = place
-        canvas = layout.Canvas(True, typefaces=typefaces)
+        canvas = Canvas(typefaces)
         layout.scene(canvas, tree)
-        self.boxes = canvas.boxes
+        self.boxes, self.insides, self.switches = canvas.boxes, canvas.insides, canvas.switches
         self.lists = {rows.node["place"]: rows for rows in canvas.lists if isinstance(rows, lists.Rows)}
         self.scrollers = {}
         for line in canvas.lines:
@@ -170,18 +197,22 @@ class Screen:
             return [Element("picker", identifier=group, children=[Element("pickerWheel", value=shown.get("title"))])]
         if "axes" in node:
             return [Element("scrollView", node, self.views(children, None), identifier=node.get("identifier"))]
-        return self.stepper(node, group) or self.dates(node, group) or self.views(children, group)
+        if self.has_dates(node):
+            return [Element("datePicker", identifier=group, children=self.views(children, None))]
+        if any(self.has_dates(child) for child in children):
+            return [one for child in children for one in self.view(child, group if self.has_dates(child) else None)]
+        return self.stepper(node, group) or self.views(children, group)
 
-    def dates(self, node, group):
-        if not any(child["kind"] == "button" and child.get("label") in ("Date Picker", "Time Picker") for child in node["children"]):
-            return None
-        return [Element("datePicker", identifier=group, children=self.views(node["children"], None))]
+    @staticmethod
+    def has_dates(node):
+        return any(child["kind"] == "button" and child.get("label") in ("Date Picker", "Time Picker") for child in node.get("children", ()))
 
     def tab_button(self, node):
         made = self.one(node, None)[0]
         if symbol := node.get("value"):
             made.values.setdefault("identifier", symbol)
-            shown = Element("image", identifier=symbol + ".fill" if symbol + ".fill" in icons.data()["sizes"] else symbol, label=SYMBOLS.get(symbol, symbol), leaf=made.leaf)
+            drawn = symbol + ".fill" if symbol + ".fill" in icons.data()["sizes"] else symbol
+            shown = Element("image", identifier=drawn, label=SYMBOLS.get(drawn, drawn), leaf=made.leaf)
             if box := self.boxes.get(node["place"]):
                 shown.box = box[0] + box[2] / 2 - 14, box[1] + 7, 28, 26
             made.children = [shown]
@@ -192,9 +223,9 @@ class Screen:
         if len(buttons) != 2 or len(node["children"]) > 2:
             return None
         title = buttons[0]["label"].rpartition(", ")[0]
-        made = [self.leaf("button", leaf, group, label=leaf["label"].rpartition(", ")[2]) for leaf in buttons]
+        made = [self.leaf("button", leaf, None, identifier=leaf["label"].rpartition(", ")[2], value=leaf.get("value")) for leaf in buttons]
         shown = [one for one in self.views(node["children"], group) if one.type == "staticText"]
-        return [*shown, Element("stepper", identifier=group, label=title, children=made)]
+        return [*shown, Element("stepper", identifier=group, label=title, value=buttons[0].get("value"), children=made)]
 
     def navigation(self, node, group):
         bar, *rest = node["children"]
@@ -244,8 +275,12 @@ class Screen:
             for one in shown:
                 if one.type == "button" and row.get("navigationLink"):
                     chevron = Element("image", identifier="chevron.forward", leaf=one.leaf)
-                    chevron.box = card[0] + card[2] - 29.33, card[1] + card[3] / 2 - 6, 7, 12
+                    chevron.box, chevron.enabled = (card[0] + card[2] - 29.33, card[1] + card[3] / 2 - 6, 7, 12), one.enabled
                     one.children.append(chevron)
+                if row.get("picker") == "menu" and one.type == "button":
+                    one.children = [Element("staticText", label=text, leaf=one.leaf) for text in (row.get("value"), row.get("title"))]
+                    for child in one.children:
+                        child.box = self.insides.get(row["place"])
             if len(shown) > 1 and "opened" not in row.get("row", {}):
                 shown = [Element("other", children=shown)]
                 shown[0].box = card
@@ -292,11 +327,18 @@ class Screen:
             return [self.leaf(FIELDS.get(node.get("fieldForm"), "textField"), node, group, label=node.get("label"), value=shown, placeholder=title)]
         if kind == "toggle":
             state = "1" if value == "on" else "0"
-            return [self.leaf("switch", node, group, [Element("switch", node, value=state)], value=state)]
+            box, inner = self.insides.get(node["place"]), Element("switch", value=state)
+            inner.box = self.switches.get(node["place"])
+            label = [] if node.get("unlabeled") else self.views(node.get("content", ()), None) or [Element("staticText", label=title)]
+            for one in label:
+                if box and one.box is None and not one.node:
+                    one.box = box[0], box[1], max(0, box[2] - 70), box[3]
+            return [self.leaf("switch", node, group, [*label, inner], value=state)]
         if kind == "slider":
             return [self.leaf("slider", node, group, value=value)]
         if kind == "progress":
-            return [Element("progressIndicator", node, identifier=node.get("identifier") or group, label=node.get("label") or title, value=value)]
+            type = "progressIndicator" if "fraction" in node else "activityIndicator"
+            return [Element(type, node, identifier=node.get("identifier") or group, label=node.get("label") or title, value=value)]
         if kind == "dots":
             return [Element("pageIndicator", node, value=f"page {value}")]
         if "identifier" in node or "label" in node:
@@ -317,7 +359,7 @@ class Screen:
         if element.type == "collectionView" and clip:
             element.children = [child for child in element.children if child.box is None or meets(child.box, clip)]
         if element.box is None and node.get("place") in self.boxes:
-            element.box = tuple(self.boxes[node["place"]])
+            element.box = tuple((self.insides if node["kind"] in ("field", "slider") else self.boxes)[node["place"]])
         if element.box is None:
             element.box = around([child.box for child in element.children if child.box])
         if element.type in ("navigationBar", "button", "other", "scrollView"):
@@ -515,17 +557,17 @@ class Phone:
             return self.swipe(request["way"], element, screen)
         if op in ("slide", "wheel"):
             return self.ask(op="slide" if op == "slide" else "pick", leaf=self.leaf(element), text=str(request.get("position", request.get("text"))))
+        point = middle((x, y, w, h))
         if "part" in request:
             (across, down), (right, below) = request["part"], request["points"]
             point = x + w * across + right, y + h * down + below
-            hit = screen.under(*point)
-        elif element.leaf is not None:
-            hit = element
-        else:
-            hit = screen.under(*middle(element.box)) if element.box else None
+        hit = element if "part" not in request and element.leaf is not None else screen.under(*point) if element.box else None
         if hit is None:
             if screen.presented in ("dialog", "menu", "popover"):
                 return self.ask(op="dismiss")
+            return None
+        if hit.leaf in screen.switches and not holds(screen.switches[hit.leaf], *point):
+            # As on iOS, where the row around a switch doesn't take a tap.
             return None
         if op == "press":
             return self.ask(wait=request["seconds"] * 1000, op="press", leaf=self.leaf(hit), seconds=request["seconds"])

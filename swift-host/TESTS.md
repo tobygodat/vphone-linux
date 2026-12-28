@@ -63,8 +63,9 @@ Attachments lie in `swift-host/attachments` of the results directory. A screensh
 - **What the system draws around an app isn't there**, such as the status bar, permission alerts and the share sheet. The keyboard has only its Return key.
 - **Rows that a list has out of view don't exist**, as on iOS. In a `ScrollView` they exist but aren't hittable.
 - `isHittable` tells whether the middle of an element is on the screen and not scrolled away. It doesn't see what lies on top.
+- **A tap on a toggle by its label changes nothing**, as on iOS 27.2: it touches the middle of the row, not the switch. `app.switches["Gift"].switches.firstMatch.tap()` flips it.
 - How far a swipe scrolls is an estimate, and `velocity` changes nothing.
-- An SF Symbol without a label goes by its symbol's name, except for a few whose spoken names are recorded.
+- An SF Symbol without a label goes by the name that iOS 27.2 speaks, recorded for 1,421 symbols: `plus` is "Add". Any other goes by its symbol's name.
 - A launch takes milliseconds here, so a launch time can't be compared with one from a device.
 
 ## Differences from Xcode
