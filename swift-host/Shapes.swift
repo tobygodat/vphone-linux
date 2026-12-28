@@ -1,13 +1,17 @@
 import FoundationEssentials
+import struct Foundation.CGRect
+import struct Foundation.CGSize
 
 protocol Outlined { var outline: Outline { get } }
 
-/// The host draws its own shapes. It has no Path, so apps cannot define new ones.
-public protocol Shape: View, Sendable {}
+/// The host draws its own shapes from their names, and others from their path.
+public protocol Shape: View, Sendable {
+    nonisolated func path(in rect: CGRect) -> Path
+}
 
 public protocol InsettableShape: Shape {}
 
-public struct StrokeStyle: Sendable {
+public struct StrokeStyle: Equatable, Sendable {
     public enum LineCap: String, Sendable { case butt, round, square }
     public enum LineJoin: String, Sendable { case miter, round, bevel }
     public var lineWidth: Double
@@ -29,9 +33,10 @@ public struct StrokeStyle: Sendable {
         self.dashPhase = dashPhase
     }
 
-    fileprivate var detail: String {
-        guard lineCap != .butt || lineJoin != .miter || miterLimit != 10 || !dash.isEmpty else { return "" }
-        return ",\"stroke\":[\"\(lineCap.rawValue)\",\"\(lineJoin.rawValue)\",\(miterLimit),\(dash),\(dashPhase)]"
+    /// Everything but the width, as JSON, unless it is the usual.
+    var pen: String? {
+        guard lineCap != .butt || lineJoin != .miter || miterLimit != 10 || !dash.isEmpty else { return nil }
+        return "[\"\(lineCap.rawValue)\",\"\(lineJoin.rawValue)\",\(miterLimit),\(dash),\(dashPhase)]"
     }
     /// Swift converts one CGFloat to a Double by itself, but not an array of them.
     @_disfavoredOverload @_alwaysEmitIntoClient public init(
@@ -65,14 +70,14 @@ extension Shape {
         drawn(paint) {
             $0.line = max(0, style.lineWidth)
             $0.isInset = inset
-            $0.detail += style.detail
+            if let pen = style.pen { $0.detail += ",\"stroke\":\(pen)" }
         }
     }
 
     public func fill(_ content: some ShapeStyle, style: FillStyle = FillStyle()) -> FilledShape<Self> {
-        FilledShape(shape: self, body: drawn(content._paint))
+        FilledShape(shape: self, body: drawn(content._paint) { $0.detail += style.detail })
     }
-    public func fill(style: FillStyle = FillStyle()) -> some View { drawn(nil) }
+    public func fill(style: FillStyle = FillStyle()) -> some View { drawn(nil) { $0.detail += style.detail } }
 
     public func stroke(_ content: some ShapeStyle, lineWidth: Double = 1) -> some View {
         lined(content._paint, StrokeStyle(lineWidth: lineWidth))
@@ -103,11 +108,17 @@ extension InsettableShape {
     }
 }
 
-public struct FillStyle: Sendable {
-    public init(eoFill: Bool = false, antialiased: Bool = true) {}
+public struct FillStyle: Equatable, Sendable {
+    public var isEOFilled: Bool
+    public var isAntialiased: Bool
+    public init(eoFill: Bool = false, antialiased: Bool = true) { (isEOFilled, isAntialiased) = (eoFill, antialiased) }
+    var detail: String { isEOFilled ? ",\"even\":true" : "" }
 }
 
-struct EditedShape: InsettableShape, Primitive, Outlined { let outline: Outline }
+struct EditedShape: InsettableShape, Primitive, Outlined {
+    let outline: Outline
+    func path(in rect: CGRect) -> Path { outline.later(in: rect) }
+}
 
 /// A filled shape that can get more fills and strokes on top.
 public struct FilledShape<Content: Shape>: View, Primitive {
@@ -143,6 +154,7 @@ public enum RoundedCornerStyle: Sendable { case circular, continuous }
 public struct Rectangle: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .rectangle) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
@@ -159,6 +171,7 @@ public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
         self.init(_width: Double(cornerSize.width), height: Double(cornerSize.height))
     }
     nonisolated public init(_width: Double, height: Double) { self.init(corners: _width, height) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 extension View {
@@ -174,26 +187,31 @@ public struct UnevenRoundedRectangle: InsettableShape, Primitive, Outlined {
         topTrailingRadius: Double = 0, style: RoundedCornerStyle = .continuous
     ) { corners = [topLeadingRadius, topTrailingRadius, bottomTrailingRadius, bottomLeadingRadius] }
     nonisolated var outline: Outline { Outline(kind: .uneven, detail: ",\"corners\":\(corners)") }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct Circle: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .circle) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct Capsule: InsettableShape, Primitive, Outlined {
     nonisolated public init(style: RoundedCornerStyle = .continuous) {}
     nonisolated var outline: Outline { Outline(kind: .capsule) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct Ellipse: InsettableShape, Primitive, Outlined {
     nonisolated public init() {}
     nonisolated var outline: Outline { Outline(kind: .ellipse) }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 public struct AnyShape: Shape, Primitive, Outlined {
     let outline: Outline
     public init(_ shape: some Shape) { outline = shape.outline }
+    nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
 extension Shape where Self == Rectangle { public static var rect: Rectangle { Rectangle() } }

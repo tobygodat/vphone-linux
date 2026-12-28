@@ -83,7 +83,7 @@ extension Color {
 
 extension Image {
     public init(_ name: String, bundle: Bundle? = nil) {
-        guard let picture = Catalog.find(name, kind: "image", in: \.images, bundle: bundle) else {
+        guard !name.isEmpty, let picture = Catalog.find(name, kind: "image", in: \.images, bundle: bundle) else {
             self.init(systemName: name)
             return
         }
