@@ -185,7 +185,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
     /// The changes of one event are told together: when the action ends, or before a save or a rollback.
     private func _note(_ object: NSManagedObject, isNew: Bool = false, isRefreshed: Bool = false) {
         if _actionsEnd == nil, concurrencyType == .mainQueueConcurrencyType, Thread.isMainThread {
-            nonisolated(unsafe) let context = self
+            let context = self
             MainActor.assumeIsolated {
                 context._actionsEnd = whenActionsEnd { [weak context] in context?._endEvent() }
             }

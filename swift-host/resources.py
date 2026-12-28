@@ -656,6 +656,6 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
         (out / "AssetSymbols.swift").write_text(swift_symbols(catalogs, declared), encoding="utf-8")
     skipped += [f"{kind} {name}: {why}" for kind, found in problems.items() for name, why in found.items()]
     return {
-        "files": len(seen), "models": models, "colors": len(catalogs.colors), "images": len(catalogs.images),
+        "files": len(seen), **({"models": models} if models else {}), "colors": len(catalogs.colors), "images": len(catalogs.images),
         "strings": strings.write(bundle), "skipped": skipped,
     }
