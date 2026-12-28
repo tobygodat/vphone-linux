@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <link.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -80,6 +81,48 @@ int swift_host_rest(void) {
     return changed;
 }
 
+/* Part of an app only if it uses Foundation's run loop, for example through a Timer. */
+extern __attribute__((weak)) int CFRunLoopRunInMode(const void *, double, unsigned char);
+extern __attribute__((weak)) const void *const kCFRunLoopDefaultMode;
+
+/* Runs one turn of the main loop, waiting up to `seconds` for something to do. */
+void swift_host_turn(double seconds) {
+    if (CFRunLoopRunInMode && &kCFRunLoopDefaultMode) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 1);
+        return;
+    }
+    if (seconds < 0) seconds = 0;
+    struct timespec wait = {(time_t)seconds, (long)((seconds - (time_t)seconds) * 1e9)};
+    if (!_dispatch_get_main_queue_handle_4CF || !_dispatch_main_queue_callback_4CF) {
+        nanosleep(&wait, NULL);
+        return;
+    }
+    struct pollfd queue = {_dispatch_get_main_queue_handle_4CF(), POLLIN, 0};
+    if (ppoll(&queue, 1, &wait, NULL) <= 0) return;
+    unsigned long long count;
+    if (read(queue.fd, &count, sizeof count) < 0) {}
+    _dispatch_main_queue_callback_4CF(NULL);
+}
+
+static int renew(struct dl_phdr_info *library, size_t size, void *parent) {
+    const char *name = strrchr(library->dlpi_name, '/');
+    if (!name || !library->dlpi_tls_data) return 0;
+    if (strcmp(name, "/libswiftCore.so") && strcmp(name, "/libswift_Concurrency.so")) return 0;
+    for (int i = 0; i < library->dlpi_phnum; i++) {
+        if (library->dlpi_phdr[i].p_type != PT_TLS) continue;
+        for (size_t at = 0; at + sizeof(pid_t) <= library->dlpi_phdr[i].p_memsz; at += sizeof(pid_t)) {
+            pid_t *id = (pid_t *)((char *)library->dlpi_tls_data + at);
+            if (*id == *(pid_t *)parent) *id = getpid();
+        }
+    }
+    return 0;
+}
+
+/* Swift keeps a thread's id for its locks and doesn't renew it after a fork. With the parent's id, two threads that
+   want the same lock can wait for each other forever. Dispatch must keep the parent's id: it has already recorded it
+   as the main queue's owner, and stops the app if the two differ. LivePool.c replaces this in packed apps. */
+__attribute__((weak)) void swift_host_forked(pid_t parent) { dl_iterate_phdr(renew, &parent); }
+
 static void fail(const char *what) {
     perror(what);
     _exit(2);
@@ -149,6 +192,7 @@ int __wrap_main(int argc, char **argv) {
             if (pid == 0) {
                 if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
                 if (sigprocmask(SIG_SETMASK, &saved, NULL)) fail("sigprocmask");
+                swift_host_forked(parent);
                 prepare(index, steps, size - 1);
                 free(steps);
                 return __real_main(1, argv);
