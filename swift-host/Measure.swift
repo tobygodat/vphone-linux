@@ -1323,7 +1323,7 @@ extension Alignment {
 
     private func field(_ label: Sized, _ node: Node) -> Sized {
         if node.text.contains(where: { $0.key == "keyboard" }) { isTyping = true }
-        return FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
+        return FieldBox(label, node.hasBorder == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
     }
 
     private func image(_ node: Node, _ face: Typeface) -> Sized {

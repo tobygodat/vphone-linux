@@ -106,30 +106,46 @@ extension View {
     public func focused<Value: Hashable>(_ binding: FocusState<Value>.Binding, equals value: Value) -> some View {
         let content = group
         return Group { tree in
-            let nodes = tree.render(content)
-            guard nodes.count == 1, var node = nodes.first, let enter = node.enter else {
+            var found = 0
+            // A style of the app's own can wrap the field in other views.
+            @MainActor func find(_ nodes: [Node]) -> [Node] {
+                nodes.map { node in
+                    var node = node
+                    if let enter = node.enter {
+                        found += 1
+                        mark(&node, enter)
+                    } else {
+                        node.children = node.children.map(find)
+                    }
+                    return node
+                }
+            }
+            @MainActor func mark(_ node: inout Node, _ enter: @escaping (String) -> Void) {
+                guard node.focus == nil else {
+                    Host.unsupported = "Apply focused to a TextField only once."
+                    return
+                }
+                let field = binding.fields.field(value)
+                let number = node.number
+                if let draft = field.draft {
+                    if draft.value == number?() { node.value = draft.text }
+                    else { field.draft = nil }
+                }
+                node.focus = field
+                if field.active { node.text.append(TextSetting(key: "keyboard", value: "true")) }
+                node.tap = { field.active = true }
+                node.enter = { input in
+                    field.active = true
+                    enter(input)
+                    if field.active, let value = number?() { field.draft = (input, value) }
+                }
+            }
+            let nodes = find(tree.render(content))
+            guard found == 1 else {
                 Host.unsupported = "Apply focused to a single TextField."
                 return []
             }
-            guard node.focus == nil else {
-                Host.unsupported = "Apply focused to a TextField only once."
-                return []
-            }
-            let field = binding.fields.field(value)
-            let number = node.number
-            if let draft = field.draft {
-                if draft.value == number?() { node.value = draft.text }
-                else { field.draft = nil }
-            }
-            node.focus = field
-            if field.active { node.text.append(TextSetting(key: "keyboard", value: "true")) }
-            node.tap = { field.active = true }
-            node.enter = { input in
-                field.active = true
-                enter(input)
-                if field.active, let value = number?() { field.draft = (input, value) }
-            }
-            return [node]
+            return nodes
         }
     }
 }

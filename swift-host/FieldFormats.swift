@@ -1,7 +1,7 @@
 import Foundation
 
 /// A field's value changes as soon as its text can be read. Text that can't be read leaves the value as it was.
-extension TextField {
+extension TextField where Label == Text {
     @_disfavoredOverload public init<Format: ParseableFormatStyle>(
         _ title: some StringProtocol, value: Binding<Format.FormatInput>, format: Format, prompt: Text? = nil
     ) where Format.FormatOutput == String {

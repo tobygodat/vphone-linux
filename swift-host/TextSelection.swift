@@ -29,7 +29,7 @@ extension Binding where Value == String {
     }
 }
 
-extension TextField {
+extension TextField where Label == Text {
     /// The selection isn't drawn. `enter` replaces the whole text and leaves the insertion point at its end.
     @_disfavoredOverload public init(
         _ title: some StringProtocol, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil

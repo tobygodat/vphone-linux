@@ -86,6 +86,16 @@ extension PresentationSizing {
     public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { self }
 }
 
+public struct TabBarMinimizeBehavior: Hashable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), onScrollDown = Self(name: "onScrollDown")
+    public static let onScrollUp = Self(name: "onScrollUp"), never = Self(name: "never")
+}
+public struct PresentationContentInteraction: Equatable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), resizes = Self(name: "resizes"), scrolls = Self(name: "scrolls")
+}
+
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
 
 extension View {
@@ -95,6 +105,10 @@ extension View {
     @_disfavoredOverload public func help(_ text: some StringProtocol) -> some View { self }
     /// Only matters to a finger, a pointer, or the picture of a view in a long press or drag.
     public func contentShape(_ kind: ContentShapeKinds, _ shape: some Shape, eoFill: Bool = false) -> some View { self }
+    /// The tab bar keeps its size when a page scrolls.
+    public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View { self }
+    /// Whether a finger on a sheet's content first scrolls it or makes the sheet larger.
+    public func presentationContentInteraction(_ behavior: PresentationContentInteraction) -> some View { self }
     public func presentationSizing(_ sizing: some PresentationSizing) -> some View { self }
     /// A menu lists its items in the order of the code.
     public func menuOrder(_ order: MenuOrder) -> some View { self }

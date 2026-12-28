@@ -71,7 +71,7 @@ extension String {
             ] where flag { self += ",\"\(key)\":true" }
             if let form = node.fieldForm { self += ",\"fieldForm\":\"\(form.rawValue)\"" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
-            if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
+            if node.hasBorder != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
             if let caps = node.autocapitalization { self += ",\"autocapitalization\":\"\(caps.rawValue)\"" }
             if let (width, height) = node.stretch { try appendObject("stretch", [width, height]) }
             if let symbol = node.symbol { try appendObject("symbol", symbol) }

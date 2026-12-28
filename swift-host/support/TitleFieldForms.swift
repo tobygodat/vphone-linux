@@ -1,7 +1,7 @@
 import Foundation
 @_spi(Resources) import SwiftUI
 
-extension TextField {
+extension TextField where Label == Text {
     public init<Format: ParseableFormatStyle>(_ key: LocalizedStringKey, value: Binding<Format.FormatInput>, format: Format, prompt: Text? = nil)
     where Format.FormatOutput == String {
         self.init(key.text().plain, value: value, format: format, prompt: prompt)

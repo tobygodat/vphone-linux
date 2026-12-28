@@ -34,7 +34,7 @@ extension Locale {
     }
 }
 
-extension TextField {
+extension TextField where Label == Text {
     @_disfavoredOverload public init(_ title: some StringProtocol, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         let title = String(title)
         let locale = format.locale.resolved(for: "LC_MONETARY")
