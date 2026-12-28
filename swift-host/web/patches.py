@@ -16,6 +16,15 @@ UIKIT = "Packages/UIKitWeb/Sources"
 TEXT = "Packages/WebGraphics/Sources/WebGraphics/Text"
 FONT = HERE.parent / "font"
 STRINGS = HERE.parent / "support/Strings.swift"
+MARKDOWN = HERE.parent / "support/MarkdownStrings.swift"
+INLINE = "Packages/WebGraphics/Sources/WebFoundation/InlineMarkdown.swift"
+ENTITY = """\
+                if c == "&", let (value, end) = _InlineMarkdown.entity(chars[(index + 1)...]) {
+                    text += value
+                    index = end
+                    continue
+                }
+"""
 COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
@@ -131,12 +140,22 @@ values.count >= 36 else {
         runtime = Runtime(environment: environment)
         runtime.textEngine = UIKitScene.shared.textEngine
 """),
+    (INLINE, 'string.contains { $0 == "*"', 'string.contains { $0 == "&" || $0 == "*"'),
+    (INLINE, '                if c == "[", let link = parseLink()', ENTITY + '                if c == "[", let link = parseLink()'),
+    (INLINE, '                if c == "[", style.link == nil', ENTITY + '                if c == "[", style.link == nil'),
     ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(_ value: String) { key = value }\n",
      "    public init(_ value: String) { key = _vphoneString(value) ?? value }\n"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(stringLiteral value: String) { key = value }\n",
      "    public init(stringLiteral value: String) { key = _vphoneString(value) ?? value }\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "    package var key: String\n",
+     "    package var key: String\n    fileprivate var markdown: String?\n"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "        key = stringInterpolation.output\n",
-     "        key = stringInterpolation.format.string() ?? stringInterpolation.output\n"),
+     "        key = stringInterpolation.format.string() ?? stringInterpolation.output\n"
+     "        markdown = stringInterpolation.format.markdown()\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "_InlineMarkdown.parse(key.key).map(\\.text)",
+     "_InlineMarkdown.parse(key.markdown ?? key.key).map(\\.text)"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "_InlineMarkdown.parse(key.key).map { run in",
+     "_InlineMarkdown.parse(key.markdown ?? key.key).map { run in"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "        private var hasText = false\n",
      """\
         private var hasText = false
@@ -1254,6 +1273,8 @@ def install(src):
     for name, places in ENGINE.items():
         path = src / name
         texts[path] = insert(texts.get(path) or path.read_text(), places, name)
+    markdown = MARKDOWN.read_text()
+    texts[src / INLINE] += "\nextension _InlineMarkdown {\n" + markdown[markdown.index("    private static func entity("):]
     link = src / UIKIT / "UIKitWebCore/Layers/CADisplayLink.swift"
     texts[link] = "import WebFoundation\n" + texts[link]
     for path, text in texts.items():
@@ -1327,4 +1348,4 @@ def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
     return [Path(__file__), HERE / "reports.py", HERE / "symbols.py", HERE.parent / "icons.py", HERE.parent / "icons/icons.json",
-            HERE.parent / "icons/LICENSE.txt", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+            HERE.parent / "icons/LICENSE.txt", STRINGS, MARKDOWN, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
