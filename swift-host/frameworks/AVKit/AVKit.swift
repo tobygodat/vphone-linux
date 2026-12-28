@@ -6,7 +6,7 @@
 /// Black where the film would be, with the app's overlay on it.
 public struct VideoPlayer: View {
     private let overlay: Group
-    public init(player: AVPlayer?, @ViewBuilder videoOverlay: () -> Group = { EmptyView() }) { overlay = videoOverlay() }
+    public init(player: AVPlayer?, @ViewBuilder videoOverlay: () -> Group = { Group {} }) { overlay = videoOverlay() }
     public var body: some View {
         let _ = SideEffects.reached("VideoPlayer", "a black area without a picture or controls")
         ZStack {
