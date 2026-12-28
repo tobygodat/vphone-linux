@@ -255,6 +255,33 @@ struct Twice: View {
         self.assertEqual(results["Twice.main"]["status"], "match", results["Twice.main"])
         self.assertIn('Expected one control named "Add", found 2', results["Twice.third"]["difference"]["text"])
 
+    def test_a_refused_touch_counts_only_where_nothing_happened_on_apple(self):
+        source = """import SwiftUI
+struct Refusing: View {
+    @State private var count = 0
+    var body: some View {
+        VStack {
+            Text("Count \\(count)")
+            Button("Off") { count += 10 }.disabled(true)
+            Button("Add") { count += 1 }
+        }
+    }
+}
+"""
+        (self.copy / "cases/Refusing.swift").write_text(source)
+        steps = [["touch", "Off"], ["tap", "Add"], ["touch", "Off"]]
+        (self.copy / "cases/Refusing.json").write_text(json.dumps({"same": steps, "other": steps}))
+        digests = {key: hashlib.sha256((self.copy / "cases" / f"Refusing.{suffix}").read_bytes()).hexdigest()
+                   for key, suffix in (("sourceSha256", "swift"), ("stepsSha256", "json"))}
+        for name, last in (("same", 1), ("other", 11)):
+            screens = [[node("text", f"Count {n}"), node("button", "Off", enabled=False), node("button", "Add")] for n in (0, 0, 1, last)]
+            (self.copy / f"recordings/Refusing.{name}.json").write_text(json.dumps(
+                {**recording(*screens), "case": "Refusing", "scenario": name, "swiftMode": 6, **digests}))
+        text, _ = self.run_tool("Refusing", "--reference", self.copy, "--json", status=1)
+        results = json.loads(text)["results"]
+        self.assertEqual(results["Refusing.same"]["status"], "match", results["Refusing.same"])
+        self.assertIn("Off is disabled", results["Refusing.other"]["difference"]["text"])
+
     def test_a_program_without_a_view_gets_our_modules(self):
         source = """import SwiftUI
 import UIKit

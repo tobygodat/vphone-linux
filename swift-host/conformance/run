@@ -103,7 +103,10 @@ def plan(reference, recordings, record, pumps):
             "script": not own_main and not record.is_view(text),
             "view": None if own_main or not roots else roots[-1], "scenarios": {}, "pumped": pumps and bool(HELD.search(text))})
         case["scenarios"][scenario] = [translated(step, *recording["steps"][index:index + 2]) for index, step in enumerate(steps[scenario])]
+        case.setdefault("still", {})[scenario] = [index for index, (before, after) in enumerate(zip(recording["steps"], recording["steps"][1:]))
+                                                  if not after["printed"] and before["nodes"] == after["nodes"]]
         if case["pumped"]:
+            case["still"][scenario] = [2 * index for index in case["still"][scenario]]
             case["scenarios"][scenario] = [part for step in case["scenarios"][scenario] for part in (step, ["pump", str(PUMP)])]
     if "Studio" in cases:
         (wrong,) = json.loads((reference / "checks/wrong/Studio.json").read_text()).values()
