@@ -35,6 +35,8 @@ NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Anothe
 ENVIRONMENT = re.compile(r"^([ \t]*)extension Environment\b[^\n]*\{\n.*?^\1\}", re.M | re.S)
 WATCHES = re.compile(r"\boverride\s+(?:public\s+)?func\s+observeValue\(")
 
+GENERIC = re.compile(r"\b(ForEach)<|^[ \t]*(?:public )?extension (NavigationLink|NavigationStack)\b", re.M)
+
 # Apple's compiler has checked a package for data races, and against the host's types the check can find what isn't one. This is Swift 6 without it.
 AS_SWIFT_6 = ["5", *(flag for name in ("ConciseMagicFile", "ForwardTrailingClosures", "ImplicitOpenExistentials", "BareSlashRegexLiterals",
                                        "DisableOutwardActorInference", "InferSendableFromCaptures", "IsolatedDefaultValues",
@@ -68,6 +70,11 @@ def portable(path):
     if "os_unfair_lock" in given and not re.search(r"#else|\b(Linux|Glibc)\b", given):  # Only for Darwin, but the host has these locks.
         text = text.replace("canImport(Darwin)", "canImport(Glibc)")
     return text
+
+
+def generic(texts):
+    """The host's types that a package needs in a generic form."""
+    return {name for text in texts for found in GENERIC.findall(text) for name in found if name}
 
 
 def versions(root):
@@ -245,6 +252,10 @@ class Packages(Builder):
         self.support.managed = [module(key[1]) for key, text in self.managed.items() if "_VPhoneClassNames_" in text]
         if any(WATCHES.search(path.read_text(encoding="utf-8", errors="replace")) for files in self.sources.values() for path in files if path.suffix == ".swift"):
             self.support.add(["VPhoneKeyPaths", *BUILT_ON["VPhoneKeyPaths"]])
+        for key, files in self.sources.items():
+            if names := generic(path.read_text(encoding="utf-8", errors="replace") for path in files if path.suffix == ".swift"):
+                self.support.generic |= names
+                self.support.add(["VPhoneGenericViews"])
         self.language = language or "en"
         self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
         self.support.add(name for found in self.resources.values() for path, _ in found
@@ -415,6 +426,10 @@ class Packages(Builder):
                      for path, text in found]
         if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
             found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
+        for type in generic(text for _, text in found):
+            found = [(path, re.sub(rf"(?<![\w.`'\"]){type}\b", "_" + type, text)) for path, text in found]
+            if type == "NavigationStack":  # The type of its content may be that of a modifier.
+                found = [(path, re.sub(r"\.modifier\((?!\s*active:)", "._modifier(", text) if "ModifiedContent<" in text else text) for path, text in found]
         if change:
             modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
             found = [(path, change.apply(path, name, text, modules)) for path, text in found]

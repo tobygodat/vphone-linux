@@ -34,6 +34,6 @@ A package's macros are compiled once and then run inside the compiler, with the 
 
 A package that watches a key of `UserDefaults` hears of a change when the action that made it has ended, not at once, and `UserDefaults.didChangeNotification` is never sent.
 
-UIKitNavigation is built empty, and the output says so.
+A package that names what a `ForEach`, `NavigationLink` or `NavigationStack` is made of, as ComposableArchitecture does, gets generic forms of them. UIKitNavigation is built empty, and the output says so.
 
 These stop with a message: binary packages, and C++ and Objective-C sources. Apps with packages can't be packed with `--pack` yet, and plain Swift files can't name packages.
