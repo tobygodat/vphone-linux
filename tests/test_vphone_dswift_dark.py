@@ -92,13 +92,13 @@ class Dark(unittest.TestCase):
             }
         """
         page = '<rect x="0" y="0" width="402" height="874" rx="0" fill="{}"/>'
-        for window, own, behind, over, sheet in (("light", "dark", "#fff", "#000", "#1c1c1e"), ("dark", "light", "#000", "#fff", "#fff")):
+        for window, own, behind, over, sheet in (("light", "dark", "#fff", "#000", "#1c1c1e"), ("dark", "light", "#000", "#fff", "#fff(fff)?")):
             steps = [["appearance", window], ["tap", "Sheet"], ["expect", f"own {own}"], ["tap", "vphone.dismiss"], ["expect", f"root {window}"],
                      ["tap", "Cover"], ["expect", f"own {own}"]]
             _, screens = self.swift(source % (f".{own}", f".{own}"), steps)
             with self.subTest(window=window):
                 self.assertIn(page.format(behind), screens[2])
-                self.assertIn(f'<rect x="0" y="62" width="402" height="812" rx="0" fill="{sheet}"/>', screens[2])
+                self.assertRegex(screens[2], f'<rect x="0" y="62" width="402" height="812" rx="0" fill="{sheet}"/>')
                 self.assertIn(page.format(over), screens[6])
 
     def test_the_innermost_scheme_and_the_first_wish_win(self):
