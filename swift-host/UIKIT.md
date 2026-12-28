@@ -104,6 +104,7 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - The app stays in front, so `applicationDidEnterBackground` and the like never run.
 - A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
 - `present` and `dismiss` on a view controller stop the app with a message. So does `presentedViewController` while SwiftUI shows a sheet or dialog.
+- An app that starts through SwiftUI has one window, which is in `UIApplication.shared.windows` and its scene's `windows` and is the `keyWindow`. Setting its `overrideUserInterfaceStyle` switches the screen to light or dark. Its `rootViewController` is `nil`, where Apple has a hosting controller.
 - `tintColor` and `backgroundColor` on a window or controller are accepted and listed as ignored.
 
 ## Differences from Apple

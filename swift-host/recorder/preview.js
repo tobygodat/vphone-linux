@@ -129,7 +129,7 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
   const counts = controlCounts(items);
   let editing = controls.querySelector('input[data-kind="field"]:focus');
   let index = 0;
-  items.forEach(({kind, title, name, target, value, disabled, fraction}, i) => {
+  items.forEach(({kind, title, name, target, value, disabled, ignored, fraction}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -142,7 +142,7 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
     if (disabled) detail = "disabled";
     row.append(element("small", kind), element("span", description), element("small", detail));
     row.onclick = () => record(check);
-    row.disabled = shared || (!!failed && !(correction && check[0] === "expect"));
+    row.disabled = ignored || shared || (!!failed && !(correction && check[0] === "expect"));
     inspector.append(row);
 
     if (kind === "text" || kind === "progress") {
