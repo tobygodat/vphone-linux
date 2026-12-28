@@ -758,6 +758,8 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 
 The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
+For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
+
 ### Xcode projects
 
 With this engine an `.xcodeproj` may have several targets, linked frameworks, Swift packages and Core Data models. The app target with the most Swift files is used, or name one with `--target`. The command copies the sources, makes these changes to the copy, and leaves yours alone:
@@ -788,6 +790,8 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 Before each check, the engine finishes animations, such as a navigation push, and work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. A screen that another one covers gets `onDisappear`, and its `.task` is cancelled until it shows again. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
 
 ### Differences between the engines
+
+The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
 
 | | Default host | `--engine web` |
 |---|---|---|

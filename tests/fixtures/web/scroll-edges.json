@@ -1,0 +1,6 @@
+{
+    "edges": [
+        ["expect", "Row 0"], ["tap", "Last"], ["expect", "Row 39"],
+        ["tap", "Switch"], ["expect", "Item 0"], ["tap", "Last"], ["expect", "Item 39"]
+    ]
+}
