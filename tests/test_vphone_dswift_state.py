@@ -294,7 +294,8 @@ class SwiftState(unittest.TestCase):
             }
         """, [["expect", "Sum 4 one"], ["tap", "Raise"], ["expect", "Sum 12 one"], ["tap", "Rename"], ["expect", "Sum 12 two"],
               ["enter", "Name", "three"], ["expect", "Sum 12 three"]])
-        self.assertEqual(log, [line for first in (2, 10, 10, 10) for line in (f"update first {first}", "update second 2", f"body {first} 2")])
+        # Entering text sets the binding twice, also with a plain `@ObservedObject`.
+        self.assertEqual(log, [line for first in (2, 10, 10, 10, 10) for line in (f"update first {first}", "update second 2", f"body {first} 2")])
 
     def test_bindings_reach_members_elements_and_optionals(self):
         self.exercise("""
