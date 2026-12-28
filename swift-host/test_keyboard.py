@@ -14,6 +14,7 @@ SOURCE = r"""import SwiftUI
 
 struct Page: View {
     @State var name = ""
+    @State var city = ""
     @FocusState var focused: Bool
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +23,7 @@ struct Page: View {
             ScrollView {
                 VStack(spacing: 0) { ForEach(0..<40) { index in Text("Row \(index)").frame(height: 50) } }
             }.scrollDismissesKeyboard(.interactively)
+            TextField("City", text: $city).frame(height: 40)
             Text(focused ? "Typing" : "Resting").frame(height: 30)
         }
     }
@@ -58,6 +60,11 @@ class KeyboardTests(test_scrolling.ScrollingTests):
         expect(board).to_have_count(0)
         expect(self.picture).to_contain_text("Resting")
         self.assertRegex(self.rests(mode, 2)[-1][2], "^end.* keyboard$")
+
+        self.page.locator("#screen").get_by_role("textbox", name="City", exact=True).click()
+        expect(board).to_have_count(1)
+        expect(self.picture).to_contain_text("Resting")
+        self.assertEqual(self.recording(mode)[-1], ["tap", "City"])
 
 
 for name in dir(test_scrolling.ScrollingTests):
