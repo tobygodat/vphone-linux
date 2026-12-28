@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <link.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -84,6 +85,23 @@ int swift_host_rest(void) {
     return changed;
 }
 
+static int renew(struct dl_phdr_info *library, size_t size, void *parent) {
+    const char *name = strrchr(library->dlpi_name, '/');
+    if (!name || (strcmp(name, "/libswiftCore.so") && strcmp(name, "/libdispatch.so")) || !library->dlpi_tls_data) return 0;
+    for (int i = 0; i < library->dlpi_phnum; i++) {
+        if (library->dlpi_phdr[i].p_type != PT_TLS) continue;
+        for (size_t at = 0; at + sizeof(pid_t) <= library->dlpi_phdr[i].p_memsz; at += sizeof(pid_t)) {
+            pid_t *id = (pid_t *)((char *)library->dlpi_tls_data + at);
+            if (*id == *(pid_t *)parent) *id = getpid();
+        }
+    }
+    return 0;
+}
+
+/* Swift and Dispatch keep a thread's id for their locks and don't renew it after a fork. With the parent's id, two
+   threads that want the same lock can wait for each other forever. LivePool.c replaces this in packed apps. */
+__attribute__((weak)) void swift_host_forked(pid_t parent) { dl_iterate_phdr(renew, &parent); }
+
 static void fail(const char *what) {
     perror(what);
     _exit(2);
@@ -154,6 +172,7 @@ int __wrap_main(int argc, char **argv) {
             if (pid == 0) {
                 if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
                 if (sigprocmask(SIG_SETMASK, &saved, NULL)) fail("sigprocmask");
+                swift_host_forked(parent);
                 prepare(index, steps, size - 1);
                 free(steps);
                 return __real_main(1, argv);
