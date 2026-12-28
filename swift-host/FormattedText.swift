@@ -13,7 +13,15 @@ extension Text {
         self.init(value, format: format, fallback: Locale.autoupdatingCurrent.resolved(for: "LC_NUMERIC"))
     }
 
-    init<F: FormatStyle>(_ value: F.FormatInput, format: F, fallback: Locale) where F.FormatOutput == String {
+    public init(_ value: Double, format: FloatingPointFormatStyle<Double>.Currency) {
+        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_MONETARY"))
+    }
+
+    public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
+        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_NUMERIC"))
+    }
+
+    private init<F: FormatStyle>(_ value: F.FormatInput, format: F, fallback: Locale) where F.FormatOutput == String {
         self.init(localized: { locale in
             let locale = locale ?? fallback
             return Text(verbatim: locale.numberText(format.locale(locale).format(value)))

@@ -925,16 +925,6 @@ extension Locale {
     }
 }
 
-extension Text {
-    public init(_ value: Double, format: FloatingPointFormatStyle<Double>.Currency) {
-        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_MONETARY"))
-    }
-
-    public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
-        self.init(value, format: format, fallback: format.locale.resolved(for: "LC_NUMERIC"))
-    }
-}
-
 extension TextField {
     @_disfavoredOverload public init(_ title: some StringProtocol, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         let title = String(title)

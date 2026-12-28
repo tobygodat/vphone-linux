@@ -71,10 +71,6 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
         public mutating func appendLiteral(_ literal: String) { shown += literal }
         public mutating func appendInterpolation(_ value: LocalizedStringKey) { shown += value.shown }
         mutating func appendNumber(_ digits: String, width: Int = 0) { shown += grouped(digits, locale: numberLocale, width: width) }
-        public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
-            let locale = numberLocale ?? Locale(identifier: "en_US")
-            shown += locale.numberText(format.locale(locale).format(value))
-        }
         #endif
 
         public mutating func appendInterpolation(_ value: String) { appendLiteral(value) }
@@ -92,7 +88,7 @@ extension Text {
     public init(_ key: LocalizedStringKey) { self = key.text() }
 }
 
-private let numberLocale: Locale? = {
+let numberLocale: Locale? = {
     for key in ["LC_ALL", "LC_NUMERIC", "LANG"] {
         guard let raw = getenv(key), let name = String(validatingCString: raw), !name.isEmpty else { continue }
         switch name {
@@ -116,8 +112,10 @@ private func grouped(_ digits: String, locale: Locale?, width: Int) -> String {
     let start = digits.firstIndex(where: \.isNumber) ?? digits.endIndex
     let whole = digits[start...].prefix(while: \.isNumber)
     let rest = digits[whole.endIndex...]
-    let group = locale.map { $0.numberText($0.groupingSeparator ?? ",") } ?? ","
-    let stride = locale?.region?.identifier == "IN" ? 2 : 3
+    let region = locale?.region?.identifier
+    let separator = locale?.groupingSeparator ?? ","
+    let group = region == "CH" && separator == "’" ? "'" : separator
+    let stride = region == "IN" ? 2 : 3
     var result = String(digits[..<start])
     let count = whole.count
     for (index, digit) in whole.enumerated() {
