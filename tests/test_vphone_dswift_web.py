@@ -598,6 +598,11 @@ class RealEngine(WebEngine):
                 tree = json.loads(Path(orders["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
                 self.assertEqual(next(item["rect"] for item in tree if item["title"] == "Orders, About"), rect)
 
+    def test_background_model_updates_invalidate_the_view_and_scene_on_main(self):
+        report = self.report(FIXTURE / "BackgroundModel.swift", "--checks", FIXTURE / "background-model.json")
+        self.assertNotIn("warnings", report)
+        self.assertNotIn("lenient_steps", report)
+
     def test_search_bars_and_message_fields_keep_their_size(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
             report = self.report(FIXTURE / "FieldSizes.swift", "--checks", FIXTURE / "field-sizes.json")
