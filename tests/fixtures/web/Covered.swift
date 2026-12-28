@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor @Observable final class Log {
     var events: [String] = []
-    var text: String { events.joined(separator: " ") }
+    /// Sorted, because nothing orders the tasks of different views.
+    var tasks: [String] = []
+    var text: String { (events + ["|"] + tasks.sorted()).joined(separator: " ") }
 }
 
 struct Screen: View {
@@ -14,9 +16,9 @@ struct Screen: View {
             .onAppear { log.events.append("+\(name)") }
             .onDisappear { log.events.append("-\(name)") }
             .task {
-                log.events.append("task\(name)")
+                log.tasks.append("task\(name)")
                 try? await Task.sleep(for: .seconds(600))
-                if Task.isCancelled { log.events.append("cancelled\(name)") }
+                if Task.isCancelled { log.tasks.append("cancelled\(name)") }
             }
     }
 }
@@ -27,7 +29,7 @@ struct Main: View {
 
     var body: some View {
         Text("Log \(log.text)")
-        Button("Clear") { log.events = [] }
+        Button("Clear") { (log.events, log.tasks) = ([], []) }
         Button("Two") { path = [1, 2] }
         Button("None") { path = [] }
         NavigationStack(path: $path) {

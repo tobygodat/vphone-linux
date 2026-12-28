@@ -8,15 +8,24 @@ import text as fonts
 
 
 class Palette(dict):
-    """Named colors, those names with an opacity such as red@80, and #rrggbb or #rrggbbaa values."""
+    """Named colors, those names with an opacity such as red@80, #rrggbb or #rrggbbaa values, and light|dark pairs of these."""
+
+    def __init__(self, colors, dark=False):
+        super().__init__(colors)
+        self.dark = dark
 
     def __contains__(self, color):
+        if "|" in color:
+            light, _, dark = color.partition("|")
+            return "|" not in dark and light in self and dark in self
         name, faded, alpha = color.partition("@")
         return super().__contains__(name) and (not faded or ALPHA.fullmatch(alpha) is not None) or HEX.fullmatch(color) is not None
 
     def __missing__(self, color):
         if color not in self:
             raise KeyError(color)
+        if "|" in color:
+            return self[color.split("|")[self.dark]]
         name, faded, alpha = color.partition("@")
         if not faded:
             return color
@@ -116,6 +125,7 @@ POINTS = {
 def is_dark(color):
     if color is None:
         return False
+    color = color.partition("|")[0]
     if not color.startswith("#"):
         name, _, alpha = color.partition("@")
         return name in DARK_SURFACES and int(alpha or "ff", 16) >= 128
@@ -270,6 +280,8 @@ def measure(node, parent, phone, gradients):
     for key in ("font", "bold", "foreground", "tint", "style"):
         if key in parent:
             node.setdefault(key, parent[key])
+    if node.get("tint") == "automatic":
+        del node["tint"]
     if parent.get("disabled"):
         node["disabled"] = True
     if kind == "overlay":
@@ -445,6 +457,7 @@ def background(node, key, palette, x, y, width, h):
 
 def printable(label):
     if not label.isprintable():
+        label = label.replace("\r", "")
         label = "".join(c if c.isprintable() or c in "\u00a0\u202f" else "\ufffd" for c in label)
     return escape(label)
 
@@ -486,7 +499,8 @@ def name_tag(name, cx, cy, w, h):
 
 def image_tag(box, x, y, w, h, color):
     """Draw an asset. The run keeps its file in assets/, next to the numbered folders."""
-    if not IMAGE_FILE.fullmatch(box["file"]):
+    file = box["file"].partition("|")[0]
+    if not IMAGE_FILE.fullmatch(file):
         raise ValueError("Invalid image file")
     fit = {"fill": "xMidYMid slice", "stretch": "none"}.get(box.get("fit"), "xMidYMid meet")
     tint = ""
@@ -494,7 +508,7 @@ def image_tag(box, x, y, w, h, color):
         name = f"tint-{color[1:]}"
         tint = f' filter="url(#{name})"'
     tag = (
-        f'<image href="../assets/{box["file"]}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
+        f'<image href="../assets/{file}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
         f'preserveAspectRatio="{fit}"{tint}/>'
     )
     if tint:
@@ -772,22 +786,24 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             emit("</g>")
 
 
-def leaves(tree, disabled=False):
-    """Every text and control with whether it is disabled, in drawing order."""
+def leaves(tree, disabled=False, taps=False):
+    """Every text and control with whether it is disabled, in drawing order. A text that can be tapped counts as a button."""
     for node in tree:
         if node.get("hidden"):
             continue
         blocked = disabled or node.get("disabled", False)
-        for step in reversed(node.get("steps", ())):
+        steps, own = node.get("steps", []), taps or node.get("taps", False)
+        count = node.get("labelSteps", 0) if node.get("taps") else len(steps)
+        for index, step in reversed([*enumerate(steps)]):
             if step[0] == "behind":
-                yield from leaves(step[2], blocked)
+                yield from leaves(step[2], blocked, own if index < count else taps)
         if "children" in node:
-            yield from leaves(node["children"], blocked)
+            yield from leaves(node["children"], blocked, own)
         elif "title" in node:
-            yield node, blocked
-        for step in node.get("steps", ()):
+            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
+        for index, step in enumerate(steps):
             if step[0] == "front":
-                yield from leaves(step[2], blocked)
+                yield from leaves(step[2], blocked, own if index < count else taps)
 
 
 def render(tree, *, phone=False):

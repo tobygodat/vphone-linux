@@ -5,7 +5,7 @@
 @_spi(Resources) import SwiftUI
 @_spi(Resources) import VPhoneAssets
 
-/// A color with a light and a dark value. The host draws the light one.
+/// A color with a light and a dark value.
 open class UIColor: NSObject, @unchecked Sendable {
     enum Value: Equatable {
         case rgb(red: Double, green: Double, blue: Double, alpha: Double)
@@ -98,6 +98,10 @@ open class UIColor: NSObject, @unchecked Sendable {
 
     /// The color SwiftUI draws. Its own colors, such as `Color.red`, keep their dark value.
     public init(_ color: Color) {
+        if let (light, dark) = color.shades {
+            source = .system(light: UIColor(light).current, dark: UIColor(dark).value(dark: true), drawn: color.hex)
+            return
+        }
         let text = color.hex
         if text.hasPrefix("#"), let number = UInt32(text.dropFirst().prefix(6), radix: 16) {
             source = .fixed(Value(number, Self.opacity(text.dropFirst(7))))
@@ -146,17 +150,23 @@ open class UIColor: NSObject, @unchecked Sendable {
         }
     }
 
-    private var current: Value { value(dark: false) }
+    private var current: Value { value(dark: Appearance.isDark) }
 
     /// What the host draws, in its own notation.
     var drawn: Color {
         switch source {
         case .system(_, _, let name?): return Color(hex: name)
-        case .dynamic(let provider): return provider(UITraitCollection(userInterfaceStyle: .light)).drawn
-        case .fixed, .system:
-            let (red, green, blue) = current.channels
-            return Color(red: red, green: green, blue: blue, opacity: current.alpha)
+        case .dynamic(let provider):
+            let light = provider(UITraitCollection(userInterfaceStyle: .light)).drawn
+            let dark = provider(UITraitCollection(userInterfaceStyle: .dark)).drawn
+            return Color(light: light.shades?.light ?? light, dark: dark.shades?.dark ?? dark)
+        case .fixed, .system: return Color(light: Self.color(value(dark: false)), dark: Self.color(value(dark: true)))
         }
+    }
+
+    private static func color(_ value: Value) -> Color {
+        let (red, green, blue) = value.channels
+        return Color(red: red, green: green, blue: blue, opacity: value.alpha)
     }
 
     open func withAlphaComponent(_ alpha: CGFloat) -> UIColor {

@@ -81,7 +81,7 @@ open class UIImage: NSObject, @unchecked Sendable {
         case .none: nil
         case .data(let data, let format): (data, format.rawValue)
         case .asset(let asset):
-            FileManager.default.contents(atPath: Bundle.main.bundlePath + "/vphone-assets/" + asset.file).map { ($0, String(asset.file.suffix(3))) }
+            FileManager.default.contents(atPath: Bundle.main.bundlePath + "/vphone-assets/" + asset.fileShown).map { ($0, String(asset.fileShown.suffix(3))) }
         case .symbol: (Data(), "symbol")
         }
         guard let (data, format) = found else { return nil }

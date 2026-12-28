@@ -43,7 +43,7 @@ class Recorder(layout.Canvas):
 
 def placed(tree):
     made = []
-    with patch.object(layout, "Canvas", lambda phone: made.append(Recorder(phone)) or made[-1]):
+    with patch.object(layout, "Canvas", lambda *given: made.append(Recorder(*given)) or made[-1]):
         layout.draw(tree, phone=True)
     return made[-1].boxes
 
@@ -247,7 +247,7 @@ class SwiftLayout(unittest.TestCase):
             }
             """, [["expect", "count 0"], ["tap", "Next"], ["expect", "count 11"], ["tap", "Next"], ["expect", "count 12"],
                   ["tap", "Next"], ["expect", "count 23"]])[-1]
-        self.assertNotIn("ordered", tree[0])
+        self.assertEqual([node["title"] for node, _ in leaves(tree)], ["Next", "count 23"])
         self.exercise("""
             VStack { if count % 2 == 0 { Text("even").onDisappear { count += 1 } } else { Text("odd").onDisappear { count += 1 } }
                      Button("Flip") { count += 1 } }
@@ -289,18 +289,28 @@ class SwiftLayout(unittest.TestCase):
             ("text", None, "plain", True)])
         self.exercise('Color.red.accessibilityLabel("Dot")', [["expect", "Spot"]], error='visible: ["Dot"]')
         tree = self.exercise('VStack { Text("7").accessibilityLabel("Seven left"); Text("end") }', [["expect", "7"], ["expect", "Seven left"]])[0]
-        self.assertNotIn("ordered", tree[0])
         self.assertEqual(tree[0]["children"][0]["label"], "Seven left")
 
-    def test_older_screens_keep_their_drawing(self):
+    def test_every_screen_has_positions(self):
         (tree,) = self.exercise("""
             ZStack {
                 Color.indigo
                 VStack { Text("One").frame(width: 90, height: 40); Text("Two").padding().background(.red) }
             }
         """, [["expect", "Two"]])
-        self.assertEqual((tree[0]["kind"], tree[0]["background"]), ("overlay", "indigo"))
-        self.assertNotIn("ordered", tree[0])
+        self.assertEqual((tree[0]["kind"], tree[0]["ordered"]), ("layers", True))
+        self.assertEqual([item["title"] for item in layout.positions(tree) if "title" in item], ["One", "Two"])
+        (tree,) = self.exercise('Text("One")', [["expect", "One"]])
+        self.assertEqual(len(layout.positions(tree)), 1)
+
+    def test_the_back_button_has_apples_size_and_shows_a_mark(self):
+        tree = [{"kind": "column", "ordered": True, "navigationBar": "large", "children": [
+            {"kind": "row", "children": [{"kind": "button", "title": "Back"}, {"kind": "text", "title": "Screen 1"}, {"kind": "spacer"}]},
+            {"kind": "text", "title": "Detail"}]}]
+        self.assertEqual({item["title"]: item["rect"] for item in layout.positions(tree)}["Back"], [16, 62, 44, 44])
+        back = ET.fromstring(render(tree, phone=True)).find(".//{*}g[@data-hit]")
+        self.assertIsNotNone(back.find("{*}path"))
+        self.assertEqual((back.find("{*}text").text, back.find("{*}text").get("fill")), ("Back", "none"))
 
     def test_replay_draws_ordered_screens_and_refuses_unsafe_ones(self):
         (tree,) = self.exercise("ZStack { Color.red; Text(\"A\"); Text(\"B\") }", [["expect", "B"]])

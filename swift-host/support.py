@@ -146,13 +146,13 @@ class Support:
             (target / "app").symlink_to("App.app/app")
 
 
-IMAGE_NAME = re.compile(rb'"file":"([0-9a-f]{24}\.(?:png|jpg|svg))"')
+IMAGE_NAME = re.compile(rb'"file":"([0-9a-f]{24}\.(?:png|jpg|svg)(?:\|[0-9a-f]{24}\.(?:png|jpg|svg))?)"')
 
 
 def copy_images(app, trace, directory):
     """Copy the images one trace shows into the run's assets folder, once each. The app wrote those it made itself."""
     output = directory.parent
-    names = {match.decode() for match in IMAGE_NAME.findall(trace)}
+    names = {name for match in IMAGE_NAME.findall(trace) for name in match.decode().split("|")}
     for name in names:
         target = output / "assets" / name
         if not target.exists():

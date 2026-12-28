@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+    import layout  # noqa: F401
     from render import COLORS, PHONE_COLORS, PHONE_TYPE, SIZES, is_dark, render
 
 
@@ -60,7 +61,7 @@ class SwiftValues(unittest.TestCase):
             ("Color(white: 1).opacity(0.5)", "#ffffff80"),
             ("Color.red.opacity(0.5).opacity(2)", "red@80"),
             ("Color.red.opacity(1)", "red"),
-            ("Color(.secondarySystemBackground)", "#f2f2f7"),
+            ("Color(.secondarySystemBackground)", "#f2f2f7|#1c1c1e"),
             ("Color(uiColor: .systemRed).opacity(0.5)", "red@80"),
             *((f"Color.{name}", name) for name in ("gray", "clear", "pink", "teal", "cyan", "brown", "accentColor")),
         ]

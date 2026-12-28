@@ -1,0 +1,199 @@
+"""Buttons, links, toggles and taps with labels of any views, and button styles."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import layout
+from render import leaves, render
+
+
+class Labels(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory(prefix="vphone-labels-")
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        cls.env = {**os.environ, "VPHONE_DATA_DIR": str(cls.base / "data")}
+
+    def exercise(self, source, steps, status=0):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "Main.swift").write_text("import SwiftUI\n" + source)
+        (work / "check.json").write_text(json.dumps({"check": steps}))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "Main.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+            cwd=work, env=self.env, capture_output=True, text=True, timeout=180,
+        )
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        trace = json.loads((work / "out/swift-host/0001/trace.json").read_text())
+        return trace.get("failure"), {frame["step"]: frame["tree"] for frame in trace["frames"]}
+
+    def named(self, tree):
+        list(layout.checked(tree))
+        for phone in (False, True):
+            picture = render(tree, phone=phone)
+            # The preview page pairs each element with one text that is not an aside.
+            self.assertEqual(len(re.findall(r"<text(?! data-aside)", picture)), len([*leaves(tree)]))
+        return {node["title"]: node for node, _ in leaves(tree)}
+
+    def test_labels_hold_any_views_and_checks_use_their_joined_texts(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var log = "none"
+                @State private var on = false
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            Text("Log \\(log)")
+                            Button { log = "card" } label: {
+                                VStack(alignment: .leading) { Text("Top"); Text("under").font(.caption) }.padding()
+                            }
+                            Button { log = "row" } label: { HStack { Text("Send"); Spacer(); Image(systemName: "chevron.right") } }
+                            Button { log = "dot" } label: { Circle().frame(width: 40, height: 40) }.accessibilityLabel("Record")
+                            Button { log = "icons" } label: { Image(systemName: "star"); Image(systemName: "heart") }
+                            Button { log = "id" } label: { VStack { Text("A"); Text("B") }.accessibilityIdentifier("both") }
+                            Button { log = "off" } label: { VStack { Text("No"); Text("way") } }.disabled(true)
+                            Toggle(isOn: $on) { VStack { Text("Wi-Fi"); Text("Home") } }
+                            NavigationLink { Text("Inside") } label: { ZStack { Color.gray; Text("Open") } }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Top, under"], ["expect", "Log card"], ["expect", "under"], ["tap", "Send"], ["expect", "Log row"],
+              ["tap", "Record"], ["expect", "Log dot"], ["tap", "star"], ["expect", "Log icons"], ["tap", "both"], ["expect", "Log id"],
+              ["tap", "Wi-Fi, Home"], ["value", "Wi-Fi, Home", "on"], ["value", "Send", "chevron.right"], ["tap", "Open"], ["expect", "Inside"]])
+        found = self.named(trees[0])
+        self.assertEqual({found[title]["kind"] for title in ("Top, under", "Send", "star", "Open")}, {"button"})
+        self.assertEqual(found["Wi-Fi, Home"]["kind"], "toggle")
+        places = {item["title"]: item["rect"] for item in layout.positions(trees[0])}
+        self.assertEqual(places["Send"][2], 402)
+        self.assertEqual(places[""][2:], [40, 40])
+        # The text comes first, as written.
+        self.assertRegex(render(trees[0], phone=True), r"(?s)>Send<.*</g>")
+
+    def test_a_disabled_rich_button_does_nothing(self):
+        failure, _ = self.exercise("""
+            struct Root: View {
+                var body: some View { Button {} label: { VStack { Text("No"); Text("way") } }.disabled(true) }
+            }
+        """, [["expect", "way"], ["tap", "No, way"]], status=1)
+        self.assertEqual(failure, "No, way is disabled")
+
+    def test_a_tap_anywhere_in_a_view_runs_its_action_but_controls_keep_theirs(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var log = "none"
+                var body: some View {
+                    VStack {
+                        Text("Log \\(log)")
+                        VStack { Text("Card"); Button("Inner") { log = "inner" }; HStack { Text("Deep") }.onTapGesture { log = "deep" } }
+                            .overlay(alignment: .top) { Text("Over") }
+                            .onTapGesture { log = "card" }
+                            .overlay(alignment: .bottom) { Text("After") }
+                        Rectangle().frame(width: 60, height: 20).onTapGesture { log = "shape" }.accessibilityIdentifier("bar")
+                        Button("Both") { log = "button" }.onTapGesture { log = "gesture" }
+                        Text("Twice").onTapGesture { log = "first" }.onTapGesture { log = "second" }
+                    }
+                }
+            }
+        """, [["tap", "Card"], ["expect", "Log card"], ["tap", "Inner"], ["expect", "Log inner"], ["tap", "Deep"], ["expect", "Log deep"],
+              ["tap", "Over"], ["expect", "Log card"], ["tap", "bar"], ["expect", "Log shape"],
+              ["tap", "Both"], ["expect", "Log button"], ["tap", "Twice"], ["expect", "Log first"]])
+        # A text that can be tapped keeps the look of text.
+        self.assertEqual(render(trees[0]).count('fill="#14634a"'), 2)
+        found = self.named(trees[0])
+        self.assertEqual({title: node["kind"] for title, node in found.items() if title != "Log none"},
+                         {"Card": "button", "Inner": "button", "Deep": "button", "Over": "button", "After": "text", "Both": "button", "Twice": "button"})
+
+    def test_a_control_in_a_label_is_refused(self):
+        failure, _ = self.exercise("""
+            struct Root: View {
+                var body: some View { Button {} label: { VStack { Text("Out"); Button("In") {} } } }
+            }
+        """, [["expect", "Out"]], status=1)
+        self.assertIn("can't hold another control", failure)
+
+    def test_rich_buttons_in_a_row_and_a_tool_bar(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var log = "none"
+                var body: some View {
+                    NavigationStack {
+                        List {
+                            Text("Log \\(log)")
+                            NavigationLink { Text("There") } label: { HStack { VStack { Text("Row"); Text("two") }; Spacer(); Text("$5") } }
+                            Button { log = "cell" } label: { HStack { Image(systemName: "star"); VStack { Text("Cell"); Text("low") } } }
+                        }
+                        .toolbar { ToolbarItem { Button { log = "bar" } label: { HStack { Text("Up"); Image(systemName: "star") } } } }
+                    }
+                }
+            }
+        """, [["tap", "Cell, low"], ["expect", "Log cell"], ["tap", "Up"], ["expect", "Log bar"], ["tap", "Row, two, $5"], ["expect", "There"]])
+        self.named(trees[0])
+        places = {item["title"]: item["rect"] for item in layout.positions(trees[0])}
+        # Both fill their cell, and the bar item keeps the bar's height.
+        self.assertEqual([places[title][2] for title in ("Row, two, $5", "Cell, low")], [370, 370])
+        self.assertEqual(places["Up"][3], 36)
+
+    def test_styles(self):
+        """The case that VPHO-95 recorded on iOS. Accessibility joins a primitive style's views into one button."""
+        _, trees = self.exercise("""
+            struct Wide: ButtonStyle {
+                var color = Color.blue
+                @Environment(\\.isEnabled) private var isEnabled
+                func makeBody(configuration: Configuration) -> some View {
+                    configuration.label.padding(.horizontal, 24).background(isEnabled ? color : .gray)
+                        .foregroundStyle(.white).opacity(configuration.isPressed ? 0.5 : 1)
+                }
+            }
+            struct Counted: ButtonStyle {
+                @State private var seen = 7
+                func makeBody(configuration: Configuration) -> some View {
+                    HStack { configuration.label; Spacer(); Text("\\(seen)") }.onAppear { seen = configuration.role == nil ? 7 : 8 }
+                }
+            }
+            struct Twice: PrimitiveButtonStyle {
+                func makeBody(configuration: Configuration) -> some View {
+                    VStack { configuration.label; Button("Trigger") { configuration.trigger() } }
+                }
+            }
+            extension ButtonStyle where Self == Wide { static var wide: Wide { Wide(color: .green) } }
+            struct Root: View {
+                @State private var count = 0
+                var body: some View {
+                    NavigationStack {
+                        VStack {
+                            Text("Count \\(count)")
+                            Button("One") { count += 1 }.buttonStyle(Wide())
+                            Button("Two") { count += 2 }.buttonStyle(.wide).disabled(count > 2)
+                            Button("Three", role: .destructive) { count += 3 }.buttonStyle(Wide(color: .red))
+                            VStack {
+                                Button("Five") { count += 5 }
+                                Button("Nine", role: .cancel) {}
+                                Button("Six") { count += 6 }.buttonStyle(.plain)
+                                Button("Eight") {}.buttonStyle(.bordered)
+                                NavigationLink("Go") { Text("There") }
+                            }
+                            .buttonStyle(Counted())
+                            Button("Seven") { count += 7 }.buttonStyle(Twice())
+                        }
+                    }
+                }
+            }
+        """, [["tap", "One"], ["tap", "Two"], ["tap", "Three"], ["expect", "Count 6"], ["expect", "Nine, 8"], ["tap", "Five, 7"], ["tap", "Six"],
+              ["tap", "Seven, Trigger"], ["expect", "Count 24"], ["tap", "Go, 7"], ["expect", "There"]])
+        found = self.named(trees[0])
+        self.assertEqual([found[title].get("style") for title in ("One", "Six", "Eight")], ["plain", "plain", "bordered"])
+        self.assertTrue(dict((node["title"], blocked) for node, blocked in leaves(trees[2]))["Two"])
+
+
+if __name__ == "__main__":
+    unittest.main()

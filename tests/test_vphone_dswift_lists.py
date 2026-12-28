@@ -132,7 +132,7 @@ struct Desk: View {
     var body: some View {
         Button("Show") { expanded = true }
         if expanded {
-            HStack { Button("Inner") {} }.onTapGesture {}
+            Button {} label: { HStack { Button("Inner") {} } }
         }
     }
 }
@@ -144,8 +144,8 @@ struct Desk: View {
         good, columns, images, nested = self.check({
             "escape": [["tap", "first"], ["value", "first", 'out & <aux> "A"'], ["expect", "A&B"]],
             "columns": [["expect", "Split"], ["tap", "Split"]],
-            "multiple labels": [["expect", "Join"], ["tap", "Join"]],
-            "multiple gestures": [["expect", "Again"], ["tap", "Again"]],
+            "multiple labels": [["expect", "Join"], ["tap", "Join"], ["tap", "two"], ["expect", "Split"]],
+            "multiple gestures": [["tap", "Again"], ["tap", "Ambiguous"], ["value", "first", 'out & <aux> "A"']],
         }, r"""
 struct Desk: View {
     @State private var mode = ""
@@ -156,9 +156,9 @@ struct Desk: View {
         if mode == "split" {
             NavigationView { Text("Left"); Text("Right") }
         } else if mode == "join" {
-            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture {}
+            HStack { Image(systemName: "one"); Image(systemName: "two") }.onTapGesture { mode = "" }
         } else if mode == "again" {
-            Text("Ambiguous").onTapGesture {}.onTapGesture {}
+            Text("Ambiguous").onTapGesture { mode = "edited" }.onTapGesture { mode = "split" }
         } else {
             List(0..<1) { _ in
                 HStack {
@@ -172,11 +172,11 @@ struct Desk: View {
 """, status=1)
         self.assertTrue(good["ok"])
         root = ET.parse(self.host / good["directory"] / "001.svg")
-        self.assertCountEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
+        self.assertEqual(["".join(t.itertext()) for t in root.findall(".//{*}text")][-2:], ["A&B", 'out & <aux> "A"'])
         self.assertIn("single root", columns["error"])
-        for result in (images, nested):
-            self.assertEqual(result["failed_step"], 2)
-            self.assertIn("label", result["error"])
+        self.assertTrue(images["ok"])
+        # Recorded on iOS 27: the inner gesture gets the touch.
+        self.assertTrue(nested["ok"])
 
 
 if __name__ == "__main__":

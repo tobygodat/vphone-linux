@@ -153,13 +153,13 @@ private struct Pattern {
     }
 
     /// Elements in reading order. A leaf without an identifier takes the one of the nearest group around it.
-    private func elements(_ nodes: [Node], disabled: Bool = false, group: String? = nil) -> [Element] {
+    private func elements(_ nodes: [Node], disabled: Bool = false, group: String? = nil, tap: (() -> Void)? = nil) -> [Element] {
         nodes.flatMap { node -> [Element] in
             let disabled = disabled || node.disabled == true
             if let children = node.children {
-                return elements(children, disabled: disabled, group: node.identifier ?? group)
+                return elements(children, disabled: disabled, group: node.identifier ?? group, tap: node.tap ?? tap)
             }
-            return node.leaves(disabled: disabled).compactMap { leaf in
+            return node.leaves(disabled: disabled, tap: tap).compactMap { leaf in
                 guard leaf.title != nil || leaf.label != nil else { return nil }
                 var texts = [leaf.label, leaf.title].compactMap { $0 }
                 if leaf.kind == "field", let value = leaf.value, !value.isEmpty { texts.insert(value, at: 0) }

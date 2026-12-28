@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -71,11 +71,16 @@ public struct EnvironmentValues {
     }
 
     public var isEnabled: Bool { get { self[.isEnabled, default: true] } set { self[.isEnabled, default: true] = newValue } }
+    public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
 
     /// Closes the screen that holds the view. Nil on the first screen, where there is nothing to close.
     var close: Close? {
         get { self[.presentation, default: nil] }
         set { self[.presentation, default: nil] = newValue }
+    }
+    var buttonMaker: ButtonMaker? {
+        get { self[.buttonMaker, default: nil] }
+        set { self[.buttonMaker, default: nil] = newValue }
     }
 }
 

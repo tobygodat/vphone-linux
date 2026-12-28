@@ -381,6 +381,7 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
 @_cdecl("vphone_install") func install() {
     MainActor.assumeIsolated {
         prepare(UIKitScene.shared)
+        UIKitScene.shared._vphoneSafeArea(top: device.top, bottom: device.bottom)
         _vphonePrepare = { runtime in
             prepare(runtime)
             runtime.safeAreaInsets = EdgeInsets(top: device.top, leading: 0, bottom: device.bottom, trailing: 0)

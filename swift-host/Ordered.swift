@@ -7,7 +7,7 @@ extension String {
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
             self += "{\"kind\":\"\(node.kind)\""
-            if isRoot { self += ",\"ordered\":true" }
+            if isRoot { self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true" }
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
@@ -34,6 +34,11 @@ extension String {
                 }
                 self += "]"
             }
+            if let content = node.content {
+                self += ",\"content\":"
+                try appendOrdered(content)
+            }
+            if node.tap != nil, !node.isControl { self += ",\"taps\":true" }
             if let foreground = node.foreground { self += ",\"foreground\":\"\(foreground.rawValue)\"" }
             if let gradient = node.gradient { self += ",\"gradient\":" + gradient }
             if let paint = node.paint { self += ",\"paint\":" + paint }
@@ -44,7 +49,7 @@ extension String {
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection),
                 ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
-                ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent),
+                ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent), ("gesture", node.isGesture),
             ] where flag { self += ",\"\(key)\":true" }
             if let keyboard = node.keyboardType { self += ",\"keyboardType\":\"\(keyboard.rawValue)\"" }
             if node.textFieldStyle != nil { self += ",\"textFieldStyle\":\"roundedBorder\"" }
@@ -59,7 +64,9 @@ extension String {
             if let slot = node.slot { self += ",\"slot\":\"\(slot)\"" }
             if node.isAnchor { self += ",\"anchor\":true" }
             if let presentation = node.presentation {
-                self += ",\"presentation\":\"\(presentation.style.rawValue)\",\"backdrop\":"
+                self += ",\"presentation\":\"\(presentation.style.rawValue)\""
+                if let scheme = presentation.scheme { self += ",\"dark\":\(scheme == .dark)" }
+                self += ",\"backdrop\":"
                 try appendOrdered(presentation.backdrop)
                 if let options = node.sheetOptions {
                     if let detent = options.detent { try appendNumber("detent", detent.height) }
@@ -116,7 +123,7 @@ extension String {
             self += "]"
         case .effect(let json): self += json
         case .safeArea(let edges):
-            self += "[\"safeArea\"" + edges.map(\.rawValue).sorted().map { ",\"\($0)\"" }.joined() + "]"
+            self += "[\"safeArea\"" + edges.names.sorted().map { ",\"\($0)\"" }.joined() + "]"
         }
     }
 }

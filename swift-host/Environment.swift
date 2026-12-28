@@ -22,7 +22,6 @@ extension EnvironmentValues {
         storage = Storage(values)
     }
 
-    public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
     public var colorSchemeContrast: ColorSchemeContrast { self[.colorSchemeContrast, default: .standard] }
     public var font: Font? { get { self[.font, default: nil] } set { self[.font, default: nil] = newValue } }
     public var lineLimit: Int? { get { self[.lineLimit, default: nil] } set { self[.lineLimit, default: nil] = newValue } }
@@ -69,7 +68,6 @@ extension EnvironmentValues {
     }
 }
 
-public enum ColorScheme: Hashable, Sendable, CaseIterable { case light, dark }
 public enum ColorSchemeContrast: Hashable, Sendable, CaseIterable { case standard, increased }
 public enum LayoutDirection: Hashable, Sendable, CaseIterable { case leftToRight, rightToLeft }
 public enum UserInterfaceSizeClass: Hashable, Sendable { case compact, regular }
@@ -161,6 +159,9 @@ public struct PresentationMode {
         isSame = { $0.object(type) === $1.object(type) }
     }
 
+    private init(copying other: Environment) { (path, read, isSame) = (other.path, other.read, other.isSame) }
+    func fresh() -> Environment { Environment(copying: self) }
+
     func isSame(as other: Environment) -> Bool { path == other.path }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
@@ -189,6 +190,7 @@ public struct PresentationMode {
     private var reader: Reader?
 
     public init() {}
+    func fresh() -> EnvironmentObject { EnvironmentObject() }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let reader = previous as? Reader ?? Reader()
