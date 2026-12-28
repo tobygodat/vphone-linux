@@ -1,16 +1,7 @@
 import Foundation
 import SwiftUI
 
-// Localized titles of alerts, dialogs and tabs. In a file of their own, so that other apps don't link those.
-
-extension Button {
-    public init(_ key: LocalizedStringKey, role: ButtonRole?, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { Text(key) }
-    }
-    public init(_ key: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { Label(key, systemImage: systemImage) }
-    }
-}
+// Localized titles of alerts and dialogs. In a file of their own, so that other apps don't link those.
 
 extension View {
     public func alert(_ key: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group) -> some View {
@@ -61,15 +52,6 @@ extension View {
     }
 }
 
-extension Tab {
-    public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
-        self.init(content: content) { Label(key, systemImage: systemImage) }
-    }
-    public init(_ key: LocalizedStringKey, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group) {
-        self.init(value: value, content: content) { Label(key, systemImage: systemImage) }
-    }
-}
-
 extension View {
     public func searchable(
         text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey
@@ -93,16 +75,6 @@ extension DisclosureGroup {
         self.init(isExpanded: isExpanded, content: content) { Text(title) }
     }
     public init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Group) { self.init(content: content) { Text(title) } }
-}
-
-extension Menu {
-    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(content: content) { Text(key) } }
-    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group, primaryAction: @escaping () -> Void) {
-        self.init(content: content, label: { Text(key) }, primaryAction: primaryAction)
-    }
-    public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Group) {
-        self.init(content: content) { Label(key, systemImage: systemImage) }
-    }
 }
 
 extension ShareLink {

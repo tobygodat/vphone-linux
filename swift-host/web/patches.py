@@ -16,6 +16,7 @@ UIKIT = "Packages/UIKitWeb/Sources"
 TEXT = "Packages/WebGraphics/Sources/WebGraphics/Text"
 FONT = HERE.parent / "font"
 STRINGS = HERE.parent / "support/Strings.swift"
+SPECIFIER = STRINGS.with_name("NumberSpecifier.swift")
 MARKDOWN = HERE.parent / "support/MarkdownStrings.swift"
 INLINE = "Packages/WebGraphics/Sources/WebFoundation/InlineMarkdown.swift"
 ENTITY = """\
@@ -1513,7 +1514,7 @@ def string_tables():
     text = re.sub(r"(?ms)^public struct LocalizedStringResource.*?^}\n|^extension String \{.*?^}\n", "", text)
     text = re.sub(r"(?ms)^private func reportResource.*?^}\n", "private func reportResource(_ problem: String) { print(\"vphone:\", problem) }\n", text)
     text = text.replace("@_exported import Foundation\n", "import Foundation\n").replace("@_spi(Resources) import SwiftUI\n", "")
-    return text.replace("LocalizedStringKey", "_VphoneKey")
+    return SPECIFIER.read_text() + "\n" + text.replace("LocalizedStringKey", "_VphoneKey")
 
 
 def text_tables():
@@ -1555,4 +1556,4 @@ def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
     return [Path(__file__), HERE / "reports.py", HERE / "symbols.py", HERE.parent / "icons.py", HERE.parent / "icons/icons.json",
-            HERE.parent / "icons/LICENSE.txt", STRINGS, MARKDOWN, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+            HERE.parent / "icons/LICENSE.txt", STRINGS, MARKDOWN, SPECIFIER, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
