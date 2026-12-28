@@ -55,7 +55,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
                "NSComparisonPredicate", "NSExpression", "NSSortDescriptor")
-MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{=/;]+)")
+MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{}=/;]+)")
 RELATED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|dynamic)\s+)*)func\s+(addTo|removeFrom|insertInto|replace)(\w+)\(([^)\n]*)\)")
 
 
@@ -169,6 +169,10 @@ class Support:
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
             if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text)) if "CoreData" in self.modules else ""
+        named = re.findall(r"^@objc\((\w+)\)\s*(?:(?:public|open|internal|final)\s+)*class\s+(\w+)\s*:\s*NSManagedObject\b", text, re.M)
+        if self.chosen and (named := {name: kind for name, kind in named if name != kind}):
+            self.chosen += ("public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] { ["
+                            + ", ".join(f'"{name}": {kind}.self' for name, kind in named.items()) + "] }\n}\n")
         self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
