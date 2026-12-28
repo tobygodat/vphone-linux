@@ -2,6 +2,7 @@
 
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -148,6 +149,20 @@ _vphoneReport("Call", "note")
 """))
         with self.assertRaisesRegex(ValueError, "no longer has"):
             reports.insert(text, [("func gone", "Call", "note")], "file")
+
+    def test_reads_only_the_projects_own_font_list(self):
+        bundle = self.work / "Orders.xcodeproj"
+        bundle.mkdir()
+        source = (FIXTURE / bundle.name / "project.pbxproj").read_text()
+        (bundle / "project.pbxproj").write_text(source.replace("PRODUCT_BUNDLE_IDENTIFIER", "INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER"))
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/Main.swift").touch()
+        plist = self.work / "Info.plist"
+        plist.write_bytes(plistlib.dumps({"UIAppFonts": ["Boxes-Regular.ttf"]}))
+        self.assertEqual(project.read(bundle)[1].get("UIAppFonts"), ["Boxes-Regular.ttf"])
+        moved = plist.rename(plist.with_name("Other.plist"))
+        plist.symlink_to(moved)
+        self.assertNotIn("UIAppFonts", project.read(bundle)[1])
 
     def test_leaves_out_what_only_xcode_or_the_type_checker_needs(self):
         text = '''let a = 1
@@ -539,6 +554,43 @@ class RealEngine(WebEngine):
         checks = self.work / "birds.json"
         checks.write_text(json.dumps({"log": steps}))
         self.report(folder / "Bird Log.xcodeproj", "--checks", checks)
+
+    def test_app_fonts_choose_a_file_for_both_measurement_and_drawing(self):
+        app = self.work / "Fonts.swift"
+        app.write_text("""
+import SwiftUI
+struct Fonts: View {
+    var body: some View {
+        VStack {
+            Text("ab AV").font(.custom("Boxes-Regular", size: 20))
+            Text("ab AV").font(.custom("boxes", size: 20)).bold()
+            Text("ab AV").font(.custom("Boxes Bold", size: 20))
+            Text("ab AV").font(.custom("Missing", size: 20))
+            Text("ab AV").font(.system(size: 20))
+            Text("ab AV").font(.custom("Boxes-Regular", size: 20)).italic()
+            Text("a一b").font(.custom("Boxes-Regular", size: 20))
+            Text("一").font(.system(size: 20))
+        }
+    }
+}
+""")
+        checks = self.work / "fonts.json"
+        checks.write_text(json.dumps({"fonts": [["expect", "ab AV"]]}))
+        fonts = ROOT / "tests/fixtures/fonts"
+        report = self.report(app, "--view", "Fonts", "--resources", fonts / "Boxes-Regular.ttf",
+                             "--resources", fonts / "Boxes-Bold.ttf", "--checks", checks)
+        folder = Path(report["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        sizes = [item["rect"][2:] for item in tree]
+        self.assertEqual(sizes[:3], [[50, 30], [58, 30], [58, 30]])
+        self.assertEqual(sizes[3], sizes[4])
+        self.assertNotEqual(sizes[0], sizes[3])
+        self.assertEqual(sizes[5], sizes[0])
+        self.assertAlmostEqual(sizes[6][0], 20 + sizes[7][0], delta=0.01)
+        self.assertAlmostEqual(tree[1]["rect"][1] - tree[0]["rect"][1], 30, delta=0.34)
+        svg = (folder / "000.svg").read_text()
+        for right in (9, 11):
+            self.assertIn(f"M 1 0 L 1 -10 L {right} -10 L {right} 0 Z", svg)
 
     def test_text_has_the_default_hosts_size(self):
         apple = json.loads((ROOT / "tests/fixtures/text.json").read_text())
