@@ -27,6 +27,8 @@ DARK = {
     "#3c3c4316": "#ebebf514",
     "#76768018": "#76768030",
     "#fdfdfd": "#1c1c1e",  # tool bar buttons and the tab bar
+    "#7676801f": "#7676803d",  # behind segments and the chosen row of a wheel
+    "#ffffffff": "#5a5a5f",  # the chosen segment
     "#76768024": "#7676803d",  # the selected tab
     "#76768029": "#76768052",
     "#78788033": "#7878805b",  # behind a progress bar
