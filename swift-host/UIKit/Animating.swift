@@ -10,7 +10,10 @@ extension UIView {
         public static let showHideTransitionViews = Self(rawValue: 256), overrideInheritedOptions = Self(rawValue: 512)
         public static let curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16)
         public static let curveLinear = Self(rawValue: 3 << 16)
+        public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20)
+        public static let transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20)
         public static let transitionCrossDissolve = Self(rawValue: 5 << 20)
+        public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20)
 
         fileprivate func animation(_ duration: TimeInterval) -> Animation {
             let once: Animation = switch rawValue >> 16 & 3 {
