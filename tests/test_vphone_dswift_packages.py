@@ -158,6 +158,16 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package Alamofire 4.9.0 does not compile on Linux"):
             thirdparty.prepare(self.work, [], [self.source], self.work / "cache", None)
 
+    def test_a_license_in_the_readme_counts_only_in_full(self):
+        grant = "Permission is hereby granted, free of\ncharge, to any person"
+        for files, good in (({"LICENSE": grant}, True), ({"README.md": f"# Kit\n{grant}"}, True), ({"README.md": "MIT, Apache License"}, False),
+                            ({"README.md": grant, "LICENSE": "All rights reserved"}, False), ({}, False)):
+            with self.subTest(files), tempfile.TemporaryDirectory() as tmp:
+                for name, text in files.items():
+                    Path(tmp, name).write_text(text)
+                with contextlib.nullcontext() if good else self.assertRaisesRegex(fetch.Unusable, "no permissive license"):
+                    fetch.check_license(Path(tmp))
+
     def test_the_project_reader_accepts_packages_and_cocoapods(self):
         bundle = self.work / "Hello.xcodeproj"
         bundle.mkdir()
@@ -179,7 +189,25 @@ class PackageTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_gets_what_only_it_asks_for(self):
         """The app itself uses neither Combine nor SystemConfiguration."""
-        plan = self.package(**{"Sources/Words/Words.swift": """import Combine
+        plan = self.package(**{"Sources/Words/Delegate.swift": """import Foundation
+final class URLSessionDelegate: NSObject {}
+extension URLSessionDelegate: Foundation.URLSessionDelegate {}
+""", "Sources/Words/Locks.swift": """#if canImport(Darwin)
+import Darwin
+typealias FastLock = os_unfair_lock_t
+extension UnsafeMutablePointer where Pointee == os_unfair_lock_s {
+    init() {
+        self = .allocate(capacity: 1)
+        initialize(to: os_unfair_lock())
+    }
+    func isFree() -> Bool {
+        guard os_unfair_lock_trylock(self) else { return false }
+        defer { os_unfair_lock_unlock(self) }
+        return !os_unfair_lock_trylock(self)
+    }
+}
+#endif
+""", "Sources/Words/Words.swift": """import Combine
 import SwiftUI
 import SystemConfiguration
 
@@ -219,8 +247,11 @@ public func word(_ n: Int) -> String {
     let watch = counter.changes.sink { last = $0 }
     counter.send(n)
     watch.cancel()
-    _ = (Lock(), Pair(spacing: nil, content: EmptyView()))
-    return isOnline() ? "Hello \(last)" : "offline"
+    _ = (Lock(), Pair(spacing: nil, content: EmptyView()), URLSessionDelegate())
+    let text = NSMutableString()
+    text.append("Hello \\(last)")
+    guard FastLock().isFree() else { return "locked" }
+    return isOnline() ? text as String : "offline"
 }
 """})
         built = self.run_app(plan, "asked")

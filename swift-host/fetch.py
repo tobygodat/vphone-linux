@@ -258,6 +258,9 @@ def checkout(cache, url, commit):
 def check_license(folder):
     names = [path for path in folder.iterdir() if path.is_file() and re.match(r"(?i)(un)?licen[sc]e|copying", path.name)]
     text = " ".join(" ".join(path.read_text(encoding="utf-8", errors="replace") for path in names).split())
+    if not names:  # Some packages give the whole license in their README. Its name alone is not enough.
+        readme = " ".join(" ".join(path.read_text(encoding="utf-8", errors="replace") for path in folder.glob("README*") if path.is_file()).split())
+        text = " ".join(found[0] for found in PERMISSIVE.finditer(readme) if found[0].lower() != "apache license")
     if not PERMISSIVE.search(text):
         raise Unusable("has no permissive license this command recognizes")
 

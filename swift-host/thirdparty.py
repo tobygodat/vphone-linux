@@ -28,6 +28,8 @@ OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE, *SO
 RETYPED = [
     (re.compile(r"\bpthread_mutexattr_settype\((&\w+), *(PTHREAD_MUTEX_\w+)\)"), r"pthread_mutexattr_settype(\1, Int32(\2))"),
     (re.compile(r"\bUnmanaged<CFString>"), "Unmanaged<NSString>"),
+    (re.compile(r"\bNSMutableString\(\)"), "NSMutableString(capacity: 0)"),
+    (re.compile(r"\bFoundation\.(?=URLSession|URLRequest\b|HTTPURLResponse\b)"), "FoundationNetworking."),
     (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
 ]
 
@@ -37,6 +39,8 @@ def portable(path):
     text = rewrite(path.read_text(encoding="utf-8", errors="replace"))
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
+    if "os_unfair_lock" in text and not re.search(r"#else|\b(Linux|Glibc)\b", text):  # Only for Darwin, but the host has these locks.
+        text = text.replace("canImport(Darwin)", "canImport(Glibc)").replace("import Darwin", "import Glibc")
     return text
 
 
