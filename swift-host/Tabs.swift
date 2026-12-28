@@ -124,6 +124,12 @@ public struct TabView: View, Primitive {
                 } else if !content.contains(where: { $0.hides(.tabBar) }) {
                     column.isTabs = true
                     var row = Node(kind: "row", children: (state.tabs.filter { !$0.isLast } + state.tabs.filter(\.isLast)).flatMap(\.button))
+                    let accessory: TabAccessory? = tree.environment[.tabAccessory, default: nil]
+                    if let accessory, accessory.level == ObjectIdentifier(tree.level) {
+                        var above = Node(kind: "row", children: tree.render(accessory.view, id: "accessory"))
+                        above.slot = "accessory"
+                        row.children!.append(above)
+                    }
                     BarStyling.tabs?(&row)
                     column.children!.append(row)
                 }
