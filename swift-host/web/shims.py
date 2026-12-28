@@ -16,6 +16,9 @@ Vision Symbols Compression Accelerate CommonCrypto simd Metal MetalKit MessageUI
 STAND_INS = """ARKit ActivityKit AuthenticationServices BackgroundTasks CloudKit Contacts CoreBluetooth CoreHaptics CoreLocation CoreMotion
 CoreTelephony EventKit FoundationModels GameKit HealthKit LocalAuthentication MediaPlayer MessageUI Metal MetalKit Network Photos Security
 MultipeerConnectivity Speech StoreKit SystemConfiguration Translation UserNotifications Vision WatchConnectivity WeatherKit""".split()
+for stand_in in sorted((HERE / "modules").glob("*/StandIn.swift")):
+    MODULES.append(stand_in.parent.name)
+    STAND_INS.append(stand_in.parent.name)
 HEICS = """import VphoneFoundation
 public let kCGImagePropertyHEICSDictionary: CFString = "{HEICS}"
 public let kCGImagePropertyHEICSDelayTime: CFString = "DelayTime"
