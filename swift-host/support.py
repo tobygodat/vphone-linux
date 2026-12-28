@@ -14,6 +14,8 @@ NEEDS = {
     "VPhoneStorage": re.compile(r"\bAppStorage\b"),
     "VPhoneRelativeDates": re.compile(r"\bRelativeDateTimeFormatter\b"),
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
+    "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
+    "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -21,7 +23,7 @@ NEEDS = {
     "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
-    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
+    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
@@ -41,6 +43,15 @@ NEEDS = {
     "CoreMedia": re.compile(r"\bimport\s+(?:\w+\s+)?CoreMedia\b"),
     "AVFoundation": re.compile(r"\bimport\s+(?:\w+\s+)?AVFoundation\b"),
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
+    "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
+    "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
+    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
+    "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
+    "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
+    "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
+    "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
+    "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
+    "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
@@ -51,8 +62,12 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": (
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
+            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "Kingfisher": "frameworks/Kingfisher/*.swift",
@@ -100,6 +115,8 @@ REWRITES = [
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+BUILT_ON.update({'HealthKit': ('CoreLocation',)})
+SOURCES.update({'Speech': 'frameworks/Speech/*.swift', 'WebKit': 'frameworks/WebKit/*.swift', 'UserNotifications': 'frameworks/UserNotifications/*.swift', 'LocalAuthentication': 'frameworks/LocalAuthentication/*.swift', 'HealthKit': 'frameworks/HealthKit/*.swift', 'UniformTypeIdentifiers': 'frameworks/UniformTypeIdentifiers/*.swift', 'MobileCoreServices': 'frameworks/MobileCoreServices/*.swift', 'StoreKit': 'frameworks/StoreKit/*.swift', 'simd': 'frameworks/simd/*.swift'})
 NEEDS.update({'SystemConfiguration': re.compile('\\bimport\\s+(?:\\w+\\s+)?SystemConfiguration\\b', re.NOFLAG)})
 
 
@@ -140,9 +157,16 @@ def decimal(match):
     return match[1] + "NSDecimalNumber?" + body.replace("newValue", "newValue?.decimalValue")
 
 
+def bought(text):
+    """SwiftUI is visible in every file here and has a Transaction, too. On Apple, a file without it gets StoreKit's."""
+    if "Transaction" not in text or re.search(r"^\s*(?:@\w+\s+)?import SwiftUI\b", text, re.M):
+        return text
+    return re.sub(r"^(\s*(?:@\w+\s+)?import StoreKit)\b(?!\.)", r"\1; import struct StoreKit.Transaction", text, count=1, flags=re.M)
+
+
 def rewrite(text):
     """The source as Linux can compile it, or the same text if nothing in it needs that."""
-    text = managed(text)
+    text = bought(managed(text))
     if not any(pattern.search(text) for pattern, _ in REWRITES):
         return text
     masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)

@@ -96,6 +96,65 @@ class UIKit(unittest.TestCase):
                             [["expect", "never"]], status=1)
         self.assertIn(message, json.loads((host / "report.json").read_text())["results"][0]["error"])
 
+    def test_bezier_paths_become_paths(self):
+        helpers = """
+struct RoundedCorner: Shape {
+    var radius: CGFloat = .infinity
+    var corners: UIRectCorner = .allCorners
+    func path(in rect: CGRect) -> Path {
+        let path = UIBezierPath(roundedRect: rect, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius))
+        return Path(path.cgPath)
+    }
+}
+let box = CGRect(x: 0, y: 0, width: 100, height: 60)
+func has(_ path: Path, _ x: CGFloat, _ y: CGFloat) -> Bool { path.contains(CGPoint(x: x, y: y)) }
+func corners(_ path: Path) -> [Bool] { [has(path, 1, 1), has(path, 99, 1), has(path, 99, 59), has(path, 1, 59)] }
+func arc(clockwise: Bool) -> CGRect {
+    let path = UIBezierPath(arcCenter: .zero, radius: 10, startAngle: 0, endAngle: .pi / 2, clockwise: clockwise)
+    return path.bounds.integral
+}
+func drawn() -> UIBezierPath {
+    let path = UIBezierPath()
+    path.move(to: .zero)
+    path.addLine(to: CGPoint(x: 10, y: 0))
+    path.addCurve(to: CGPoint(x: 10, y: 10), controlPoint1: CGPoint(x: 12, y: 2), controlPoint2: CGPoint(x: 12, y: 8))
+    path.addQuadCurve(to: CGPoint(x: 0, y: 10), controlPoint: CGPoint(x: 5, y: 12))
+    path.close()
+    return path
+}
+func moved() -> CGRect {
+    let path = drawn(), copy = UIBezierPath(cgPath: path.cgPath)
+    copy.apply(CGAffineTransform(translationX: 100, y: 0))
+    path.append(copy)
+    return path.bounds.integral
+}
+func wing() -> CGPath {
+    let path = CGMutablePath()
+    path.move(to: .zero)
+    path.addLines(between: [.zero, CGPoint(x: 4, y: 0), CGPoint(x: 4, y: 4)])
+    path.closeSubpath()
+    var twice = CGAffineTransform(scaleX: 2, y: 2)
+    return path.copy(using: &twice) ?? path
+}
+"""
+        self.says([
+            "corners(RoundedCorner(radius: 20, corners: [.topLeft, .bottomRight]).path(in: box))",
+            "corners(RoundedCorner().path(in: box))",
+            "RoundedCorner(radius: 20).path(in: box) == Path(roundedRect: box, cornerRadius: 20)",
+            "corners(UnevenRoundedRectangle(topLeadingRadius: 20, style: .continuous).path(in: box))",
+            "arc(clockwise: true)", "arc(clockwise: false)",
+            "Path(drawn().cgPath)", "moved()", "Path(wing())",
+            "Path(CGPath(ellipseIn: box, transform: nil)) == Path(ellipseIn: box)",
+        ], [
+            "[false, true, false, true]", "[false, false, false, false]", "true", "[false, true, true, true]",
+            "CGRect(origin: Foundation.CGPoint(x: 0.0, y: 0.0), size: Foundation.CGSize(width: 10.0, height: 10.0))", "CGRect(origin: Foundation.CGPoint(x: -10.0, y: -10.0), size: Foundation.CGSize(width: 20.0, height: 20.0))",
+            "0 0 m 10 0 l 12 2 12 8 10 10 c 5 12 0 10 q h", "CGRect(origin: Foundation.CGPoint(x: 0.0, y: 0.0), size: Foundation.CGSize(width: 112.0, height: 11.0))", "0 0 m 8 0 l 8 8 l h", "true",
+        ], helpers=helpers)
+        for name, code in (("CoreGraphics", "import CoreGraphics\n"), ("SwiftUI", "import SwiftUI\n")):
+            with self.subTest(name):
+                self.says(["Path(CGPath(rect: CGRect(x: 0, y: 0, width: 2, height: 1), transform: nil))"], ["0 0 m 2 0 l 2 1 l 0 1 l h"],
+                          before="import SwiftUI\n" + code)
+
     def test_colors_have_light_and_dark_values(self):
         helpers = """
 func rgba(_ color: UIColor, dark: Bool = false) -> String {
