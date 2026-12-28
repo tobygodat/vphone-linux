@@ -277,6 +277,10 @@ function control(item) {
   if (field) {
     const edit = () => send([node.dataset.action, item.target, node.value]);
     node.autocomplete = "off";
+    node.onclick = () => {
+      const {typing, action} = current.items.find(({kind, target}) => kind === "field" && target === item.target) ?? {};
+      if (!typing && action === "enter") send(["tap", item.target]);
+    };
     node.enterKeyHint = "done";
     node.oninput = event => {
       if (!event.isComposing) edit();

@@ -244,6 +244,9 @@ final class AppearMark {
     init(_ place: [Identity], _ next: AppearMark?) { (self.place, self.next) = (place, next) }
 }
 
+/// When scrolling puts the keyboard away. Here because every app links it.
+enum KeyboardLeave { case never, immediately, interactively }
+
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
@@ -254,6 +257,7 @@ final class ScrollSpot {
     var number = 0
     var isFixed = false
     var refresh: Refreshing?
+    var dismisses = KeyboardLeave.never
     #endif
 }
 
@@ -266,7 +270,11 @@ final class ScrollSpot {
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?
     /// Starts to scroll what is around the view with the mark. Returns false if nothing there scrolls that way.
     func drag(around mark: PlaceMark, _ x: Double, _ y: Double, in tree: [Node], on root: ViewTree) -> Bool
+    /// Plays a `drag` step on a view that has no drag gesture. Returns nil if nothing around it scrolls that way.
+    func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool
+    /// The finger is about to lift, this far below the top of the view with the mark.
+    func lift(at y: Double, on root: ViewTree)
     func end(speed: (x: Double, y: Double), on root: ViewTree)
 }
 #endif
@@ -652,22 +660,6 @@ public struct Toggle: View, Primitive {
             }
         }
     }
-}
-
-public struct TextField: View, Primitive {
-    private let node: () -> Node
-    init(node: @escaping () -> Node) { self.node = node }
-    public init(text: Binding<String>, label: () -> Text) {
-        self.init(label().title, text: text)
-    }
-    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
-        let title = String(title)
-        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 })) }
-    }
-    init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: Reading.again(after: enter), extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
-    }
-    public var body: Group { return Group { _ in [node()] } }
 }
 
 public struct VStack: View, Primitive {

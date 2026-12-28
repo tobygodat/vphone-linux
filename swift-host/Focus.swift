@@ -1,12 +1,13 @@
-/// A text field that can have the keyboard, for one value of one `@FocusState`.
+/// A text field that can have the keyboard: for one value of one `@FocusState`, or a plain one that nothing in the app names.
 @MainActor final class FieldFocus {
     /// Hears when this field gets or loses the focus.
     let state: Source
     private let drafts = Source()
     private var text: (text: String, value: Double)?
+    let isPlain: Bool
     fileprivate weak var tree: ViewTree?
 
-    fileprivate init(_ state: Source, in tree: ViewTree?) { (self.state, self.tree) = (state, tree) }
+    init(_ state: Source, in tree: ViewTree?, isPlain: Bool = false) { (self.state, self.tree, self.isPlain) = (state, tree, isPlain) }
 
     var draft: (text: String, value: Double)? {
         get {
@@ -28,6 +29,24 @@
         set {
             if newValue { tree?.focus = self }
             else if active { tree?.focus = nil }
+        }
+    }
+
+    /// Makes a tap give this field the keyboard. While it has it, the field shows what was typed, and afterwards the formatted value.
+    func hold(_ node: inout Node) {
+        guard let enter = node.enter else { return }
+        let number = node.number
+        if let draft {
+            if draft.value == number?() { node.value = draft.text }
+            else { self.draft = nil }
+        }
+        node.focus = self
+        if active { node.text.append(TextSetting(key: "keyboard", value: "true")) }
+        node.tap = { self.active = true }
+        node.enter = { input in
+            if !self.isPlain { self.active = true }
+            enter(input)
+            if self.active, let value = number?() { self.draft = (input, value) }
         }
     }
 }
@@ -107,27 +126,15 @@ extension View {
         let content = group
         return Group { tree in
             let nodes = tree.render(content)
-            guard nodes.count == 1, var node = nodes.first, let enter = node.enter else {
+            guard nodes.count == 1, var node = nodes.first, node.enter != nil else {
                 Host.unsupported = "Apply focused to a single TextField."
                 return []
             }
-            guard node.focus == nil else {
+            guard node.focus?.isPlain != false else {
                 Host.unsupported = "Apply focused to a TextField only once."
                 return []
             }
-            let field = binding.fields.field(value)
-            let number = node.number
-            if let draft = field.draft {
-                if draft.value == number?() { node.value = draft.text }
-                else { field.draft = nil }
-            }
-            node.focus = field
-            node.tap = { field.active = true }
-            node.enter = { input in
-                field.active = true
-                enter(input)
-                if field.active, let value = number?() { field.draft = (input, value) }
-            }
+            binding.fields.field(value).hold(&node)
             return [node]
         }
     }

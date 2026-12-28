@@ -10,10 +10,10 @@ public struct SecureField: View, Primitive {
     }
     /// Traces hold the text itself, and only the drawing hides it.
     public var body: Group {
-        Group { _ in
+        Group { tree in
             var node = Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 }), ordered: true)
             node.fieldForm = .secure
-            return [node]
+            return tree.typing(node)
         }
     }
 }
@@ -23,10 +23,10 @@ public struct TextEditor: View, Primitive {
     public init(text: Binding<String>) { self.text = text }
     /// It has no title of its own, so checks find it by an accessibility label or identifier.
     public var body: Group {
-        Group { _ in
+        Group { tree in
             var node = Node(kind: "field", title: "", value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 }), ordered: true)
             node.fieldForm = .editor
-            return [node]
+            return tree.typing(node)
         }
     }
 }

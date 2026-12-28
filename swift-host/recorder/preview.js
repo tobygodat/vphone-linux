@@ -151,7 +151,7 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
   const counts = controlCounts(items);
   let editing = controls.querySelector('input[data-kind="field"]:focus');
   let index = 0;
-  items.forEach(({kind, title, name, target, value, disabled, ignored, fraction}, i) => {
+  items.forEach(({kind, title, name, target, value, disabled, ignored, fraction, typing}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -213,6 +213,7 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
       };
       if (control.value !== value) control.value = value;
       control.placeholder = title;
+      control.onclick = typing || shared || failed ? null : () => record(["tap", target]);
       control.enterKeyHint = "done";
       control.autocomplete = "off";
       control.oninput = event => {

@@ -126,7 +126,7 @@ def validate_step(name, i, step):
     if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
         raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
 
-    if step[0] == "pan" and not re.fullmatch(fr"(by|to)( {POINTS} {POINTS})+|end( {POINTS} {POINTS})?", step[2]):
+    if step[0] == "pan" and not re.fullmatch(fr"(by|to)( {POINTS} {POINTS})+|end( {POINTS} {POINTS})?( keyboard)?", step[2]):
         raise ValueError(f'{name} step {i}: pan needs "by" or "to" with distances right and down, or "end"')
 
 
@@ -148,7 +148,7 @@ class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan") for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan", "drag") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -651,6 +651,8 @@ def screen(tree):
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
+        if node.get("keyboard"):
+            item["typing"] = True
         if node["kind"] == "slider":
             item["fraction"] = node["fraction"]
         if node.get("touch") == []:
