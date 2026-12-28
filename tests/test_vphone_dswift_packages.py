@@ -411,6 +411,16 @@ struct Root: View {
                 packages = thirdparty.Packages(self.package(**{"Sources/Words/Words.swift": check + more}))
                 self.assertEqual([text for _, text in packages.changed(("greetings", "Words"))], [expected])
 
+    @unittest.skipUnless(shutil.which("swiftc") and os.getenv("VPHONE_TEST_PACKAGES") == "1", "needs Swift and VPHONE_TEST_PACKAGES=1")
+    def test_a_project_whose_package_has_resources(self):
+        """The web engine's example, whose package reads its prices from a file."""
+        example, checks = ROOT / "tests/fixtures/web", self.work / "checks.json"
+        checks.write_text(json.dumps({"order": json.loads((example / "orders.json").read_text())["order"],
+                                      "about": [["tap", "About"], ["expect", "3 teas cost 7.5"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", example / "Orders.xcodeproj", "--checks", checks, "--output", self.work / "orders"],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_finds_its_own_resources(self):
         """Its bundle has a color and strings that the app lacks, and the files are where its Package.swift puts them."""
