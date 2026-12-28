@@ -7,8 +7,9 @@ import Foundation
 @MainActor final class Panner: Panning {
     /// Whether the drawing tells a page the numbers.
     private static let isShown = getenv("VPHONE_PAGE") != nil
-    /// How far a list is pulled down before it refreshes.
-    private static let pull = 100.0
+    /// How far a list is pulled down before it refreshes, without the 10 points a finger loses first. On iOS 27.2 a finger
+    /// that moves 120 points does not refresh, and one that moves 140 does.
+    private static let pull = 120.0
     /// The part of its speed, in points a second, that a scroll view still covers after the finger lifts.
     private static let glide = 0.499
 
@@ -106,7 +107,7 @@ import Foundation
         }
         if contact.spot == nil {
             guard x != 0 || y != 0 else { return false }
-            let isAcross = abs(x) > abs(y), way = isAcross ? x : y
+            let isAcross = abs(x) >= abs(y), way = isAcross ? x : y
             let able = contact.spots.compactMap(windows.box).filter { $0.axes.contains(isAcross ? .horizontal : .vertical) }
             let pulled = isAcross || way > 0 ? nil : able.first { $0.spot.refresh != nil }
             guard let box = able.first(where: { $0.hasRoom(way, isAcross: isAcross) }) ?? pulled ?? able.first else { return false }
