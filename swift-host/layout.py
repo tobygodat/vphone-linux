@@ -1069,10 +1069,13 @@ class Message(View):
         super().__init__()
         self.style = style
         self.width = 320 if style == "alert" else 240
-        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {"font": n.get("font", "subheadline")}, draw) for n in nodes if n["kind"] == "text"]
+        texts = [n for n in nodes if n["kind"] == "text"]
+        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {
+            "font": n.get("font", "subheadline"), "foreground": "#878787|#6d6d6d" if index and style == "alert" else "primary",
+        }, draw) for index, n in enumerate(texts)]
         self.fields = [(n, Label(n, {}, draw, lines=1)) for n in nodes if n["kind"] == "field"]
-        colors = {"destructive": "red"}
-        self.buttons = [(n, Label(n, {"foreground": colors.get(n.get("role"), "primary"), "fontWeight": 500}, draw, lines=1))
+        self.fill, self.key, red = ("#e9ecee", "#cecece", "#eb2a2d|#ff686b") if style == "alert" else ("#fdfeff", "#dfdfdf", "#f22f32|#ff686b")
+        self.buttons = [(n, Label(n, {"foreground": red if n.get("role") == "destructive" else "primary", "fontWeight": 500}, draw, lines=1))
                         for n in nodes if n["kind"] == "button"]
         room = (self.width - 2 * self.EDGE - 8) / 2
         self.paired = style == "alert" and len(self.buttons) == 2 and all(label.size(None, None)[0] + 24 <= room for _, label in self.buttons)
@@ -1086,7 +1089,10 @@ class Message(View):
             tall = text.size(room, None)[1]
             yield (text.node, text), Rect(self.INSET, y, room, tall)
             y += tall
-        y += (20 if len(self.texts) == 1 else 20.33) if self.texts else 0
+        if len(self.texts) == 1:
+            y += 18 if self.style == "dialog" else 20
+        elif self.texts:
+            y += 20.33
         full = self.width - 2 * self.EDGE
         for index, part in enumerate(self.fields):
             y += 13 if index else 3
@@ -1105,7 +1111,7 @@ class Message(View):
         return box.w, box.h
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#f7f7f9"), 34, 16)
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade(self.fill), 34, 16)
         for part, box in self.layout():
             if part is None:
                 continue
@@ -1116,7 +1122,7 @@ class Message(View):
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 around = Rect(box.x - 14, box.y - 6, box.w + 28, box.h + 12) if node["kind"] == "field" else box
-                draw.rect(around, draw.shade("#76768029"), around.h / 2)
+                draw.rect(around, draw.shade("#76768029" if node["kind"] == "field" else self.key), around.h / 2)
                 high = label.line
                 pad = 0 if node["kind"] == "field" else 12
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
@@ -1527,12 +1533,13 @@ class Canvas:
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
         start, scale = len(self.lines), (self.width - 16) / self.width
-        if top > self.screen - full:
+        partial = top > self.screen - full
+        if partial:
             self.shrink = scale, 8, self.height * (1 - scale) - 8
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
-            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#fff"))
+            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#fff"))
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
@@ -1959,7 +1966,7 @@ class Canvas:
     @alone
     def switch(self, node, env, box):
         on = node["value"] == "on"
-        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303840"), 14)
+        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303848"), 14)
         self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
 
     @alone
@@ -2036,7 +2043,7 @@ def scene(canvas, nodes):
         scene(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
-        canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
+        canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
     with canvas.scheme(top.get("dark", canvas.dark)):
         return over(canvas, top, style)
 
@@ -2063,10 +2070,10 @@ def over(canvas, top, style):
     if message.fields and canvas.top:
         y = max(safe.y, 304 - h / 2)
     if style == "dialog" and anchor:
-        x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
-        y = anchor.y - 13 - h
-        if y < safe.y:
-            y = min(anchor.y + anchor.h + 13, safe.y + safe.h - h)
+        above, below = anchor.y - 13 - h, anchor.y + anchor.h + 13
+        if above >= safe.y or below + h <= safe.y + safe.h:
+            x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+            y = above if above >= safe.y else below
     message.place(x, y, None, None, canvas)
     return 0
 
