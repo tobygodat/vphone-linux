@@ -17,6 +17,24 @@ public struct _VphoneFormat: Hashable, @unchecked Sendable {
 
     /// The app's string with the values in place, or nil when it has none.
     public func string(table: String? = nil) -> String? { key.found(table: table) }
+
+    public func markdown() -> String? {
+        var copy = literal
+        var changed = false
+        for (index, argument) in literal.arguments.enumerated() {
+            guard case .text(let value) = argument, _InlineMarkdown.hasMarkup(value) else { continue }
+            var escaped = ""
+            for c in value {
+                if "\\&*_`~[]".contains(c) { escaped.append("\\") }
+                escaped.append(c)
+            }
+            copy.arguments[index] = .text(escaped)
+            changed = true
+        }
+        guard changed else { return nil }
+        let key = _VphoneKey(stringInterpolation: copy)
+        return key.found(table: nil) ?? StringTables.main.format(key.key, key.arguments)
+    }
 }
 
 /// A key's string, or nil when the app has none.
