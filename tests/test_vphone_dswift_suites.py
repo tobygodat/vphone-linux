@@ -103,7 +103,7 @@ class SwiftSuites(unittest.TestCase):
         self.write_shop()
         self.check_shared_value(HOST / "run", self.source, "--checks", self.checks, folder=self.source.parent)
 
-    @unittest.skipUnless(platform.machine() == "x86_64", "packing needs x86-64 Linux")
+    @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "packing needs 64-bit Linux")
     def test_threads_that_wait_for_one_static_value_in_a_packed_app(self):
         self.write_shop()
         folder = self.source.parent
