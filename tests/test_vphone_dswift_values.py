@@ -176,6 +176,17 @@ struct Root: View {
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
         self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
 
+    def test_apps_without_shapes_do_not_carry_them(self):
+        self.exercise("""
+struct Root: View {
+    @State private var name = "Ada"
+    var body: some View { TextField("a field and no shapes", text: $name) }
+}
+""", [["submit", "a field and no shapes"], ["value", "a field and no shapes", "Ada"]])
+        app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"a field and no shapes" in app.read_bytes())
+        for name in (b"RoundedRectangle", b"SubmitTriggers"):
+            self.assertNotIn(name, app.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

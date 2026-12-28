@@ -167,6 +167,20 @@ indirect enum Curve: Hashable, Sendable {
         }
     }
 
+    /// How much of a way is left that a spring began and others took over. Each spring has the seconds since it started.
+    static func left(through springs: [(spring: Spring, time: Double)]) -> Double {
+        var place = 1.0, speed = 0.0
+        for (i, (spring, time)) in springs.enumerated() {
+            let (k, c) = (spring.stiffness / spring.mass, spring.damping / spring.mass)
+            let steps = max(1, ((time - (i + 1 < springs.count ? springs[i + 1].time : 0)) / stride - 1e-6).rounded(.up))
+            for _ in 0..<Int(min(steps, 200_000)) {
+                speed -= (k * place + c * speed) * stride
+                place += speed * stride
+            }
+        }
+        return place
+    }
+
     private static let stride = 1.0 / 300
 
     /// Follows a spring step by step while `goOn` says so, and until it is slow and hardly pulled. Apple measures that in the
@@ -203,13 +217,10 @@ indirect enum Curve: Hashable, Sendable {
         }
     }
 
-    /// A spring takes over the place and speed of a spring before it. Other animations start from where the one before is now.
-    var isSpring: Bool {
-        switch self {
-        case .fluid, .spring: true
-        case .delay(let curve, _), .speed(let curve, _): curve.isSpring
-        default: false
-        }
+    /// A spring that takes over the place and speed of one before it, and stops any other animation where it is. Other animations, also `.interpolatingSpring`, start
+    /// from where the one before is now, while that one goes on. From recordings on iOS 27.2.
+    var merging: Spring? {
+        if case .fluid(let spring) = self { spring } else { nil }
     }
 
     /// For an animation without an end: when it starts to repeat, and how long one round is.
