@@ -252,8 +252,8 @@ private final class Load: URLProtocol {
 
 @_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
 
-@_cdecl("swift_host_start") func start() { Responses.shared.start() }
-@_cdecl("swift_host_settle") func settle(_ elapsed: Int32) -> Int32 { Responses.shared.settle(Int(elapsed)) }
-@_cdecl("swift_host_note") func note(_ kind: Int32) -> UnsafePointer<CChar>? {
+@_cdecl("swift_host_start") public func start() { Responses.shared.start() }
+@_cdecl("swift_host_settle") public func settle(_ elapsed: Int32) -> Int32 { Responses.shared.settle(Int(elapsed)) }
+@_cdecl("swift_host_note") public func note(_ kind: Int32) -> UnsafePointer<CChar>? {
     Responses.shared.note(kind).flatMap { UnsafePointer(strdup($0)) }
 }
