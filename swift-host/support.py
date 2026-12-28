@@ -383,12 +383,13 @@ class Support:
         path.write_text(text, encoding="utf-8")
         return path, hashlib.sha256(text.encode()).hexdigest()
 
-    def overlay(self, folder, *, relative=False):
+    def overlay(self, folder, *, relative=False, changed=None):
         """Have the compiler read the rewritten text in place of the app's files. The files themselves stay as they are."""
-        if not self.rewritten:
+        texts = {**self.rewritten, **(changed or {})}
+        if not texts:
             return []
         roots = []
-        for index, (path, text) in enumerate(self.rewritten.items()):
+        for index, (path, text) in enumerate(texts.items()):
             copy = folder / f"rewritten-{index}.swift"
             copy.write_text(text, encoding="utf-8")
             roots.append({"type": "file", "name": str(path), "external-contents": str(copy)})

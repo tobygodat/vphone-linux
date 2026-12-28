@@ -24,6 +24,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/UIKIT.md
         swift-host/UIKit
         swift-host/appfont.py
+        swift-host/broken_previews.py
         swift-host/cache
         swift-host/cells.py
         swift-host/coverage/sample.py
