@@ -455,13 +455,16 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             if hot:
                 includes = [library / "include", *([built] if shared else [])]
                 objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
-            command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            overlay = support.overlay(tmp, relative=incremental)
+            command = flags + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = ["-I", library / "include", *(["-I", built] if shared else [])]
-                compile_source(flags + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", "-o", tmp / "app.o"])
+                compile_source(flags + app_flags + overlay + [*includes, *inputs, "-emit-object", "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules)
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
+                if support.rewritten:
+                    files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"], env=link_environment())

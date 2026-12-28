@@ -182,6 +182,7 @@ class Support:
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
+        self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
@@ -226,8 +227,7 @@ class Support:
             files += [(str(p.relative_to(self.compiled)), p) for p in sorted(self.compiled.rglob("*")) if p.is_file()]
         if self.models:
             files.append(("modelgen", HERE / "CoreData/ModelGen/main.swift"))
-        changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
-        return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
+        return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + list(self.rewritten_digests.items())
 
     def core_data(self, run, compiler, cache, folder):
         """The file that joins the app to Core Data: the names it takes from there, and the classes that Xcode would
@@ -249,7 +249,7 @@ class Support:
         path.write_text(text, encoding="utf-8")
         return path, hashlib.sha256(text.encode()).hexdigest()
 
-    def overlay(self, folder):
+    def overlay(self, folder, *, relative=False):
         """Have the compiler read the rewritten text in place of the app's files. The files themselves stay as they are."""
         if not self.rewritten:
             return []
@@ -258,8 +258,9 @@ class Support:
             copy = folder / f"rewritten-{index}.swift"
             copy.write_text(text, encoding="utf-8")
             roots.append({"type": "file", "name": str(path), "external-contents": str(copy)})
-        (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
-        return ["-vfsoverlay", folder / "overlay.json"]
+        overlay = folder / "overlay.json"
+        overlay.write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
+        return ["-vfsoverlay", overlay.name if relative else overlay]
 
     def build(self, run, flags, clang, library, work):
         """Compile the small modules this app imports, once for all apps that import the same ones."""
