@@ -42,6 +42,47 @@ class Bars(unittest.TestCase):
         list(layout.checked(tree))
         return {item["title"]: item["rect"] for item in layout.positions(tree)}
 
+    def test_tabs_take_their_values_from_the_type_of_the_selection(self):
+        self.exercise("""
+            enum Place: String, CaseIterable { case home, search, more }
+            struct Root: View {
+                @State private var place = Place.search
+                @State private var other: Place? = .home
+                @State private var isOptional = false
+                @AppStorage("tabs") private var customization: TabViewCustomization
+                var body: some View {
+                    if isOptional {
+                        TabView(selection: $other) {
+                            Tab("Home", systemImage: "house", value: .home) { Text("other \\(other?.rawValue ?? "none")") }
+                            Tab("More", systemImage: "gear", value: Place.more) { Text("more \\(other?.rawValue ?? "none")") }
+                        }
+                    } else {
+                        TabView(selection: $place) {
+                            Tab("Home", systemImage: "house", value: .home) { Button("Turn") { isOptional = true } }.customizationID("home")
+                            Tab(value: .search, role: .search) { Text("at \\(place.rawValue)") }
+                            ForEach(Place.allCases.suffix(1), id: \\.self) { place in Tab("Last", systemImage: "gear", value: place) { Text("last") } }
+                        }.tabViewCustomization($customization)
+                    }
+                }
+            }
+        """, [["expect", "at search"], ["tap", "Last"], ["expect", "last"], ["tap", "Home"], ["tap", "Turn"], ["expect", "other home"],
+              ["tap", "More"], ["expect", "more more"]])
+
+    def test_an_overflow_menu_stands_in_the_bar(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var isOn = false
+                var body: some View {
+                    NavigationStack {
+                        Text(isOn ? "on" : "off").toolbar {
+                            ToolbarItem { Button("Add") {} }.visibilityPriority(.high)
+                            ToolbarOverflowMenu { Toggle("Totals", isOn: $isOn) }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "More"], ["tap", "Totals"], ["expect", "on"]])
+
     def test_a_bar_item_without_the_shared_background_has_no_glass(self):
         _, trees = self.exercise("""
             struct Root: View {

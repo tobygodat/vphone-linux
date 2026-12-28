@@ -66,7 +66,9 @@ public struct TabContent {
     fileprivate let group: Group
 }
 
-@preconcurrency @MainActor @resultBuilder public enum TabContentBuilder {
+@preconcurrency @MainActor @resultBuilder public enum TabContentBuilder<Selection: Hashable> {
+    /// With the type of the selection known, a tab's value can be written as `.home`.
+    public static func buildExpression(_ tab: Tab<Selection>) -> [TabContent] { [TabContent(group: tab.body)] }
     public static func buildExpression(_ view: some View) -> [TabContent] { [TabContent(group: view.group)] }
     public static func buildExpression(_ rows: ForEach) -> [TabContent] {
         rows.rows.enumerated().map { offset, row in
@@ -88,11 +90,11 @@ public struct TabContent {
 public struct TabView: View, Primitive {
     public let body: Group
 
-    public init(@TabContentBuilder content: () -> [TabContent]) {
+    public init(@TabContentBuilder<Never> content: () -> [TabContent]) {
         self.init(value: { nil }, set: { _ in }, content: content)
     }
 
-    public init<Selection: Hashable>(selection: Binding<Selection>, @TabContentBuilder content: () -> [TabContent]) {
+    public init<Selection: Hashable>(selection: Binding<Selection>, @TabContentBuilder<Selection> content: () -> [TabContent]) {
         self.init(value: { AnyHashable(selection.wrappedValue) }, set: { tag in
             // The tag of an optional selection may be given without the optional.
             if let value = tag.base as? Selection { selection.wrappedValue = value }
@@ -163,24 +165,30 @@ public struct TabView: View, Primitive {
 }
 
 /// A tab with its name, symbol and value, as iOS 18 writes it.
-public struct Tab: View, Primitive {
+public struct Tab<Value: Hashable>: View, Primitive {
     public let body: Group
+    init(_ body: Group) { self.body = body }
 
-    public init(@ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        body = Tab.make(content, nil, label())
+    public init(value: Value, @ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
+        self.init(TabParts.make(content, AnyHashable(value), label()))
     }
-    public init(value: some Hashable, @ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
-        body = Tab.make(content, AnyHashable(value), label())
+    @_disfavoredOverload public init(
+        _ title: some StringProtocol, systemImage: String, value: Value, @ViewBuilder content: @escaping () -> Group
+    ) {
+        self.init(value: value, content: content) { Label(title, systemImage: systemImage) }
+    }
+}
+
+extension Tab where Value == Never {
+    public init(@ViewBuilder content: @escaping () -> Group, @ViewBuilder label: () -> Group) {
+        self.init(TabParts.make(content, nil, label()))
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
         self.init(content: content) { Label(title, systemImage: systemImage) }
     }
-    @_disfavoredOverload public init(
-        _ title: some StringProtocol, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group
-    ) {
-        self.init(value: value, content: content) { Label(title, systemImage: systemImage) }
-    }
+}
 
+@MainActor enum TabParts {
     static func make(_ content: @escaping () -> Group, _ value: AnyHashable?, _ label: Group, isSearch: Bool = false) -> Group {
         var tab = Destination(content: content).tabItem { label }.group
         if isSearch {
@@ -192,7 +200,6 @@ public struct Tab: View, Primitive {
         }
         return value.map { tab.tag($0).group } ?? tab
     }
-    init(_ body: Group) { self.body = body }
 }
 
 extension View {
