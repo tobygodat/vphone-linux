@@ -303,6 +303,15 @@ Copy the archive to a trusted worker. **Import only archives you built and kept 
 
 Use the same host sources, target, Swift toolchain and CPU mode (one or multiple CPUs). The checkout, compiler and cache paths may differ. The first run still compiles your app. Other variants, such as Combine publishers, `@Observable`, `--hot`, packed workers and Maestro, build as usual. This does not populate the Docker or web engine caches.
 
+The apps of a [grid](GRID.md) share one library instead, which holds the host, Combine and Swift itself. To take it along with the most common support modules, such as UIKit and Core Data, make a second archive:
+
+```sh
+./swift-host/cache export --grid grid.zip
+./swift-host/cache import --grid grid.zip
+```
+
+It also has to match the static Swift libraries and the linker. A single check doesn't use it. No release has this archive yet, so `./vphone swift grid` builds the library on its first start.
+
 ### Platform checks
 
 In your app's own files, `#if os(iOS)` and `targetEnvironment(simulator)` are true and `os(Linux)` is false, so the build takes the code you wrote for the iPhone. Swift packages still see Linux.
