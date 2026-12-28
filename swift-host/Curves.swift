@@ -274,6 +274,7 @@ public struct UnitCurve: Hashable, Sendable {
         if x == 0 || x == 1 { return x }
         if isInverse { return Self.search(x) { inverse.value(at: $0) } }
         switch kind {
+        case .bezier where x1 == y1 && x2 == y2: return x
         case .bezier: return Self.along(y1, y2, Self.search(x) { Self.along(x1, x2, $0) })
         case .circleIn: return 1 - (1 - x * x).squareRoot()
         case .circleOut: return (1 - (1 - x) * (1 - x)).squareRoot()

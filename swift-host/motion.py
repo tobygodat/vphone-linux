@@ -222,8 +222,8 @@ def ghostly(line):
 class Still(Canvas):
     """Notes where everything stands in one of the screens, without drawing it."""
 
-    def __init__(self, phone, dark):
-        super().__init__(phone, dark)
+    def __init__(self, phone, dark, typefaces=None):
+        super().__init__(phone, dark, typefaces)
         self.shift, self.row, self.is_leaving = (0, 0), None, False
         self.spots, self.seen_values, self.stands = {}, {}, {}
 
@@ -340,8 +340,8 @@ def way(now, changes):
 class Between(Still):
     """Draws the views of the last screen where they are at this moment."""
 
-    def __init__(self, phone, dark, updates):
-        super().__init__(phone, dark)
+    def __init__(self, phone, dark, updates, typefaces=None):
+        super().__init__(phone, dark, typefaces)
         self.updates = updates
 
     def changes(self, place, name):
@@ -506,8 +506,8 @@ def part_of(look, away, box):
 class Screen(Still):
     """One screen of a change, laid out."""
 
-    def __init__(self, tree, phone, outside, build):
-        super().__init__(phone, bool(tree) and tree[0].get("dark", False) is True)
+    def __init__(self, tree, phone, outside, build, typefaces):
+        super().__init__(phone, bool(tree) and tree[0].get("dark", False) is True, typefaces)
         self.members = {}
         self.tree = annotate(tree, (), outside, build, self.members)
 
@@ -518,11 +518,11 @@ class Screen(Still):
 class Update:
     """One change that is still moving."""
 
-    def __init__(self, change, phone):
+    def __init__(self, change, phone, typefaces):
         self.parts, self.springs = change["parts"], change["springs"]
         self.outside = change["outside"]
-        self.before = Screen(change["before"], phone, self.outside, change["build"])
-        self.after = Screen(change["after"], phone, self.outside, change["build"])
+        self.before = Screen(change["before"], phone, self.outside, change["build"], typefaces)
+        self.after = Screen(change["after"], phone, self.outside, change["build"], typefaces)
         self.animations = {}
         gather(self.after.tree, self.animations)
 
@@ -580,9 +580,9 @@ def haunt(nodes, ghosts):
                 haunt(node[key], ghosts)
 
 
-def canvas(motion, phone, kind=Between):
+def canvas(motion, phone, kind=Between, typefaces=None):
     """The canvas of a moment, drawn."""
-    updates = [Update(change, phone) for change in motion["updates"]]
+    updates = [Update(change, phone, typefaces) for change in motion["updates"]]
     watched = {place for update in updates for place in update.passed()}
     for update in updates:
         update.before.lay(watched)
@@ -597,7 +597,7 @@ def canvas(motion, phone, kind=Between):
             gone.add(place)
             ghosts.setdefault(place[:-1], []).append(update.before.stands[place])
     haunt(tree, ghosts)
-    drawn = kind(phone, bool(tree) and tree[0].get("dark", False) is True, updates)
+    drawn = kind(phone, bool(tree) and tree[0].get("dark", False) is True, updates, typefaces)
     for _ in range(3):
         extra = show(drawn, tree, watched)
         if extra < 1 or drawn.height + extra > layout.MAX_HEIGHT:
@@ -606,8 +606,8 @@ def canvas(motion, phone, kind=Between):
     return drawn
 
 
-def draw(motion, *, phone=False):
-    return canvas(motion, phone).svg()
+def draw(motion, *, phone=False, typefaces=None):
+    return canvas(motion, phone, typefaces=typefaces).svg()
 
 
 def positions(motion):

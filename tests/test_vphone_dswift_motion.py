@@ -156,6 +156,48 @@ class SwiftMotion(unittest.TestCase):
         self.assertEqual(replay.returncode, 0, replay.stderr)
 
 
+PAIR = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    var body: some View {
+        VStack {
+            Spot(x: on ? 50 : 10, y: on ? 40 : 10).offset(x: on ? 20 : 0)
+            Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } }
+        }
+    }
+}
+struct Spot: View, Animatable {
+    var x: CGFloat
+    var y: CGFloat
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(x, y) }
+        set { (x, y) = (newValue.first, newValue.second) }
+    }
+    var body: some View { Text("at \\(Int(x)) \\(Int(y))").font(.custom("Boxes", size: 20)) }
+}
+"""
+
+
+class OnlyPairs(unittest.TestCase):
+    """The linker takes only what an app names, and this one never names the conformance of CGFloat."""
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_a_pair_moves_in_the_font_of_the_app(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(PAIR)
+            (work / "checks.json").write_text(json.dumps({"a": [["tap", "Go"], ["pump", 500], ["expect", "at 30 25"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--resources", ROOT / "tests/fixtures/fonts/Boxes-Regular.ttf",
+                 "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            trace, = work.glob("out/swift-host/*/trace.json")
+            self.assertIn("motion", json.loads(trace.read_text())["frames"][2])
+            self.assertIn("@font-face", trace.with_name("002.svg").read_text())
+
+
 class UnusedCode(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_an_app_without_animations_holds_none_of_this(self):
