@@ -40,6 +40,33 @@ def observes(text):
     return re.search(rb"\b(Observable|Observation\w*|withObservationTracking)\b", text)
 
 
+def needs_icu(text):
+    """Without ICU, Foundation silently answers with one plain locale and calendar, so link it for any name that may ask it."""
+    return re.search(rb"(?i)locale|calendar|time_?zone|\bdate|format|locali[sz]ed|capitalized|encoding|\busing:|\bURL|(cased|description|String)(\(with|With)\b", text)
+
+
+# The ways to a locale, calendar or time zone that alone bring no ICU along. Foundation's functions that take one do, or need one of these.
+ASKS_ICU = [
+    *(f"$s20FoundationEssentials{name}V{part}" for name in ("6Locale", "8Calendar", "8TimeZone") for part in ("7currentACvgZ", "19autoupdatingCurrentACvgZ")),
+    "$s20FoundationEssentials6LocaleV10identifierACSS_tcfC",
+    "$s20FoundationEssentials6LocaleV10componentsA2C10ComponentsV_tcfC",
+    "$s20FoundationEssentials6LocaleV12languageCode6script0D6RegionA2C08LanguageE0VSg_AC6ScriptVSgAC0G0VSgtcfC",
+    "$s20FoundationEssentials8CalendarV10identifierA2C10IdentifierOh_tcfC",
+    "$s20FoundationEssentials8TimeZoneV10identifierACSgSSh_tcfC",
+    "$s20FoundationEssentials8TimeZoneV12abbreviationACSgSSh_tcfC",
+    "$s20FoundationEssentials8TimeZoneV14secondsFromGMTACSgSi_tcfC",
+]
+
+TRACED = tuple(f" {name}" for name in ASKS_ICU)
+LINK_ICU = ["-Xlinker", "-u", "-Xlinker", "swift_host_icu"]
+
+
+def asks_icu(traced):
+    """Whether the linker saw the app refer to a locale, calendar or time zone and yet left ICU out."""
+    files = [line.split(": ")[0] for line in traced]
+    return any("/libFoundation" not in name for name in files) and not any(re.search(r"\b(Currency|SwiftUI)\.o\)?$", name) for name in files)
+
+
 def needs_model_names(text):
     """Apple's Foundation offers ObservableObject and @Published itself. Foundation on Linux does not."""
     return re.search(rb"\b(ObservableObject|Published)\b", text) and not re.search(
@@ -137,11 +164,19 @@ def compile_source(command, *, cwd=None, env=None):
     result = subprocess.run(
         command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
     )
+    traced, output = [], []
+    for line in result.stdout.splitlines(keepends=True):
+        (traced if line.rstrip().endswith(TRACED) else output).append(line)
+    output = "".join(output)
     if result.returncode:
-        raise ValueError(f"{Path(command[0]).name} exited {result.returncode}\n{result.stdout}")
-    if result.stdout:
-        print(result.stdout, file=sys.stderr)
-    return result.stdout
+        raise ValueError(f"{Path(command[0]).name} exited {result.returncode}\n{output}")
+    if LINK_ICU[-1] not in command and asks_icu(traced):
+        # An incremental build links again only if the app is missing.
+        Path(cwd or ".", command[-1]).unlink()
+        return compile_source([*command[:-2], *LINK_ICU, *command[-2:]], cwd=cwd, env=env)
+    if output:
+        print(output, file=sys.stderr)
+    return output
 
 
 def compile_incrementally(command, tmp, previous, files):
@@ -271,6 +306,11 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     else:
         app_flags.append("-wmo")
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
+    if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
+        app_flags.extend(LINK_ICU)
+    else:
+        for name in ASKS_ICU:
+            app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
     hot = getattr(args, "hot_build", None)
     if hot:
         app_flags.extend(hot.flags)
@@ -342,16 +382,20 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             raise ValueError("Host changed during compilation; rerun")
         return staging
 
+    if host_only == "locate":
+        return entries()[0]
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         initial = entries()
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
             raise ValueError("Source changed before compilation; rerun")
-        if host_only == "locate":
-            return library
         if not host_only and (target / "app").is_file():
             return target / "app", "hit"
+        if not host_only and not library.exists() and not os.getenv("VPHONE_HOST_STORE"):
+            import runpy
+
+            runpy.run_path(str(HERE / "cache"))["prebuilt"](library)
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
             library = make_once(library, lambda: compile_host(tmp / "module"))

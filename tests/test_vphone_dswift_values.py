@@ -9,6 +9,11 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from argparse import Namespace
+from contextlib import redirect_stderr
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -176,6 +181,80 @@ struct Root: View {
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
         self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
 
+    def test_only_apps_that_may_ask_icu_link_it(self):
+        root = 'struct Root: View {{ @State private var done = false; var body: some View {{ {}; Button("Go") {{ Task {{ done = true }} }}; Text(done ? "Done" : "Idle") }} }}'
+        steps = [["tap", "Go"], ["eventually", "Done", "2000"]]
+        needs = []
+        for text, shown in (
+            ('Text("plain")', "plain"),
+            ('Text(1.5, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))', "$1.50"),
+            ('Text(Locale(identifier: "fr_FR").identifier)', "fr_FR"),
+            ('Text("\\(Calendar(identifier: .hebrew).identifier)")', "hebrew"),
+            ('Text("TITLE".lowercased(with: .current))', "title"),
+        ):
+            before = set(self.base.glob("cache/vphone-swift-host/*/app"))
+            self.exercise(root.format(text), [["expect", shown], *steps])
+            app, = set(self.base.glob("cache/vphone-swift-host/*/app")) - before
+            listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
+            needs.append(set(re.findall(r"\[(lib\w+)\.so", listing)))
+        self.assertTrue(needs[0].isdisjoint({"libFoundation", "libFoundationInternationalization"}), needs[0])
+        for names in needs[1:]:
+            self.assertIn("libFoundationInternationalization", names)
+
+    def runner(self):
+        self.enterContext(patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]))
+        loader = SourceFileLoader("host_run", str(ROOT / "swift-host/run"))
+        run = module_from_spec(spec_from_loader("host_run", loader))
+        loader.exec_module(run)
+        return run
+
+    def test_a_packed_app_has_icu_only_if_it_asks(self):
+        run = self.runner()
+        shown = 'Locale(identifier: "de_DE").localizedString(forLanguageCode: "en") ?? "plain locale"'
+        words = run.needs_icu
+        for text, expected, finds in (('"plain"', "plain", words), (shown, "Englisch", words), (shown, "Englisch", lambda text: False)):
+            with self.subTest(text=text, by_words=finds is words):
+                work = Path(tempfile.mkdtemp(dir=self.base))
+                (work / "Root.swift").write_text(
+                    "import SwiftUI\nstruct Root: View { var body: some View { Text(" + text + ") } }\n// " + str(finds is words))
+                options = Namespace(sources=[work / "Root.swift"], view="Root", swift_version="6", default_isolation="nonisolated")
+                with patch.dict(os.environ, self.env), patch.object(run, "needs_icu", finds), redirect_stderr(StringIO()):
+                    app, _ = run.build(options, portable=True)
+                self.assertEqual(b"icudt" in app.read_bytes(), expected != "plain")
+                _, error = run.launch(app, work, [["expect", expected]], 20)
+                self.assertIsNone(error)
+                self.assertNotIn("failure", json.loads((work / "trace.json").read_text()))
+
+    def test_the_linker_finds_what_the_words_miss(self):
+        run = self.runner()
+        source = """import SwiftUI
+import Foundation
+@main struct Root: App { var body: some Scene { WindowGroup { Shown() } } }
+struct Shown: View { var body: some View { Text(%s) } }
+"""
+        for sources in (1, 2):
+            for text, expected, linked in (
+                ('"plain"', "plain", False),
+                ('"\\(Decimal(string: "1,5", locale: Locale(identifier: "de_DE"))!)"', "1.5", True),
+                ('TimeZone(identifier: "Asia/Tokyo")!.identifier', "Asia/Tokyo", True),
+                ('"\\(Calendar.current.firstWeekday > 0)"', "true", True),
+            ):
+                with self.subTest(text=text, sources=sources):
+                    work = Path(tempfile.mkdtemp(dir=self.base))
+                    files = [work / "Root.swift", work / "Other.swift"][:sources]
+                    files[0].write_text(source % text)
+                    if sources == 2:
+                        files[1].write_text("struct Other {}\n")
+                    options = Namespace(sources=files, view=None, swift_version="6", default_isolation="nonisolated")
+                    with patch.dict(os.environ, self.env), patch.object(run, "needs_icu", lambda text: False), redirect_stderr(StringIO()) as printed:
+                        app, _ = run.build(options)
+                    self.assertNotIn("reference to", printed.getvalue())
+                    listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
+                    self.assertEqual("libFoundationInternationalization" in listing, linked, listing)
+                    _, error = run.launch(app, work, [["expect", expected]], 20)
+                    self.assertIsNone(error)
+                    self.assertNotIn("failure", json.loads((work / "trace.json").read_text()))
+
     def test_apps_without_shapes_do_not_carry_them(self):
         self.exercise("""
 struct Root: View {
@@ -185,6 +264,17 @@ struct Root: View {
 """, [["submit", "a field and no shapes"], ["value", "a field and no shapes", "Ada"]])
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"a field and no shapes" in app.read_bytes())
         for name in (b"RoundedRectangle", b"SubmitTriggers"):
+            self.assertNotIn(name, app.read_bytes())
+
+    def test_apps_without_navigation_do_not_carry_it(self):
+        self.exercise("""
+struct Root: View {
+    @State private var count = 0
+    var body: some View { Button("a button and no screens \\(count)") { count += 1 } }
+}
+""", [["tap", "a button and no screens 0"], ["expect", "a button and no screens 1"]])
+        app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"a button and no screens" in app.read_bytes())
+        for name in (b"NavigationMemory", b"NavigationPath"):
             self.assertNotIn(name, app.read_bytes())
 
 
