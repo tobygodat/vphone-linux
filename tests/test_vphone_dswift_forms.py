@@ -191,18 +191,63 @@ struct Root: View {
                 Text(start + 8_583.5, style: .relative)
                 Text(start + 8_583.5, style: .timer)
                 Text(start - 40_000_000, style: .relative)
-                Text(timerInterval: (start - 0.5)...(start + 2.5), countsDown: false)
-                Text(timerInterval: (start - 0.5)...(start + 4_000.5))
-                Text(timerInterval: (start - 0.5)...(start + 4_000.5), showsHours: false)
-                Text(timerInterval: (start - 0.5)...(start + 100), pauseTime: start + 40)
             }
         }
     }
 }
 """, [["tap", "Start"], ["expect", "45 sec"], ["expect", "+45 seconds"], ["expect", "2 hr, 23 min"], ["expect", "2:23:03"],
-              ["expect", "1 yr, 3 mths"], ["expect", "0:00"], ["expect", "1:06:40"], ["expect", "66:40"], ["expect", "1:39"],
-              ["pump", "3000"], ["expect", "48 sec"], ["expect", "+48 seconds"], ["expect", "2:23:00"], ["expect", "0:03"], ["expect", "1:06:37"],
-              ["pump", "3000"], ["expect", "51 sec"], ["expect", "2 hr, 22 min"], ["expect", "0:03"]])
+              ["expect", "1 yr, 3 mths"],
+              ["pump", "3000"], ["expect", "48 sec"], ["expect", "+48 seconds"], ["expect", "2:23:00"],
+              ["pump", "3000"], ["expect", "51 sec"], ["expect", "2 hr, 22 min"]])
+
+    def test_timers_read_as_recorded(self):
+        """TimerTexts in swiftui-reference: what each text reads 0.5 and 3.5 seconds after it appears."""
+        rows = [
+            ("Text(timerInterval: from...to)", "1:06:40", "1:06:37"),
+            ("Text(timerInterval: from...to, countsDown: false)", "0:10", "0:13"),
+            ("Text(timerInterval: from...to, showsHours: false)", "66:40", "66:37"),
+            ("Text(timerInterval: (start - 7_500)...to, countsDown: false, showsHours: false)", "125:00", "125:03"),
+            ("Text(timerInterval: from...to, pauseTime: start - 4)", "1:06:40", "1:06:37"),
+            ("Text(timerInterval: from...to, pauseTime: start - 4, countsDown: false)", "0:06", "0:06"),
+            ("Text(timerInterval: (start - 60)...(start - 20))", "0:00", "0:00"),
+            ("Text(timerInterval: (start - 60)...(start - 20), countsDown: false)", "0:40", "0:40"),
+            ("Text(timerInterval: (start + 20)...(start + 60))", "0:40", "0:40"),
+            ("Text(timerInterval: (start + 20)...(start + 60), countsDown: false)", "0:00", "0:00"),
+            ("Text(timerInterval: from...(start + 2))", "0:02", "0:00"),
+            ("Text(start - 10 * 86_400, style: .relative)", "10 days", "10 days"),
+            ("Text(start - 800 * 86_400, style: .relative)", "2 yrs, 2 mths", "2 yrs, 2 mths"),
+            ("Text(start - 2 * 86_400 - 60, style: .relative)", "2 days", "2 days"),
+            ("Text(start - 125, style: .relative)", "2 min, 5 sec", "2 min, 8 sec"),
+            ("Text(start + 2, style: .relative)", "1 sec", "1 sec"),
+            ("Text(start + 2, style: .offset)", "\u22121 second", "+1 second"),
+            ("Text(start - 10 * 86_400, style: .offset)", "+10 days", "+10 days"),
+            ("Text(start + 2, style: .timer)", "0:01", "0:01"),
+        ]
+        views = "\n".join(row[0] for row in rows)
+        source = f"""
+struct Root: View {{
+    @State private var start: Date?
+    var body: some View {{
+        VStack {{
+            Button("Start") {{ start = Date() - 0.5 }}
+            if let start {{ clocks(start, start - 10, start + 4_000) }}
+        }}
+    }}
+    @ViewBuilder func clocks(_ start: Date, _ from: Date, _ to: Date) -> some View {{
+        ScrollView {{ VStack {{ {views} }} }}
+    }}
+}}
+"""
+        def texts(nodes):
+            for node in nodes:
+                if node["kind"] == "text":
+                    yield node["title"]
+                yield from texts(node.get("children") or [])
+
+        frames = self.run_form(source, [["tap", "Start"], ["expect", "10 days"], ["pump", "3000"]])
+        for frame, column in ((frames[1], 1), (frames[2], 2)):
+            shown = list(texts(frame["tree"]))
+            self.assertEqual(shown, [row[column] for row in rows])
 
     def test_toggle_styles(self):
         frames = self.run_form(r"""

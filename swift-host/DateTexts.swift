@@ -22,11 +22,13 @@ extension Text {
         self.init(verbatim: title)
     }
 
-    /// Counts from the start of the interval to its end, or from its end to zero.
+    /// Counts from the start of the interval to its end, or from its end to zero. As recorded, `pauseTime` only stops the
+    /// count up, and the count down shows a second that has begun as a whole one.
     public init(timerInterval: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) {
-        let last = min(pauseTime ?? timerInterval.upperBound, timerInterval.upperBound)
-        let now = max(timerInterval.lowerBound, min(Ticker.now(until: timerInterval.lowerBound, last: last), last))
-        self.init(verbatim: clock(countsDown ? timerInterval.upperBound.timeIntervalSince(now) : now.timeIntervalSince(timerInterval.lowerBound), showsHours: showsHours))
+        let last = countsDown ? timerInterval.upperBound : min(pauseTime ?? timerInterval.upperBound, timerInterval.upperBound)
+        let now = max(timerInterval.lowerBound, min(Ticker.now(until: countsDown ? timerInterval.upperBound : timerInterval.lowerBound, last: last), last))
+        let time = countsDown ? timerInterval.upperBound.timeIntervalSince(now).rounded(.up) : now.timeIntervalSince(timerInterval.lowerBound)
+        self.init(verbatim: clock(time, showsHours: showsHours))
     }
 }
 
