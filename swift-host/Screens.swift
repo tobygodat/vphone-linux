@@ -148,11 +148,12 @@ extension Node {
             // Items without a placement stand left of the other trailing ones.
             let all = items.filter { $0.placement.slot == slot }
             let here = all.filter { !$0.isInner } + all.filter(\.isInner)
-            // As recorded in OverflowMenus, the "More" menu stands right of these and left of a pinned item.
-            let apart = here.filter { $0.placement.isSecondary }, pinned = here.filter { $0.placement == .topBarPinnedTrailing }
+            // As recorded in OverflowMenus and ToolbarPlaces, the "More" menu is the last of these and stands left of a pinned item.
+            let pinned = here.filter { $0.placement == .topBarPinnedTrailing }
             let shared = here.filter { $0.placement == .automatic }
                 + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction && !$0.placement.isSecondary && $0.placement != .topBarPinnedTrailing }
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true), (apart, false), (pinned, false)] where group.contains(where: { !$0.nodes.isEmpty }) {
+                + here.filter(\.placement.isSecondary)
+            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true), (pinned, false)] where group.contains(where: { !$0.nodes.isEmpty }) {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
                     guard item.isDone else { return item }
                     var item = item

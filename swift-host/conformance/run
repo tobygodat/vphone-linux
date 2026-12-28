@@ -129,6 +129,10 @@ def translated(step, before, after):
         return ["taps", step[1], "2"]
     if step[0] == "select" and before["nodes"] == after["nodes"]:
         return ["expect", step[1]]
+    # A finger on a field only gives it the focus.
+    for node in before["nodes"]:
+        if step[0] == "touch" and node["kind"] == "field" and step[1:] == [node["label"]]:
+            return ["enter", step[1], node.get("value") or ""]
     return ["tap", *step[1:]] if step[0] in ("touch", "select") and len(step) == 2 else step
 
 

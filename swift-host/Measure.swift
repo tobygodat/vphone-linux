@@ -1132,13 +1132,13 @@ private final class InsetBox: Around {
 
 /// Tabs, a tool bar or a search field at the bottom of the screen, over what is left for the content.
 private final class DockBox: Sized {
-    let content: Sized, isTabs, isFree, isSearch: Bool
-    init(_ content: Sized, isTabs: Bool, isFree: Bool, isSearch: Bool) {
-        (self.content, self.isTabs, self.isFree, self.isSearch) = (content, isTabs, isFree, isSearch)
+    let content: Sized, isTabs, isFree, isSearch, hasAccessory: Bool
+    init(_ content: Sized, isTabs: Bool, isFree: Bool, isSearch: Bool, hasAccessory: Bool) {
+        (self.content, self.isTabs, self.isFree, self.isSearch, self.hasAccessory) = (content, isTabs, isFree, isSearch, hasAccessory)
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
-        let room = scene.keyboard != nil && !isSearch ? 0 : !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? 49 : 52
+        let room = scene.keyboard != nil && !isSearch ? 0 : !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? hasAccessory ? 105 : 49 : 52
         scene.safe.height -= room
         center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, .center, scene)
         scene.safe.height += room
@@ -1457,7 +1457,7 @@ extension Alignment {
         if node.isTabs || node.isDocked {
             if children.last?.children?.contains(where: { $0.slot == ToolbarItemPlacement.Slot.keyboard.rawValue }) == true { hasKeyboardBar = true }
             let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true
-            return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree, isSearch: isSearch)
+            return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree, isSearch: isSearch, hasAccessory: children.last?.children?.last?.slot == "accessory")
         }
         if node.navigationBar != nil, let bar = children.first?.children {
             let titled = bar.contains { $0.kind == "text" }
@@ -1467,7 +1467,8 @@ extension Alignment {
             let isShown = titled || bar.contains { $0.kind == "button" || $0.slot != nil }
             let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
             let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54) - (isAway ? 54 : 0)
-            let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
+            let hasScopes = bar.contains { $0.slot == "scopes" }, isScopesOnly = hasScopes && bar.count == 1
+            let height = isShown ? (isScopesOnly ? 0 : 54) + (hasScopes ? 36 : 0) + (isInSheet ? 16 : 0) + rows : 0.0
             return ScreenBox(bar: height, drop: isShown ? isInSheet ? 16 : 0 : nil, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }
         let isRow = node.kind == "row"
