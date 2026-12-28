@@ -45,12 +45,14 @@ if [[ $linux_only == 1 ]]; then
         swift-host/live_pool.py
         swift-host/maestro/Flow.swift
         swift-host/maestro/flow.py
+        swift-host/motion.py
         swift-host/notices/Foundation.txt
         swift-host/notices/ICU.txt
         swift-host/pack.py
         swift-host/paint.py
         swift-host/preview
         swift-host/preview_macro.py
+        swift-host/recorder/film.js
         swift-host/recorder/grid.css
         swift-host/recorder/grid.html
         swift-host/recorder/grid.js
