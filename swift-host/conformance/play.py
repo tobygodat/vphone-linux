@@ -113,6 +113,7 @@ def main(host, folder, timeout, engine=None):
     results = {"compiler": next(line for line in execute(["swiftc", "--version"]).splitlines() if "Swift version" in line)}
     for name, case in json.loads((folder / "plan.json").read_text()).items():
         start = time.monotonic()
+        case["pumped"] |= any(step[0] == "touch" for steps in case["scenarios"].values() for step in steps)
         work = folder / name
         work.mkdir()
         source = work / ("main.swift" if case["script"] else f"{name}.swift")

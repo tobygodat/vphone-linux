@@ -215,7 +215,7 @@ class Gestures(unittest.TestCase):
             ["inner"], ["outer"], ["card"], ["long"], ["short"], ["ball 0,30"]])
 
     def test_a_touch_beside_a_view(self):
-        """As recorded in TapReach and GestureForms: 20 points above still reach a view, 20 points below don't."""
+        """As recorded in TapReach and GestureForms: 20 points above a view still reach it, 20 points below don't."""
         steps = [["touch", "small", "0 30"], ["touch", "small", "0 34"], ["touch", "small", "0 -30"], ["touch", "tall", "0 59"], ["touch", "tall", "0 60"],
                  ["touch", "tall", "0 -60"], ["touch", "tall", "0 -61"], ["touch", "tall", "70 0"], ["touch", "tall", "69 0"],
                  ["touch", "inside", "0 30"], ["touch", "inside", "0 34"], ["touch", "a gap", "100 0"], ["touch", "a shape", "100 0"], ["touch", "at", "0 40"],
@@ -237,6 +237,10 @@ class Gestures(unittest.TestCase):
         """, steps)
         self.assertEqual(log, [["small"], [], ["small"], ["tall"], [], ["tall"], [], [], ["tall"], ["inside"], ["parent"], ["whole row"], ["whole row"],
                                ["at 150,65"], [], []])
+
+    def test_a_touch_on_a_screen_without_gestures(self):
+        log, _ = self.printed("", 'Spacer().frame(height: 100); Button("alone") { print("alone") }', [["touch", "alone", "0 26"], ["touch", "alone", "0 34"]])
+        self.assertEqual(log, [["alone"], []])
 
     def test_a_tap_beside_a_view_inside(self):
         """As recorded in TapForms: the text of a card is touched, but a button near it runs."""

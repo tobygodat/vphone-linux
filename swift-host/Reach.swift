@@ -7,16 +7,14 @@ extension Toucher {
         let target: Target
     }
 
-    /// In thirds of a point, the pixels of the screen, as the touches in TapReach and GestureForms land.
-    private static func pixels(_ value: Double) -> Int { Int((value * 3 + 0.5 + 1e-6).rounded(.down)) }
-
-    /// How far a touch is from the box, squared, or nil if it doesn't reach it. A finger reaches a view from 20 points away.
-    private static func distance(_ x: Double, _ y: Double, _ box: Box) -> Int? {
-        func gap(_ at: Double, _ start: Double, _ length: Double) -> Int? {
-            let (at, start, end) = (pixels(at), pixels(start), pixels(start + length))
-            return at < start - 60 || at >= end + 60 ? nil : max(start - at, at - end + 1, 0)
+    /// How far a touch is from the box, squared, or nil if it doesn't reach it. In TapReach 19.8 points below a view still reach it and
+    /// 20 don't. In GestureForms 20.2 points above a row do.
+    private static func distance(_ x: Double, _ y: Double, _ box: Box) -> Double? {
+        func gap(_ at: Double, _ start: Double, _ length: Double, before: Double) -> Double? {
+            let end = start + length
+            return at < start - before || at > end + 19.99 ? nil : max(start - at, at - end, 0)
         }
-        guard box.width > 0, box.height > 0, let across = gap(x, box.x, box.width), let down = gap(y, box.y, box.height) else { return nil }
+        guard box.width > 0, box.height > 0, let across = gap(x, box.x, box.width, before: 20), let down = gap(y, box.y, box.height, before: 20.2) else { return nil }
         return across * across + down * down
     }
 
