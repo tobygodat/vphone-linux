@@ -1,5 +1,7 @@
 @_exported import CoreGraphics
 @_exported import Foundation
+@_exported import class SwiftUI.NSUserActivity
+@_exported import let SwiftUI.NSUserActivityTypeBrowsingWeb
 @_exported import enum SwiftUI.UIKeyboardType
 @_exported import enum SwiftUI.UITextAutocapitalizationType
 @_spi(Resources) import SwiftUI

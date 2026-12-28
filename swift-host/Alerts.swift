@@ -32,7 +32,7 @@ extension Button {
             } else if buttons.isEmpty && cancel.isEmpty {
                 buttons = [Node(kind: "button", title: "OK", tap: {})]
             } else if cancel.isEmpty, buttons.contains(where: { $0.role == .destructive }) {
-                cancel = [Node(kind: "button", title: "Cancel", tap: {}, role: .cancel)]
+                cancel = [Node(kind: "button", title: "Cancel", tap: {}, extras: NodeExtrasBox(NodeExtras(role: .cancel)))]
             }
             buttons = buttons.count == 1 ? cancel + buttons : buttons + cancel
             for index in buttons.indices {
