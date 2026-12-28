@@ -125,6 +125,7 @@ extension String {
             }
             if font.design != .default { self += ",\"fontDesign\":\"\(font.design.rawValue)\"" }
             if font.isItalic { self += ",\"italic\":true" }
+            if let name = font.name { self += ",\"fontName\":" + (try quoted(name)) }
         }
     }
 }
