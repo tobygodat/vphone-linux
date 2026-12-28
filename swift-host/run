@@ -508,14 +508,17 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 includes = [library / "include", *shared, *built]
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
-            command = flags + macros + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            overlay = support.overlay(tmp, relative=incremental)
+            command = flags + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
+                if support.rewritten:
+                    files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"], env=link_environment())
