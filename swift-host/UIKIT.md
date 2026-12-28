@@ -106,6 +106,7 @@ Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an a
 
 - `pngData()` and `jpegData()` give the bytes of the SVG. `UIImage(data:)` reads them again, but no other program sees a PNG or JPEG in them.
 - `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
+- `preparingThumbnail(of:)` gives a picture of exactly the size asked for. That was not compared with a recording.
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
 

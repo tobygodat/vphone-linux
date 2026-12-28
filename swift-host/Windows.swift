@@ -211,8 +211,6 @@ extension Node {
 
 @MainActor final class Windows: Windowing {
     private var known: [[Identity]: Rows] = [:]
-    /// One for each list and depth, because a row of an outer `ForEach` is as long as all those inside it.
-    private var averages: [ObjectIdentifier: [Int: Average]] = [:]
     private var container: ScrollSpot?
     /// The scroll views of the screen in front.
     private var scrolls: [ScrollBox] = []
@@ -244,9 +242,8 @@ extension Node {
 
     func rows(at path: [Identity]) -> RowShowing {
         if let rows = known[path] { return rows }
-        let key = ObjectIdentifier(container!)
-        let average = averages[key]?[path.count] ?? Average()
-        averages[key, default: [:]][path.count] = average
+        let average = container!.averages[path.count] as? Average ?? Average()
+        container!.averages[path.count] = average
         let rows = Rows(average)
         known[path] = rows
         return rows

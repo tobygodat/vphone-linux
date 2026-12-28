@@ -81,12 +81,6 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
     }
 
-    /// The same picture, shown as large as fits in this size. Its bytes stay those of the whole picture.
-    open func preparingThumbnail(of size: CGSize) -> UIImage? {
-        guard points.width > 0, points.height > 0, size.width > 0, size.height > 0 else { return nil }
-        let part = min(size.width / points.width, size.height / points.height)
-        return UIImage(source, points: CGSize(width: points.width * part, height: points.height * part), scale: scale, orientation: imageOrientation, mode: renderingMode)
-    }
     open func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { preparingThumbnail(of: size) }
     open func prepareThumbnail(of size: CGSize, completionHandler: @escaping @Sendable (UIImage?) -> Void) {
         let made = preparingThumbnail(of: size)

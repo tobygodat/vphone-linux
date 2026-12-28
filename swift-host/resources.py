@@ -465,6 +465,7 @@ def describe(error):
 
 
 ESCAPE = re.compile(r'\\(?:U([0-9a-fA-F]{4})|([0-7]{1,3})|(.))', re.S)
+LANGUAGE_FOLDERS = re.compile(r'\.localizations\b|"\.?lproj"')  # Code that lists the app's languages or opens one's folder.
 TOKEN = re.compile(r'\s+|//[^\n]*|/\*.*?\*/|("(?:[^"\\]|\\.)*"|[\w.$/:-]+)|([=;])', re.S)
 
 
@@ -551,11 +552,17 @@ def language_order(language):
 
 
 class Strings:
-    def __init__(self, language, source):
+    def __init__(self, language, source, folders=False):
         self.wanted = language_order(language)
         self.fallback = ["Base", *language_order(source)]
         self.language = language
         self.tables = {}
+        self.folders = {} if folders else None
+
+    def keep(self, language, table, entries):
+        """Remember one language's own texts for its .lproj folder. A plural goes before a plain text of the same key."""
+        known = self.folders.setdefault(language, {}).setdefault(table, {})
+        known.update((k, v) for k, v in entries.items() if v is not None and not (isinstance(v, str) and k in known))
 
     def add(self, table, entries, rank):
         for key, value in entries.items():
@@ -581,21 +588,34 @@ class Strings:
                 languages = item.get("localizations", {})
                 found = (catalog_entry(languages[code]) for code in order if code in languages)
                 entries[key] = next((entry for entry in found if entry is not None), None)
+                if self.folders is not None:
+                    for code, node in {source: {"stringUnit": {"value": key}}, **languages}.items():
+                        self.keep(code, table, {key: catalog_entry(node)})
             self.add(table, entries, 0)
             return True
         parent = path.parent.name
         rank = self.rank(parent.removesuffix(".lproj")) if parent.endswith(".lproj") else len(self.wanted + self.fallback)
-        if rank is None:
+        if rank is None and self.folders is None:
             return False
         parsed = parse_strings(data) if suffix == ".strings" else parse_plurals(data)
+        if self.folders is not None and parent.endswith(".lproj"):
+            self.keep(parent.removesuffix(".lproj"), table, parsed)
+        if rank is None:
+            return False
         self.add(table, parsed, 2 * rank + (suffix == ".strings"))
         return True
 
     def write(self, out):
-        tables = {t: {k: v for k, (_, v) in e.items()} for t, e in self.tables.items() if t != "InfoPlist"}
+        for language, tables in (self.folders or {}).items():
+            folder = out / f"{language}.lproj"
+            folder.mkdir()
+            self.save(folder, language, {table: entries for table, entries in tables.items() if table != "InfoPlist"})
+        return self.save(out, self.language, {t: {k: v for k, (_, v) in e.items()} for t, e in self.tables.items() if t != "InfoPlist"})
+
+    def save(self, out, language, tables):
         if not any(tables.values()):
             return 0
-        write_json(out / "vphone-strings.json", {"language": self.language, "tables": tables})
+        write_json(out / "vphone-strings.json", {"language": language, "tables": tables})
         for table, entries in tables.items():
             plain = {k: v if isinstance(v, str) else (v.get("plural") or {}).get("other", v.get("format", k))
                      for k, v in entries.items()}
@@ -703,7 +723,8 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
     `accent` names the color that controls without a tint are drawn in."""
     bundle = out / "bundle"
     bundle.mkdir(parents=True)
-    catalogs, strings = Catalogs(bundle, dark, pdf), Strings(language, source)
+    folders = any(LANGUAGE_FOLDERS.search(path.read_text(encoding="utf-8", errors="replace")) for path in sources)
+    catalogs, strings = Catalogs(bundle, dark, pdf), Strings(language, source, folders)
     skipped, loose, seen, total, models = [], [], {}, 0, 0
     if len(entries) > COUNT_LIMIT:
         raise ValueError(f"More than {COUNT_LIMIT} resource files")

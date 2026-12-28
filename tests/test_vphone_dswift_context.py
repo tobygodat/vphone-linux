@@ -99,10 +99,12 @@ func bitmap(_ actions: (CGContext) -> Void) -> UIImage {
     ]
 }
 struct Root: View {
+    private let thumbnail = corner.preparingThumbnail(of: CGSize(width: 40, height: 20))!
     var body: some View {
         VStack(spacing: 0) {
             ForEach(pictures(), id: \.0) { Image(uiImage: $0.1).resizable().frame(width: 20, height: 20).accessibilityLabel($0.0) }
             Text("sizes \(corner.size.width) \(corner.cgImage!.width) \(UIGraphicsImageRenderer(size: size).image { _ in }.cgImage!.width)")
+            Text("thumbnail \(thumbnail.size.width) \(thumbnail.cgImage!.height) \(corner.preparingThumbnail(of: .zero) == nil)")
             Text("context \(UIGraphicsGetCurrentContext() == nil)")
         }
     }
@@ -158,7 +160,7 @@ class Contexts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             (work / "Root.swift").write_text(SOURCE)
-            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes 100.000000 100 300"], ["expect", "context true"]]}))
+            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes 100.000000 100 300"], ["expect", "thumbnail 40.000000 20 true"], ["expect", "context true"]]}))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
                 cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
