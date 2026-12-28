@@ -244,6 +244,9 @@ class Still(Canvas):
     def __init__(self, phone, dark, typefaces=None):
         super().__init__(phone, dark, typefaces)
         self.shift, self.row, self.is_leaving = (0, 0), None, False
+
+    def start(self):
+        super().start()
         self.spots, self.seen_values, self.stands, self.heroes = {}, {}, {}, {}
 
     @contextmanager
@@ -678,6 +681,10 @@ def positions(motion):
     found = {}
 
     class Named(Between):
+        def start(self):
+            super().start()
+            found.clear()
+
         def mark(self, node, box):
             self.move_cell()
             box, self.cell = self.cell or box, None

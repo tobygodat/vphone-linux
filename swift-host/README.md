@@ -350,7 +350,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
-| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. [`preview --live`](PREVIEW.md#watch-animations) plays them. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
+| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. [`preview --live`](PREVIEW.md#watch-animations) plays them. No symbol effects. |
+| [`TimelineView`, `matchedGeometryEffect`, `KeyframeAnimator`, `PhaseAnimator`](#timelines-keyframes-and-phases) | They move with the clock of `pump`, and in `preview --live`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
@@ -452,6 +453,27 @@ The trace, the picture and the offline replay show the views where they are then
 **What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
 
 **What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here; the cards of a list; and a spring that interrupts another animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+
+### Timelines, keyframes and phases
+
+These follow the clock of [`pump`](#animation). Without it:
+
+| View | What a check sees without `pump` |
+| --- | --- |
+| `TimelineView` | The first date of its schedule. `eventually` waits in real time, and the dates go on with it |
+| `KeyframeAnimator`, `keyframeAnimator` | The end of its keyframes after `trigger` changes. Without a trigger, the initial value |
+| `PhaseAnimator`, `phaseAnimator` | Its first phase. After `trigger` changes, one whole round has gone by |
+| `matchedGeometryEffect` | Views with `isSource: false` stand where their source does. Nothing moves |
+
+```json
+[["tap", "Shake"], ["pump", 200], ["expect", "angle 45"], ["tap", "Open"], ["pump", 125], ["expect", "Details"]]
+```
+
+`TimelineView` takes `.animation`, `.periodic`, `.everyMinute`, `.explicit` and schedules of your own. `.animation` gives 60 dates a second, or fewer with `minimumInterval`.
+
+**What matches iOS 27.2:** the values of linear, cubic, spring and move keyframes in `KeyframeTimeline`, to four decimals; where matched views are half way, and the views that follow them; and the order of phases. A `KeyframeAnimator` that starts again starts from its initial value, as there.
+
+**What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Two matched views change places at once. They don't fade into each other.
 
 ### Markdown in string literals
 

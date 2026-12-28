@@ -2035,6 +2035,7 @@ def scene(canvas, nodes):
     extra = layers(canvas, nodes)
     if None in canvas.places.values():
         canvas.places = {name: canvas.shared.get(name) for name in canvas.places} | canvas.shared
+        canvas.boxes = {}
         canvas.start()
         extra = layers(canvas, nodes)
         canvas.places = {}
