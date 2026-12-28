@@ -15,7 +15,12 @@ DARK = {
     "#ffffff": "#000",  # a plain list
     "#fffefa": "#000",
     "#f2f2f7": "#000",  # behind cards
-    "#f7f7f9": "#2c2c2e",  # an alert
+    "#0003": "#0000007a",  # over the screen behind a sheet or an alert
+    "#e6e6e7": "#202020",  # a sheet below its full height
+    "#e9ecee": "#1f2223",  # an alert
+    "#cecece": "#3c3c3c",  # its buttons
+    "#fdfeff": "#1f2121",  # a dialog
+    "#dfdfdf": "#3c3c3c",  # its buttons
     "#c6c6c8": "#38383a",  # a separator
     "#3c3c434d": "#ebebf54c",  # third level, placeholder
     "#3c3c432e": "#ebebf528",
@@ -25,7 +30,7 @@ DARK = {
     "#76768024": "#7676803d",  # the selected tab
     "#76768029": "#76768052",
     "#78788033": "#7878805b",  # behind a progress bar
-    "#30303840": "#78788052",  # a switch that is off
+    "#30303848": "#78787d94",  # a switch that is off
     "#000": "#fff",
 }
 
