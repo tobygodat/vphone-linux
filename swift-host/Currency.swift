@@ -2,7 +2,9 @@ import Foundation
 import FoundationInternationalization
 import func Glibc.getenv
 
-// Apps without these texts and fields do not link this file, nor the ICU data that it needs.
+// Only apps that format or that name a locale, calendar or the like link this file, and with it ICU. See `needs_icu` in `run`.
+
+@_cdecl("swift_host_icu") func linksICU() {}
 
 extension Locale {
     func resolved(for category: String) -> Locale {

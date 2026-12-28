@@ -163,18 +163,24 @@ struct Root: View {
         self.assertIn("libFoundation", needs[True])
         self.assertNotIn("libFoundation", needs[False])
 
-    def test_only_apps_that_format_link_icu(self):
+    def test_only_apps_that_may_ask_icu_link_it(self):
         root = 'struct Root: View {{ @State private var done = false; var body: some View {{ {}; Button("Go") {{ Task {{ done = true }} }}; Text(done ? "Done" : "Idle") }} }}'
         steps = [["tap", "Go"], ["eventually", "Done", "2000"]]
         needs = []
-        for text in ('Text("plain")', 'Text(1.5, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))'):
+        for text, shown in (
+            ('Text("plain")', "plain"),
+            ('Text(1.5, format: .currency(code: "USD").locale(Locale(identifier: "en_US")))', "$1.50"),
+            ('Text(Locale(identifier: "fr_FR").identifier)', "fr_FR"),
+            ('Text("\\(Calendar(identifier: .hebrew).identifier)")', "hebrew"),
+        ):
             before = set(self.base.glob("cache/vphone-swift-host/*/app"))
-            self.exercise(root.format(text), steps)
+            self.exercise(root.format(text), [["expect", shown], *steps])
             app, = set(self.base.glob("cache/vphone-swift-host/*/app")) - before
             listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
             needs.append(set(re.findall(r"\[(lib\w+)\.so", listing)))
         self.assertTrue(needs[0].isdisjoint({"libFoundation", "libFoundationInternationalization"}), needs[0])
-        self.assertIn("libFoundationInternationalization", needs[1])
+        for names in needs[1:]:
+            self.assertIn("libFoundationInternationalization", names)
 
 
 if __name__ == "__main__":
