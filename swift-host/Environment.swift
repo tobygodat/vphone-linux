@@ -24,6 +24,11 @@ extension EnvironmentValues {
 
     public var colorSchemeContrast: ColorSchemeContrast { self[.colorSchemeContrast, default: .standard] }
     public var font: Font? { get { self[.font, default: nil] } set { self[.font, default: nil] = newValue } }
+    public var multilineTextAlignment: TextAlignment {
+        get { self[.textAlignment, default: .leading] }
+        set { self[.textAlignment, default: .leading] = newValue }
+    }
+    public var isScrollEnabled: Bool { get { self[.scrollEnabled, default: true] } set { self[.scrollEnabled, default: true] = newValue } }
     public var lineLimit: Int? { get { self[.lineLimit, default: nil] } set { self[.lineLimit, default: nil] = newValue } }
     public var locale: Locale { get { self[.locale, default: .current] } set { self[.locale, default: .current] = newValue } }
     public var calendar: Calendar { get { self[.calendar, default: .current] } set { self[.calendar, default: .current] = newValue } }
@@ -61,6 +66,7 @@ extension EnvironmentValues {
         set { self[.openURL, default: newValue] = newValue }
     }
     public var accessibilityReduceMotion: Bool { self[.reduceMotion, default: false] }
+    public var _accessibilityReduceMotion: Bool { get { accessibilityReduceMotion } set { self[.reduceMotion, default: false] = newValue } }
     public var accessibilityReduceTransparency: Bool { self[.reduceTransparency, default: false] }
     public var accessibilityVoiceOverEnabled: Bool { self[.voiceOver, default: false] }
     public var accessibilityDifferentiateWithoutColor: Bool { self[.differentiateWithoutColor, default: false] }
@@ -228,6 +234,10 @@ extension View {
             return group.environment { $0[keyPath: path] = value }
         }
         return typeSize { _ in size }
+    }
+    public func environment(_ path: WritableKeyPath<EnvironmentValues, TextAlignment>, _ value: TextAlignment) -> some View {
+        let inside = group.environment { $0[keyPath: path] = value }
+        return path == \.multilineTextAlignment ? inside.multilineTextAlignment(value).group : inside
     }
     public func environment<Object: AnyObject & Observable>(_ object: Object?) -> some View { group.environment { $0.set(object) } }
     public func environmentObject<Object: ObservableObject>(_ object: Object) -> some View { group.environment { $0.set(object) } }
