@@ -234,6 +234,7 @@ final class Plain: ObservableObject {
     var note = ""
     var secret = ""
     var on = true
+    var price = 1.0
     @Published var turns = 0
 }
 struct Fields: View {
@@ -243,6 +244,7 @@ struct Fields: View {
         TextField("Name", text: $model.name)
         TextField("Tall", text: $model.note, axis: .vertical)
         SecureField("Secret", text: $model.secret)
+        TextField("Price", value: $model.price, format: .currency(code: "USD"))
         Toggle("Switch", isOn: $model.on)
         Text("Reads \\(model.name) \\(model.on ? "on" : "off")")
         Button("Turn") { model.turns += 1 }
@@ -387,7 +389,7 @@ class Redraws(unittest.TestCase):
     def test_a_control_shows_a_property_that_tells_nobody_and_the_rest_waits(self):
         logs = self.run_app(PLAIN, "Fields", {"main": [
             ["enter", "Name", "two"], ["value", "Name", "two"], ["expect", "Reads one on"], ["enter", "Tall", "a\nb"], ["value", "Tall", "a\nb"],
-            ["enter", "Secret", "hush"], ["value", "Secret", "hush"], ["tap", "Switch"], ["value", "Switch", "off"], ["expect", "Reads one on"],
+            ["enter", "Secret", "hush"], ["value", "Secret", "hush"], ["enter", "Price", "2.5"], ["value", "Price", "$2.50"], ["tap", "Switch"], ["value", "Switch", "off"], ["expect", "Reads one on"],
             ["tap", "Turn"], ["expect", "Reads two off"], ["value", "Name", "two"], ["value", "Switch", "off"],
         ]})
         self.assertEqual(logs, [["Fields", "Fields"]])
