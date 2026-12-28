@@ -253,6 +253,7 @@ struct Root: View {
             Slider(value: $share) { Text("Level") } minimumValueLabel: { if on { Text("low") } } maximumValueLabel: { Text("high") }
             ProgressView("Load", value: share)
             ProgressView()
+            Toggle("Wifi", isOn: $on)
         }.frame(width: 300)
     }
 }
@@ -285,8 +286,11 @@ class Gauges(unittest.TestCase):
         self.assertIn(("75", "4"), boxes[0])
         self.assertIn(("150", "4"), boxes[1])
         self.assertIn(("150", "4"), boxes[2])
+        # A switch is 62 points wide, and its knob goes from 2 to 24.
+        switches = [(float(rects["62", "28"].get("x")), float(rects["36", "24"].get("x"))) for rects in boxes]
+        self.assertEqual([knob - track for track, knob in switches], [13, 24, 2])
         # The gray view between them grows by 50 points around the middle.
-        for name, way in (("Jump", -25), ("Level", 25), ("high", 25), ("Load", 25)):
+        for name, way in (("Jump", -25), ("Level", 25), ("high", 25), ("Load", 25), ("Wifi", 25)):
             self.assertAlmostEqual(places[1][name][1] - places[0][name][1], way, delta=0.1)
 
 

@@ -340,6 +340,12 @@ class Still(Canvas):
         _, box = self.gauge(node, box)
         super().spinner(node, env, box)
 
+    def switch(self, node, env, box, share=None):
+        if "at" in node:
+            place = (*node["at"], "switch")
+            self.moved(place, None, box)
+            self.seen_values[place] = 1 if node["value"] == "on" else 0
+
     def mark(self, node, box):
         self.move_cell()
         super().mark(node, box)
@@ -529,6 +535,13 @@ class Between(Still):
             ends = [(a["fraction"], b["fraction"], *more) for a, b, *more in self.changes(node["at"], "seen_values") if "fraction" in a and "fraction" in b]
             node = {**node, "fraction": min(1, max(0, way(node["fraction"], ends)))}
         return node, box
+
+    def switch(self, node, env, box, share=None):
+        if "at" in node:
+            place = (*node["at"], "switch")
+            share = min(1, max(0, way(1 if node["value"] == "on" else 0, self.changes(place, "seen_values"))))
+            box = self.moved(place, None, box)
+        Canvas.switch(self, node, env, box, share)
 
     def symbol(self, node, env, box):
         if "at" in node:
