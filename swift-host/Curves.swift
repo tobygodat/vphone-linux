@@ -55,7 +55,7 @@ public struct Spring: Hashable, Sendable {
         let slowest = dampingRatio <= 1 ? dampingRatio * pace : pace * (dampingRatio - (dampingRatio * dampingRatio - 1).squareRoot())
         var time = (log(1 / share) + 4) / slowest
         while time > 0 {
-            let (left, change) = rest(time, speed: speed)
+            let left = rest(time, speed: speed).left
             if abs(left) > share { break }
             time -= 1.0 / 120
         }
