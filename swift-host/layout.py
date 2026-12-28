@@ -1430,13 +1430,13 @@ class PageView(View):
 
 
 class Glass(View):
-    """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
+    """The shared background of neighboring bar items, recorded for titles, and for a title or symbol beside the "More" menu."""
 
     def __init__(self, items, is_bare=False):
         super().__init__()
         # Without glass, as recorded in ToolbarGroups, an item reaches the margin.
         self.items, self.is_bare, self.edge = items, is_bare, 0 if is_bare else 4
-        self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
+        self.gaps = [16] * (len(items) - 1)
 
     def measure(self, width, height):
         return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 2 * self.edge, 44
@@ -2026,12 +2026,18 @@ class Builder:
 
     def glasses(self, node, env):
         """The items that share a glass, and those that asked for none, each on its own."""
-        runs = []
+        runs, apart = [], False
         for item in node["children"]:
-            if "isBare" in item or not runs or "isBare" in runs[-1][0]:
-                runs.append([])
-            runs[-1].append(item)
-        return [self.glass({**node, "children": run}, env) for run in runs]
+            if "isApart" in item:
+                apart = bool(runs)
+                continue
+            if apart or "isBare" in item or not runs or "isBare" in runs[-1][1][0]:
+                runs.append((apart, []))
+            runs[-1][1].append(item)
+            apart = False
+        # As recorded in ToolbarPlaces, a ToolbarSpacer leaves 12 points between two glasses, which are 8 apart without one.
+        glasses = [(apart, self.glass({**node, "children": run}, env)) for apart, run in runs]
+        return [Padding(glass, 0, 4, 0, 0) if apart else glass for apart, glass in glasses]
 
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item. Symbols are large ones."""
@@ -2075,7 +2081,7 @@ class Builder:
         for group in bar["children"]:
             run = []
             for item in [*group["children"], None]:
-                if item is None or item["kind"] == "spacer":
+                if item is None or item["kind"] == "spacer" and not ("isApart" in item and "gap" in item):
                     if run:
                         parts += self.glasses({**group, "children": run}, env)
                     if item:
@@ -3213,7 +3219,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare", "isAway", "keyboard"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare", "isApart", "isAway", "keyboard"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {

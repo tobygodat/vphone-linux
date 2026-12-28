@@ -193,6 +193,36 @@ class Bars(unittest.TestCase):
             for ours, other in zip(places[name], apples):
                 self.assertAlmostEqual(ours, other, delta=0.7)
 
+    def test_toolbar_spacers_part_the_glass(self):
+        """The first bar is that of ToolbarPlaces, as wide as the texts are here."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var body: some View {
+                    NavigationStack {
+                        Button("Next") { page += 1 }.toolbar {
+                            ToolbarItemGroup(placement: .topBarTrailing) { Button("G1") {}; Button("G2") {} }
+                            if page == 0 { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                            ToolbarItem(placement: .topBarTrailing) { Button("G3") {} }
+                            ToolbarSpacer(placement: .topBarTrailing)
+                            ToolbarItem(placement: .bottomBar) { Button("B1") {} }
+                            ToolbarSpacer(page == 0 ? .flexible : .fixed, placement: .bottomBar)
+                            ToolbarItem(placement: .bottomBar) { Button("B2") {} }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "G3"], ["tap", "Next"]])
+        first, second = (self.places(tree) for tree in list(trees.values())[-2:])
+        def gap(places, left, right):
+            return places[right][0] - places[left][0] - places[left][2]
+        self.assertAlmostEqual(first["G3"][0] + first["G3"][2], 382, delta=0.7)
+        self.assertAlmostEqual(gap(first, "G1", "G2"), 17, delta=1)
+        self.assertAlmostEqual(gap(first, "G2", "G3"), 20, delta=0.7)
+        self.assertAlmostEqual(gap(second, "G2", "G3"), 16, delta=0.7)
+        self.assertGreater(gap(first, "B1", "B2"), 200)
+        self.assertAlmostEqual(gap(second, "B1", "B2"), 20, delta=0.7)
+
     def test_a_bare_bar_item_reaches_the_margin(self):
         """The places are those of ToolbarGroups."""
         _, trees = self.exercise("""
