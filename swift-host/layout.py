@@ -754,7 +754,7 @@ class Paint(Wrapper):
         kind, *values = self.step
         if kind == "fill":
             color, radius, shadow = values
-            draw.rect(box, draw.color(color), radius, shadow)
+            draw.rect(box, draw.ink({"foreground": color}, box) if color == "groupBox" else draw.color(color), radius, shadow)
             if not (radius or shadow):
                 draw.spill(box, draw.color(color))
         if kind == "corners":
