@@ -185,6 +185,7 @@ class Redraws(unittest.TestCase):
     def test_apps_link_only_the_state_files_they_use(self):
         """A type that shared host code names belongs in Shared.swift. Otherwise every app links all of the file it is in."""
         names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored",
+                 b"PageTabViewStyle": "Pages", b"WheelPickerStyle": "Pickers",
                  b"PrimitiveStyled": "CustomButtonStyles", b"label can't hold another control": "RichLabels"}
         with tempfile.TemporaryDirectory() as temp:
             uses = Path(temp) / "Uses.swift"
@@ -195,7 +196,10 @@ class Redraws(unittest.TestCase):
                     @Environment(\\.openURL) private var open
                     @AppStorage("n") private var n = 0
                     var body: some View {
-                        Button { n += 1 } label: { VStack { Text("a") } }.buttonStyle(Wide()).task {}.onPreferenceChange(Sum.self) { _ in }
+                        TabView {
+                            Picker("p", selection: $n) { Text("b").tag(0) }.pickerStyle(.wheel)
+                            Button { n += 1 } label: { VStack { Text("a") } }.buttonStyle(Wide())
+                        }.tabViewStyle(.page).task {}.onPreferenceChange(Sum.self) { _ in }
                     }
                 }
                 @main struct Uses: App { var body: some Scene { WindowGroup { Root() } } }
