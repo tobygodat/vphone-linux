@@ -5,6 +5,8 @@ public protocol AlignmentID {
     static func defaultValue(in context: ViewDimensions) -> CGFloat
 }
 extension HorizontalAlignment {
+    /// Where the line under a row starts and ends. Without a guide, that is up to the list.
+    public static let listRowSeparatorLeading = Self(line: Line(number: 7)), listRowSeparatorTrailing = Self(line: Line(number: 8))
     public init(_ id: any AlignmentID.Type) { line = AppLine.line(id) }
 }
 extension VerticalAlignment {

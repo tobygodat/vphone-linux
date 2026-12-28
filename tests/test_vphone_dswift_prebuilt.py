@@ -130,5 +130,100 @@ class PrebuiltHost(unittest.TestCase):
         self.attempt("no match").assert_not_called()
 
 
+class PrebuiltLibrary(unittest.TestCase):
+    """The grid's library is a second archive, with a pin and limits of its own."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.manifest = dict(format="grid 1", target="x86_64-unknown-linux-gnu", inputs={"Host.swift": "original"}, static=["libswiftCore.a"])
+        self.files = cache["grid_products"]()
+        self.folders = {name: self.root / f"cache-{name}" for name in self.files}
+        self.products = {f"{folder}/{name}": b"module" for folder, names in self.files.items() for name in names}
+        self.products["library/launcher"] = b"#!/bin/sh\nexit 0\n"
+        self.archive = self.root / "grid.zip"
+        scope = patch.dict(cache["prebuilt"].__globals__, HERE=self.root, grid_identity=lambda: self.manifest,
+                           grid_folders=lambda mode: self.folders)
+        scope.start()
+        self.addCleanup(scope.stop)
+        env = patch.dict(os.environ, VPHONE_HOST_DOWNLOAD="1")
+        env.start()
+        self.addCleanup(env.stop)
+        self.release()
+
+    def release(self, extra=(), damaged=None, key="x86_64-unknown-linux-gnu grid"):
+        hashes = {name: hashlib.sha256(data).hexdigest() for name, data in self.products.items()}
+        with zipfile.ZipFile(self.archive, "w", zipfile.ZIP_LZMA) as archive:
+            archive.writestr("manifest.json", json.dumps(dict(self.manifest, files=hashes)))
+            for name in (*cache["NOTICES"], *extra):
+                archive.writestr(name, "notice")
+            for name, data in self.products.items():
+                archive.writestr(name, b"broken" if name == damaged else data)
+        pin = dict(revision="3" * 40, identity=cache["fingerprint"](self.manifest), sha256=cache["digest"](self.archive))
+        (self.root / "prebuilt.json").write_text(json.dumps({key: pin}))
+
+    def attempt(self, expected=None, *, grid=True, folder=None):
+        messages = io.StringIO()
+        with (patch("urllib.request.urlopen", side_effect=lambda *_, **__: io.BytesIO(self.archive.read_bytes())) as get,
+              redirect_stderr(messages)):
+            cache["prebuilt"](folder or self.folders["library"], grid=grid)
+        if expected:
+            self.assertEqual(messages.getvalue(), f"Shared library: {expected}; compiling locally\n")
+            self.assertFalse(any(folder.exists() for folder in self.folders.values()))
+        else:
+            self.assertEqual(messages.getvalue(), "")
+        return get
+
+    def test_install_the_library_and_its_modules_together(self):
+        get = self.attempt()
+        self.assertEqual(get.call_args.args[0], "https://github.com/tobygodat/vphone-linux/releases/download/"
+                         + "swift-host-" + "3" * 40 + "/x86_64-unknown-linux-gnu-grid.zip")
+        for folder, names in self.files.items():
+            for name in names:
+                self.assertEqual((self.folders[folder] / name).read_bytes(), self.products[f"{folder}/{name}"])
+        self.assertTrue(os.access(self.folders["library"] / "launcher", os.X_OK))
+
+    def test_a_single_check_never_downloads_the_library(self):
+        hosts = {"plain": self.root / "plain", "waits": self.root / "waits"}
+        plain = dict(self.manifest, format=1, parallel=True)
+        messages = io.StringIO()
+        with (patch.dict(cache["prebuilt"].__globals__, identity=lambda: plain, libraries=lambda mode: hosts),
+              patch("urllib.request.urlopen") as get, redirect_stderr(messages)):
+            cache["prebuilt"](hosts["plain"])
+        get.assert_not_called()
+        self.assertEqual(messages.getvalue(), "Swift host: no match; compiling locally\n")
+
+    def test_the_grid_never_takes_the_archive_of_single_checks(self):
+        self.release(key="x86_64-unknown-linux-gnu")
+        self.attempt("no match").assert_not_called()
+
+    def test_other_swift_libraries_or_sources_do_not_match(self):
+        for field in ("static", "inputs", "target", "format"):
+            with self.subTest(field=field), patch.dict(self.manifest, {field: "other"}):
+                self.attempt("no match").assert_not_called()
+
+    def test_damaged_missing_and_extra_files_install_nothing(self):
+        for damaged in ("library/libvphone.so", "UIKit/UIKit.a"):
+            self.release(damaged=damaged)
+            self.attempt("import failed")
+        self.release(extra=["library/more.so"])
+        self.attempt("import failed")
+        del self.products["library/include/SwiftUI.swiftmodule"]
+        self.release()
+        self.attempt("import failed")
+
+    def test_a_library_that_does_not_load_installs_nothing(self):
+        self.products["library/launcher"] = b"#!/bin/sh\nexit 127\n"
+        self.release()
+        self.attempt("import failed")
+
+    def test_limits(self):
+        size = self.archive.stat().st_size
+        for limits, reason in (((size - 1, 1 << 20, 30), "download failed"), ((size, 100, 30), "import failed")):
+            with self.subTest(reason=reason), patch.dict(cache["LIMITS"], {True: limits}):
+                self.attempt(reason)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -149,7 +149,7 @@ li button:disabled { opacity: 1; color: var(--muted); }
 <script id="report" type="application/json">REPORT_JSON</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {cases, images, runs, failed, phone, selection, assets, font} = JSON.parse($("#report").textContent);
+const {cases, images, runs, failed, phone, selection, assets, font, serif} = JSON.parse($("#report").textContent);
 $("#report").remove();
 const run = $("#run");
 const list = $("ol");
@@ -157,7 +157,7 @@ const message = $("#message");
 const image = $("img");
 const layout = $("#phone");
 const verbs = {appearance: "Switch the phone to", swipe: "Swipe", move: "Move", scroll: "Scroll to", tap: "Tap", submit: "Press Return in", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
-               taps: "Tap", press: "Press", drag: "Drag", pointer: "Pointer",
+               taps: "Tap", press: "Press", drag: "Drag", pinch: "Pinch", rotate: "Rotate", pointer: "Pointer", spread: "Two fingers", pan: "Scroll view",
                slide: "Slide", adjust: "Adjust", pick: "Set",
                expect: "Expect", absent: "Expect absent", eventually: "Wait for", pump: "Move the clock by", did: "Check that the app did"};
 let current, selected, last, layouts, variants;
@@ -179,6 +179,22 @@ function describe(i) {
   if (op === "pointer") {
     const [phase, x, y, ms] = value.split(" ");
     return `${verbs[op]} ${phase} at (${x}, ${y}) · ${ms} ms`;
+  }
+  if (op === "pinch" || op === "rotate") {
+    const [first, turn] = value.split(" ");
+    return op === "rotate" ? `Rotate ${target} by ${first}°` : `Pinch ${target} to ${first} times its size` + (turn ? ` and rotate it by ${turn}°` : "");
+  }
+  if (op === "spread") {
+    const [phase, ...numbers] = value.split(" ");
+    const [x, y, ms] = numbers.slice(-3);
+    return phase === "begin" ? `${verbs[op]} down around (${x}, ${y})` : `${verbs[op]} ${phase} at ${x} times and ${y}° · ${ms} ms`;
+  }
+  if (op === "pan") {
+    const [phase, ...points] = value.split(" ");
+    if (phase === "end") return `${verbs[op]} ${target} let go`;
+    let [x, y] = points.slice(-2).map(Number);
+    if (phase === "by") [x, y] = [0, 1].map(axis => points.reduce((sum, way, i) => i % 2 === axis ? sum + Number(way) : sum, 0));
+    return `${verbs[op]} ${target} moved by (${Math.round(x)}, ${Math.round(y)}) points`;
   }
   let label = `${verbs[op]} ${target}`;
   if (op === "taps") return value === "1" ? label : `${label} ${value} times`;
@@ -222,8 +238,10 @@ function showScreen(before) {
     svg = btoa(atob(svg).replace(/(href=|url\()"\.\.\/assets\/([0-9a-f]{24}\.\w+)"/g, (tag, start, name) => `${start}"${assets[name] ?? ""}"`));
   }
   if (font) {
-    const face = `@font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,${font})}`;
-    svg = btoa(atob(svg).replace(">", `><style>${face}</style>`));
+    const drawing = atob(svg);
+    const face = (family, weights, data) => `@font-face{font-family:${family};font-weight:${weights};src:url(data:font/woff2;base64,${data})}`;
+    const faces = face("Inter", "100 900", font) + (serif && drawing.includes("'Source Serif 4'") ? face("'Source Serif 4'", "200 900", serif) : "");
+    svg = btoa(drawing.replace(">", `><style>${faces}</style>`));
   }
   image.src = `data:image/svg+xml;base64,${svg}`;
 }

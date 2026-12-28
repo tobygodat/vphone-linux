@@ -75,6 +75,8 @@ COLORS = Palette({
     "pink": "#c72c5b",
     "brown": "#8a6a45",
     "clear": "#00000000",
+    "background": "#fff",
+    "groupBox": "#f2f2f7",
 })
 SIZES = {
     "caption": 12,
@@ -121,7 +123,7 @@ PHONE_TYPE = {
     "title": (28, 34),
     "largeTitle": (34, 41),
 }
-FAMILIES = {"serif": "Liberation Serif, serif", "rounded": "ui-rounded, Inter, sans-serif", "monospaced": "Liberation Mono, monospace"}
+FAMILIES = {"serif": "'Source Serif 4', Liberation Serif, serif", "rounded": "ui-rounded, Inter, sans-serif", "monospaced": "Liberation Mono, monospace"}
 DISCLOSURE_WIDTH = 24
 DARK_SURFACES = {"primary", "secondary", "indigo", "black"}
 CUSTOM_LINK_KEYS = {
@@ -179,8 +181,10 @@ def font_weight(node, default=400):
 
 
 def typeface(node):
-    family = f' font-family="{FAMILIES[node["fontDesign"]]}"' if "fontDesign" in node else ""
-    return family + (' font-style="italic"' if node.get("italic") else "")
+    family = FAMILIES.get(node.get("fontDesign"))
+    if family and node.get("italic"):
+        family = family.removeprefix("'Source Serif 4', ")
+    return (f' font-family="{family}"' if family else "") + (' font-style="italic"' if node.get("italic") else "")
 
 
 def phone_width(node):
@@ -821,6 +825,8 @@ def leaves(tree, disabled=False, taps=False):
             hears = node.get("touch") and (node["kind"] == "text" or node.get("gesture"))
             disabled_here = node.get("touch") == [] or blocked and not hears
             yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, disabled_here
+            if "holdsOthers" in node:
+                yield from (leaf for leaf in leaves(node["content"], blocked) if leaf[0]["kind"] != "text")
         for index, step in enumerate(steps):
             if step[0] == "front":
                 yield from leaves(step[2], blocked, own if index < count else taps)

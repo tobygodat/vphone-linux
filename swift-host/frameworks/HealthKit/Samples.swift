@@ -61,6 +61,9 @@ open class HKQuantitySample: HKSample, @unchecked Sendable {
         super.init(quantityType, startDate, endDate, device, metadata)
     }
 }
+open class HKCumulativeQuantitySample: HKQuantitySample, @unchecked Sendable {
+    open var sumQuantity: HKQuantity { quantity }
+}
 open class HKCategorySample: HKSample, @unchecked Sendable {
     public let categoryType: HKCategoryType
     public let value: Int
@@ -133,6 +136,17 @@ open class HKSeriesSample: HKSample, @unchecked Sendable {
 open class HKWorkoutRoute: HKSeriesSample, @unchecked Sendable {}
 
 public let HKSampleSortIdentifierStartDate = "startDate", HKSampleSortIdentifierEndDate = "endDate"
+extension NSSortDescriptor {
+    /// Foundation on Linux finds no property by its name. Health data sorts by these two.
+    public convenience init(key: String?, ascending: Bool) {
+        switch key {
+        case HKSampleSortIdentifierStartDate: self.init(keyPath: \HKSample.startDate, ascending: ascending)
+        case HKSampleSortIdentifierEndDate: self.init(keyPath: \HKSample.endDate, ascending: ascending)
+        default: fatalError("Health samples can't be sorted by '\(key ?? "nil")'. Use HKSampleSortIdentifierStartDate or HKSampleSortIdentifierEndDate.")
+        }
+    }
+}
+
 public let HKPredicateKeyPathStartDate = "startDate", HKPredicateKeyPathEndDate = "endDate", HKPredicateKeyPathUUID = "UUID"
 public let HKPredicateKeyPathQuantity = "quantity", HKPredicateKeyPathWorkoutType = "workoutType", HKPredicateKeyPathMetadata = "metadata"
 public let HKMetadataKeyWasUserEntered = "HKWasUserEntered", HKMetadataKeyExternalUUID = "HKExternalUUID"
