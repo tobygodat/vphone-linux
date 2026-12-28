@@ -522,6 +522,13 @@ class RealEngine(WebEngine):
         self.assertCountEqual(masks, [("100", "100"), ("300", "160"), ("140", "140")])
         self.assertIn('xlink:href="#glyph-', svg)
 
+    def test_nearby_advertising_finds_no_peers_and_sending_fails(self):
+        report = self.report(FIXTURE / "Peers.swift", "--checks", FIXTURE / "peers.json")
+        self.assertIn("MultipeerConnectivity", report["stand_ins"])
+        self.assertIn("MCNearbyServiceAdvertiser: there are no nearby peers", report["reached"])
+        self.assertIn("MCSession.send: there are no nearby peers", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_silent_speech_and_link_cards(self):
         report = self.report(FIXTURE / "Speech.swift", "--checks", FIXTURE / "speech.json")
         self.assertNotIn("lenient_steps", report)
