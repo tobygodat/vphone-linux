@@ -200,13 +200,15 @@ class Project:
             self.skip(f"linked {path.rsplit('/', 1)[-1]}")
 
     def runs_on_iphone(self, app):
-        """Whether any configuration builds the app for an iPhone. A project that names no system does."""
+        """Whether any configuration builds the app for an iPhone. An app that names no system does."""
         def settings(owner):
+            if "buildConfigurationList" not in owner:
+                return {}
             refs = self.obj(field(owner, "buildConfigurationList"), "XCConfigurationList")["buildConfigurations"]
             return {self.obj(ref).get("name"): self.obj(ref).get("buildSettings", {}) for ref in refs}
 
         project = settings(self.root)
-        for name, own in settings(app).items():
+        for name, own in (settings(app) or {None: {}}).items():
             merged = {**project.get(name, {}), **own}
             # Without a list of systems, the SDK is the only one.
             if "iphoneos" in merged.get("SUPPORTED_PLATFORMS", merged.get("SDKROOT", "iphoneos")) or merged.get("SDKROOT") == "auto":
@@ -433,7 +435,7 @@ def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda proj
     paths = project.sources(target)
     visit(project, target)
     if not paths:
-        raise ValueError("no Swift sources in app target")
+        raise ValueError(": ".join(["no Swift sources in app target", *([", ".join(project.left_out)] if project.left_out else [])]))
     names, files = set(), set()
     for path in paths:
         observe(path)
