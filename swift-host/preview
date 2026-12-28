@@ -556,7 +556,10 @@ class Preview(BaseHTTPRequestHandler):
             data = self.rfile.read(size)
             if len(data) != size:
                 raise ValueError("Incomplete recording.")
-            return json.loads(data.decode())
+            body = json.loads(data.decode())
+            if body is None:
+                raise ValueError("Expected JSON other than null.")
+            return body
         except (ValueError, RecursionError) as error:
             return self.reply(400, {"error": str(error)})
 

@@ -83,6 +83,7 @@ def compact_pool(app, timeout, count, *, log=False):
         peer.close()
         control.settimeout(timeout)
         try:
+            launch.pid = launcher.pid
             yield launch
             control.close()
             if launcher.wait(timeout=timeout):
