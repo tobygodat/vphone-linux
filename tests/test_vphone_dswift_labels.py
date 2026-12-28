@@ -257,7 +257,7 @@ class Labels(unittest.TestCase):
             self.assertEqual(knobs, [("#fff", 0.5)])
 
     def test_disabled_titles_have_the_recorded_colors(self):
-        """The `ink` colors that swiftui-reference recorded for DisabledMore, each over the color behind the title."""
+        """The `ink` colors that swiftui-reference recorded for DisabledMore and DisabledRows, each over the color behind the title."""
         lines = """
             Button("Bordered") {}.buttonStyle(.bordered)
             Button("Red") {}.buttonStyle(.bordered).tint(.red)
@@ -275,12 +275,17 @@ class Labels(unittest.TestCase):
             Button("Erase", role: .destructive) {}
             Button {} label: { Text("Black").foregroundStyle(Color.primary) }
             Text("Words")
+            NavigationLink("Next") { Text("There") }
+            Link("Site", destination: URL(string: "https://example.com")!)
+            Button("Plain") {}.buttonStyle(.plain)
+            Picker("Pick", selection: .constant(1)) { Text("Small").tag(1) }
         """
+        bar = """.toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Bar") {}.disabled(true) } }"""
         _, trees = self.exercise(f"""
             struct Root: View {{
                 @State private var isList = false
                 var body: some View {{
-                    if isList {{ List {{ Section {{ {rows} }}.disabled(true) }} }}
+                    if isList {{ NavigationStack {{ List {{ Section {{ {rows} }}.disabled(true) }}{bar} }} }}
                     else {{ VStack {{ Button("Rows") {{ isList = true }}; VStack {{ {lines} }}.disabled(true) }} }}
                 }}
             }}
@@ -289,8 +294,9 @@ class Labels(unittest.TestCase):
         self.assertEqual([node["fades"] for node in signs], [False, False], "Apple's signs stay black and white")
         gray, plain, alone = dict.fromkeys(("Bordered", "Red", "Filled", "Remove"), ("c2c2c5", "525257")), ("000000", "ffffff"), ("c5c5c7", "464649")
         views = {**gray, "Menu": alone, "Link": alone, "Small": alone, "Step": plain, "Teal": ("00c3d0", "00d2e0"), "Faint": ("8a8a8e", "8d8d93")}
-        cells = {"Row": ("bfbfbf", "555556"), "Erase": ("bfbfbf", "555556"), "Black": plain, "Words": plain}
-        behind = {**dict.fromkeys(gray, ("e9e9eb", "262629")), **dict.fromkeys(cells, ("ffffff", "1c1c1e"))}
+        cells = {"Row": ("bfbfbf", "555556"), "Erase": ("bfbfbf", "555556"), "Black": plain, "Words": plain,
+                 "Site": ("bfbfbf", "555556"), "Next": ("7f7f7f", "8e8e8f"), "Plain": ("7f7f7f", "8e8e8f"), "Pick": plain, "Bar": ("a8a8ac", "535353")}
+        behind = {**dict.fromkeys(gray, ("e9e9eb", "262629")), **dict.fromkeys(cells, ("ffffff", "1c1c1e")), "Bar": ("fdfdfd", "202020")}
 
         def channels(color):
             color = color.lstrip("#")

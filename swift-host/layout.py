@@ -25,8 +25,9 @@ SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
 CHROME = {"bordered", "borderedProminent"}
-# The titles of disabled buttons, as recorded: on their own, on a gray button and in a row of a list.
+# The titles of disabled buttons, as recorded: on their own, on a gray button, in a row of a list and in a tool bar.
 DISABLED, DISABLED_CHROME, DISABLED_ROW = "#3c3c434d|#ebebf54d", "#3c3c4339|#ebebf539", "#00000040|#ffffff40"
+DISABLED_BAR = "#3c3c4370|#ffffff3a"
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
 
@@ -1489,7 +1490,7 @@ class Builder:
         """Whether iOS draws the whole control fainter when it is disabled. The others change parts of it, or nothing."""
         if "fades" in node or node["kind"] != "button" or node.get("gesture"):
             return node.get("fades", False)
-        if node.get("picker") == "menu" and not env.get("row") and "style" not in env:
+        if node.get("picker") == "menu" and "style" not in env:
             return False
         return "picker" in node or env.get("style") in (*CHROME, "plain") or env.get("row") and (node.get("navigationLink") or node.get("disclosure"))
 
@@ -1509,7 +1510,7 @@ class Builder:
         own = {key: value for key, value in own.items() if key != "foreground"}
         level = own["paint"].get("level")
         around = env.get("paint") or "foreground" in env and {"kind": "color", "color": env["foreground"]}
-        if around and around.get("color") in (DISABLED, DISABLED_CHROME, DISABLED_ROW):
+        if around and around.get("color") in (DISABLED, DISABLED_CHROME, DISABLED_ROW, DISABLED_BAR):
             around = None
         if level is None or not around or "level" in around:
             return own
@@ -1536,7 +1537,8 @@ class Builder:
             pale = {key: value for key, value in env.items() if key != "paint"}
             title = Label({"kind": "text", "title": node["title"]}, {"foreground": "primary", **env}, self.draw, lines=1)
             tint = env.get("tint", "accentColor") if not env.get("disabled") or self.fades(node, env) else DISABLED
-            pale["foreground"] = "secondary" if env.get("row") else tint
+            # How pale the value in a row gets is an estimate. The recording only has the title, which stays.
+            pale["foreground"] = ("secondary@80" if env.get("disabled") and not self.fades(node, env) else "secondary") if env.get("row") else tint
             return Choice(title, Label({"kind": "text", "title": node.get("value", "")}, pale, self.draw, lines=1), node, pale)
         if node.get("picker") == "row":
             env = {"foreground": "primary", **env}
@@ -1687,7 +1689,8 @@ class Builder:
             is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
             own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
             if is_button:
-                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", "primary")))
+                tint = DISABLED_BAR if own.get("disabled") else item.get("tint", env.get("tint", "primary"))
+                own["foreground"] = item.get("foreground", tint)
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
             else:
                 view = self.view(item, env, 0)
@@ -1695,7 +1698,7 @@ class Builder:
                 view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
-                view = Control(view, item, {"disabled": own.get("disabled")})
+                view = Control(view, item, {})
             if item.get("anchor"):
                 view = Anchor(view)
             view.titled = not is_symbol
