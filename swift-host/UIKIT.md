@@ -2,7 +2,7 @@
 
 Many SwiftUI apps use a few pieces of UIKit: a system color, a picture from bytes, the screen size, the pasteboard, a haptic. `import UIKit` works on the default host for these. As on Apple, `import SwiftUI` alone is enough too, and UIKit brings Foundation and `CGColor` with it.
 
-**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views, no `draw(_:)` of your own and no gesture recognizers, so code that uses them does not compile here.
+**This is not UIKit's view system.** SwiftUI views can [show common UIKit views](#show-uikit-views-in-swiftui), which the host turns into its own SwiftUI views. An app can also [start from an app delegate](#start-from-an-app-delegate) and put a `UIHostingController` in its window. There are no table or collection views and no `draw(_:)` of your own, so code that uses them does not compile here. [Gesture recognizers](#gesture-recognizers) hear only taps and long presses.
 
 Apps that name none of this are built and linked as before. Other apps link only the files of the module that they use.
 
@@ -81,6 +81,12 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
+
+## Gesture recognizers
+
+`UITapGestureRecognizer` and `UILongPressGestureRecognizer` with one finger work on a view like SwiftUI's own gestures. `location(in:)` gives the middle of the view, because the host doesn't know where the finger is.
+
+Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an app's own recognizer compile, but no gesture reaches them. The command says so under `Not real:`. `touchesBegan` and the like are never called. A recognizer added to a window hears nothing either.
 
 ## Draw a picture
 

@@ -2,6 +2,11 @@
 
 /// A view that SwiftUI can show through `UIViewRepresentable`. The host turns it into the views that SwiftUI itself
 /// draws, so UIKit's own layout and drawing never run.
+/// The gestures of a view, once it has some. This keeps SwiftUI's gestures out of apps that add no recognizer.
+@MainActor class ViewGestures {
+    func attached(to shown: Group) -> Group { shown }
+}
+
 @preconcurrency @MainActor open class UIView: UIResponder {
     public enum ContentMode: Int, Sendable {
         case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight
@@ -142,6 +147,7 @@
     // MARK: Drawing
 
     var host: Hosted?
+    var recognizers: ViewGestures?
 
     public final func changed() {
         var view = self
@@ -192,6 +198,7 @@
         shown = shown.ownSize(grows: (may(fills?.width, owns.width, hugging.width), may(fills?.height, owns.height, hugging.height)),
                               shrinks: (may(fills?.width, owns.width, resistance.width), may(fills?.height, owns.height, resistance.height)), isElement: isElement)
         shown = layer.dress(shown, fill: backgroundColor.map { Color($0) })
+        if let recognizers { shown = recognizers.attached(to: shown) }
         if let accessibilityLabel { shown = Group(any: shown.accessibilityLabel(accessibilityLabel)) }
         if let accessibilityIdentifier { shown = Group(any: shown.accessibilityIdentifier(accessibilityIdentifier)) }
         if isHidden || layer.isHidden { shown = Group(any: shown.hidden()) } else if alpha < 1 { shown = Group(any: shown.opacity(Double(alpha))) }
