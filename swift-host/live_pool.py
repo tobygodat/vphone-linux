@@ -77,7 +77,7 @@ def compact_pool(app, timeout, count):
     control, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
     with control, peer, subprocess.Popen(
         [app, "--swift-host-fork", f"{peer.fileno():010}", f"{int('LD_BIND_NOW' not in os.environ):010}", f"{os.getpid():010}"],
-        env=dict({"LD_BIND_NOW": "1"}, **os.environ, HOME="", TMPDIR="", XDG_CACHE_HOME=""),
+        env={"LD_BIND_NOW": "1", **os.environ, "HOME": "", "TMPDIR": "", "XDG_CACHE_HOME": ""},
         pass_fds=(peer.fileno(),), start_new_session=True, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     ) as launcher:
