@@ -428,6 +428,19 @@ class RealEngine(WebEngine):
         self.assertNotIn("rgb(0%, 20%, 40%)", archive)
         self.assertNotIn("rgb(40%, 0%, 20%)", archive)
 
+    def test_transparent_tabs_drop_the_glass_but_keep_the_controls(self):
+        checks = self.work / "tabs.json"
+        for name, steps in (("TransparentTabs", [["expect", "Archive"]]),
+                            ("LabeledTabs", [["tap", "Files"], ["expect", "All files"]])):
+            with self.subTest(name):
+                checks.write_text(json.dumps({"tabs": steps}))
+                report = self.report(FIXTURE / "TransparentTabs.swift", "--view", name, "--checks", checks)
+                self.assertNotIn("lenient_steps", report)
+                svg = Path(report["output"], "0001/000.svg").read_text()
+                self.assertNotIn('fill-opacity="0.035"', svg)
+                self.assertNotIn('fill-opacity="0.6"', svg)
+                self.assertNotIn('fill-opacity="0.0862745"', svg)
+
     def test_stacked_tab_colors_follow_the_selected_tab(self):
         checks = self.work / "tabs.json"
         checks.write_text(json.dumps({"tabs": [["tap", "Files"], ["expect", "All files"]]}))

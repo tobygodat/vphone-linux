@@ -1063,6 +1063,13 @@ public final class UITabBarAppearance {
 """),
     ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
      'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", """\
+    public func configureWithOpaqueBackground() {}
+    public func configureWithTransparentBackground() {}
+    public func configureWithDefaultBackground() {}""", """\
+    public func configureWithOpaqueBackground() { backgroundColor = nil }
+    public func configureWithTransparentBackground() { backgroundColor = .clear }
+    public func configureWithDefaultBackground() { backgroundColor = nil }"""),
     ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
      """\
             var colors = environment
@@ -1142,6 +1149,13 @@ struct ToolbarVisibilitySource {
      "    package var isInteractive: Bool { !bottomBar || !bar.isEmpty }\n    private var enabled: Bool { isInteractive && environment.isEnabled }"),
     ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2",
      "        guard !bar.isEmpty else { return }\n        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        for (spread, alpha) in [(2.0, 0.035), (6.0, 0.025), (11.0, 0.018), (17.0, 0.012)] {",
+     """\
+        let transparent = BarColors.transparentTabBackground
+        let shadows = [(2.0, 0.035), (6.0, 0.025), (11.0, 0.018), (17.0, 0.012)]
+        for (spread, alpha) in shadows where !transparent {"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        if let selectedIndex, selectedIndex < tabs.count {\n            let pill = context.absoluteRect",
+     "        if !transparent, let selectedIndex, selectedIndex < tabs.count {\n            let pill = context.absoluteRect"),
     ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let background = runtime.toolbarBackground(for: .tabBar)",
      """\
         let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
