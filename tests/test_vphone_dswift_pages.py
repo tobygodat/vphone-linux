@@ -171,6 +171,22 @@ class Pages(unittest.TestCase):
         list(bars.layout.checked(tree))
         return {item.get("title", item.get("label")): item["rect"] for item in bars.layout.positions(tree)}
 
+    def test_a_drag_turns_a_page_unless_a_gesture_takes_it(self):
+        _, log = self.exercise("""
+            struct Root: View {
+                @State private var page = 1
+                var body: some View {
+                    TabView(selection: $page) {
+                        Text("one").tag(1)
+                        VStack { Text("two"); Text("Mine").gesture(DragGesture().onEnded { print("dragged \\(Int($0.translation.width))") }) }.tag(2)
+                        Text("three").tag(3)
+                    }.tabViewStyle(.page).onChange(of: page) { print("page \\(page)") }
+                }
+            }
+        """, [["drag", "one", "-30 0"], ["drag", "one", "-190 0"], ["expect", "two"], ["drag", "Mine", "-190 0"], ["expect", "two"], ["drag", "two", "-120 190"],
+              ["expect", "two"], ["drag", "two", "-190 0 0.5"], ["drag", "three", "-190 0"], ["expect", "three"], ["drag", "three", "190 0"], ["expect", "two"]])
+        self.assertEqual(log, ["page 2", "dragged -190", "page 3", "page 2"])
+
     def test_each_row_of_a_foreach_is_a_page(self):
         self.exercise("""
             struct Card: Identifiable { let id: String }
