@@ -47,8 +47,8 @@ extension View {
     public func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View { self }
     public func textSelection(_ selectability: some TextSelectability) -> some View { self }
 
-    /// Checks tap elements by name, so the shape of the area that can be tapped does not matter.
-    public func contentShape(_ shape: some Shape, eoFill: Bool = false) -> some View { self }
+    /// Counts as the whole frame, whatever the shape. Only a `touch` beside the texts of a view needs it.
+    public func contentShape(_ shape: some Shape, eoFill: Bool = false) -> some View { modify { $0.steps.append(.place(SolidMark())) } }
 
     /// With `false`, checks find no control in the view.
     public func allowsHitTesting(_ enabled: Bool) -> some View {

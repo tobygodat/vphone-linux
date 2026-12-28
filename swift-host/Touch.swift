@@ -416,6 +416,7 @@ final class TouchMark: PlaceMark {
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?? {
         if step[0] == "pointer" { return .some(update(step, in: tree, on: root)) }
         if step[0] == "spread" { return .some(spread(step, in: tree, on: root)) }
+        if step[0] == "touch" { return .some(touch(step, on: root)) }
         let found = targets(step[1], in: tree)
         if step[0] == "tap", found.allSatisfy({ $0.node.marks.isEmpty }) { return nil }
         #if VPHONE_EVENTUALLY
@@ -426,6 +427,9 @@ final class TouchMark: PlaceMark {
         guard found.count == 1 else { return "Expected one view with a gesture named \(step[1].debugDescription), found \(found.count)" }
         let (play, failure) = play(step)
         guard let play else { return .some(failure) }
+        if step[0] == "tap", let inner = neighbor(found[0], step[1], on: root) {
+            return .some(run(play, name: step[1], on: root) { _ in [] } first: { inner })
+        }
         return .some(run(play, name: step[1], on: root) { self.targets(step[1], in: $0) } first: { found[0] })
     }
 

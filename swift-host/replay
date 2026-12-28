@@ -24,8 +24,8 @@ IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", 
 TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3, "did": 3,
          "swipe": 3, "move": 3, "scroll": 2, "appearance": 2, "pump": 2, "slide": 3, "adjust": 3, "pick": 3,
-         "taps": 3, "press": 3, "drag": 3, "pinch": 3, "rotate": 3, "pointer": 3, "spread": 3, "pan": 3, "maestro": 3}
-CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "scroll", "appearance", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan", "eventually", "pump", "maestro"}
+         "taps": 3, "press": 3, "touch": 3, "drag": 3, "pinch": 3, "rotate": 3, "pointer": 3, "spread": 3, "pan": 3, "maestro": 3}
+CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "scroll", "appearance", "slide", "adjust", "pick", "taps", "press", "touch", "drag", "pinch", "rotate", "pointer", "spread", "pan", "eventually", "pump", "maestro"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
 DRAWING_HINTS = {"fontSize", "fontWeight", "fontDesign", "italic", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {

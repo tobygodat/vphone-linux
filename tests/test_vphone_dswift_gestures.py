@@ -214,6 +214,42 @@ class Gestures(unittest.TestCase):
             ["child"], ["high parent"], ["same parent", "same child"], ["button child"], ["only text"], ["gesture"], [], ["sequence true 53,18"], [],
             ["inner"], ["outer"], ["card"], ["long"], ["short"], ["ball 0,30"]])
 
+    def test_a_touch_beside_a_view(self):
+        """As recorded in TapReach and GestureForms: 20 points above still reach a view, 20 points below don't."""
+        steps = [["touch", "small", "0 30"], ["touch", "small", "0 34"], ["touch", "small", "0 -30"], ["touch", "tall", "0 59"], ["touch", "tall", "0 60"],
+                 ["touch", "tall", "0 -60"], ["touch", "tall", "0 -61"], ["touch", "tall", "70 0"], ["touch", "tall", "69 0"],
+                 ["touch", "inside", "0 30"], ["touch", "inside", "0 34"], ["touch", "a gap", "100 0"], ["touch", "a shape", "100 0"], ["touch", "at", "0 40"],
+                 ["touch", "off", "0 0"], ["touch", "no hits", "0 0"]]
+        log, _ = self.printed("", """
+            VStack(spacing: 50) {
+                Button("small") { print("small") }
+                Text("tall").frame(width: 100, height: 80).background(Color.yellow).onTapGesture { print("tall") }
+                VStack(spacing: 100) { Button("inside") { print("inside") }; Text("low") }
+                    .frame(width: 300).contentShape(Rectangle()).onTapGesture { print("parent") }
+                VStack(spacing: 10) {
+                    HStack { Text("a gap"); Spacer(); Text("side") }.frame(width: 300).onTapGesture { print("only text") }
+                    HStack { Text("a shape"); Spacer(); Text("edge") }.frame(width: 300).contentShape(Rectangle()).onTapGesture { print("whole row") }
+                }
+                Pad("at").onTapGesture { print("at \\(short($0))") }
+                Button("off") { print("off") }.disabled(true)
+                Button("no hits") { print("no hits") }.allowsHitTesting(false)
+            }
+        """, steps)
+        self.assertEqual(log, [["small"], [], ["small"], ["tall"], [], ["tall"], [], [], ["tall"], ["inside"], ["parent"], ["whole row"], ["whole row"],
+                               ["at 150,65"], [], []])
+
+    def test_a_tap_beside_a_view_inside(self):
+        """As recorded in TapForms: the text of a card is touched, but a button near it runs."""
+        steps = [["tap", "Card"], ["tap", "Inner"], ["tap", "End"], ["tap", "Outer"], ["tap", "Far card"], ["tap", "Far deep"], ["tap", "Above"]]
+        log, _ = self.printed("", """
+            VStack { Text("Card"); Button("Inner") { print("inner") }; Text("End") }.padding().background(Color.yellow).onTapGesture { print("card") }
+            VStack { Text("Outer"); Text("Deep").onTapGesture { print("deep") } }.onTapGesture { print("outer") }
+            VStack(spacing: 50) { Text("Far card"); Button("Far inner") { print("far inner") } }.onTapGesture { print("far card") }
+            VStack(spacing: 50) { Text("Far outer"); Text("Far deep").onTapGesture { print("far deep") } }.onTapGesture { print("far outer") }
+            VStack { Text("Above"); Button("Not now") { print("not now") }.disabled(true) }.onTapGesture { print("above") }
+        """, steps)
+        self.assertEqual(log, [["inner"], ["inner"], ["inner"], ["deep"], ["far card"], ["far deep"], ["above"]])
+
     def test_presses(self):
         steps = [["press", "tap", "0.6"], ["press", "tap", "1.5"], ["tap", "long then tap"], ["press", "long then tap", "0.8"], ["tap", "dragged"],
                  ["drag", "dragged", "60 0"], ["tap", "same"], ["taps", "one inside two", "2"], ["tap", "one inside two"], ["tap", "off inside"],
