@@ -89,6 +89,10 @@ extension Node {
             self.parts = parts
             if kind == "progress" { title = Node.title(of: parts) }
         }
+        if let content {
+            self.content = recased(content)
+            if let shown = Node.title(of: [self.content!]) { title = shown }
+        }
         steps = steps.map { step in
             switch step {
             case .behind(let nodes, let alignment): .behind(recased(nodes), alignment)
