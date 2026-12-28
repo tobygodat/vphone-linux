@@ -30,6 +30,7 @@ MAX_SESSIONS = 256
 BAD_REPLY = (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError, EOFError)
 SCREENS = re.compile(r"/screens/(\d{1,3}(?:,\d{1,3})*)")
 STEPS = re.compile(r"/steps/(\d{1,3})")
+FILM = re.compile(r"/film/(\d{1,3})/(\d{1,9})")
 ASSETS = {
     "/": ("recorder/grid.html", "text/html"),
     "/grid.css": ("recorder/grid.css", "text/css"),
@@ -92,6 +93,7 @@ class Session:
         self.change = 0
         self.steps = []
         self.tree = None
+        self.film = None
         self.process = None
         self.stopping = False
         self.lock = threading.RLock()
@@ -114,7 +116,7 @@ class Session:
                 self.fail(error)
 
     def exchange(self, pending):
-        """Send one step and wait for its screen. Return its movement, if it was asked for. The caller holds the lock."""
+        """Send one step and wait for its screen. The caller holds the lock."""
         limit = time.monotonic() + self.grid.timeout
         line = bytearray()
         while not line.endswith(b"\n"):
@@ -139,22 +141,23 @@ class Session:
             PREVIEW["collect_images"](Path(self.process.folder))
         self.tree = marshal.dumps(trees[-1], 2)
         self.revision += 1
+        # Drawing a movement takes much longer than a screen, so the page gets the screen first and then asks for this.
+        self.film = trace["frames"][-1].get("film")
         if reply["ok"]:
             self.update("running")
         else:
             self.fail(f"Step {len(self.steps)}: {reply['error']}")
-        return trace["frames"][-1].get("film")
 
     def step(self, revision, step, film):
-        """Run one step on the screen that the page showed. Return why it did not run, if so, and its movement."""
+        """Run one step on the screen that the page showed. Return why it did not run, if so."""
         if self.grid.comparing:
-            return "All apps are running the same steps. Wait for the result or stop the run.", None
+            return "All apps are running the same steps. Wait for the result or stop the run."
         with self.lock:
             if self.state != "running":
-                return "This session is not running.", None
+                return "This session is not running."
             if revision != self.revision:
-                return "The screen changed. Check it and try again.", None
-            return None, self.advance(step, film)
+                return "The screen changed. Check it and try again."
+            self.advance(step, film)
 
     def advance(self, step, film=False):
         with self.lock:
@@ -162,9 +165,20 @@ class Session:
                 return
             self.steps.append(step)
             try:
-                return self.exchange(json.dumps(["film", *step] if film else step, ensure_ascii=False).encode() + b"\n")
+                self.exchange(json.dumps(["film", *step] if film else step, ensure_ascii=False).encode() + b"\n")
             except BAD_REPLY as error:
                 self.fail(error)
+
+    def movement(self, revision):
+        """The movement to this screen, once, for the page that made the step."""
+        with self.lock:
+            film = self.film if revision == self.revision else None
+            if film:
+                self.film = None
+        if film:
+            import motion
+
+            return motion.film(film, phone=True, typefaces=self.app.typefaces)
 
     def open(self, steps=()):
         """Replace the app with a fresh one, and bring that to the screen after these steps."""
@@ -403,6 +417,10 @@ class Page(PREVIEW["Preview"]):
         if match := STEPS.fullmatch(self.path):
             if session := grid.sessions.get(int(match[1])):
                 return self.reply(200, session.steps)
+        if match := FILM.fullmatch(self.path):
+            session = grid.sessions.get(int(match[1]))
+            if film := session and session.movement(int(match[2])):
+                return self.reply(200, film)
         if self.path == "/memory":
             return self.reply(200, grid.memory())
         if self.path == "/events":
@@ -470,14 +488,10 @@ class Page(PREVIEW["Preview"]):
                 PREVIEW["validate"]([body.get("step")])
             except (ValueError, RecursionError) as error:
                 return self.refuse(400, str(error))
-            problem, film = session.step(body.get("revision"), body["step"], body.get("film") is True)
-            if problem:
+            if problem := session.step(body.get("revision"), body["step"], body.get("film") is True):
                 return self.refuse(409, problem)
-            if film:
-                import motion
-
-                film = json.dumps(motion.film(film, phone=True, typefaces=session.app.typefaces), separators=(",", ":"))
-                return self.send_json(b'%s,"film":%s}' % (grid.screens([number])[:-1], film.encode()))
+            if session.film:
+                return self.send_json(grid.screens([number])[:-1] + b',"film":true}')
         self.send_json(grid.screens([number]))
 
 

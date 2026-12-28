@@ -170,7 +170,7 @@ function apply({session: number, change, revision, state, error, step}) {
 }
 
 /** Draws what the server sent. Sessions with the same screen share one drawing. */
-function show({sessions: states, drawings}) {
+function show({sessions: states, drawings, film}) {
   const pictures = new Map();
   for (const state of states) {
     apply(state);
@@ -182,7 +182,7 @@ function show({sessions: states, drawings}) {
     picture.style.cssText = "display:block;width:100%;height:auto";
     session.picture.shadowRoot.replaceChildren(picture);
     session.drawn = state.revision;
-    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items);
+    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items, film);
   }
   count();
 }
@@ -238,8 +238,6 @@ async function run(session) {
         break;
       }
       show(result);
-      // The screen and its controls are already those at the end, so the next step need not wait.
-      if (result.film && session === current) stopFilm = playFilm($("#picture"), result.film, $("#picture").firstElementChild);
     }
   } catch {
     session.queue.length = 0;
@@ -274,13 +272,28 @@ function control(item) {
   return node;
 }
 
-function showCurrent(picture, items) {
+/** Plays the movement to this picture. The earlier one stays until it is here, but the tile and the controls don't wait. */
+async function play({number, revision}, picture) {
+  let stopped = false;
+  stopFilm = () => {
+    stopped = true;
+    $("#picture").replaceChildren(picture);
+  };
+  const response = await fetch(`/film/${number}/${revision}`).catch(() => {});
+  const film = response?.ok && await response.json().catch(() => {});
+  if (stopped) return;
+  if (film) stopFilm = playFilm($("#picture"), film, picture);
+  else stopFilm();
+}
+
+function showCurrent(picture, items, film) {
   const labels = picture.querySelectorAll("text:not([data-aside])");
   const old = new Map([...controls.children].map(node => [node.dataset.key, node]));
   current.items = items;
   listSteps(current);
   stopFilm();
-  $("#picture").replaceChildren(picture);
+  if (film) play(current, picture);
+  else $("#picture").replaceChildren(picture);
   const nodes = [];
   if (labels.length === items.length) {
     items.forEach((item, i) => {

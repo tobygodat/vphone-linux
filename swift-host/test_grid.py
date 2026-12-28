@@ -316,15 +316,23 @@ struct Panel: View {
         self.settled()
 
         def go(number, revision, film):
-            return self.request("/step", {"session": number, "revision": revision, "step": ["tap", "Go"], "film": film})
-        self.assertNotIn("film", go(1, 1, False))
-        film = go(1, 2, True)["film"]
+            reply = self.request("/step", {"session": number, "revision": revision, "step": ["tap", "Go"], "film": film})
+            self.assertEqual("film" in reply, film)
+            return reply
+        go(1, 1, False)
+        go(1, 2, True)
+        film = self.request("/film/1/3")
+        self.request("/film/1/3", status=404)
         self.assertAlmostEqual(len(film["shots"]), 31, delta=1)
         self.assertIsNone(film["loop"])
-        self.assertNotIn("film", go(1, 3, False))
+        go(1, 3, True)
+        go(1, 4, False)
+        self.request("/film/1/4", status=404)
+        self.request("/film/1/5", status=404)
+        self.request("/film/9/1", status=404)
         reply = go(2, 1, True)
-        self.assertAlmostEqual(len(reply["film"]["shots"]), 31, delta=1)
-        first, *later = reply["film"]["shots"]
+        first, *later = self.request("/film/2/2")["shots"]
+        self.assertAlmostEqual(len(later), 30, delta=1)
         for shot in later:
             for index, line in shot.items():
                 first[int(index)] = line
