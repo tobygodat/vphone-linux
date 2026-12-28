@@ -1098,6 +1098,37 @@ class MenuPanel(View):
                             draw.symbol(icon.node, icon.env, Rect(at + (20 - w) / 2, box.y + (box.h - h) / 2, w, h))
 
 
+class Segments(View):
+    """The options of a segmented picker, all of one width."""
+
+    TALL = 32
+
+    def __init__(self, nodes, env, draw):
+        super().__init__()
+        self.nodes, self.env = nodes, {"foreground": "primary", **env}
+        looks = [{**self.env, "fontSize": 14, "fontWeight": 600 if node.get("selected") else 500} for node in nodes]
+        self.labels = [Label({**node, "kind": "text"}, look, draw, lines=1) for node, look in zip(nodes, looks)]
+
+    def measure(self, width, height):
+        wide = max((label.size(None, None)[0] for label in self.labels), default=0) + 24
+        return wide * len(self.nodes) if width is None else width, self.TALL
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        with draw.aside():
+            draw.rect(Rect(x, y, w, h), draw.shade("#7676801f"), h / 2)
+        wide = w / max(1, len(self.nodes))
+        for index, (node, label) in enumerate(zip(self.nodes, self.labels)):
+            box = Rect(x + index * wide, y, wide, h)
+            if node.get("selected"):
+                draw.rect(Rect(box.x + 2, y + 2, wide - 4, h - 4), draw.shade("#fffffe"), h / 2 - 2, 2)
+            room = max(1, wide - 8)
+            own, tall = label.size(room, None)
+            draw.cell = None
+            with draw.control(node, {"disabled": node.get("disabled") or self.env.get("disabled")}, box, False):
+                draw.label(label, label.setting.set(room, None), Rect(box.x + (wide - own) / 2, y + (h - tall) / 2, own, tall))
+
+
 class Tapped(Wrapper):
     """A text in a view with a tap gesture."""
 
@@ -1238,6 +1269,8 @@ class Builder:
             if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
+        if node.get("segments"):
+            return Segments(nodes, env, self.draw)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
         return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
 
@@ -1992,7 +2025,7 @@ def positions(tree):
 
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "prominent", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "tabs", "docked", "free", "selected", "segments", "prominent", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},

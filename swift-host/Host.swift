@@ -335,8 +335,9 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    guard let value = control.value, value == step[2] else {
-                        trace.failure = "Expected \(step[2].debugDescription), got \(control.value?.debugDescription ?? "no value")"
+                    let shown = control.choice ?? control.value
+                    guard let shown, shown == step[2] else {
+                        trace.failure = "Expected \(step[2].debugDescription), got \(shown?.debugDescription ?? "no value")"
                         break
                     }
                 } else {

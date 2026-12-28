@@ -217,7 +217,8 @@ public struct List: View, Primitive {
     }
 
     fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
-        Group { tree in
+        let content = content.environment { $0.inList = true }
+        return Group { tree in
             var rows = tree.render(content)
             if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
             var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true)

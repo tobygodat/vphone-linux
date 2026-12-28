@@ -132,6 +132,10 @@ struct Node {
     var isList = false
     var isSection = false
     var isNavigationLink = false
+    /// What a picker shows. Accessibility has it in the name, and `value` checks read it here.
+    var choice: String?
+    /// The options of a segmented picker, side by side.
+    var isSegments = false
     var foreground: Color?
     var background: Color?
     /// A gradient as JSON, in the form that the drawing of older screens reads.
@@ -974,111 +978,6 @@ extension View {
                 if field.active, let value = number?() { field.draft = (input, value) }
             }
             return [node]
-        }
-    }
-}
-
-public enum PickerStyle: Sendable { case automatic, segmented, navigationLink }
-
-public struct Picker<Selection: Hashable>: View {
-    @State private var expanded = false
-    private let title: String
-    private let selection: Binding<Selection>
-    private let content: Group
-    private var style = PickerStyle.automatic
-
-    @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
-        self.title = String(title)
-        self.selection = selection
-        self.content = content()
-    }
-    public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
-        self.init(label.title, selection: selection, content: content)
-    }
-    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
-        self.init(label().title, selection: selection, content: content)
-    }
-
-    private func options(in tree: ViewTree) -> [(Selection, Node)] {
-        tree.namesRows = true
-        defer { tree.namesRows = false }
-        return tree.render(content, id: "options").compactMap { node in
-            guard let label = node.controlLabel(for: "picker") else {
-                Host.unsupported = "Picker needs one Text per ForEach option."
-                return nil
-            }
-            guard let tag = node.tag, let id = tag.base as? Selection else {
-                Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
-                return nil
-            }
-            return (id, label)
-        }
-    }
-
-    public func pickerStyle(_ style: PickerStyle) -> Self {
-        var picker = self
-        picker.style = style
-        return picker
-    }
-
-    private func choices(_ options: [(Selection, Node)], _ selected: Selection, dismiss: @escaping () -> Void) -> Group {
-        Group(options.map { id, label in
-            var option = label
-            option.kind = "button"
-            option.style = id == selected ? .borderedProminent : .bordered
-            option.maxWidth = .infinity
-            option.tap = {
-                selection.wrappedValue = id
-                dismiss()
-            }
-            return option
-        })
-    }
-
-    public var body: Group {
-        return Group { tree in
-            let options = options(in: tree)
-            guard tree.environment.menu == nil else { return menuItems(options) }
-            return tree.render(beside: shown(options, hidesLabel: tree.environment.hidesLabels))
-        }
-    }
-
-    private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
-        let selected = selection.wrappedValue
-        let items = options.map { id, label in
-            var item = label
-            (item.kind, item.isSelected, item.tap) = ("button", id == selected, { selection.wrappedValue = id })
-            return item
-        }
-        return [Node(kind: "divider")] + items + [Node(kind: "divider")]
-    }
-
-    private func shown(_ options: [(Selection, Node)], hidesLabel: Bool) -> Group {
-        let selected = selection.wrappedValue
-        let value = options.first { $0.0 == selected }?.1.title
-        var name = Node(kind: "text", title: title, value: value)
-        if hidesLabel, let value { (name.title, name.value, name.label) = (value, nil, title) }
-        let label = Group([name])
-        switch style {
-        case .automatic:
-            return VStack(alignment: .leading) {
-                Button(body: Button.styled(role: nil, label: label) { expanded.toggle() })
-                if expanded { choices(options, selected) { expanded = false } }
-            }.body
-        case .segmented:
-            return VStack(alignment: .leading) {
-                if !hidesLabel { Text(title).font(.subheadline) }
-                HStack(spacing: 4) { choices(options, selected) {} }
-            }.body
-        case .navigationLink:
-            return Group { tree in
-                let path = tree.screen?.selections
-                return tree.link(label, nil) {
-                    VStack {
-                        choices(options, selected) { path?.wrappedValue.removeLast() }
-                    }.padding().navigationTitle(title).group
-                }
-            }
         }
     }
 }

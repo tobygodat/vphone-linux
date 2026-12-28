@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, redaction, search, searchBar, hidesLabels
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, redaction, search, searchBar, hidesLabels, inList
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -97,6 +97,11 @@ public struct EnvironmentValues {
     public var redactionReasons: RedactionReasons {
         get { self[.redaction, default: []] }
         set { self[.redaction, default: []] = newValue }
+    }
+    /// Whether the view is in a row of a list, where some controls look different.
+    var inList: Bool {
+        get { self[.inList, default: false] }
+        set { self[.inList, default: false] = newValue }
     }
     /// The menu whose items are being built.
     var menu: OpenMenu? {
