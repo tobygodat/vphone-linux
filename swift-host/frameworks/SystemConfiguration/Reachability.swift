@@ -9,6 +9,7 @@ public struct SCNetworkReachabilityFlags: OptionSet, Sendable {
     public static let reachable = Self(rawValue: 1 << 1)
     public static let connectionRequired = Self(rawValue: 1 << 2)
     public static let connectionOnTraffic = Self(rawValue: 1 << 3)
+    public static let connectionAutomatic = connectionOnTraffic
     public static let interventionRequired = Self(rawValue: 1 << 4)
     public static let connectionOnDemand = Self(rawValue: 1 << 5)
     public static let isLocalAddress = Self(rawValue: 1 << 16)
