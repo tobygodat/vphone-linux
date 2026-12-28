@@ -59,6 +59,13 @@ public struct Font: Hashable, Sendable {
     var rawValue: String { style.rawValue }
 
     /// Set once an app asks for more than a text style. A style alone keeps each layout's own size for it.
+    /// Stops the app if its text can't have this size.
+    @discardableResult @MainActor func checkSize() -> Bool {
+        guard let size = exact?.size, !(1...1024).contains(size) else { return true }
+        Host.unsupported = "Use a system font size from 1 to 1024."
+        return false
+    }
+
     var exact: (size: Double, weight: Weight)? {
         guard size != nil || weight != nil else { return nil }
         return (size ?? style.size, weight ?? (size == nil && style == .headline ? .semibold : .regular))
