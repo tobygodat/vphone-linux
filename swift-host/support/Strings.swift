@@ -280,6 +280,12 @@ extension TextField {
     public init(_ key: LocalizedStringKey, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
         self.init(key.text().plain, value: value, format: format)
     }
+    public init<Value>(
+        _ key: LocalizedStringKey, value: Binding<Value>, formatter: Formatter,
+        onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void = {}
+    ) {
+        self.init(key.text().plain, value: value, formatter: formatter, onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
 }
 
 extension NavigationLink {
@@ -307,6 +313,7 @@ extension View {
     }
     public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
     public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
+    public func help(_ key: LocalizedStringKey) -> some View { self }
 }
 
 extension ProgressView {

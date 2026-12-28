@@ -141,6 +141,25 @@ class Presentation(unittest.TestCase):
         self.near(self.places(trees[5]), {
             "Only": [71, 409.67, 260, 20.33], "Cancel": [57, 450, 140, 48], "Remove": [205, 450, 140, 48]})
 
+    def test_alerts_with_an_error(self):
+        self.exercise("""
+            struct Failure: LocalizedError { let errorDescription: String?; let failureReason: String? }
+            struct Root: View {
+                @State private var error: Failure?
+                @State private var short = false
+                @State private var long = false
+                var body: some View {
+                    VStack {
+                        Button("Short") { error = Failure(errorDescription: "No room", failureReason: nil); short = true }
+                            .alert(isPresented: $short, error: error) { Button("Fine") {} }
+                        Button("Long") { error = Failure(errorDescription: "No network", failureReason: "The cable is out"); long = true }
+                            .alert(isPresented: $long, error: error) { _ in Button("Later") {} } message: { Text(verbatim: $0.failureReason ?? "") }
+                    }
+                }
+            }
+        """, [["tap", "Short"], ["expect", "No room"], ["tap", "Fine"], ["absent", "No room"],
+              ["tap", "Long"], ["expect", "No network"], ["expect", "The cable is out"], ["tap", "Later"], ["expect", "Long"]])
+
     def test_partial_sheets_and_alert_fields_stand_where_apple_puts_them(self):
         _, trees = self.exercise("""
             struct Page: View {

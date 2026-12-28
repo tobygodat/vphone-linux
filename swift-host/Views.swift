@@ -555,6 +555,9 @@ public struct TextField: View, Primitive {
         let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
+    init(_ title: String, shown: @escaping () -> String, enter: @escaping (String) -> Void) {
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter) }
+    }
     public var body: Group { return Group { _ in [node()] } }
 }
 
@@ -828,7 +831,7 @@ public struct NavigationLink: View, Primitive {
     }
 }
 
-private extension Locale {
+extension Locale {
     func resolved(for category: String) -> Locale {
         guard self == .autoupdatingCurrent else { return self }
         for key in ["LC_ALL", category, "LANG"] {
