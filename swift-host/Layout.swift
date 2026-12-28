@@ -20,7 +20,7 @@ struct Line: Hashable, Sendable {
     let number: UInt16
     /// The lines of the app, which say where they are in a view without a guide for them. Their numbers follow the usual ones.
     nonisolated(unsafe) static var owners: [any OwnLine] = []
-    static let usual = 7
+    static let usual = 9
 
     var own: (any OwnLine)? { number < Self.usual ? nil : Self.owners[Int(number) - Self.usual] }
     var name: String {
@@ -32,6 +32,8 @@ struct Line: Hashable, Sendable {
         case 4: "bottom"
         case 5: "firstTextBaseline"
         case 6: "lastTextBaseline"
+        case 7: "listRowSeparatorLeading"
+        case 8: "listRowSeparatorTrailing"
         default: "@\(Int(number) - Self.usual)"
         }
     }
@@ -139,13 +141,23 @@ public enum Axis: String, Sendable, CaseIterable {
 
 /// The outline of a fill node. Its color, gradient or line width are on the node.
 struct Outline: Hashable {
-    enum Kind: String { case rectangle, rounded, circle, capsule, ellipse, uneven, path }
+    enum Kind: String {
+        case rectangle, rounded, circle, capsule, ellipse, uneven, path
+        /// Follows the `containerShape` around it, which only the layout knows.
+        case container
+    }
     var kind: Kind
     var radius: Double = 0
     var line: Double?
     var isInset = false
     /// More JSON keys, each after a comma: `corners`, `cornerSize`, `inset`, `trim`, `stroke`, `even`, `path` and `outer`.
     var detail = ""
+
+    /// The last part of a step.
+    func json(_ more: String = "") -> String {
+        let radius = radius > 0 ? ",\"radius\":\(radius)" : ""
+        return ",{\"shape\":\"\(kind.rawValue)\"\(radius)\(detail)\(more)}"
+    }
 }
 
 extension Node {

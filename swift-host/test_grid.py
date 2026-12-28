@@ -409,6 +409,21 @@ class GridTests(unittest.TestCase):
         self.assertEqual(self.server.wait(10), 0)
         self.assertNotIn("shared library", self.server.stderr.read())
 
+    def test_an_app_can_show_a_picture_that_it_draws_itself(self):
+        source = self.root / "Drawn.swift"
+        source.write_text("""import SwiftUI
+import UIKit
+@main struct Drawn: App { var body: some Scene { WindowGroup { VStack { Text("Drawn"); Image(uiImage: square) } } } }
+@MainActor let square = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+    UIColor.red.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+}
+""")
+        self.serve(source, self.source, "--sessions", "2")
+        self.assertEqual([row["state"] for row in self.settled()], ["running", "running"])
+        self.assertEqual(self.titles(self.request("/screens/1"))[0], "Drawn")
+        self.finish()
+
     def test_a_new_launcher_takes_over(self):
         self.serve(self.source, self.folder, "--sessions", "3")
         self.settled()
@@ -656,6 +671,54 @@ struct Bar: View {
                                         text=True, timeout=180, check=False)
                 self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
                 self.assertIn(message, result.stderr)
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_sliders_move_in_a_browser(self):
+        source = self.root / "Sliders.swift"
+        source.write_text(r"""import SwiftUI
+
+@main struct Sliders: App {
+    var body: some Scene { WindowGroup { Page() } }
+}
+
+struct Page: View {
+    @State var size = 10.0
+    @State var speed = 0.5
+    var body: some View {
+        VStack {
+            Text("Size \(Int(size)) speed \(Int(speed * 100))")
+            Slider(value: $size, in: 10...40).padding(.horizontal)
+            Slider(value: $speed)
+            Slider(value: $speed) { Text("Speed") }
+            Slider(value: .constant(0.5)).disabled(true)
+        }
+    }
+}
+""")
+        self.serve(source, "--sessions", "1")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page(viewport={"width": 1280, "height": 1000})
+            page.goto(self.origin + "/#1")
+            screen = page.locator("#screen")
+            expect(screen).to_contain_text("Size 10 speed 50")
+            first = screen.get_by_role("slider", name="Slider 1")
+            box = first.bounding_box()
+            page.mouse.click(box["x"] + box["width"] - 2, box["y"] + box["height"] / 2)
+            expect(screen).to_contain_text("Size 40 speed 50")
+            expect(first).to_have_attribute("aria-valuetext", "40")
+            first.press("Home")
+            expect(screen).to_contain_text("Size 10 speed 50")
+            screen.get_by_role("slider", name="Slider 2").press("End")
+            expect(screen).to_contain_text("Size 10 speed 100")
+            named = screen.get_by_role("slider", name="Speed")
+            expect(named).to_have_value("1")
+            named.press("Home")
+            expect(screen).to_contain_text("Size 10 speed 0")
+            expect(screen.get_by_role("slider")).to_have_count(3)
+            expect(page.locator("#states")).to_have_text("1 running")
+            browser.close()
+        self.finish()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_watch_and_drive_in_a_browser(self):

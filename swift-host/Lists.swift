@@ -275,38 +275,38 @@ public struct List: View, Primitive {
         self.init(selection.map { Picks($0) }, content())
     }
     public init<Data: RandomAccessCollection, Value: Hashable>(
-        _ data: Data, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, selection: Binding<Value?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) where Data.Element: Identifiable {
         self.init(selection: selection) { ForEach(data, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, Value: Hashable>(
-        _ data: Data, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) where Data.Element: Identifiable {
         self.init(selection: selection) { ForEach(data, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Value?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) {
         self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) {
         self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
     }
 
-    public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
+    public init(_ data: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> Group) {
         self.init { ForEach(data, content: rowContent) }
     }
 
     public init<Data: RandomAccessCollection>(
-        _ data: Data, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) where Data.Element: Identifiable {
         self.init { ForEach(data, content: rowContent) }
     }
 
     public init<Data: RandomAccessCollection, ID: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Data.Element) -> Group
+        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
     ) {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
@@ -348,6 +348,9 @@ public struct List: View, Primitive {
     fileprivate static func make(_ content: Group, isForm: Bool = false, picks: Picks? = nil) -> Group {
         Group { tree in
             let spot = tree.scrollSpot()
+            #if VPHONE_EVENTUALLY
+            Panner.watch(spot, in: tree)
+            #endif
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title
@@ -362,7 +365,7 @@ public struct List: View, Primitive {
                     picks.pick(value, false)
                     return true
                 }
-                tree.screen?.column?.deselect = picks.isEmpty() ? nil : picks.deselect
+                if tree.screen?.column != nil, !picks.isEmpty() { tree.reports.links.append(Way(kind: .selection(deselect: picks.deselect)) { _ in Group([]) }) }
             }
             var rows = Windows.rows(in: tree, spot) { tree.render(content) }
             tree.screen?.column?.select = select

@@ -19,6 +19,11 @@ public struct Angle: Hashable, Comparable, Sendable {
     public static prefix func - (a: Angle) -> Angle { Angle(degrees: -a.degrees) }
     public static func * (a: Angle, b: Double) -> Angle { Angle(degrees: a.degrees * b) }
     public static func / (a: Angle, b: Double) -> Angle { Angle(degrees: a.degrees / b) }
+    public static func * (a: Double, b: Angle) -> Angle { b * a }
+    public static func += (a: inout Angle, b: Angle) { a = a + b }
+    public static func -= (a: inout Angle, b: Angle) { a = a - b }
+    public static func *= (a: inout Angle, b: Double) { a = a * b }
+    public static func /= (a: inout Angle, b: Double) { a = a / b }
 }
 
 extension View {
@@ -66,10 +71,8 @@ extension View {
 
     public func clipShape(_ shape: some Shape, style: FillStyle = FillStyle()) -> some View {
         let look = shape._look
-        if look.own != nil { return mask { shape.fill(Color.black, style: style) }.group }
-        let outline = look.outline
-        let radius = outline.radius > 0 ? ",\"radius\":\(outline.radius)" : ""
-        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)\(style.detail)}").group
+        if look.own != nil || look.stroke != nil { return mask { shape.fill(Color.black, style: style) }.group }
+        return effect("clip", [], look.outline.json(style.detail)).group
     }
     public func clipped(antialiased: Bool = false) -> some View { effect("clip", [], ",{\"shape\":\"rectangle\"}") }
 

@@ -5,6 +5,9 @@ public typealias CFTimeInterval = Double
 /// Seconds since the start of 2001.
 public func CFAbsoluteTimeGetCurrent() -> CFAbsoluteTime { Date.timeIntervalSinceReferenceDate }
 
+/// Seconds since the computer started.
+public func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.systemUptime }
+
 extension URL {
     /// Every file that the app can name is its own, so access is always given.
     public func startAccessingSecurityScopedResource() -> Bool { isFileURL }
@@ -13,6 +16,12 @@ extension URL {
 
 extension Data.WritingOptions {
     public static var atomicWrite: Self { .atomic }
+}
+
+extension ProcessInfo {
+    /// The app always runs as on an iPhone.
+    public var isiOSAppOnMac: Bool { false }
+    public var isMacCatalystApp: Bool { false }
 }
 
 extension FileManager {

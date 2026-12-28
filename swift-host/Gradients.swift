@@ -162,11 +162,17 @@ extension ShapeStyle where Self == LinearGradient {
     }
 }
 extension ShapeStyle where Self == RadialGradient {
+    public static func radialGradient(_ gradient: Gradient, center: UnitPoint, startRadius: Double, endRadius: Double) -> Self {
+        Self(gradient: gradient, center: center, startRadius: startRadius, endRadius: endRadius)
+    }
     public static func radialGradient(colors: [Color], center: UnitPoint, startRadius: Double, endRadius: Double) -> Self {
         Self(colors: colors, center: center, startRadius: startRadius, endRadius: endRadius)
     }
 }
 extension ShapeStyle where Self == AngularGradient {
+    public static func angularGradient(_ gradient: Gradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self {
+        Self(gradient: gradient, center: center, startAngle: startAngle, endAngle: endAngle)
+    }
     public static func angularGradient(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self {
         Self(colors: colors, center: center, startAngle: startAngle, endAngle: endAngle)
     }

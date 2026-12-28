@@ -20,7 +20,9 @@ extension Button {
 
     func nodes(_ style: Presentation.Style, close: @escaping @MainActor () -> Void) -> Group {
         ViewBuilder.pair(message, actions) { message, actions in
-            var texts = message.filter { $0.kind == "text" }
+            // As recorded, an alert shows only the first text of its message, without its look, wherever it is in there.
+            let first = message.lazy.flatMap { $0.leaves() }.first { $0.kind == "text" && !$0.isSymbol }
+            var texts = first.map { [Node(kind: "text", title: $0.title)] } ?? []
             if let title { texts.insert(Node(kind: "text", title: title.title, font: .headline), at: 0) }
             let others = actions.filter { $0.enter != nil }
             var buttons = actions.filter { $0.kind == "button" }

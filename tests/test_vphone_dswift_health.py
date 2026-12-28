@@ -45,8 +45,20 @@ struct Root: View {
                              totalDistance: HKQuantity(unit: .meterUnit(with: .kilo), doubleValue: 2), metadata: nil)
         return "\\(mile) \\(pulse) \\(Int(heat.rounded())) \\(ride.duration) \\(ride.totalDistance!.doubleValue(for: .meter())) \\(HKWorkoutActivityType.swimBikeRun.rawValue)"
     }
+    private var order: String {
+        let samples = [2.0, 3, 1].map { HKQuantitySample(type: steps, quantity: HKQuantity(unit: .count(), doubleValue: $0), start: .now, end: Date(timeIntervalSince1970: $0)) }
+        let sorted = (samples as NSArray).sortedArray(using: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]) as! [HKQuantitySample]
+        return sorted.map { "\\(Int($0.quantity.doubleValue(for: .count())))" }.joined(separator: ">")
+    }
     var body: some View { VStack {
         Text(said)
+        Text(order)
+        Button("Build") {
+            let builder = HKWorkoutBuilder(healthStore: store, configuration: HKWorkoutConfiguration(), device: .local())
+            builder.beginCollection(withStart: .now) { began, _ in
+                builder.finishWorkout { workout, error in tell("built \\(began) \\(workout == nil) \\(error != nil)") }
+            }
+        }
         Text(units)
         Button("Status") { Task {
             let status = try await store.statusForAuthorizationRequest(toShare: shared, read: shared)
@@ -74,7 +86,8 @@ struct Root: View {
         steps = [["expect", "1609.344 1.0 212 60.0 2000.0 82"], ["tap", "Status"], ["eventually", "true true true false", "5000"],
                  ["tap", "Ask"], ["eventually", "asked true true", "5000"], ["tap", "Status"], ["eventually", "true false false true", "5000"],
                  ["tap", "Read"], ["eventually", "found 0 true", "5000"], ["tap", "Sum"], ["eventually", "sum true true", "5000"],
-                 ["tap", "Save"], ["eventually", "refused true", "5000"]]
+                 ["tap", "Save"], ["eventually", "refused true", "5000"],
+                 ["expect", "3>2>1"], ["tap", "Build"], ["eventually", "built true true true", "5000"]]
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             (work / "Root.swift").write_text(source)

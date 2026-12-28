@@ -105,3 +105,46 @@ open class HKWorkoutRouteBuilder: NSObject, @unchecked Sendable {
     }
     open func discard() {}
 }
+
+public enum HKWorkoutSessionLocationType: Int, Sendable { case unknown = 1, indoor, outdoor }
+public enum HKWorkoutSwimmingLocationType: Int, Sendable { case unknown, pool, openWater }
+open class HKWorkoutConfiguration: NSObject, @unchecked Sendable {
+    open var activityType = HKWorkoutActivityType.other
+    open var locationType = HKWorkoutSessionLocationType.unknown
+    open var swimmingLocationType = HKWorkoutSwimmingLocationType.unknown
+    open var lapLength: HKQuantity?
+    public override init() {}
+}
+
+/// Takes the times of a workout. Its samples and the workout itself are refused, as with `HKHealthStore.save`.
+open class HKWorkoutBuilder: NSObject, @unchecked Sendable {
+    public typealias Done = @Sendable (Bool, (any Error)?) -> Void
+    public let device: HKDevice?
+    public let workoutConfiguration: HKWorkoutConfiguration
+    public private(set) var startDate, endDate: Date?
+    private let store: HKHealthStore
+    public init(healthStore: HKHealthStore, configuration: HKWorkoutConfiguration, device: HKDevice?) {
+        (store, workoutConfiguration, self.device) = (healthStore, configuration, device)
+    }
+    open func beginCollection(withStart startDate: Date, completion: @escaping Done) {
+        self.startDate = startDate
+        later { completion(true, nil) }
+    }
+    open func beginCollection(at startDate: Date) async throws { self.startDate = startDate }
+    open func endCollection(withEnd endDate: Date, completion: @escaping Done) {
+        self.endDate = endDate
+        later { completion(true, nil) }
+    }
+    open func endCollection(at endDate: Date) async throws { self.endDate = endDate }
+    open func add(_ samples: [HKSample], completion: @escaping Done) { store.save(samples, withCompletion: completion) }
+    open func addSamples(_ samples: [HKSample]) async throws { try await store.save(samples) }
+    open func finishWorkout(completion: @escaping @Sendable (HKWorkout?, (any Error)?) -> Void) {
+        store.save([]) { _, error in completion(nil, error) }
+    }
+    @discardableResult open func finishWorkout() async throws -> HKWorkout? {
+        try await store.save([])
+        return nil
+    }
+    open func discardWorkout() {}
+    open func elapsedTime(at date: Date) -> TimeInterval { startDate.map { max(0, min(date, endDate ?? date).timeIntervalSince($0)) } ?? 0 }
+}
