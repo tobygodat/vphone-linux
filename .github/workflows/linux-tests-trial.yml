@@ -5,11 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  full:
-    uses: ./.github/workflows/linux-tests.yml
-    with:
-      commit: b2e4c2c4077536e7b192a66525e27bc4d3da7e77
-      what: full
   docker:
     uses: ./.github/workflows/linux-tests.yml
     with:
