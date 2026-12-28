@@ -284,6 +284,82 @@ struct Root: View { var body: some View { VStack(spacing: 0) { Show(make: card).
         self.assertAlmostEqual(found["Rename"][0], found["First"][0], delta=1)
         self.assertNotIn("Not real", self.output)
 
+    def test_layers_draw_paths_and_transforms_and_end_their_animations(self):
+        trace = self.run_app(SHOW + """import QuartzCore
+final class Ring: UIView {
+    let ring = CAShapeLayer()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        ring.path = UIBezierPath(arcCenter: CGPoint(x: 50, y: 50), radius: 40, startAngle: 0, endAngle: 2 * .pi, clockwise: true).cgPath
+        ring.fillColor = nil
+        ring.strokeColor = UIColor.red.cgColor
+        (ring.lineWidth, ring.lineCap, ring.strokeEnd) = (6, .round, 0.75)
+        layer.addSublayer(ring)
+        let cut = CAShapeLayer()
+        cut.path = CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 60), transform: nil)
+        layer.mask = cut
+    }
+    required init?(coder: NSCoder) { nil }
+}
+func turned() -> UIView {
+    let label = UILabel()
+    label.text = "Big"
+    label.frame = CGRect(x: 40, y: 40, width: 60, height: 20)
+    label.transform = CGAffineTransform(scaleX: 2, y: 2).translatedBy(x: 10, y: 0)
+    let parent = UIView()
+    parent.addSubview(label)
+    return parent
+}
+@MainActor final class Work: NSObject, ObservableObject, @preconcurrency CAAnimationDelegate {
+    @Published var log: [String] = []
+    @Published var ticks = 0
+    private var link: CADisplayLink?
+    let layer = CALayer()
+    func go() {
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { self.log.append("all over") } }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        (fade.fromValue, fade.toValue, fade.duration, fade.delegate) = (0, 1, 0.05, self)
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "fade")
+        log.append("\\(layer.animationKeys() ?? []) \\((layer.animation(forKey: "fade") as? CABasicAnimation)?.keyPath ?? "none")")
+        CATransaction.commit()
+        link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link?.add(to: .main, forMode: .common)
+    }
+    @objc func tick(_ link: CADisplayLink) {
+        ticks += 1
+        if ticks == 5 { link.invalidate() }
+    }
+    func animationDidStop(_ animation: CAAnimation, finished: Bool) { log.append("stopped \\(finished) \\(layer.animationKeys() == nil)") }
+}
+func numbers() -> String {
+    let turn = CATransform3DRotate(CATransform3DMakeTranslation(10, 20, 0), .pi / 2, 0, 0, 1)
+    let back = CATransform3DGetAffineTransform(CATransform3DConcat(turn, CATransform3DInvert(turn)))
+    let point = CGPoint(x: 1, y: 0).applying(CATransform3DGetAffineTransform(turn))
+    return "\\(Int(point.x.rounded())) \\(Int(point.y.rounded())) \\(CATransform3DIsAffine(turn)) \\(Int(back.a.rounded())) \\(Int(back.tx.rounded()))"
+}
+struct Root: View {
+    @StateObject private var work = Work()
+    var body: some View { VStack(spacing: 0) {
+        Show { Ring() }.frame(width: 100, height: 100)
+        Show(make: turned).frame(width: 300, height: 100)
+        Button("Go") { work.go() }
+        Text(work.log.joined(separator: ", "))
+        Text("\\(work.ticks) ticks")
+        Text(numbers())
+    } }
+}
+""", [["expect", "10 21 true 1 0"], ["tap", "Go"], ["eventually", "5 ticks", "5000"], ["eventually", '["fade"] opacity, stopped true true, all over', "5000"]])
+        found = self.places(trace["frames"][0])
+        self.near(found["Big"][2:], [120, 40])
+        # The label's middle is at 70, 50, and the offset is doubled too.
+        self.assertAlmostEqual(found["Big"][0] + 60, 51 + 70 + 20, delta=1)
+        shown = json.dumps(trace["frames"][0])
+        self.assertIn('"mask"', shown)
+        self.assertIn("CALayer.add(_:forKey:)", self.output)
+
     def test_a_view_without_a_size_of_its_own_is_ideally_empty(self):
         """As in the UIViewLayouts recording of swiftui-reference. A size that the view names still counts."""
         trace = self.run_app(SHOW + """
