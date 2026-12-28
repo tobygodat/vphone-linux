@@ -923,6 +923,13 @@ struct Fonts: View {
         for right in (9, 11):
             self.assertIn(f"M 1 0 L 1 -10 L {right} -10 L {right} 0 Z", svg)
 
+    def test_swiftui_scope_preserves_utf16_text_runs_and_links(self):
+        checks = self.work / "text.json"
+        checks.write_text(json.dumps({"read": [["expect", "🎒 Café"]]}))
+        report = self.report(FIXTURE / "AttributedRuns.swift", "--view", "AttributedRuns", "--checks", checks)
+        self.assertIn("AttributedString: unsupported attributes were omitted", report["reached"])
+        self.assertIn("rgb(100%, 40%, 20%)", Path(report["output"], "0001/000.svg").read_text())
+
     def test_text_has_the_default_hosts_size(self):
         apple = json.loads((ROOT / "tests/fixtures/text.json").read_text())
         cases = [(text.Font(*font), None, string) for font, strings in apple["strings"] for string, _ in strings[:4]]
