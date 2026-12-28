@@ -131,3 +131,4 @@ h2 { font-size: 1.5rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
   dialog { grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; padding: 12px; }
   section { width: 100%; }
 }
+.tile:focus-visible { outline-offset: -3px; }
