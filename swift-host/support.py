@@ -308,6 +308,7 @@ class Support:
         self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
         self.module = "app"
+        self.managed = []  # The modules of packages that hold managed object classes.
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
@@ -335,13 +336,13 @@ class Support:
             self.modules += [name for name in other.modules if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = managed_names(text) if "CoreData" in self.modules else ""
-        if package and (others := package.managed):
+        if managed := [name for other in others for name in other.managed]:
             made = re.search(r"(?s)public enum _VPhoneClassNames.*", self.chosen)
             own = re.search(r"\{ (\[.*\]) \}", made[0])[1] if made else "[:]"
-            self.chosen = "".join(f"import {name}\n" for name in others) + (self.chosen[:made.start()] if made else self.chosen) + (
+            self.chosen = "".join(f"import {name}\n" for name in managed) + (self.chosen[:made.start()] if made else self.chosen) + (
                 "public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] {\n        let own: "
                 f"[String: NSManagedObject.Type] = {own}\n        return own" + "".join(
-                    f".merging(_VPhoneClassNames_{name}.classes) {{ own, _ in own }}" for name in others) + "\n    }\n}\n")
+                    f".merging(_VPhoneClassNames_{name}.classes) {{ own, _ in own }}" for name in managed) + "\n    }\n}\n")
         self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
