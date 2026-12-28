@@ -99,6 +99,7 @@ extension ViewTree {
         // In a list that is edited, no link opens. iOS says so only of those with a destination.
         let isShut = section != nil && EditState.mode(in: self).wrappedValue.isEditing
         var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: isShut ? {} : tap))
+        if section != nil { for index in nodes.indices { nodes[index].content = nodes[index].content?.map { $0.opening(nodes[index].tap) } } }
         if destination == nil && value == nil || destination != nil && isShut { for index in nodes.indices { nodes[index].disabled = true } }
         return nodes
     }
@@ -118,7 +119,10 @@ extension ViewTree {
         let outerBars = hasBars
         defer {
             (screen, hasBars) = (outer, outerBars)
-            screen?.column?.holdsStack = true
+            if screen?.column != nil {
+                screen!.column!.holdsStack = true
+                reports.links.append(Way(kind: .stack) { _ in Group([]) })
+            }
         }
         screen = NavigationScreen(push: { pushed.wrappedValue.append($0) }, pop: { pushed.wrappedValue.removeLast() }, append: { value in
             if memory.types.contains(ObjectIdentifier(type(of: value.base))) { path.append(value) }
@@ -155,7 +159,17 @@ extension ViewTree {
             }
             screen!.isOfValue = depth > over && depth - over <= values.count
             let nodes = render(Group { [content] in $0.render(content, at: .id(AnyHashable(value))) }, at: .screen(depth))
-            ways += reports.removeLinks(since: start)
+            let added = reports.removeLinks(since: start)
+            ways += added
+            // A view that is skipped tells of its list or stack only this way.
+            var deselect: (() -> Void)?
+            for way in added {
+                switch way.kind {
+                case .selection(let empty): deselect = empty
+                case .stack: screen!.column?.holdsStack = true
+                default: break
+                }
+            }
             var items = reports.removeBars(since: start)
             if depth == 0, let bar = environment.searchBar { items.append(bar.item) }
             if legacy && depth == 0 && nodes.count != 1 {
@@ -165,10 +179,10 @@ extension ViewTree {
             // What is on top of the screens built so far. Swift 6.2 can't compile this as a local function.
             var opened: (Group, close: () -> Void)?
             let column = screen!.column
-            if let column, depth < columns.count, column.deselect != nil || front.map({ $0.wrappedValue > depth }) == true {
+            if column != nil, depth < columns.count, deselect != nil || front.map({ $0.wrappedValue > depth }) == true {
                 over += 1
-                opened = (Destination(content: columns[depth]).group, { [depth] in
-                    column.deselect?()
+                opened = (Destination(content: columns[depth]).group, { [depth, deselect] in
+                    deselect?()
                     if let front, front.wrappedValue > depth { front.wrappedValue = depth }
                 })
             } else if depth - over < values.count {
@@ -427,5 +441,22 @@ extension View {
             offer(tree)
             return tree.render(group)
         }
+    }
+}
+
+extension Node {
+    /// In a list, a button without a style in the label of a link opens the link, as recorded in NestedButtons.
+    fileprivate func opening(_ link: (() -> Void)?) -> Node {
+        var node = self
+        if kind == "button", style == nil, !isGesture, !isLink { node.tap = link }
+        node.children = children?.map { $0.opening(link) }
+        node.steps = steps.map { step in
+            switch step {
+            case .behind(let nodes, let alignment): .behind(nodes.map { $0.opening(link) }, alignment)
+            case .front(let nodes, let alignment): .front(nodes.map { $0.opening(link) }, alignment)
+            default: step
+            }
+        }
+        return node
     }
 }

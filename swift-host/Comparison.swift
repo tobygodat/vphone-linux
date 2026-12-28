@@ -28,7 +28,7 @@ extension Optional: AnyOptional { static var wrapped: Any.Type { Wrapped.self } 
     /// The app's own dynamic properties. Those inside another come first.
     private var updates: [(offset: Int, run: (UnsafeMutableRawPointer) -> Void)] = []
     private lazy var fields = makeFields()
-    private var isKnown = false
+    var isKnown = false
 
     private init(_ type: Any.Type) {
         self.type = type
