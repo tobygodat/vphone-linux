@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import reports
 import source
 
 # Without the Objective-C runtime a method of an extension can't be overridden, so the base method asks which class it is.
@@ -137,10 +138,15 @@ class Builder:
         native = [path for path in files if path.suffix in NATIVE]
         if not swift and not native:
             raise Unusable(f"{name} has no sources")
-        if resources := target.get("resources"):
-            result.bundles.append((root, [item["path"] for item in resources], f"{manifest['name']}_{name}.bundle"))
+        resources = [item["path"] for item in target.get("resources", [])]
+        if swift and not resources:
+            resources = sorted({str(parent) for file in files for parent in file.relative_to(root).parents
+                                if parent.suffix in (".xcassets", ".lproj")})
+        if resources:
+            result.bundles.append((root, resources, f"{manifest['name']}_{name}.bundle"))
         contents = [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in swift + native]
-        result.identity = digest([list(key), target, result.identity, contents, self.flags, self.library, Path(__file__).read_text(), Path(source.__file__).read_text()])
+        result.identity = digest([list(key), target, result.identity, contents, resources, self.flags, self.library,
+                                  Path(__file__).read_text(), Path(source.__file__).read_text()])
         out = self.cache / result.identity
         if swift:
             self.swift(out, root, swift, target, manifest, result)
@@ -206,7 +212,8 @@ class Builder:
             copies = self.copy(out / "src", root, files, texts, name, ios)
             if result.bundles and result.bundles[-1][0] == root:
                 copies.append(str(out / "src/ResourceBundle.swift"))
-                Path(copies[-1]).write_text(bundle_accessor(result.bundles[-1][2]))
+                _, resources, bundle = result.bundles[-1]
+                Path(copies[-1]).write_text(bundle_accessor(bundle, any(path.endswith(".xcassets") for path in resources)))
             run = subprocess.run(
                 ["swiftc", "-Onone", "-wmo", "-parse-as-library", *options, "-package-name", module(manifest["name"]),
                  "-module-name", name, "-emit-module", "-emit-module-path", str(out / f"{name}.swiftmodule"),
@@ -265,11 +272,12 @@ def rank(errors):
     return "no such module" in errors[0][1], len(errors)
 
 
-def bundle_accessor(name):
-    return f"""import Foundation
+def bundle_accessor(name, catalogs=False):
+    report = '        _vphoneReport("Bundle.module", "package asset catalogs are uncompiled")\n' if catalogs else ""
+    return (reports.DECLARE if catalogs else "") + f"""import Foundation
 extension Foundation.Bundle {{
     static let module: Bundle = {{
-        guard let bundle = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("{name}")) else {{
+{report}        guard let bundle = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("{name}")) else {{
             fatalError("vphone: missing resource bundle {name}")
         }}
         return bundle
