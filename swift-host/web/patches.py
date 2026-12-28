@@ -30,6 +30,7 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
+    "AttributedRuns.swift": "Sources/SwiftUIWebUIKit",
     "BarColors.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
