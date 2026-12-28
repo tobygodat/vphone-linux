@@ -65,8 +65,11 @@ extension ViewTree {
         _ label: Group, _ views: LabelMaker? = nil, opens destination: (() -> Group)? = nil, _ isOpen: Binding<Bool>? = nil, value: AnyHashable? = nil
     ) -> [Node] {
         guard let screen else {
-            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
-            return []
+            // Without a stack around it, iOS draws the link and doesn't let it open.
+            if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
+            var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: {}))
+            for index in nodes.indices { nodes[index].disabled = true }
+            return nodes
         }
         let tap: () -> Void
         if let destination, let isOpen {
