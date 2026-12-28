@@ -26,6 +26,13 @@
     }
 }
 
+extension Environment where Value == Binding<EditMode>? {
+    /// Every screen has an edit mode, so a view finds one even if the app sets none.
+    public convenience init(_ path: KeyPath<EnvironmentValues, Value>) {
+        self.init(path, find: { path == \.editMode ? EditState.mode(in: $0) : nil })
+    }
+}
+
 public struct EditButton: View, Primitive {
     public init() {}
     public var body: Group {

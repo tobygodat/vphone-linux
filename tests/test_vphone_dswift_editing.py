@@ -122,6 +122,41 @@ struct Root: View {
 """, [["expect", "Done"], ["tap", "Toggle"], ["tap", "Edit"]])
         self.assertEqual(titles, [["Toggle", "Done", "Remove, Ada"], ["Toggle", "Edit", "Ada"], ["Toggle", "Done", "Remove, Ada"]])
 
+    def test_each_screen_has_its_own_edit_mode(self):
+        titles, _ = self.run_app("""
+struct Mode: View {
+    let place: String
+    @Environment(\\.editMode) private var mode
+    var body: some View { Text("\\(place) \\(mode.map { "\\($0.wrappedValue)" } ?? "nil")") }
+}
+struct Root: View {
+    @Environment(\\.editMode) private var mode
+    @State private var own = EditMode.inactive
+    @State private var shows = false
+    var body: some View {
+        VStack {
+            Mode(place: "beside")
+            NavigationStack {
+                List {
+                    Mode(place: "row")
+                    NavigationLink("Push") { VStack { Mode(place: "pushed"); EditButton() } }
+                    Button("Sheet") { shows = true }
+                }.toolbar { EditButton() }
+            }.sheet(isPresented: $shows) { VStack { Mode(place: "sheet"); EditButton() } }
+            Mode(place: "bound").environment(\\.editMode, $own)
+            Button("Set") { own = .active }
+            Button("Outer") { mode?.wrappedValue = .active }
+        }
+    }
+}
+""", [["expect", "Push"], ["tap", "Edit"], ["tap", "Set"], ["tap", "Push"], ["tap", "Edit"], ["tap", "Back"], ["tap", "Done"], ["tap", "Outer"], ["tap", "Sheet"]])
+        modes = [[title for title in page if title.endswith("active")] for page in titles]
+        self.assertEqual(modes, [
+            ["beside inactive", "row inactive", "bound inactive"], ["beside inactive", "row active", "bound inactive"],
+            ["beside inactive", "row active", "bound active"], ["beside inactive", "pushed inactive", "bound active"],
+            ["beside inactive", "pushed active", "bound active"], ["beside inactive", "row active", "bound active"],
+            ["beside inactive", "row inactive", "bound active"], ["beside active", "row inactive", "bound active"], ["sheet inactive"]])
+
 
 if __name__ == "__main__":
     unittest.main()
