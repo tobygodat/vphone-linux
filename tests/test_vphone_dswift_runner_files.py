@@ -21,10 +21,8 @@ class RunnerFiles(unittest.TestCase):
             subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
             with tarfile.open(archive) as packed:
                 names = set(packed.getnames())
-        for module, pattern in support.SOURCES.items():
-            for file in HOST.glob(pattern):
-                with self.subTest(module=module):
-                    self.assertIn(str(file.relative_to(ROOT)), names)
+        needed = {str(file.relative_to(ROOT)) for pattern in support.SOURCES.values() for file in HOST.glob(pattern)}
+        self.assertEqual(needed - names, set())
 
 
 if __name__ == "__main__":
