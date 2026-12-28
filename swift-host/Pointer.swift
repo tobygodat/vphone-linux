@@ -39,7 +39,7 @@ extension Toucher {
                         guard space?.0 == parent?.0, let mark = mark as? TouchMark,
                               let kinds = mark.touches, kinds.contains("press") || kinds.contains("drag"),
                               !(node.isControl && !node.isGesture && node.disabled == true) else { continue }
-                        node.steps[index] = zone(mark)
+                        node.steps.insert(zone(mark), at: index + 1)
                         space = (number, mark)
                     default: break
                     }
