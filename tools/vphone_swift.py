@@ -261,6 +261,7 @@ def explore(worker):
         number = len(history) + 1
         if number > 128:
             raise ValueError("Record up to 128 steps and 32 KiB per line")
+        step, = runner["plain"]([step])
         runner["validate_step"]("Recording", number, step)
         if len(json.dumps([*history, step], separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
             raise ValueError("Recording exceeds 32 KiB")
@@ -429,8 +430,9 @@ def host_command(args, output, resources, project=None):
 
         if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
             raise ValueError("--engine web has no \"did\" step yet")
-        if any(step[:1] == ["appearance"] for steps in json.loads(checks.read_text()).values() for step in steps):
-            raise ValueError("--engine web has no \"appearance\" step yet")
+        for name in ("appearance", "slide", "adjust", "pick"):
+            if any(step[:1] == [name] for steps in json.loads(checks.read_text()).values() for step in steps):
+                raise ValueError(f"--engine web has no \"{name}\" step yet")
         image, root = web.prepare()
         apps = root.with_name(root.name + "-apps")
         apps.mkdir(mode=0o700, exist_ok=True)

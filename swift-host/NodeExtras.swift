@@ -42,6 +42,16 @@ struct NodeExtras {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    /// Runs what the app does when Return is pressed in this field.
+    var submit: (() -> Void)?
+    /// How a check changes the value of a slider, stepper or picker.
+    var adjust: Note?
+    #if VPHONE_EVENTUALLY
+    /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
+    var place: [Int]?
+    var transit: Transit?
+    var scopes: [Scope] = []
+    #endif
 }
 
 final class NodeExtrasBox {
@@ -195,4 +205,26 @@ extension Node {
         get { extras?.values.list }
         set { if extras != nil || newValue != nil { change { $0.list = newValue } } }
     }
+    var submit: (() -> Void)? {
+        get { extras?.values.submit }
+        set { if extras != nil || newValue != nil { change { $0.submit = newValue } } }
+    }
+    var adjust: Note? {
+        get { extras?.values.adjust }
+        set { if extras != nil || newValue != nil { change { $0.adjust = newValue } } }
+    }
+    #if VPHONE_EVENTUALLY
+    var place: [Int]? {
+        get { extras?.values.place }
+        set { if extras != nil || newValue != nil { change { $0.place = newValue } } }
+    }
+    var transit: Transit? {
+        get { extras?.values.transit }
+        set { if extras != nil || newValue != nil { change { $0.transit = newValue } } }
+    }
+    var scopes: [Scope] {
+        get { extras?.values.scopes ?? [] }
+        set { change { $0.scopes = newValue } }
+    }
+    #endif
 }
