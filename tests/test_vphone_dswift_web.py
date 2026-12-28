@@ -845,6 +845,13 @@ struct Request: View {{
             self.assertIn('fill="rgb(100%, 21.960784%, 23.529412%)"', svg)
             self.assertIn("<mask", svg)
 
+    def test_local_names_do_not_hide_asset_colors_but_static_colors_do(self):
+        fixture = ROOT / "tests/fixtures/ResourceApp"
+        checks = self.work / "palette.json"
+        checks.write_text(json.dumps({"check": [["expect", name] for name in ("Marsh", "Paper", "Reed", "Signal")]}))
+        self.report(fixture / "CatalogNames.swift", "--view", "CatalogNames",
+                    "--resources", fixture / "Bird Log/Assets.xcassets", "--checks", checks)
+
     def test_resources_of_the_default_host(self):
         folder = ROOT / "tests/fixtures/ResourceApp"
         steps = json.loads((folder / "checks.json").read_text())["log"]
