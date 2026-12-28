@@ -9,10 +9,6 @@ public struct Selector: Hashable, Sendable, ExpressibleByStringLiteral {
 
 @preconcurrency @MainActor open class UIEvent: NSObject {}
 
-extension UIResponder {
-    @discardableResult @MainActor @preconcurrency public func resignFirstResponder() -> Bool { Launch.endEditing() }
-}
-
 extension UIApplication {
     /// Sends an action to whatever has the focus. Only `resignFirstResponder` works, which ends editing.
     @discardableResult
