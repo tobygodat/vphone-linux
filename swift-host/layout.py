@@ -2156,9 +2156,10 @@ class Canvas:
 
     @contextmanager
     def below(self, y, top):
-        """Draws bars before the content, unless the content reaches under them."""
-        before, start = (self.edge, self.roof), len(self.lines)
-        self.edge, self.roof = y, self.roof if abs(top - self.edge) < 0.5 else top
+        """Draws bars before the content, unless the content reaches under them. Bars can be inside the content of others."""
+        before, outer, start = (self.edge, self.roof), (self.under, self.covers), len(self.lines)
+        touches = abs(top - self.edge) < 0.5
+        self.edge, self.roof = y, self.roof if touches else top
         self.under, self.covers = [], False
 
         def put_bars(draw):
@@ -2166,10 +2167,15 @@ class Canvas:
             del self.lines[start:]
             draw()
             bars = self.lines[start:]
-            self.lines[start:] = [*self.under, *(content + bars if self.covers else bars + content)]
+            under = self.under
+            if touches and outer[0] is not None:
+                # These backgrounds reach under the bars further out too.
+                outer[0].extend(under)
+                under = []
+            self.lines[start:] = [*under, *(content + bars if self.covers else bars + content)]
 
         yield put_bars
-        (self.edge, self.roof), self.under = before, None
+        (self.edge, self.roof), self.under, self.covers = before, outer[0], outer[1] or touches and self.covers
 
     @contextmanager
     def clip(self, box, radius):

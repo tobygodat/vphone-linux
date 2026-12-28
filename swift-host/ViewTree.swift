@@ -140,6 +140,7 @@ struct Reports {
         bars.replaceSubrange(start.bars..., with: items.filter(\.isLost))
         return items.filter { !$0.isLost }
     }
+    mutating func setInnerBars(since start: Mark) { for index in start.bars..<bars.count { bars[index].isInner = true } }
     mutating func removePresented(since start: Mark) -> [Node] {
         defer { presented.removeSubrange(start.presented...) }
         return Array(presented[start.presented...])
@@ -410,8 +411,9 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
-    /// The places of tabs that were on show and are not now, and of those that came back since the last actions.
-    private var hiddenTabs: Set<[Identity]> = [], shownTabs: Set<[Identity]> = []
+    /// The places of tabs and navigation screens that are built but not on show, and of those that came back since the
+    /// last actions.
+    private var hiddenPlaces: Set<[Identity]> = [], returnedPlaces: Set<[Identity]> = []
     /// Places in navigation stacks where another screen took over since the last actions ran.
     var replacedScreens: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
@@ -559,8 +561,8 @@ private final class ViewRecord<V: View>: Record {
         }
         var changes: [(view: Reporter, action: () -> Void)] = []
         var actions: [() -> Void] = [], returning: [Reporter] = []
-        let back = shownTabs
-        shownTabs = []
+        let back = returnedPlaces
+        returnedPlaces = []
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
@@ -578,8 +580,8 @@ private final class ViewRecord<V: View>: Record {
             }
         }
         let left = shown.filter { !now.contains($0.place) && !isReplaced($0) }
-        let gone = (left.filter { !Self.isInside(hiddenTabs, $0) }
-            + Self.innerFirst(left.reversed().filter { Self.isInside(hiddenTabs, $0) })).compactMap(\.report.disappear)
+        let gone = (left.filter { !Self.isInside(hiddenPlaces, $0) }
+            + Self.innerFirst(left.reversed().filter { Self.isInside(hiddenPlaces, $0) })).compactMap(\.report.disappear)
         let changing = changes.map(\.action)
         actions = isGoingBack ? actions + changing : changing + actions
         #if VPHONE_EVENTUALLY
@@ -594,7 +596,7 @@ private final class ViewRecord<V: View>: Record {
 
     private static func isInside(_ places: Set<[Identity]>, _ view: Reporter) -> Bool { places.contains { view.place.starts(with: $0) } }
 
-    /// Puts each view after all that it holds, as iOS does when a tab goes or comes back.
+    /// Puts each view after all that it holds, as iOS does when a tab or screen is hidden or comes back.
     private static func innerFirst(_ views: [Reporter]) -> [Reporter] {
         var result: [Reporter] = []
         for view in views { result.insert(view, at: result.firstIndex { view.place.starts(with: $0.place) } ?? result.count) }
@@ -647,7 +649,7 @@ private final class ViewRecord<V: View>: Record {
         let nodes = content()
         let isShown = isShown()
         if hasAppeared == nil {
-            if !isShown { hiddenTabs.insert(path) } else if hiddenTabs.remove(path) != nil { shownTabs.insert(path) }
+            keeps(path, isShown: isShown)
         }
         if !(hasAppeared?() ?? isShown) { reports.removeAppearing(since: start) }
         if isShown { return nodes }
@@ -656,6 +658,12 @@ private final class ViewRecord<V: View>: Record {
         reports.preferences = preferences
         return []
     }
+
+    /// Notes whether a tab or navigation screen that is built is also on show.
+    func keeps(_ place: [Identity], isShown: Bool) {
+        if !isShown { hiddenPlaces.insert(place) } else if hiddenPlaces.remove(place) != nil { returnedPlaces.insert(place) }
+    }
+    func forgets(_ place: [Identity]) { hiddenPlaces.remove(place) }
 
     func with(_ environment: EnvironmentValues, _ content: () -> [Node]) -> [Node] {
         let outer = self.environment

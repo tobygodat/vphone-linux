@@ -42,6 +42,18 @@ struct PathAccess {
     fileprivate func forget(above depth: Int) { scopes = Array(scopes.prefix(depth + 1)) }
 
     fileprivate weak var tree: ViewTree?
+    /// The value whose screen left at once, because it holds a stack that iOS doesn't open there. It is still in the path.
+    fileprivate var refused: (index: Int, value: AnyHashable)?
+    /// The path without that value and those after it.
+    fileprivate func shown(of values: [AnyHashable]) -> [AnyHashable] {
+        guard let refused else { return values }
+        if values.indices.contains(refused.index), values[refused.index] == refused.value { return Array(values.prefix(refused.index)) }
+        self.refused = nil
+        return values
+    }
+
+    /// The depth of the screen in front at the last build.
+    fileprivate var top = 0
 
     /// The last column of a split view is built behind the others until it is in front. When it leaves, it is built once
     /// more, so that its views see what changed.
@@ -89,13 +101,15 @@ extension ViewTree {
     /// The screens that values opened come first, then those that links and bindings opened.
     func stack(
         _ root: Group, _ path: PathAccess, pushed: Binding<[[Identity]]>, _ memory: NavigationMemory, legacy: Bool = false,
-        columns: [() -> Group] = [], front: Binding<Int>? = nil, again: @escaping () -> Void = {}
+        hasOwnPath: Bool = false, columns: [() -> Group] = [], front: Binding<Int>? = nil, again: @escaping () -> Void = {}
     ) -> [Node] {
         let outer = screen
-        guard outer == nil || outer?.column?.holdsStack == false && columns.isEmpty else {
-            Host.unsupported = "Nested navigation containers are unsupported."
+        let isNested = outer != nil && outer?.column?.holdsStack != false
+        if isNested, !columns.isEmpty {
+            Host.unsupported = "A NavigationSplitView inside another navigation container is unsupported."
             return []
         }
+        if isNested, outer?.isLegacy == false { return innerStack(root, path, memory, hasBar: legacy, hasOwnPath: hasOwnPath) }
         let outerBars = hasBars
         defer {
             (screen, hasBars) = (outer, outerBars)
@@ -104,11 +118,11 @@ extension ViewTree {
         screen = NavigationScreen(push: { pushed.wrappedValue.append($0) }, pop: { pushed.wrappedValue.removeLast() }, append: { value in
             if memory.types.contains(ObjectIdentifier(type(of: value.base))) { path.append(value) }
         })
-        hasBars = true
+        (hasBars, screen!.isLegacy) = (true, legacy)
         // A new stack appears before its root, and later after it.
         if memory.tree == nil { choices += 1 }
         memory.tree = self
-        let values = path.values(), keys = pushed.wrappedValue
+        let values = memory.shown(of: path.values()), keys = pushed.wrappedValue
         // How many columns of a split view are on top of the first one.
         var over = 0, isDue = false
         var (ways, used, next, closers): ([Way], Set<Int>, Int, [() -> Void]) = ([], [], 0, [])
@@ -128,6 +142,10 @@ extension ViewTree {
             (screen!.base, screen!.scope) = (self.path.count + 2, memory.scope(of: value, at: depth))
             screen!.column = depth == over && depth <= columns.count && !columns.isEmpty
                 ? SplitColumn(back: depth == 0 ? nil : { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }) : nil
+            screen!.refuse = depth <= over ? nil : { [depth, index = depth - over - 1] in
+                if index < values.count { (memory.refused, _) = ((index, values[index]), again()) } else { memory.close(from: depth, inPath: over..<over + values.count) }
+            }
+            screen!.isOfValue = depth > over && depth - over <= values.count
             let nodes = render(Group { [content] in $0.render(content, at: .id(AnyHashable(value))) }, at: .screen(depth))
             ways += reports.removeLinks(since: start)
             var items = reports.removeBars(since: start)
@@ -193,14 +211,19 @@ extension ViewTree {
                 }
                 if isDue { _ = render(Group([]), onAppear: again) }
                 let back = depth == 0 ? outer?.column?.back : { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }
+                keeps(self.path + [.screen(depth)], isShown: true)
+                if depth < memory.top { for gone in (depth + 1)...memory.top { forgets(self.path + [.screen(gone)]) } }
+                memory.top = depth
                 if column?.holdsStack == true { return nodes }
-                return [navigationColumn(for: nodes, items, inherited: inherited, back: back)]
+                let bar = navigationColumn(for: nodes, items, inherited: inherited, back: back)
+                return [isNested ? bar.untitled : bar]
             }
             inherited = displayMode(of: nodes) ?? inherited
             // Only the top screen is on show, so going Back makes the one below appear again. When several values open at
             // once, the screens between appear too.
             if depth - over >= values.count || memory.seen[depth] == .some(value) {
                 reports.removeAppearing(since: start)
+                keeps(self.path + [.screen(depth)], isShown: false)
             } else {
                 show()
                 // A column below the first one in front appears once, and leaves at once.
@@ -215,10 +238,66 @@ extension ViewTree {
     }
 }
 
+private extension Node {
+    /// Without the titles inside, which a bar shows already or which show nowhere.
+    var untitled: Node {
+        var node = self
+        (node.navigationTitle, node.titleDisplayMode) = (nil, nil)
+        node.children = node.children?.map(\.untitled)
+        return node
+    }
+}
+
+private extension ViewTree {
+    /// A container inside a `NavigationStack` belongs to the screen around it: its root is a part of that screen, with
+    /// its title and items in the same bar, and what it opens goes on top of the whole screen. Only a `NavigationView`
+    /// has a bar of its own.
+    ///
+    /// On a screen that something opened, iOS shows a `NavigationStack` only if a plain link opened it and the stack has no
+    /// path of the app's own. Any other leaves as soon as it has appeared.
+    func innerStack(_ root: Group, _ path: PathAccess, _ memory: NavigationMemory, hasBar: Bool, hasOwnPath: Bool) -> [Node] {
+        let start = reports.end, isInTab = screen!.isInTab
+        defer { if !hasBar, let refuse = screen!.refuse, hasOwnPath || screen!.isOfValue { _ = render(Group([]), onAppear: refuse) } }
+        var nodes = innerScreen(root, 0, [], path, memory)
+        guard hasBar || isInTab else {
+            reports.setInnerBars(since: start)
+            return nodes
+        }
+        let items = reports.removeBars(since: start)
+        if hasBar { nodes = [navigationColumn(for: nodes, items, inherited: .automatic, back: nil)] }
+        return nodes.map(\.untitled)
+    }
+
+    /// The root of an inner stack, or a screen that a value on its path opened. The next value opens on top of it.
+    func innerScreen(_ content: Group, _ index: Int, _ known: [Way], _ path: PathAccess, _ memory: NavigationMemory) -> [Node] {
+        let append = screen!.append
+        screen!.append = { if memory.types.contains(ObjectIdentifier(type(of: $0.base))) { path.append($0) } }
+        defer { screen!.append = append }
+        let start = reports.end, values = path.values()
+        let nodes = render(content, id: index == 0 ? nil : values.indices.contains(index - 1) ? values[index - 1] : nil as AnyHashable?)
+        let added = reports.removeLinks(since: start)
+        var ways = known
+        for way in added {
+            // The path of the outer stack does not open these.
+            if case .values = way.kind { ways.append(way) } else { reports.links.append(way) }
+        }
+        memory.types = Set(ways.compactMap { if case .values(let type) = $0.kind { type } else { nil } })
+        guard index < values.count else { return nodes }
+        let value = values[index], type = ObjectIdentifier(Swift.type(of: value.base))
+        let way = ways.first { if case .values(type) = $0.kind { true } else { false } }
+        offer(.bound(isOpen: { path.values().count > index }, close: { path.keepFirst(index) })) { [ways] _ in
+            let screen = way?.destination(value) ?? Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).group
+            return Group { $0.innerScreen(screen, index + 1, ways, path, memory) }
+        }
+        return nodes
+    }
+}
+
 public struct NavigationStack: View {
     @State private var pushed: [[Identity]] = []
     @State private var values: [AnyHashable] = []
     @State private var memory = NavigationMemory()
+    @State private var refusals = 0
     private let root: Group
     private var path: PathAccess?
 
@@ -233,7 +312,8 @@ public struct NavigationStack: View {
     }
 
     public var body: Group {
-        return Group { $0.stack(root, path ?? PathAccess($values), pushed: $pushed, memory) }
+        _ = refusals
+        return Group { $0.stack(root, path ?? PathAccess($values), pushed: $pushed, memory, hasOwnPath: path != nil, again: { refusals += 1 }) }
     }
 }
 
