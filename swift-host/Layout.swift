@@ -82,6 +82,8 @@ enum LayoutStep {
     weak var waiting: Record?
     /// The JSON of a step, if drawing needs one.
     var told: String? { nil }
+    /// The steps that a gesture on the view hears. See Touch.swift.
+    nonisolated var touches: [String]? { nil }
 }
 @MainActor protocol Settling: AnyObject {
     /// Places the screen. Returns whether views have to be built again for it.
