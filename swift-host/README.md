@@ -375,6 +375,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
+| [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -728,6 +729,25 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 `.onChange` runs after the new screen is built: first the last sibling, then the view that holds it, and at the end what an `if` or `ForEach` holds. The older one-argument form still sees the values from before the change, as on iOS.
 
 **`.task` runs in plain checks, but clocks don't.** After each step the host lets tasks run until they all wait for something. `Task.sleep` and other timers then need [`eventually`](#check-your-own-code). A `Task { ... }` started by a button also waits for `eventually`, unless a `.task` is still running. A task is cancelled when its view goes away or its `id` changes.
+
+### Core Data
+
+An app that imports `CoreData` gets managed objects, contexts, stores, predicates and `@FetchRequest`. Other apps don't compile or link any of it.
+
+- **Models:** an `.xcodeproj` brings its `.xcdatamodeld` along. Without a project, pass it with `--resources Shop.xcdatamodeld`. The host generates the same classes as Xcode, unless the entity's codegen is off. `@NSManaged` properties in your own classes work too. A model built in code needs no file.
+- **Stores last as long as the process**, whatever their type or URL, so each scenario starts with an empty one.
+- `@FetchRequest`, `@SectionedFetchRequest` and `FetchedResults` follow every change in the context. An action still sees the results from before its own change, so `items.count` right after an insert is the old count.
+- Saving, `rollback`, delete rules, inverse relationships and the order of the change notifications follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CoreDataStack.main.json).
+
+These differ from iOS:
+
+- `perform` and `performBackgroundTask` run their block at once, on the calling thread.
+- A fetched object already holds its values, so `isFault` is false until you refresh it.
+- Merge policies are recorded but have no effect. The values being saved win, and uniqueness constraints are not enforced.
+- A model built in code has to name its classes with `NSStringFromClass(Item.self)`. With `"Item"` or an `@objc` name, `Item(context:)` stops the app.
+- There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
+
+The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
 
 ### Sheets, alerts and dialogs
 

@@ -355,6 +355,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
                 generated.append((entry, args.view))
             if support.symbols:
                 generated.append((shutil.copyfile(support.symbols, tmp / support.symbols.name), support.symbols_digest))
+            if joined := support.core_data(compile_source, compiler, cache, tmp):
+                generated.append(joined)
             for path, digest in generated:
                 if incremental:
                     os.utime(path, (1, 1))

@@ -19,6 +19,7 @@ NEEDS = {
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
+    "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
@@ -28,8 +29,14 @@ NEEDS = {
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
+           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift"}
+
+# Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
+COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
+               "NSComparisonPredicate", "NSExpression", "NSSortDescriptor")
+MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{=/;]+)")
+RELATED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|dynamic)\s+)*)func\s+(addTo|removeFrom|insertInto|replace)(\w+)\(([^)\n]*)\)")
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
@@ -47,8 +54,46 @@ REWRITES = [
 ]
 
 
+def managed(text):
+    """Give @NSManaged members the bodies that Core Data makes at run time. They go behind the declaration, so that
+    messages from the compiler keep their places."""
+    if "@NSManaged" not in text:
+        return text
+
+    def blank(match, end):
+        return " " * len("@NSManaged") + match[0][len("@NSManaged"):end].replace("dynamic", " " * len("dynamic"))
+
+    def variable(match):
+        kind = match[3].strip()
+        declaration = blank(match, len(match[0].rstrip()))
+        if re.fullmatch(r"U?Int\d*", kind):
+            value = f'_genInteger("{match[2]}")'
+        elif kind in ("Double", "Float", "Bool"):
+            value = f'_gen{kind}("{match[2]}")'
+        elif kind == "NSNumber?":
+            value = f'_genNumber("{match[2]}")'
+        else:
+            value = f'_genValue("{match[2]}")' + ("" if kind.endswith(("?", "!")) else "!")
+        return f'{declaration} {{ get {{ {value} }} set {{ _genSetValue(newValue, "{match[2]}") }} }} '
+
+    def accessor(match):
+        action = {"addTo": "_genAdd", "removeFrom": "_genRemove", "insertInto": "_genInsert", "replace": "_genReplace"}[match[2]]
+        names = [part.split(":")[0].split() for part in match[4].split(",")]
+        values = ", ".join(name[-1] if name[0] == "_" else f"{name[0]}: {name[-1]}" for name in names if name)
+        return f'{blank(match, len(match[0]))} {{ {action}({values}, "{match[3][0].lower() + match[3][1:]}") }}'
+
+    return RELATED.sub(accessor, MANAGED.sub(variable, text))
+
+
+def decimal(match):
+    """Xcode makes a decimal attribute an NSDecimalNumber."""
+    body = re.sub(r'(_genValue\("\w+"\))', r"(\1 as Decimal?).map { NSDecimalNumber(decimal: $0) }", match[2])
+    return match[1] + "NSDecimalNumber?" + body.replace("newValue", "newValue?.decimalValue")
+
+
 def rewrite(text):
     """The source as Linux can compile it, or the same text if nothing in it needs that."""
+    text = managed(text)
     if not any(pattern.search(text) for pattern, _ in REWRITES):
         return text
     masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)
@@ -88,6 +133,11 @@ class Support:
             if name not in self.modules:
                 self.modules.append(name)
         self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
+        self.chosen = "import CoreData\n" + "".join(
+            f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
+            if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text)) if "CoreData" in self.modules else ""
+        self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
             self.symbols = None
@@ -107,8 +157,30 @@ class Support:
         files = [(str(path.relative_to(HERE)), path) for path in self.inputs()]
         if self.compiled:
             files += [(str(p.relative_to(self.compiled)), p) for p in sorted(self.compiled.rglob("*")) if p.is_file()]
+        if self.models:
+            files.append(("modelgen", HERE / "CoreData/ModelGen/main.swift"))
         changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
         return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
+
+    def core_data(self, run, compiler, cache, folder):
+        """The file that joins the app to Core Data: the names it takes from there, and the classes that Xcode would
+        generate from its model files. The generator is compiled once."""
+        if not self.chosen:
+            return None
+        text = self.chosen
+        if self.models:
+            program = HERE / "CoreData/ModelGen/main.swift"
+            tool = cache / f"modelgen-{hashlib.sha256(program.read_bytes() + str(compiler).encode()).hexdigest()}"
+            if not tool.exists():
+                run([compiler, "-O", program, "-o", folder / "modelgen"])
+                (folder / "modelgen").rename(tool)
+            run([tool, folder / "Models.swift", "app", *self.models])
+            made = (folder / "Models.swift").read_text(encoding="utf-8")
+            made = re.sub(r"\nextension (\w+): Identifiable \{\}", lambda match: "" if match[1] in self.identified else match[0], made)
+            text += re.sub(r"(public var \w+: )Decimal\?(.*?\n    \})", decimal, made, flags=re.S)
+        path = folder / "CoreDataNames.swift"
+        path.write_text(text, encoding="utf-8")
+        return path, hashlib.sha256(text.encode()).hexdigest()
 
     def overlay(self, folder):
         """Have the compiler read the rewritten text in place of the app's files. The files themselves stay as they are."""
