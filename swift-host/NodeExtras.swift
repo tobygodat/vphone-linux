@@ -31,8 +31,9 @@ struct NodeExtras {
     var badge: Badge?
     /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
     var picker: String?
-    /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
-    var turnPage: ((Int) -> Void)?
+    /// The page style of a `TabView`. It shows one page, and this turns it by a `swipe` or `drag` step. Returns why it can't,
+    /// or nil if the step is another one.
+    var turnPage: (([String]) -> String??)?
     var fieldForm: FieldForm?
     /// Where a group of items goes in its bar.
     var slot: String?
@@ -177,7 +178,7 @@ extension Node {
         get { extras?.values.picker }
         set { if extras != nil || newValue != nil { change { $0.picker = newValue } } }
     }
-    var turnPage: ((Int) -> Void)? {
+    var turnPage: (([String]) -> String??)? {
         get { extras?.values.turnPage }
         set { if extras != nil || newValue != nil { change { $0.turnPage = newValue } } }
     }

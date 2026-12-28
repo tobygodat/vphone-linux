@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make metrics.json, serif.json and Inter.woff2 from two open fonts. Needs fonttools, brotli and uharfbuzz.
+"""Make metrics.json, serif.json, Inter.woff2 and SourceSerif.woff2 from two open fonts. Needs fonttools, brotli and uharfbuzz.
 
     python3 make.py Inter-4.1.zip SourceSerif4.ttf
 
@@ -29,7 +29,7 @@ RANGES = ((0x20, 0x7E), (0xA0, 0x17F), (0x192, 0x192), (0x1CD, 0x1DC), (0x218, 0
           (0x490, 0x491), (0x1E80, 0x1E85), (0x1EA0, 0x1EF9), (0x2010, 0x2027), (0x202F, 0x203A), (0x2070, 0x208E), (0x20A0, 0x20BF),
           (0x2113, 0x2122), (0x2150, 0x215E), (0x2190, 0x2199), (0x2200, 0x2265), (0x25A0, 0x25CF), (0x2605, 0x2606), (0x2713, 0x2717))
 
-# What Inter.woff2 draws. Every saved replay holds a copy, so the rest of the text above is only measured with Inter.
+# What Inter.woff2 and SourceSerif.woff2 draw. Every saved replay holds a copy of the first, so the rest of the text above is only measured with Inter.
 DRAWN = ((0x20, 0x7E), (0xA0, 0x17F), (0x218, 0x21B), (0x2010, 0x203A), (0x20A0, 0x20BF), (0x2122, 0x2122), (0x2190, 0x2193),
          (0x2212, 0x2212), (0x25A0, 0x25CF), (0x2605, 0x2606), (0x2713, 0x2717))
 
@@ -94,11 +94,18 @@ def save(name, data):
 def main(release, serif):
     files = zipfile.ZipFile(io.BytesIO(pinned(release, RELEASE)))
     inter = files.read("InterVariable.ttf")
+    serif = pinned(serif, SERIF_FILE)
     drawn = instantiateVariableFont(TTFont(io.BytesIO(inter), recalcTimestamp=False), {"opsz": OPTICAL_SIZE})
     reduce(drawn, DRAWN, "woff2")
     drawn.save(HERE / "Inter.woff2")
+    # The subsetter can't read this font's variations until it has been saved and opened again.
+    kept = io.BytesIO()
+    instantiateVariableFont(TTFont(io.BytesIO(serif), recalcTimestamp=False), {"opsz": OPTICAL_SIZE}).save(kept)
+    drawn = TTFont(kept, recalcTimestamp=False)
+    reduce(drawn, DRAWN, "woff2")
+    drawn.save(HERE / "SourceSerif.woff2")
     save("metrics.json", measure(inter, WEIGHTS, RANGES, OPTICAL_SIZE, LARGE))
-    save("serif.json", measure(pinned(serif, SERIF_FILE), SERIF_WEIGHTS, DRAWN, OPTICAL_SIZE))
+    save("serif.json", measure(serif, SERIF_WEIGHTS, DRAWN, OPTICAL_SIZE))
     (HERE / "OFL.txt").write_bytes(files.read("LICENSE.txt"))
 
 

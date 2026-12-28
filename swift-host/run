@@ -21,7 +21,7 @@ from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3,
-         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3, "pointer": 3}
+         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3, "pinch": 3, "rotate": 3, "pointer": 3, "spread": 3, "pan": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -71,7 +71,10 @@ ASKS_ICU = [
     "$s20FoundationEssentials8TimeZoneV14secondsFromGMTACSgSi_tcfC",
 ]
 
-TRACED = tuple(f" {name}" for name in ASKS_ICU)
+# The types that Apple prints in another way than Foundation on Linux. See PrintedSizes.swift.
+SIZES = [f"$s10Foundation{name}V{part}" for name in ("7CGPoint", "6CGSize", "6CGRect") for part in ("N", "Ma", "Mn")]
+LINK_SIZES = ["-Xlinker", "-u", "-Xlinker", "swift_host_sizes"]
+TRACED = tuple(f" {name}" for name in ASKS_ICU + SIZES)
 DEVICE = [f"--defsym=$s20FoundationEssentials{name}V{part}=swift_host_{name[1:].lower()}"
           for name in ("6Locale", "8Calendar") for part in ("7currentACvgZ", "19autoupdatingCurrentACvgZ")]
 # The defsyms put the locale and calendar of the device in place of Foundation's. See Currency.swift.
@@ -80,8 +83,19 @@ LINK_ICU = [part for flag in ("-u", "swift_host_icu", *DEVICE) for part in ("-Xl
 
 def asks_icu(traced):
     """Whether the linker saw the app refer to a locale, calendar or time zone and yet left ICU out."""
-    files = [line.split(": ")[0] for line in traced]
+    files = [line.split(": ")[0] for line in traced if line.rstrip().endswith(tuple(ASKS_ICU))]
     return any("/libFoundation" not in name for name in files) and not any(re.search(r"\b(Currency|SwiftUI)\.o\)?$", name) for name in files)
+
+
+def names_sizes(text):
+    return re.search(rb"\bCG(Point|Size|Rect)\b", text)
+
+
+def prints_sizes(traced):
+    """Whether the app may print a point, size or rectangle although no source names one, such as the size of a GeometryProxy."""
+    files = [line.split(": ")[0] for line in traced if line.rstrip().endswith(tuple(SIZES))]
+    # The linker names itself for the symbols that it traces.
+    return any(name != "<internal>" and "/libFoundation" not in name and "/SwiftUI.a" not in name for name in files)
 
 
 def needs_model_names(text):
@@ -93,6 +107,8 @@ def needs_model_names(text):
 def needs_observation(text):
     """Apple's Foundation offers @Observable too."""
     return observes(text) and not re.search(rb"^\s*(@\w+\s+)*import\s+(SwiftUI|Observation)\b", text, re.M)
+
+POINTS = r"-?[0-9]{1,6}(?:\.[0-9]{1,3})?"
 
 
 def validate_step(name, i, step):
@@ -110,6 +126,17 @@ def validate_step(name, i, step):
     if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
         raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
 
+    if step[0] == "pan" and not re.fullmatch(fr"(by|to)( {POINTS} {POINTS})+|end( {POINTS} {POINTS})?", step[2]):
+        raise ValueError(f'{name} step {i}: pan needs "by" or "to" with distances right and down, or "end"')
+
+
+def joined(last, step):
+    """One step for two that belong to the same movement of a finger or wheel, or None."""
+    if last and last[:2] == step[:2] and last[0] in ("pan", "spread"):
+        kind, _, more = step[2].partition(" ")
+        if kind in ("by", "to", "move") and last[2].startswith(kind + " "):
+            return [*last[:2], f"{last[2]} {more}"]
+
 
 def plain(steps):
     """The steps with the time of a pump as a string, like every other argument."""
@@ -121,7 +148,7 @@ class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] in ("eventually", "pump") for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -187,10 +214,11 @@ def compile_source(command, *, cwd=None, env=None):
     output = "".join(output)
     if result.returncode:
         raise ValueError(f"{Path(command[0]).name} exited {result.returncode}\n{output}")
-    if LINK_ICU[-1] not in command and asks_icu(traced):
+    more = [flag for flags, asks in ((LINK_ICU, asks_icu), (LINK_SIZES, prints_sizes)) if flags[-1] not in command and asks(traced) for flag in flags]
+    if more:
         # An incremental build links again only if the app is missing.
         Path(cwd or ".", command[-1]).unlink()
-        return compile_source([*command[:-2], *LINK_ICU, *command[-2:]], cwd=cwd, env=env)
+        return compile_source([*command[:-2], *more, *command[-2:]], cwd=cwd, env=env)
     if output:
         print(output, file=sys.stderr)
     return output
@@ -330,8 +358,14 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
     if pooled:
         support.view_locale = True
+    if wanted := getattr(args, "modules", None):
+        support.modules = [*dict.fromkeys(name for module in wanted for name in (module, *BUILT_ON.get(module, ())))]
     hot_host = getattr(args, "hot_host", False)
     app_flags = ["-swift-version", args.swift_version]
+    # Objects for a main.swift, which has its code at the top level and no view.
+    program = getattr(args, "program", ())
+    app_front = [flag for flag in flags if flag != "-parse-as-library"] if program else flags
+    app_flags.extend(map(str, program))
     if portable or pooled or hot_host or getattr(args, "prepare", None):
         app_flags.append("-O")
     else:
@@ -360,6 +394,10 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         else:
             for name in ASKS_ICU:
                 app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
+        if any(map(names_sizes, [*texts, *(packages.texts() if packages else [])])):
+            app_flags.extend(LINK_SIZES)
+        else:
+            app_flags.extend(part for name in SIZES for part in ("-Xlinker", f"--trace-symbol={name}"))
     hot = getattr(args, "hot_build", None)
     hot_host = getattr(args, "hot_host", None)
     if hot:
@@ -447,8 +485,17 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             raise ValueError("Host changed during compilation; rerun")
         return staging
 
+    def module_folder(host, name, files, others, plugin_flags=()):
+        names = [others[other].name for other in BUILT_ON.get(name, ())]
+        return cache / ("support-" + key(fingerprints(files), [name, *names, *map(str, plugin_flags)], host.name))
+
     if host_only == "locate":
         return entries()[0]
+    if host_only == "locate modules":
+        host, places = entries()[0], {}
+        for name, module_files in support.built():
+            places[name] = module_folder(host, name, module_files, places)
+        return host, places
     with (cache / "lock").open("a") as lock:
         # Apps of a grid compile side by side. What they have in common is locked piece by piece.
         fcntl.flock(lock, fcntl.LOCK_SH if pooled and not host_only and not hot_host else fcntl.LOCK_EX)
@@ -494,11 +541,11 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             supports, macros = {}, support.macros(compile_source, make_once, compiler, lambda: toolchain(compiler, clang), cache, tmp)
             for name, module_files in support.built():
-                names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
-                place = cache / ("support-" + key(fingerprints(module_files), [name, *names, *map(str, plugin_flags)], library.name))
-                supports[name] = make_once(place, lambda: support.build(
+                supports[name] = make_once(module_folder(library, name, module_files, supports, plugin_flags), lambda: support.build(
                     name, module_files, compile_source, flags + plugin_flags, clang, library, tmp / f"support-{name}", supports))
+            if host_only == "prepare modules":
+                return library, supports
             shared = [*supports.values()]
             modules = support.link(supports, whole=bool(hot))
             built = []
@@ -512,7 +559,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
             overlay = support.overlay(tmp, relative=incremental)
-            command = flags + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            command = app_front + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
                 compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
@@ -604,6 +651,8 @@ def screen(tree):
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
+        if node["kind"] == "slider":
+            item["fraction"] = node["fraction"]
         if node.get("touch") == []:
             item["target"] = None
             continue

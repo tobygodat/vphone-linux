@@ -15,6 +15,9 @@ Changed here:
 swift-host/frameworks/StoreKit is adapted from Sources/StoreKit of commit cf16e9001b56. It builds on this host's SwiftUI and UIKit.
 Offers, billing plans and the older products and payment queue are left out. Updates never end.
 
+swift-host/frameworks/ActivityKit is adapted from Sources/ActivityKit of commit cf16e9001b56. Activities start, are kept and end. Alerts
+are left out.
+
 swift-host/frameworks/EventKit is adapted from Sources/EventKit of commit cf16e9001b56. Access is asked for before it is refused.
 
 swift-host/frameworks/Network is adapted from Packages/Shadows/Sources/Network of commit cf16e9001b56. The path is always Wi-Fi, and
