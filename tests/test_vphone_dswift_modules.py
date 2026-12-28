@@ -1,11 +1,10 @@
 """Apps that import different modules share the compiled ones that they have in common."""
 
-import argparse
 import json
 import os
-import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,20 +16,43 @@ ROOT = Path(__file__).resolve().parents[1]
 class Checkouts(unittest.TestCase):
     def test_only_checkouts_with_the_same_files_share_a_host(self):
         def host(checkout):
-            args = argparse.Namespace(sources=[], view=None, swift_version="6", default_isolation="nonisolated")
-            return runpy.run_path(str(checkout / "run"))["build"](args, host_only="locate").name
+            code = ("import argparse, runpy, sys; sys.path.insert(0, sys.argv[1]); "
+                    "args = argparse.Namespace(sources=[], view=None, swift_version='6', default_isolation='nonisolated'); "
+                    "print(runpy.run_path(sys.argv[1] + '/run')['build'](args, host_only='locate').name)")
+            return subprocess.run([sys.executable, "-B", "-c", code, checkout], check=True, capture_output=True, text=True).stdout
 
         with tempfile.TemporaryDirectory() as temp:
             copy = Path(temp) / "another/checkout"
             shutil.copytree(ROOT / "swift-host", copy, ignore=shutil.ignore_patterns("__pycache__"))
             self.assertEqual(host(copy), host(ROOT / "swift-host"))
-            for name in ("Badge.swift", "Combine/Clock.swift", "Batch.c", "preview_macro.py"):
+            for name in ("Badge.swift", "Combine/Core.swift", "Batch.c", "preview_macro.py"):
                 with self.subTest(name):
                     before = (copy / name).read_bytes()
                     (copy / name).write_bytes(before + b"\n")
                     same = host(copy) == host(ROOT / "swift-host")
                     (copy / name).write_bytes(before)
                     self.assertFalse(same)
+
+    def test_a_module_edited_while_it_compiles_is_not_kept(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            shutil.copytree(ROOT / "swift-host", work / "checkout", ignore=shutil.ignore_patterns("__pycache__"))
+            edited = work / "checkout/frameworks/Compression/Compression.swift"
+            tools = work / "tools"
+            tools.mkdir()
+            wrapper = tools / "swiftc"
+            wrapper.write_text(f"#!/bin/sh\ncase \"$*\" in *'-module-name Compression '*) echo '// edited' >> '{edited}';; esac\n"
+                               f"exec '{shutil.which('swiftc')}' \"$@\"\n")
+            wrapper.chmod(0o755)
+            source, checks, store = work / "App.swift", work / "checks.json", work / "store"
+            source.write_text("import SwiftUI\nimport Compression\nstruct Root: View { var body: some View { Text(\"works\") } }\n")
+            checks.write_text(json.dumps({"check": [["expect", "works"]]}))
+            env = dict(os.environ, XDG_CACHE_HOME=str(work / "cache"), VPHONE_HOST_STORE=str(store), PATH=f"{tools}:{os.environ['PATH']}")
+            result = subprocess.run([sys.executable, "-B", work / "checkout/run", source, "--view", "Root", "--checks", checks, "--output", work / "run"],
+                                    env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Host changed during compilation", result.stdout + result.stderr)
+            self.assertEqual([folder for folder in store.glob("support-*") if folder.is_dir()], [])
 
     def test_a_shared_module_names_no_checkout(self):
         """A compiler message must not quote the files of another checkout, which may have changed since."""
