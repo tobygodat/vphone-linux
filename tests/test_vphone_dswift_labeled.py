@@ -81,7 +81,7 @@ class Labeled(unittest.TestCase):
         for step in (0, 1, 3):
             self.named(trees[step])
         row = [16, 52]
-        for name in ("Alerts", "Version, 1.2", "Custom, three", "Lead, trail", "One", "Group", "Save"):
+        for name in ("Alerts", "Version, 1.2", "Custom, three", "Lead, trail", "Group", "Save"):
             self.assertEqual([closed[name][0], closed[name][3]], row, name)
         # A control in the value stays an element of its own.
         self.assertEqual(closed["Wifi"][2], 62)
@@ -90,7 +90,9 @@ class Labeled(unittest.TestCase):
         self.assertEqual([round(opened[name][1] - opened["Group"][1]) for name in ("Inside", "Second", "Own")], [52, 104, 156])
         self.assertIn("Deep", last)
         self.assertEqual(self.named(trees[3])["Alerts"]["value"], "off")
-        self.assertIn("Size", {node.get("label") for node, _ in leaves(trees[3])})
+        # The hidden title still names the picker, as in the recording of SmallForms.
+        self.assertEqual(self.named(trees[3])["Size"]["value"], "One")
+        self.assertNotIn(">Size<", render(trees[0], phone=True))
 
     def test_places_outside_a_list(self):
         _, trees = self.exercise("""

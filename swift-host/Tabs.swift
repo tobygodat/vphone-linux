@@ -8,17 +8,23 @@
     var shown = 0
     var visited: Set<Int> = []
     fileprivate(set) var tabs: [Tab] = []
-    fileprivate var found = false
+    fileprivate(set) var found = false
     /// The selection that named no tab. Like the first screen, it shows the first tab.
     fileprivate var unknown: AnyHashable?
     fileprivate var isShown: (Int, AnyHashable?) -> Bool = { _, _ in false }
-    fileprivate var select: (Int, AnyHashable?) -> Void = { _, _ in }
+    fileprivate(set) var select: (Int, AnyHashable?) -> Void = { _, _ in }
+    /// Set in the page style.
+    var pages: Pages?
 
     /// Adds a tab. Its content is built from its first visit on, and seen only while it is selected.
     fileprivate func add(_ tag: AnyHashable?, item: Group, content: () -> [Node], in tree: ViewTree) -> [Node] {
         let index = tabs.count
         let select = select
         var nodes = tree.render(item, id: index)
+        if let pages {
+            if nodes.contains(where: { $0.leaves().contains(where: \.isSymbol) }) { pages.hasSymbols = true }
+            nodes = []
+        }
         if nodes.isEmpty {
             nodes = [Node(kind: "spacer")]
         } else {
@@ -37,7 +43,7 @@
         let outer = (tree.tabs, tree.tag)
         (tree.tabs, tree.tag) = (nil, nil)
         defer { (tree.tabs, tree.tag) = outer }
-        return tree.hiding(unless: { isSelected }) {
+        return tree.hiding(unless: { isSelected }, hasAppeared: pages.map { pages in { pages.appeared.contains(index) } }) {
             guard !tree.hasBars else { return content() }
             let start = tree.reports.end
             return tree.docked(content(), since: start)
@@ -45,35 +51,51 @@
     }
 }
 
+/// One view in a `TabView`, or one row of a `ForEach` there.
+public struct TabContent {
+    fileprivate var id: [AnyHashable] = []
+    fileprivate let group: Group
+}
+
 @preconcurrency @MainActor @resultBuilder public enum TabContentBuilder {
-    public static func buildExpression(_ view: some View) -> [Group] { [view.group] }
-    public static func buildBlock(_ parts: [Group]...) -> [Group] { parts.flatMap { $0 } }
-    public static func buildOptional(_ part: [Group]?) -> [Group] { [ViewBuilder.buildOptional(part.map(join))] }
-    public static func buildEither(first: [Group]) -> [Group] { [ViewBuilder.buildEither(first: join(first))] }
-    public static func buildEither(second: [Group]) -> [Group] { [ViewBuilder.buildEither(second: join(second))] }
-    public static func buildLimitedAvailability(_ part: [Group]) -> [Group] { part }
-    private static func join(_ part: [Group]) -> Group { part.reduce(Group([])) { ViewBuilder.buildBlock($0, $1) } }
+    public static func buildExpression(_ view: some View) -> [TabContent] { [TabContent(group: view.group)] }
+    public static func buildExpression(_ rows: ForEach) -> [TabContent] {
+        rows.rows.enumerated().map { offset, row in
+            var group = row.1
+            group.tag = group.tag ?? (rows.tagsAreOffsets ? AnyHashable(offset) : row.0)
+            return TabContent(id: [row.0], group: group)
+        }
+    }
+    public static func buildBlock(_ parts: [TabContent]...) -> [TabContent] {
+        parts.enumerated().flatMap { index, part in part.map { TabContent(id: [index] + $0.id, group: $0.group) } }
+    }
+    public static func buildOptional(_ part: [TabContent]?) -> [TabContent] { [TabContent(group: ViewBuilder.buildOptional(part.map(join)))] }
+    public static func buildEither(first: [TabContent]) -> [TabContent] { [TabContent(group: ViewBuilder.buildEither(first: join(first)))] }
+    public static func buildEither(second: [TabContent]) -> [TabContent] { [TabContent(group: ViewBuilder.buildEither(second: join(second)))] }
+    public static func buildLimitedAvailability(_ part: [TabContent]) -> [TabContent] { part }
+    private static func join(_ part: [TabContent]) -> Group { part.reduce(Group([])) { ViewBuilder.buildBlock($0, $1.group) } }
 }
 
 public struct TabView: View, Primitive {
     public let body: Group
 
-    public init(@TabContentBuilder content: () -> [Group]) {
+    public init(@TabContentBuilder content: () -> [TabContent]) {
         self.init(value: { nil }, set: { _ in }, content: content)
     }
 
-    public init<Selection: Hashable>(selection: Binding<Selection>, @TabContentBuilder content: () -> [Group]) {
+    public init<Selection: Hashable>(selection: Binding<Selection>, @TabContentBuilder content: () -> [TabContent]) {
         self.init(value: { AnyHashable(selection.wrappedValue) }, set: { tag in
             // The tag of an optional selection may be given without the optional.
             if let value = tag.base as? Selection { selection.wrappedValue = value }
         }, content: content)
     }
 
-    private init(value: @escaping () -> AnyHashable?, set: @escaping (AnyHashable) -> Void, content: () -> [Group]) {
+    private init(value: @escaping () -> AnyHashable?, set: @escaping (AnyHashable) -> Void, content: () -> [TabContent]) {
         let children = content()
         body = Group { tree in
             tree.keep { (last: TabState?) in last ?? TabState() } _: { state in
                 state.read()
+                state.pages = Pages.of(state, tree)
                 state.select = { [unowned state] index, tag in
                     guard index != state.shown else { return }
                     state.shown = index
@@ -84,11 +106,14 @@ public struct TabView: View, Primitive {
                 let content = Self.build(children, state, selection, in: tree)
                 var column = Node(kind: "column", children: content)
                 column.ordered = true
-                if !content.contains(where: { $0.hides(.tabBar) }) {
+                var after: [Node] = []
+                if let pages = state.pages {
+                    after = pages.finish(&column, in: tree)
+                } else if !content.contains(where: { $0.hides(.tabBar) }) {
                     column.isTabs = true
                     column.children!.append(Node(kind: "row", children: state.tabs.flatMap(\.button)))
                 }
-                guard !state.found, let last = state.tabs.indices.last else { return [column] }
+                guard !state.found, let last = state.tabs.indices.last else { return [column] + after }
                 // No tab was right, which is known only now. The next build shows another one.
                 let retry = {
                     state.shown = selection == nil ? min(state.shown, last) : 0
@@ -102,23 +127,25 @@ public struct TabView: View, Primitive {
         }
     }
 
-    private static func build(_ children: [Group], _ state: TabState, _ selection: AnyHashable?, in tree: ViewTree) -> [Node] {
+    private static func build(_ children: [TabContent], _ state: TabState, _ selection: AnyHashable?, in tree: ViewTree) -> [Node] {
         // Most tabs show their tag before they are built, so most selections without a tab are known at once.
-        let isUnknown = selection != nil && !children.contains { $0.tag == selection }
-            && (selection == state.unknown || children.allSatisfy { $0.tag != nil })
+        let isUnknown = selection != nil && !children.contains { $0.group.tag == selection }
+            && (selection == state.unknown || children.allSatisfy { $0.group.tag != nil })
         let shown = state.shown
         (state.tabs, state.found) = ([], false)
         state.isShown = { index, tag in selection == nil ? index == shown : tag == selection || isUnknown && index == 0 }
         let outer = (tree.tabs, tree.tag)
         defer { (tree.tabs, tree.tag) = outer }
-        return children.enumerated().flatMap { index, child in
+        return children.flatMap { child in
             (tree.tabs, tree.tag) = (state, nil)
             let (first, was) = (state.tabs.count, state.found)
-            return tree.hiding(unless: { state.found != was }) {
-                let nodes = tree.render(child, id: index)
+            return tree.hiding(unless: { state.found != was }, hasAppeared: state.pages.map { pages in
+                { (first..<state.tabs.count).contains(where: pages.appeared.contains) }
+            }) {
+                let nodes = tree.render(child.group, id: child.id)
                 guard state.tabs.count == first else { return nodes }
                 // A view without `.tabItem` gets a tab without a name.
-                return state.add(tree.tag ?? child.tag, item: Group([]), content: { nodes }, in: tree)
+                return state.add(tree.tag ?? child.group.tag, item: Group([]), content: { nodes }, in: tree)
             }
         }
     }
