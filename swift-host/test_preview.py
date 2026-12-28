@@ -566,6 +566,27 @@ class PreviewTests(unittest.TestCase):
             self.assertIn(error, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_sliders_that_ignore_touches_do_not_take_a_number(self):
+        source = self.base / "Sliders.swift"
+        source.write_text("""import SwiftUI
+struct Sliders: View {
+    @State private var volume = 0.25
+    var body: some View {
+        VStack {
+            Slider(value: .constant(0.5)).allowsHitTesting(false)
+            Slider(value: .constant(0.75)).disabled(true)
+            Slider(value: $volume)
+        }
+    }
+}""")
+        self.origin = self.serve(source, "--view", "Sliders")
+        sliders = json.loads(self.request(200, []))["items"]
+        self.assertEqual([item["disabled"] for item in sliders], [True, True, False])
+        self.assertEqual([item.get("ignored", False) for item in sliders], [True, False, False])
+        target = sliders[-1]["target"]
+        self.request(200, [["slide", target, "1"], ["value", target, "100%"]])
+        self.assertEqual(target, "Slider 2")
+
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_unnamed_sliders_and_repeated_stepper_buttons(self):
         source = self.base / "Controls.swift"

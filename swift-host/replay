@@ -12,7 +12,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from layout import checked
+from layout import checked, valid_touch
 from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, app_fonts, has_navigation_bar, picture, render, valid_gradient
 
 MIB = 1024 * 1024
@@ -23,8 +23,9 @@ ASSET_LINK = re.compile(r'href="\.\./assets/([0-9a-f]{24}\.\w+)"')
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "otf": "font/otf"}
 TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3, "did": 3,
-         "swipe": 3, "move": 3, "scroll": 2, "appearance": 2, "pump": 2, "slide": 3, "adjust": 3, "pick": 3, "maestro": 3}
-CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "scroll", "appearance", "slide", "adjust", "pick", "eventually", "pump", "maestro"}
+         "swipe": 3, "move": 3, "scroll": 2, "appearance": 2, "pump": 2, "slide": 3, "adjust": 3, "pick": 3,
+         "taps": 3, "press": 3, "drag": 3, "maestro": 3}
+CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "scroll", "appearance", "slide", "adjust", "pick", "taps", "press", "drag", "eventually", "pump", "maestro"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
 DRAWING_HINTS = {"fontSize", "fontWeight", "fontDesign", "italic", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {
@@ -39,6 +40,7 @@ NODE_KEYS = {
     "radius",
     "shadowRadius",
     "disabled",
+    "touch",
     "bold",
     "alignment",
     "font",
@@ -279,7 +281,7 @@ def supports_phone(scene):
             return False
         if any(invalid_border_and_height(node)):
             return False
-        if any(type(node.get(key, False)) is not bool for key in ("bold", "disabled")):
+        if any(type(node.get(key, False)) is not bool for key in ("bold", "disabled")) or not valid_touch(node.get("touch", ["tap"])):
             return False
         if node.get("textFieldStyle", "roundedBorder") != "roundedBorder":
             return False

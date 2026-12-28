@@ -102,10 +102,6 @@ public final class UIOpenURLContext: NSObject {
     public let url: URL
     private init(_ url: URL) { self.url = url }
 }
-public final class NSUserActivity: NSObject {
-    public let activityType: String
-    public init(activityType: String) { self.activityType = activityType }
-}
 
 // MARK: - Delegates
 

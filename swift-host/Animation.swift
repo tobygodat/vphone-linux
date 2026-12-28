@@ -118,6 +118,15 @@ public func withTransaction<Result>(_ transaction: Transaction, _ body: () throw
     return try body()
 }
 
+/// Runs with one value of the transaction changed.
+public func withTransaction<Value, Result>(
+    _ path: WritableKeyPath<Transaction, Value>, _ value: Value, _ body: () throws -> Result
+) rethrows -> Result {
+    var transaction = Transaction()
+    transaction[keyPath: path] = value
+    return try withTransaction(transaction, body)
+}
+
 extension Binding {
     public func animation(_ animation: Animation? = .default) -> Binding { transaction(Transaction(animation: animation)) }
     public func transaction(_ transaction: Transaction) -> Binding {
