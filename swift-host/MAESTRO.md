@@ -37,8 +37,8 @@ A step that behaves differently or does nothing has an entry under `notes` in th
 | Command | Here |
 |---|---|
 | `back` | Taps the navigation Back button, or fails if there is none. Maestro does nothing on iOS |
-| `scroll`, vertical `swipe` | Do nothing, because every row is always on the screen |
-| `scrollUntilVisible` | Waits for the element, up to 20 seconds, without scrolling |
+| `scroll`, vertical `swipe` | Move the largest list or lazy stack by 400 points, or by the distance between `start` and `end`. Without one, or at its end, they do nothing |
+| `scrollUntilVisible` | Scrolls down, or up for `direction: UP`, 400 points at a time. At the end it waits for the element, up to 20 seconds in all. `LEFT` and `RIGHT` only wait |
 | `tapOn` text or a disabled control | Passes and does nothing. The note says so |
 | `inputText` | Arrives as one edit, not one per character |
 | `hideKeyboard` | Takes the focus from the field |
