@@ -473,7 +473,7 @@ These follow the clock of [`pump`](#animation). Without it:
 
 **What matches iOS 27.2:** the values of linear, cubic, spring and move keyframes in `KeyframeTimeline`, to four decimals; where matched views are half way, and the views that follow them; and the order of phases. A `KeyframeAnimator` that starts again starts from its initial value, as there.
 
-**What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Two matched views change places at once. They don't fade into each other.
+**What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Whether the two views of a pair fade into each other just as here hasn't been compared.
 
 ### Markdown in string literals
 

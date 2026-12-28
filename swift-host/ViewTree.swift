@@ -560,8 +560,8 @@ private final class ViewRecord<V: View>: Record {
     var shownNodes: [Node] { root.nodes }
 
     /// Builds a screen in the middle of an action, for changes with an animation of their own. What appears is told later.
-    func rebuild() {
-        mark()
+    func rebuild(looking: Bool = true) {
+        if looking { mark() }
         if root.isMarked { build() }
     }
     #endif

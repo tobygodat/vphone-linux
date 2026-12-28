@@ -205,6 +205,8 @@ final class Transit {
             mover.move()
             if mover.isDone || mover.record == nil { movers[key] = nil }
         }
+        // Numbers that move take no part in the animation of a change at the same time, such as the next phase.
+        tree?.rebuild(looking: false)
     }
 
     private func isOver(_ update: Update) -> Bool {
