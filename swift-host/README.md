@@ -1202,7 +1202,7 @@ Button(action: { editing = false }) { Text("Finish") }
     .disabled(!editing)
 ```
 
-The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text.
+The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text. `.font(nil)` changes nothing, so the view keeps the font around it. On iOS it goes back to the body font.
 
 Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. [Other views and alignments](#layers-frames-and-shapes) work too. The frame counts from the inside out, as on iOS: `.padding().frame(width: 100)` includes the padding. A fixed height reserves space but does not clip overflowing content.
 
