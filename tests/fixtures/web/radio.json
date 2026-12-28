@@ -1,0 +1,3 @@
+{
+  "scan": [["expect", "Waiting"], ["tap", "Scan"], ["eventually", "Unsupported", "2000"]]
+}
