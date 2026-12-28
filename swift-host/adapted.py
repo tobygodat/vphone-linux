@@ -55,6 +55,8 @@ ADAPTED = {
         r"|(TVMonogramView|NSButton|WKInterfaceImage|CPListItem)\+Kingfisher)\.swift$",
         [
             ("", r"let selector = \w+\(\"sharedApplication\"\)\s*guard .*?as\? UIApplication", "return UIApplication.shared"),
+            # The host has the photo picker, but no live photos.
+            ("", r"\bcanImport\(PhotosUI\)", "false"),
             # Foundation on Linux marks these unavailable.
             ("", r"\bNSURLAuthenticationMethodServerTrust\b", "_vphoneServerTrustMethod"),
             ("", r"\bprotectionSpace\.serverTrust\b", "protectionSpace._vphoneServerTrust"),
