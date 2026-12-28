@@ -171,6 +171,8 @@ class Selection:
         if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in sources):
             self.info = None
         if self.project:
+            if str(HOST) not in sys.path:
+                sys.path.insert(0, str(HOST))
             from thirdparty import prepare
 
             self.packages = prepare(*self.project, sources, package_folder(), read_manifest)

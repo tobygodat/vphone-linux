@@ -150,7 +150,7 @@ class Packages(Builder):
     def identity(self):
         return [(*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files]
 
-    def build(self, run, flags, library, shared, cache, tmp):
+    def build(self, run, once, flags, library, shared, cache, tmp):
         """Compile each package once for all apps that use it. Return the folders with what the linker and the app's imports read."""
         found = []
         for key, files in self.sources.items():
@@ -160,27 +160,27 @@ class Packages(Builder):
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
             contents = [(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
-            out = cache / f"package-{digest}"
-            if not out.exists():
-                work = tmp / f"package-{name}"
-                (work / "objects").mkdir(parents=True)
-                copies = []
-                for number, path in enumerate(files):  # Files in different folders may share a name.
-                    copies.append(work / "objects" / f"{number}-{path.name}")
-                    shutil.copyfile(path, copies[-1])
-                try:
-                    run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
-                         "-working-directory", work / "objects"])
-                except ValueError as error:
-                    errors = re.findall(r"/\d+-([^/\s]+\.swift:\d+):\d+: error: (.*)", str(error))
-                    if not errors:
-                        raise
-                    raise ValueError(f"package {key[1]} does not compile: {len(errors)} errors, first {errors[0][0]}: {errors[0][1]}") from error
-                run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *sorted((work / "objects").glob("*.o"))])
-                shutil.rmtree(work / "objects")
-                work.rename(out)
-            found.append(out)
+            found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
+
+    def compile_package(self, run, key, options, files, work):
+        name = module(key[1])
+        (work / "objects").mkdir(parents=True)
+        copies = []
+        for number, path in enumerate(files):  # Files in different folders may share a name.
+            copies.append(work / "objects" / f"{number}-{path.name}")
+            shutil.copyfile(path, copies[-1])
+        try:
+            run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
+                 "-working-directory", work / "objects"])
+        except ValueError as error:
+            errors = re.findall(r"/\d+-([^/\s]+\.swift:\d+):\d+: error: (.*)", str(error))
+            if not errors:
+                raise
+            raise ValueError(f"package {key[1]} does not compile: {len(errors)} errors, first {errors[0][0]}: {errors[0][1]}") from error
+        run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *sorted((work / "objects").glob("*.o"))])
+        shutil.rmtree(work / "objects")
+        return work
 
     @staticmethod
     def link(folders, whole=False):
