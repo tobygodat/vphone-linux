@@ -27,7 +27,7 @@ Offer recorded [checks](README.md) in the page with `--checks`:
 - **Restart** replaces one app with a fresh one, also after a crash. The others go on.
 - **Steps** lists what ran in the open session. Select one to start the app again and run the steps up to there. The later steps stay in the list until you do something else.
 
-A step can't be undone, so each of these runs the steps again from the start, including their effects outside the app. A recording has up to 128 steps. Content that is different in each run, such as the time or a random number, counts as a difference.
+A step can't be undone, so each of these runs the steps again from the start, including their effects outside the app. A recording has up to 128 steps. Content that is different in each run, such as the time or a random number, counts as a difference. So does a list in the order of a `Set` or `Dictionary`, because each session has its own order, as on an iPhone.
 
 ## What runs when
 

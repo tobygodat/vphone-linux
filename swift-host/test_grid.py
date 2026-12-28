@@ -264,6 +264,16 @@ class GridTests(unittest.TestCase):
         self.assertEqual(self.until(lambda: (r := self.comparison())["state"] != "running" and r)["state"], "cancelled")
         self.finish()
 
+    def test_a_screen_that_depends_on_set_order_differs(self):
+        source = self.root / "Shuffled.swift"
+        source.write_text("import SwiftUI\n@main struct Shuffled: App { var body: some Scene { WindowGroup { "
+                          'Text(Set(0..<40).map(String.init).joined(separator: " ")) } } }\n')
+        self.serve(source, "--sessions", "4")
+        self.settled()
+        result = self.compare()
+        self.assertEqual((result["state"], result["step"]), ("different", 0))
+        self.finish()
+
     def test_input_errors(self):
         for args, message in [
             ([], "one source per app"), ([self.source, "--sessions", "0"], "--sessions"),
