@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,17 @@ class Choice(unittest.TestCase):
             self.assertNotIn("SafariServices", Support([path]).modules)
             path.write_text("import SwiftUI\nimport SafariServices\n")
             self.assertLessEqual({"SafariServices", "UIKit"}, set(Support([path]).modules))
+
+    def test_the_linux_archive_has_every_module(self):
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "runner.tar.gz"
+            subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
+            with tarfile.open(archive) as files:
+                names = set(files.getnames())
+        for folder in ("CoreGraphics", "UIKit", "frameworks"):
+            files = [str(path.relative_to(ROOT)) for path in (ROOT / "swift-host" / folder).rglob("*.swift")]
+            self.assertTrue(files)
+            self.assertLessEqual(set(files), names)
 
     def test_an_explicit_button_type_keeps_its_place(self):
         self.assertEqual(rewrite("a; Button<Text>(x) { }"), "a; Button      (x) { }")
