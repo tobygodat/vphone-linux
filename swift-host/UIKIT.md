@@ -150,11 +150,12 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 | `UITabBar` `backgroundColor` | A strip behind the tab bar |
 | `UITabBar` `stackedLayoutAppearance.selected.iconColor` | The chosen tab |
 
-Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
+Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `tintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
 
 Differences from Apple:
 
 - The background of `standardAppearance` alone shows on an iPhone once content is scrolled under the bar. The host never shows it.
+- `barTintColor` shows on an iPhone once content is scrolled under a bar with `isTranslucent = false`. The host never shows it.
 - A setting changes the bars from their next build on. On an iPhone it reaches only bars made later.
 - `UICollectionView.appearance()` does not exist.
 
