@@ -812,6 +812,9 @@ private final class EdgeBox: Around {
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height), box = Box(x: x, y: y, width: own.width, height: own.height), grown = scene.bleed(box)
+        if edges.contains(.vertical), y < scene.safe.y - 0.5, y + own.height > scene.safe.y + scene.safe.height + 0.5 {
+            return child.put(x, (scene.roof + Scenery.screen.height - own.height) / 2, width, height, in: scene)
+        }
         let top = edges.contains(.top) ? grown.y : y
         let bottom = edges.contains(.bottom) ? grown.y + grown.height : y + own.height
         if top == y, bottom == y + own.height { return child.put(x, y, width, height, in: scene) }

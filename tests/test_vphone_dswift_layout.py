@@ -150,6 +150,23 @@ class SwiftLayout(unittest.TestCase):
         self.assertLess(rows["Row 99"], float(svg.get("height")))
         self.assertEqual(len(svg.findall(".//{*}clipPath")), 2)
 
+    def test_a_view_as_tall_as_the_screen_hangs_out_of_the_safe_area(self):
+        """The numbers are those of Apple's ScreenSized recording."""
+        for ignores, y in ((".ignoresSafeArea()", 0), ("", 14)):
+            with self.subTest(ignores):
+                frames = self.exercise("""
+                    ZStack {
+                        Rectangle().fill(.blue).frame(width: 402, height: 874)IGNORES
+                            .accessibilityElement().accessibilityLabel("back")
+                        Text("Hi")
+                    }
+                """.replace("IGNORES", ignores), [["expect", "Hi"]])
+                tree = frames[0]
+                found = {item.get("label") or item.get("title"): item["rect"] for item in layout.positions(tree)}
+                self.assertEqual(found["back"], [0, y, 402, 874])
+                self.assertAlmostEqual(found["Hi"][1], 440.83, delta=0.5)
+                self.assertIn('viewBox="0 0 402 874"', render(tree, phone=True))
+
     def test_layers_and_backgrounds_draw_from_the_back_and_their_controls_work(self):
         trees = self.exercise("""
             ZStack(alignment: .bottomTrailing) {
