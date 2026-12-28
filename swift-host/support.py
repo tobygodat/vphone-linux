@@ -76,7 +76,7 @@ def needed(text):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
-    def __init__(self, sources, compiled=None):
+    def __init__(self, sources, compiled=None, more=()):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
@@ -91,6 +91,8 @@ class Support:
             if name not in self.modules:
                 self.modules.append(name)
         self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        # What only a package needs is built and linked, but not visible in the app's own files.
+        self.modules += [name for name in more if name not in self.modules]
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
             self.symbols = None

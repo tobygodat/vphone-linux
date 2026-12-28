@@ -1,13 +1,12 @@
 """Read an Xcode project for `--engine web`, more loosely than tools/xcode_sources.py. Never runs a build phase."""
 
-import json
-import re
 import sys
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOST), str(HOST / "coverage")]
 
+from fetch import named  # noqa: E402
 from resources import CODE  # noqa: E402
 from sample import VENDORED, Xcode  # noqa: E402
 
@@ -15,69 +14,6 @@ INFO = {
     "CFBundleIdentifier": "PRODUCT_BUNDLE_IDENTIFIER", "CFBundleShortVersionString": "MARKETING_VERSION",
     "CFBundleVersion": "CURRENT_PROJECT_VERSION",
 }
-
-
-def normal(url):
-    """One spelling for a repository address."""
-    url = re.sub(r"^git@([^:]+):|^http://", lambda match: f"https://{match[1]}/" if match[1] else "https://", url.strip())
-    return url.rstrip("/").removesuffix(".git")
-
-
-def pins(root):
-    """The package revisions that the project's Package.resolved files record."""
-    found = {}
-    for path in sorted(root.rglob("Package.resolved")):
-        try:
-            data = json.loads(path.read_text())
-        except ValueError:
-            continue
-        for pin in data.get("pins") or data.get("object", {}).get("pins", []):
-            url = pin.get("location") or pin.get("repositoryURL")
-            if url and pin["state"].get("revision"):
-                found.setdefault(normal(url).lower(), pin["state"]["revision"])
-    return found
-
-
-def pods(root):
-    """The pods the project names, each with its recorded version or, without a Podfile.lock, what the Podfile asks for."""
-    named, problems = {}, {}
-    lock, podfile = root / "Podfile.lock", root / "Podfile"
-    if lock.exists():
-        text = lock.read_text(encoding="utf-8", errors="replace")
-        versions = {name.split("/")[0]: version for name, version in re.findall(r'^  - "?([^\s"(]+) \(([^)\s]+)\)', text, re.M)}
-        direct = re.search(r"^DEPENDENCIES:\n((?:  .*\n)+)", text, re.M)
-        for name, rest in re.findall(r'^  - "?([^\s"(]+)(.*)$', direct[1] if direct else "", re.M):
-            name = name.split("/")[0]
-            if "from `" in rest:
-                problems[name] = "comes from outside the CocoaPods list"
-            elif name in versions:
-                named[name] = versions[name], True
-    elif podfile.exists():
-        text = podfile.read_text(encoding="utf-8", errors="replace")
-        for name, asked in re.findall(r"""^\s*pod\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""", text, re.M):
-            name, number = name.split("/")[0], re.search(r"\d[\w.-]*", asked)
-            if number and "<" not in asked:
-                named[name] = number[0], asked.strip() == number[0]
-            else:
-                problems[name] = "has no version in the Podfile, and there is no Podfile.lock"
-    return [(name, *asked) for name, asked in named.items() if name not in problems], problems
-
-
-def carthage(root):
-    """The repositories the project's Cartfile names, at their recorded versions if it has any."""
-    found, problems = [], {}
-    file = next((path for path in (root / "Cartfile.resolved", root / "Cartfile") if path.exists()), None)
-    text = file.read_text(encoding="utf-8", errors="replace") if file else ""
-    for kind, place, asked in re.findall(r'^(github|git|binary)\s+"([^"]+)"[ \t]*([^#\n]*)', text, re.M):
-        url = normal(place if "://" in place or place.startswith("git@") else f"https://github.com/{place}")
-        name, version = url.rsplit("/", 1)[-1].lower().removesuffix(".json"), re.search(r'^[~>=\s]*"?(v?\d[\w.-]*)|"([^"]+)"', asked)
-        if kind == "binary":
-            problems[name] = "is a binary"
-        elif not version:
-            problems[name] = "has no version in the Cartfile, and there is no Cartfile.resolved"
-        else:
-            found.append({"url": url, "requirement": {"version": version[1]} if version[1] else {"branch": version[2]}})
-    return found, problems
 
 
 class Reader:
@@ -169,18 +105,7 @@ class Reader:
         return {**self.xcode.settings(self.xcode.root), **self.xcode.settings(self.app)}
 
     def packages(self):
-        """The remote packages the project names, with recorded revisions, and the folders of local ones."""
-        remote, local = [], []
-        for ref in self.xcode.root.get("packageReferences", []):
-            node = self.xcode.objects.get(ref, {})
-            if url := node.get("repositoryURL"):
-                remote.append({"url": normal(url), "requirement": node.get("requirement") or {}})
-        for manifest in sorted(self.root.rglob("Package.swift")):
-            if not VENDORED & set(manifest.relative_to(self.root).parts):
-                local.append(manifest.parent)
-        listed, problems = pods(self.root)
-        carts, refused = carthage(self.root)
-        return {"remote": remote + carts, "local": local, "pods": listed, "pins": pins(self.root), "problems": {**problems, **refused}}
+        return named(self.root, [self.xcode.objects.get(ref, {}) for ref in self.xcode.root.get("packageReferences", [])])
 
 
 def read(bundle, name=None):

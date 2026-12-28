@@ -1,7 +1,9 @@
 """Find the resources of an app: --resources paths, or what an Xcode project copies into its app target."""
 
+import os
 import plistlib
 import re
+import shutil
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -26,10 +28,13 @@ class Selection:
         self.folders = [f for path in args.resource_paths if path.is_dir() for f in (path, *path.rglob("*")) if f.is_dir()]
         self.missing = []
         self.info = None
+        self.packages = None  # The plan that swift-host/thirdparty.py makes for an app that imports packages.
+        self.project = None
         self.source = "en"
 
     def visit(self, project, target):
         """Read the target's resources from an already checked project."""
+        self.project = project.base, project.packages
         app = project.obj(target)
         settings = self.settings(project, app)
         region = project.root.get("developmentRegion", "en")
@@ -165,6 +170,10 @@ class Selection:
         """Keep Info.plist only for apps that read it, so others build as they did."""
         if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in sources):
             self.info = None
+        if self.project:
+            from thirdparty import prepare
+
+            self.packages = prepare(*self.project, sources, package_folder(), read_manifest)
 
     def files(self):
         found = [*self.folders, *watched(self.entries)]
@@ -192,6 +201,21 @@ class Selection:
 
                 report["responses"] = compile_responses(self.responses, out / "bundle")
             yield out if any((out / "bundle").iterdir()) else None, report
+
+
+def package_folder():
+    return Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-packages"
+
+
+def read_manifest(package):
+    """A Package.swift is a program, so it runs without a network or anything of the user's to read."""
+    if not shutil.which("docker"):
+        raise ValueError("this app uses Swift packages. Reading a package's manifest needs a local Docker engine")
+    from vphone_swift import IMAGE, mount
+
+    return ["docker", "run", "--rm", "--init", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
+            "--tmpfs", "/tmp:exec", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
+            *mount(package, target="/package", readonly=True), IMAGE]
 
 
 def summary(report):
