@@ -138,10 +138,14 @@ class Builder:
         native = [path for path in files if path.suffix in NATIVE]
         if not swift and not native:
             raise Unusable(f"{name} has no sources")
-        resources = [item["path"] for item in target.get("resources", [])]
+        resources = [(item["path"], Path(item["path"]).name) for item in target.get("resources", [])]
         if swift and not resources:
-            resources = sorted({str(parent) for file in files for parent in file.relative_to(root).parents
-                                if parent.suffix in (".xcassets", ".lproj")})
+            for file in files:
+                path = file.relative_to(root)
+                for parent in path.parents:
+                    if parent.suffix in (".xcassets", ".lproj"):
+                        resources.append((str(path), str(path.relative_to(parent.parent))))
+                        break
         if resources:
             result.bundles.append((root, resources, f"{manifest['name']}_{name}.bundle"))
         contents = [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in swift + native]
@@ -213,7 +217,8 @@ class Builder:
             if result.bundles and result.bundles[-1][0] == root:
                 copies.append(str(out / "src/ResourceBundle.swift"))
                 _, resources, bundle = result.bundles[-1]
-                Path(copies[-1]).write_text(bundle_accessor(bundle, any(path.endswith(".xcassets") for path in resources)))
+                catalogs = any(part.endswith(".xcassets") for _, path in resources for part in Path(path).parts)
+                Path(copies[-1]).write_text(bundle_accessor(bundle, catalogs))
             run = subprocess.run(
                 ["swiftc", "-Onone", "-wmo", "-parse-as-library", *options, "-package-name", module(manifest["name"]),
                  "-module-name", name, "-emit-module", "-emit-module-path", str(out / f"{name}.swiftmodule"),

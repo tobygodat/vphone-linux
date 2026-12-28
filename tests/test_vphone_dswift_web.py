@@ -332,7 +332,8 @@ github "One/Six"
             builder = packages.Builder({"shop": (folder, manifest)}, {}, self.work, [], [])
             with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
                 result = builder.build(("shop", "Prices"))
-            self.assertEqual(result.bundles, [] if name == "Preview.xcassets" else [(root, [name], "Shop_Prices.bundle")])
+            path = f"{name}/Contents.json"
+            self.assertEqual(result.bundles, [] if name == "Preview.xcassets" else [(root, [(path, path)], "Shop_Prices.bundle")])
         self.assertNotEqual(*made)
 
     def test_packages_are_built_again_for_other_modules(self):
@@ -1085,16 +1086,22 @@ struct Request: View {{
         folder = package / "Sources/Prices"
         (folder / "Resources/en.lproj").mkdir(parents=True)
         (folder / "Resources/en.lproj/Localizable.strings").write_text('"item" = "Local price";')
+        (folder / "Resources/en.lproj/Draft.txt").write_text("Not a resource")
         (folder / "Pictures.xcassets").mkdir()
         (folder / "Pictures.xcassets/Contents.json").write_text("{}")
         (package / "Package.swift").write_text("""// swift-tools-version: 5.9
 import PackageDescription
-let package = Package(name: "Prices", defaultLocalization: "en", targets: [.target(name: "Prices")])
+let package = Package(name: "Prices", defaultLocalization: "en", targets: [
+    .target(name: "Prices", exclude: ["Resources/en.lproj/Draft.txt"])
+])
 """)
         (folder / "Prices.swift").write_text("""import Foundation
 public func price() -> String {
     let bundle = Bundle.module
     guard bundle.url(forResource: "Pictures", withExtension: "xcassets") != nil else { return "No catalog" }
+    if FileManager.default.fileExists(atPath: bundle.bundleURL.appendingPathComponent("en.lproj/Draft.txt").path) {
+        return "Included draft"
+    }
     return bundle.localizedString(forKey: "item", value: nil, table: nil)
 }
 """)
