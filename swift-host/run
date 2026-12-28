@@ -492,7 +492,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             objects = [library / source.with_suffix(".o").name for source in native]
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
-            supports, macros = {}, support.macros(compile_source, make_once, compiler, cache, tmp)
+            supports, macros = {}, support.macros(compile_source, make_once, compiler, lambda: toolchain(compiler, clang), cache, tmp)
             for name, module_files in support.built():
                 names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
