@@ -24,10 +24,6 @@ public let kCGImagePropertyGIFDictionary: CFString = "{GIF}"
 public let kCGImagePropertyGIFDelayTime: CFString = "DelayTime"
 public let kCGImagePropertyGIFUnclampedDelayTime: CFString = "UnclampedDelayTime"
 
-public let kUTTypeGIF: CFString = "com.compuserve.gif"
-public let kUTTypeJPEG: CFString = "public.jpeg"
-public let kUTTypePNG: CFString = "public.png"
-
 /// The one picture in PNG or JPEG data, or nothing in other data.
 public final class CGImageSource: @unchecked Sendable {
     let picture: UIImage?
@@ -67,7 +63,7 @@ public func CGImageSourceCreateThumbnailAtIndex(_ source: CGImageSource, _ index
 
 public func CGImageSourceGetType(_ source: CGImageSource) -> CFString? { source.picture?.cgImage.map { type(of: $0.data) } }
 
-private func type(of data: Data) -> CFString { data.first == 0x89 ? kUTTypePNG : kUTTypeJPEG }
+private func type(of data: Data) -> CFString { data.first == 0x89 ? "public.png" : "public.jpeg" }
 
 /// Writes a picture's own bytes. The host cannot make a file of another kind, or one with several pictures.
 public final class CGImageDestination {
