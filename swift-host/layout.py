@@ -596,6 +596,29 @@ class Position(Wrapper):
         self.child.place(x + self.center[0] - w / 2, y + self.center[1] - h / 2, width, height, draw)
 
 
+class Spot(Wrapper):
+    """Takes all the room there is and puts its child's anchor at a fraction of it."""
+
+    def __init__(self, child, x, y, *more):
+        super().__init__(child)
+        self.point, self.anchor, self.share = (x, y), more[:2], more[2:]
+
+    def held(self, width, height):
+        return self.child.size(*((v * share for v, share in zip((width, height), self.share)) if self.share else (None, None)))
+
+    def above(self, width, height):
+        h = self.held(width or 0, height or 0)[1]
+        return (height or h) * self.point[1] - h * self.anchor[1]
+
+    def measure(self, width, height):
+        return tuple(own if size is None else size for own, size in zip(self.child.size(None, None), (width, height)))
+
+    def place(self, x, y, width, height, draw):
+        size = self.held(width, height)
+        at = (start + room * point - own * anchor for start, room, point, own, anchor in zip((x, y), (width, height), self.point, size, self.anchor))
+        self.child.place(*at, *size, draw)
+
+
 class Effect(Wrapper):
     """Changes how its child is drawn, and never the layout."""
 
@@ -1731,6 +1754,8 @@ class Builder:
                 view = Match(view, *values)
             elif kind == "position":
                 view = Position(view, *values)
+            elif kind == "spot":
+                view = Spot(view, *values)
             elif kind == "z":
                 view.depth = values[0]
             elif kind in EFFECTS:
@@ -2526,6 +2551,10 @@ def real(value, low=0, high=100_000):
     return type(value) in (int, float) and low <= value <= high
 
 
+def valid_touch(names):
+    return isinstance(names, list) and all(name in ("tap", "taps", "press", "drag") for name in names)
+
+
 def valid_symbol(box):
     if not isinstance(box, dict) or not (real(box.get("width")) and real(box.get("height"))):
         return False
@@ -2567,6 +2596,8 @@ def valid_step(step):
         return len(values) == 2 and all(type(v) is bool for v in values)
     if kind == "match":
         return len(values) == 6 and isinstance(values[0], str) and all(type(v) is bool for v in (*values[1:3], values[5])) and paint.reals(values[3:5], 2)
+    if kind == "spot":
+        return len(values) in (4, 6) and paint.reals(values, len(values))
     if kind == "own":
         return len(values) == 5 and all(type(v) is bool for v in values)
     if kind == "clip":
@@ -2598,6 +2629,8 @@ def valid_node(node):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True
+        elif key == "touch":
+            good = valid_touch(value)
         elif key in ("disabled", "bold", "italic", "indicator"):
             good = type(value) is bool
         elif key in ("foreground", "tint", "background"):

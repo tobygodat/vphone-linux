@@ -398,6 +398,8 @@ private final class ViewRecord<V: View>: Record {
     /// Set by Back and `dismiss`, where the screen below appears before any `onChange` runs.
     var isGoingBack = false
     var rowActions: RowActing?
+    /// Set once a view has a gesture.
+    var touching: Touching?
     var windowing: Windowing?
     /// Set once a view asks where it is.
     var geometry: Settling?
@@ -473,6 +475,9 @@ private final class ViewRecord<V: View>: Record {
         for reader in changes.readers { reader.record?.mark(reader.part) }
         return changes.isOwn
     }
+
+    /// The screen with the rows that are built but out of view.
+    var builtNodes: [Node] { root.nodes }
 
     var nodes: [Node] {
         #if VPHONE_COMBINE
