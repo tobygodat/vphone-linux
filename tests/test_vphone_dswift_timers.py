@@ -2,11 +2,14 @@
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 RUN = Path(__file__).resolve().parents[1] / "swift-host/run"
 SOURCE = r"""
@@ -106,6 +109,24 @@ struct Screen: View {
 }
 """
 
+MIXED = r"""
+import SwiftUI
+import Dispatch
+
+nonisolated func work() { %s }
+
+struct Screen: View {
+    @State private var line = "start"
+    var body: some View {
+        Text(line)
+        Button("Begin") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { line += " timer" }
+            DispatchQueue.global().async { work(); DispatchQueue.main.async { line += " worker" } }
+        }
+    }
+}
+"""
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class CheckClockTests(unittest.TestCase):
@@ -161,6 +182,29 @@ class CheckClockTests(unittest.TestCase):
     def test_view_task_without_combine(self):
         steps = [["expect", "start"], ["eventually", "first", "6000"], ["eventually", "second", "12000"]]
         self.assertEqual(self.check(TASK, steps, "--default-isolation", "MainActor"), [6000, 12000])
+
+    def test_waits_the_host_cannot_move_keep_real_time(self):
+        for wait in ("usleep(200_000)", "_ = DispatchSemaphore(value: 0).wait(timeout: .now() + 0.2)"):
+            with self.subTest(wait=wait):
+                steps = [["tap", "Begin"], ["eventually", "start worker timer", "1500"]]
+                waited, = self.check("import Glibc\n" + MIXED % wait, steps)
+                self.assertGreaterEqual(waited, 590)
+
+
+class TimerSourceTests(unittest.TestCase):
+    def test_which_apps_jump(self):
+        with patch.object(sys, "path", [str(RUN.parent), *sys.path]):
+            jumps = runpy.run_path(str(RUN))["timed_calls"]
+        sleep = b"try await Task.sleep(for: .seconds(1))"
+        self.assertTrue(jumps([sleep], False, [], []))
+        self.assertTrue(jumps([b"Timer.publish(every: 1, on: .main, in: .common)"], True, [], [b"struct Words {}"]))
+        self.assertFalse(jumps([b"Text(\"asleep\")"], False, [], []))
+        self.assertFalse(jumps([b"Just(1).delay(for: 1, scheduler: queue)"], False, [], []))
+        for own in (b"Thread.sleep(forTimeInterval: 1)", b"sleep(1)", b"DispatchSource.makeTimerSource()", b"group.wait(timeout: .now() + 1)",
+                    b"Timer.scheduledTimer(timeInterval: 1, target: self,\n    selector: #selector(tick), userInfo: nil, repeats: true)"):
+            self.assertFalse(jumps([sleep, own], False, [], []), own)
+        self.assertFalse(jumps([sleep], False, [(RUN.parent / "frameworks/AVFAudio/Playhead.swift").read_bytes()], []))
+        self.assertFalse(jumps([sleep], False, [], [sleep]))
 
 
 if __name__ == "__main__":

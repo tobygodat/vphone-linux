@@ -35,8 +35,13 @@ def combine_sources(text):
     return sorted(p for p in core.parent.glob("*.swift") if p.name not in unused)
 
 
-def timed_calls(texts, publishers):
-    if any(re.search(rb"\bThread\s*\.\s*sleep\b", text) for text in texts):
+def timed_calls(texts, publishers, modules, packages):
+    """Whether checks can jump to the app's next timer: it has one, and nothing in it waits on a clock of its own."""
+    real = (rb"\bThread\s*\.\s*sleep\b|(?<![.\w])u?sleep\s*\(|\bmakeTimerSource\b|\bwait\s*\(\s*(?:wallT|t)imeout\b"
+            rb"|\bTimer\b[^{}]{0,300}\bselector\s*:")
+    if (any(re.search(real, text) for text in texts)
+            or any(re.search(rb"\.asyncAfter\b|\bmakeTimerSource\b", text) for text in modules)
+            or any(re.search(rb"\b(?:asyncAfter|makeTimerSource|scheduledTimer|u?sleep)\b", text) for text in packages)):
         return False
     calls = rb"\bTimer\s*[.(]|\.\s*(?:sleep|asyncAfter|scheduledTimer)\s*\("
     if publishers:
@@ -361,7 +366,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     if support.view_locale:
         host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
     if (eventual and not (pooled or flow or hot or hot_host) and "VPhoneResponses" not in support.modules
-            and timed_calls(texts, len(combine) > 1)):
+            and timed_calls(texts, len(combine) > 1, [path.read_bytes() for path in support.inputs()],
+                            packages.texts() if packages else [])):
         host_flags.extend(["-D", "VPHONE_TIMERS"])
         if len(combine) == 1:
             combine.append(HERE / "Combine/Clock.swift")

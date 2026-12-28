@@ -353,7 +353,7 @@ These calls in your Swift sources share the check clock:
 
 In these checks, direct reads of `Date()`, `Date.now`, `ContinuousClock.now`, `SuspendingClock.now`, `DispatchTime.now()` and `DispatchWallTime.now()` advance with the timers. Each run starts at the current time, not a fixed date. The host compiles extra overloads alongside the app. It does not change the system clock, other modules, custom clocks or code already compiled into libraries.
 
-The browser preview, live sessions, grid and Maestro flows keep real time. So do checks with `--responses` or a `Thread.sleep` call in the sources. A jump could otherwise pass a pending answer or a sleeping worker. With no timer to advance to, the host waits for real work. A jump does not unblock a thread or finish external I/O.
+The browser preview, live sessions, grid and Maestro flows keep real time. So do checks with `--responses`, and checks of an app with a wait that the host can't move: `Thread.sleep`, `sleep`, a wait with a timeout, `DispatchSource.makeTimerSource`, a `Timer` with a selector, sound or video playback, or a Swift package with timers of its own. A jump could otherwise pass a pending answer or a sleeping worker. With no timer to advance to, the host waits for real work. A jump does not unblock a thread or finish external I/O.
 
 Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. With [`--responses`](RESOURCES.md#answer-requests-from-a-file), the host also finishes started work after each action. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
 
