@@ -76,12 +76,15 @@ def adapter():
     with tempfile.TemporaryDirectory() as temp:
         options = ["-I", str(PRODUCTS), "-I", "/usr/include/cairo", *maps()]
         objects = shims.build(SOURCE, options, LIBRARY, Path(temp))
+        options += ["-D", "VPHONE_WEB", "/Responses.swift"]
         execute(["swiftc", "-emit-library", *objects, *link("VphoneFrameworks"), "-o", str(LIBRARY / "libVphoneShims.so")], "Module link")
         start = f"{temp}/Start.o"
-        execute(["clang", "-O2", "-fPIC", "-I/usr/include/cairo", "-c", str(HERE / "Start.c"), "-o", start], "clang")
+        execute(["clang", "-O2", "-fPIC", "-I/usr/include/cairo", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz",
+                 "-c", str(HERE / "Start.c"), "-o", start], "clang")
         execute(["swiftc", "-O", "-wmo", "-swift-version", "6", "-parse-as-library", "-module-name", "VphoneAdapter",
                  "-import-objc-header", str(HERE / "Start.h"), "-emit-library", str(HERE / "Adapter.swift"), start, *options,
-                 *link("VphoneFrameworks"), "-lcairo", "-lfontconfig", "-o", str(LIBRARY / "libVphoneAdapter.so")], "Adapter build")
+                 *link("VphoneFrameworks"), "-lcairo", "-lfontconfig", "-lfreetype", "-lharfbuzz",
+                 "-o", str(LIBRARY / "libVphoneAdapter.so")], "Adapter build")
     execute(["swiftc", "-O", "-wmo", "-swift-version", "6", "-parse-as-library", "-module-name", "VphoneLocale",
              "-c", str(HERE / "Locale.swift"), "-o", str(LIBRARY / "Locale.o")], "Locale build")
 
@@ -109,6 +112,25 @@ def pictures(bundle):
         if drawn[file]:
             picture["file"] += ".png"
     index.write_text(json.dumps(assets))
+
+
+def fonts(bundle):
+    """Resolve SwiftUI's nine weights and two slants with the same reader as the default host."""
+    folder = bundle / "vphone-assets"
+    if not (folder / "vphone-fonts.json").exists():
+        return
+    import appfont
+
+    faces = appfont.Typefaces(folder)
+    aliases, metrics = set(), {}
+    for name, entry in faces.known.items():
+        aliases.update(alias for alias in (name, entry["full"], entry["family"]) if alias)
+        face = faces.face(entry["file"])
+        if face:
+            metrics[entry["file"]] = dict(ascent=face.ascent, descent=face.descent, gap=face.gap)
+    choices = {alias.lower(): [faces.choose(alias, weight, italic)["file"]
+                               for italic in (False, True) for weight in range(100, 901, 100)] for alias in sorted(aliases)}
+    (folder / "web-fonts.json").write_text(json.dumps(dict(choices=choices, metrics=metrics)))
 
 
 def localized(bundle):
@@ -184,6 +206,9 @@ def app(args):
 
     def key():
         tools = [digest(HERE / name) for name in ("build.py", "source.py", "packages.py")]
+        if args.resources and (args.resources / "bundle/vphone-assets/vphone-fonts.json").exists():
+            import appfont
+            tools.append(digest(Path(appfont.__file__)))
         inputs = [digest(path) for path in (*sources, *models, *([args.resources] if args.resources else []))]
         used = [(name, str(folder), digest(folder) if name.endswith("(local)") else None) for name, (folder, _) in packages.items()]
         relative = json.dumps(inputs).replace(str(args.resources), "resources")
@@ -223,6 +248,7 @@ def compile_app(args, sources, models, packages, problems, options, temp, saved)
         shutil.copytree(args.resources / "bundle", bundle)
         pictures(bundle)
         localized(bundle)
+        fonts(bundle)
         if (args.resources / "AssetSymbols.swift").exists():
             add("AssetSymbols.swift", source.symbols((args.resources / "AssetSymbols.swift").read_text()))
     if models:
