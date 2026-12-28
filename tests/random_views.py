@@ -156,6 +156,22 @@ struct Routed: View {
             .navigationTitle(name).onAppear { visits += 1 }
     }
 }
+// A list that can be edited, with rows that can be selected by their IDs or tags.
+struct ReadsMode: View { @Environment(\\.editMode) private var mode; var body: some View { Text("mode \\(mode?.wrappedValue.isEditing == true)") } }
+struct Picked<Rows: View>: View {
+    let name: String
+    let isSingle: Bool
+    let rows: Rows
+    @State private var one: Int?
+    @State private var many = Set<Int>()
+    @State private var mode = EditMode.inactive
+    init(name: String, isSingle: Bool, @ViewBuilder rows: () -> Rows) { (self.name, self.isSingle, self.rows) = (name, isSingle, rows()) }
+    var body: some View {
+        Text("\\(name) picks \\(one ?? -1) \\(many.sorted())"); ReadsMode(); EditButton()
+        if isSingle { List(selection: $one) { rows; ReadsMode() } } else { List(selection: $many) { rows; ReadsMode() }.environment(\\.editMode, $mode) }
+        Button("\\(name) edits") { mode = mode.isEditing ? .inactive : .active }
+    }
+}
 struct Unchanging: View {
     var body: some View { ReadsLevel(); ReadsWord(); ReadsLoose(); ReadsStore(); ReadsModel(); ReadsDefaults(); ReadsScene(); Writes() }
 }
@@ -367,7 +383,8 @@ class Writer:
         color, number = f"color({self.value(names, 'Bool')})", f"small({self.value(names, 'Int')})"
         trait = rng.choice(["", f".listRowBackground({color})", f".listRowInsets(EdgeInsets(top: {number}, leading: 0, bottom: 0, trailing: 0))",
                             f".listRowSeparatorTint({color})", f".listRowBackground(VStack {{ {inside()} }})"])
-        return (f"{rng.choice(['List', 'Form'])} {{ {inside()}\nSection {{ {actions}\n{rows} }} header: {{ {self.text(names)} }}\n"
+        holder = rng.choice(["List", "Form", f'Picked(name: tag + ".e{n}", isSingle: {self.value(names, "Bool")})'])
+        return (f"{holder} {{ {inside()}\nSection {{ {actions}\n{rows} }} header: {{ {self.text(names)} }}\n"
                 f"Section(show({self.value(names, 'String')})) {{ {inside()} }}{trait} }}"
                 + rng.choice(["", ".listStyle(.plain)", f".listRowSpacing({number})"]))
 

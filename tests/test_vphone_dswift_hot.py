@@ -433,6 +433,41 @@ ROUTED_EDITS = {
     "value of the path": ("path = [1, 2]", "path = [1, 3]", None),
     "destination goes away": ("            .navigationDestination(isPresented: $helps) { Text(\"Help page\") }\n", "", None),
 }
+EDITED = '''import SwiftUI
+
+@main struct Edited: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var names = ["Ada", "Bo"]
+    @State private var picked = Set<String>()
+    var body: some View {
+        NavigationStack {
+            List(selection: $picked) {
+                Text("Picked \\(picked.count)")
+                ForEach(names, id: \\.self) { Row(name: $0) }.onDelete { names.remove(atOffsets: $0) }
+                Mode()
+            }.toolbar { EditButton() }
+        }
+    }
+}
+
+struct Row: View {
+    let name: String
+    var body: some View { Text("Row \\(name)") }
+}
+
+struct Mode: View {
+    @Environment(\\.editMode) private var mode
+    var body: some View { Text("Mode \\(mode?.wrappedValue.isEditing == true)") }
+}
+'''
+EDITED_EDITS = {
+    "row": ('"Row ', '"Line ', "patched"),
+    "mode": ('"Mode ', '"State ', "patched"),
+    "delete goes away": (".onDelete { names.remove(atOffsets: $0) }", "", None),
+    "selection goes away": ("List(selection: $picked)", "List", "restarted"),
+    "button goes away": (".toolbar { EditButton() }", "", None),
+}
 LABELED = '''import SwiftUI
 
 @main struct Labeled: App { var body: some Scene { WindowGroup { Screen() } } }
@@ -939,6 +974,30 @@ class HotTests(unittest.TestCase):
                     if name == "value of the path":
                         for item in items:
                             item["title"] = item["title"].replace("Page 3", "Page 2")
+                self.finish(process)
+                self.assertEqual(reply["items"], items)
+
+    def test_edits_in_edit_mode(self):
+        app, other = self.work / "Edited.swift", self.work / "fresh" / "Edited.swift"
+        other.parent.mkdir()
+        steps = [["tap", "Edit"], ["tap", "Row Bo"]]
+        for name, (old, new, kind) in EDITED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(EDITED.count(old), 1)
+                app.write_text(EDITED)
+                process, _ = self.start([app], "--hot")
+                for step in steps:
+                    self.send(process, *step)
+                app.write_text(text := EDITED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.finish(process)
+                self.assertIn(reply["reload"], (kind,) if kind else ("patched", "restarted"), reply)
+                other.write_text(text)
+                process, first = self.start([other])
+                items = first["items"]
+                if reply["reload"] != "restarted":
+                    for step in steps:
+                        items = self.send(process, step[0], step[1].replace("Row", "Line" if name == "row" else "Row"))["items"]
                 self.finish(process)
                 self.assertEqual(reply["items"], items)
 
