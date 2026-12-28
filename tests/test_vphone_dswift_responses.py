@@ -256,7 +256,7 @@ class SwiftResponses(Case):
         text = self.command(ROOT / "vphone", "swift", *self.example, "--checks", "steps.json", status=1)
         self.assertIn(f"Not in the responses file: GET {API}/sailings?day=today&harbor=west\n", text)
 
-    @unittest.skipUnless(platform.machine() == "x86_64", "packing needs x86-64 Linux")
+    @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "packing needs x86-64 or Arm64 Linux")
     def test_pack_keeps_its_answers(self):
         self.swift(*self.example, "--checks", EXAMPLE / "checks.json", "--pack", "app.tar.xz")
         self.command("tar", "xf", "app.tar.xz")
