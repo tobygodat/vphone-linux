@@ -663,7 +663,7 @@ class Stack(View):
         self.axis, self.children, self.alignment = axis, children, alignment
         self.last = {"firstTextBaseline": False, "lastTextBaseline": True}.get(alignment)
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
-        self.plan = {}
+        self.plan, self.order = {}, {}
         if children:
             self.ends = (children[0].ends[0], children[-1].ends[1]) if axis else together(children)
 
@@ -676,35 +676,47 @@ class Stack(View):
         return size if self.axis == 0 else size[::-1]
 
     def ask(self, child, along, across):
-        return self.split(child.size(*self.split((along, across))))
+        return child.size(across, along)[::-1] if self.axis else child.size(along, across)
+
+    def groups(self, across):
+        """At a given cross size, priority and flexibility decide the same order for every length."""
+        if across not in self.order:
+            least = [self.ask(child, 0, across)[0] for child in self.children]
+            spread = [self.ask(child, math.inf, across)[0] - low for child, low in zip(self.children, least)]
+            waiting = sum(least)
+            groups = []
+            for priority in sorted({child.priority for child in self.children}, reverse=True):
+                group = [i for i, child in enumerate(self.children) if child.priority == priority]
+                waiting -= sum(least[i] for i in group)
+                groups.append((sorted(group, key=spread.__getitem__), waiting))
+            self.order[across] = groups
+        return self.order[across]
 
     def proposals(self, along, across):
-        """Least flexible views choose first, and each may take an equal share of what is left."""
+        """Keep both the shares offered to the children and the sizes they chose for this proposal."""
         key = along, across
         if key in self.plan:
             return self.plan[key]
         if along is None or along == math.inf:
-            result = [along] * len(self.children)
+            shares = [along] * len(self.children)
+            sizes = [self.ask(child, along, across) for child in self.children]
         else:
             left = along - sum(self.gaps)
-            least = [self.ask(child, 0, across)[0] for child in self.children]
-            spread = [self.ask(child, math.inf, across)[0] - low for child, low in zip(self.children, least)]
-            result = [0] * len(self.children)
-            waiting = sum(least)
-            for priority in sorted({child.priority for child in self.children}, reverse=True):
-                group = [i for i, child in enumerate(self.children) if child.priority == priority]
-                waiting -= sum(least[i] for i in group)
+            shares = [0] * len(self.children)
+            sizes = [None] * len(self.children)
+            for group, waiting in self.groups(across):
                 left -= waiting
-                for done, i in enumerate(sorted(group, key=lambda i: spread[i])):
-                    result[i] = max(0, left / (len(group) - done))
-                    left -= self.ask(self.children[i], result[i], across)[0]
+                for done, i in enumerate(group):
+                    shares[i] = max(0, left / (len(group) - done))
+                    sizes[i] = self.ask(self.children[i], shares[i], across)
+                    left -= sizes[i][0]
                 left += waiting
-        self.plan[key] = result
-        return result
+        self.plan[key] = shares, sizes
+        return shares, sizes
 
     def measure(self, width, height):
         along, across = self.split((width, height))
-        sizes = [self.ask(c, p, across) for c, p in zip(self.children, self.proposals(along, across))]
+        _, sizes = self.proposals(along, across)
         most = max((s[1] for s in sizes), default=0)
         if self.last is not None and sizes:
             bases = self.bases(width, height, self.last)
@@ -714,9 +726,10 @@ class Stack(View):
     def bases(self, width, height, last):
         """The baseline of each child in a row, or its lower edge if it has no text."""
         result = []
-        for child, share in zip(self.children, self.proposals(width, height)):
+        shares, sizes = self.proposals(width, height)
+        for child, share, size in zip(self.children, shares, sizes):
             base = child.baseline(share, height, last)
-            result.append(child.size(share, height)[1] if base is None else base)
+            result.append(size[1] if base is None else base)
         return result
 
     def tops(self, width, height, sizes):
@@ -730,8 +743,7 @@ class Stack(View):
     def baseline(self, width, height, last):
         """The highest first baseline, or the lowest last one."""
         along, across = self.split((width, height))
-        shares = self.proposals(along, across)
-        sizes = [self.ask(c, p, across) for c, p in zip(self.children, shares)]
+        shares, sizes = self.proposals(along, across)
         starts, at = [], 0
         for size, gap in zip(sizes, [*self.gaps, 0]):
             starts.append(at)
@@ -745,8 +757,7 @@ class Stack(View):
     def place(self, x, y, width, height, draw):
         along, across = self.split((width, height))
         at, start = self.split((x, y))
-        shares = self.proposals(along, across)
-        sizes = [self.ask(child, share, across) for child, share in zip(self.children, shares)]
+        shares, sizes = self.proposals(along, across)
         spots = []
         for child, share, size, top, gap in zip(self.children, shares, sizes, self.tops(width, height, sizes), [*self.gaps, 0]):
             spots.append((child, self.split((at, start + top)), self.split((share, across))))
