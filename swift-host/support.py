@@ -37,6 +37,7 @@ NEEDS = {
     "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
     "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
     "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
+    "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -56,7 +57,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
            "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift",
-           "UserNotifications": "frameworks/UserNotifications/*.swift"}
+           "UserNotifications": "frameworks/UserNotifications/*.swift",
+           "LocalAuthentication": "frameworks/LocalAuthentication/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
