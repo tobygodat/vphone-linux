@@ -1421,7 +1421,8 @@ extension Alignment {
             let isShown = titled || bar.contains { $0.kind == "button" || $0.slot != nil }
             let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
             let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54) - (isAway ? 54 : 0)
-            let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
+            let hasScopes = bar.contains { $0.slot == "scopes" }, isScopesOnly = hasScopes && bar.count == 1
+            let height = isShown ? (isScopesOnly ? 0 : 54) + (hasScopes ? 36 : 0) + (isInSheet ? 16 : 0) + rows : 0.0
             return ScreenBox(bar: height, drop: isShown ? isInSheet ? 16 : 0 : nil, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }
         let isRow = node.kind == "row"

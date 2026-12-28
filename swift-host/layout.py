@@ -1094,7 +1094,7 @@ class Screen(View):
         first = self.bars[0] if self.bars else None
         while isinstance(first, (BarFill, Scheme)):
             first = first.child
-        if isinstance(first, (TopBar, SearchRow)) and abs(y - draw.edge) >= 0.5:
+        if isinstance(first, (TopBar, SearchRow, ScopeRow)) and abs(y - draw.edge) >= 0.5:
             first.drop = max(first.drop, LOW)
         for bar in self.bars:
             bars.append((bar, y))
@@ -1177,6 +1177,21 @@ class SearchRow(View):
         if len(self.parts) == 2:
             draw.glass(Rect(x + width - 60, y, 44, 44), 22, 6)
             self.parts[1].place(x + width - 60, y, 44, 44, draw)
+
+
+class ScopeRow(View):
+    """The scopes of an open search, below its field or at the top. The segments are higher than those of a picker, as recorded."""
+
+    def __init__(self, segments, drop):
+        super().__init__()
+        self.segments, self.drop = segments, drop
+        segments.HIGH = 35
+
+    def measure(self, width, height):
+        return 0 if width is None else width, 36 + self.drop
+
+    def place(self, x, y, width, height, draw):
+        self.segments.place(x + 16, y + self.drop, width - 32, None, draw)
 
 
 class Middle(Wrapper):
@@ -1870,7 +1885,7 @@ class Builder:
             top = content
             while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
                 top = top.children[0]
-            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill, Scheme)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill, Scheme)) and "navigationBar" in node and not (isinstance(bars[-1], ScopeRow) or isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
         if "grid" in node:
@@ -1899,14 +1914,15 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Back(n) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
-        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing", "search")}
+        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing", "search", "scopes")}
         if not back and not title and not any(groups.values()):
             return []
         inline = node["navigationBar"] == "inline"
         search = [SearchRow([self.search_part(item, env) for item in group["children"]], 16 if self.draw.roof else 0, group["children"][0])
                   for group in groups["search"]]
-        if any(len(row.parts) == 2 for row in search):
-            return search
+        scopes = [ScopeRow(self.view(group["children"][0], env, 0), 16 if self.draw.roof and not search else 0) for group in groups["scopes"]]
+        if scopes or any(len(row.parts) == 2 for row in search):
+            return search + scopes
         for row in search:
             row.drop = 0
         middle = None
@@ -3132,7 +3148,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch", "scopes"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},

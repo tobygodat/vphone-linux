@@ -22,7 +22,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, menuMaker, toggleMaker, redaction, search, searchBar, hidesLabels
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, menuMaker, toggleMaker, redaction, search, searchBar, searchScopes, hidesLabels
         case pickerStyle, tabViewStyle, tabLevel, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules, refreshes
     }
 
