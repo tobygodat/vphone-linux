@@ -10,6 +10,16 @@ import Combine
     func fresh() -> Self
 }
 
+/// A property wrapper of the app's own, with state inside that belongs to the view. `update` runs before each body of that
+/// view, once the state inside is connected.
+@preconcurrency @MainActor public protocol DynamicProperty {
+    mutating func update()
+}
+
+extension DynamicProperty {
+    public mutating func update() {}
+}
+
 extension StateProperty {
     func fresh() -> Self { self }
     func install() {}

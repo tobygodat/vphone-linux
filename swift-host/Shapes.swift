@@ -196,6 +196,13 @@ public struct Circle: InsettableShape, Primitive, Outlined {
     nonisolated public func path(in rect: CGRect) -> Path { outline.later(in: rect) }
 }
 
+/// A rectangle, as on iOS outside of a widget and without `containerShape`, which the host does not have.
+public struct ContainerRelativeShape: InsettableShape, Primitive, Outlined {
+    public nonisolated init() {}
+    nonisolated var outline: Outline { Rectangle().outline }
+    public nonisolated func path(in rect: CGRect) -> Path { Rectangle().path(in: rect) }
+}
+
 public struct Capsule: InsettableShape, Primitive, Outlined {
     nonisolated public init(style: RoundedCornerStyle = .continuous) {}
     nonisolated var outline: Outline { Outline(kind: .capsule) }

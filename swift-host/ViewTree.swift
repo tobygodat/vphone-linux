@@ -367,7 +367,7 @@ private final class ViewRecord<V: View>: Record {
         #else
         let view = view
         #endif
-        result = Reading.track { view.body.group }
+        result = Reading.track { Inputs.updated(view).body.group }
     }
 }
 
