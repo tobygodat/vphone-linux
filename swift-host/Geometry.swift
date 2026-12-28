@@ -185,7 +185,7 @@ extension View {
     ) -> some View {
         let group = modify { _ in }
         return Group { tree in
-            _ = Geometry.of(tree)
+            tree.settles()
             return tree.keep({ $0 ?? Watched<Value>() }) { (watched: Watched<Value>) in
                 tree.report {
                     tree.render(group).map { node in
