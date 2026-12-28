@@ -309,6 +309,22 @@ extension LapCount: View {
                 self.assertCountEqual(project["sources"], sources)
                 self.assertEqual(project.get("left_out", []), left_out)
 
+    def test_names_in_other_case_are_found_as_on_a_mac(self):
+        entry, screen = "Lap Book/LapBook.swift", "Lap Book/Views/Lap Count.swift"
+        twin = self.root / "Lap Book/views/Lap Count.swift"
+        try:
+            twin.parent.mkdir()
+        except FileExistsError:
+            self.skipTest("this disk ignores case")
+        self.assertCountEqual(self.read(EXPLICIT)["sources"], [entry, screen])
+        (self.root / screen).rename(twin)
+        self.assertCountEqual(self.read(EXPLICIT)["sources"], [entry, "Lap Book/views/Lap Count.swift"])
+        self.assertCountEqual(self.read(EXPLICIT.replace("path = LapBook.swift", "path = lapbook.swift"))["sources"],
+                              [entry, "Lap Book/views/Lap Count.swift"])
+        twin.rename(self.work / "outside.swift")
+        twin.symlink_to(self.work / "outside.swift")
+        self.assertIn("symlink", self.read(EXPLICIT))
+
     @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_a_path_may_go_up_inside_the_project(self):
         self.assertIn("path = LapBook.swift", EXPLICIT)
