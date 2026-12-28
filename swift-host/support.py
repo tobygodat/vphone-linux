@@ -23,7 +23,8 @@ NEEDS = {
 }
 # Stand-ins for frameworks that only do their work on a phone, each used only by the apps that import it.
 FRAMEWORKS = {"SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocation": (), "CoreLocationUI": ("CoreLocation",),
-              "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "os": (), "OSLog": ("os",)}
+              "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "os": (), "OSLog": ("os",),
+              "WebKit": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"), "AudioToolbox": (), "UserNotifications": ()}
 NEEDS |= {name: re.compile(rf"\bimport\s+(?:\w+\s+)?{name}\b") for name in FRAMEWORKS}
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), **FRAMEWORKS}

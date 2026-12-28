@@ -10,9 +10,12 @@ A check that reaches one prints `Not real:` with the call and what the app got i
 | `CoreLocationUI` | `LocationButton` with its title. A tap runs the action. |
 | `MapKit` | A placeholder with the place in the middle and the app's markers and annotations in a column. You can read and tap them. They are not where the map would show them, and lines, areas and controls are not drawn. `["did", "maps", name]` checks `MKMapItem.openInMaps`. |
 | `os`, `OSLog` | Messages and signposts go nowhere. iOS doesn't show them to the app either, so there is no `Not real:` line. |
+| `WebKit` | `WKWebView` is a placeholder that names the page. A page on the network fails with `URLError.notConnectedToInternet`, after the app's navigation delegate has allowed it. HTML that the app gives it finishes loading but is not drawn. No JavaScript runs. |
+| `AudioToolbox` | System sounds and vibration do nothing. |
+| `UserNotifications` | **Permission is refused.** Scheduled requests are kept, so that the app can list and remove them, and never shown. The delegate is never called. |
 | `SafariServices` | A placeholder that names the page. See [UIKit in SwiftUI apps](UIKIT.md). |
 
-**Answers from Core Location come a moment later**, as on iOS. A plain check step doesn't wait for them, so read them with `eventually`:
+**Answers from these frameworks come a moment later**, as on iOS. A plain check step doesn't wait for them, so read them with `eventually`:
 
 ```json
 [["tap", "Find me"], ["eventually", "Location is off", "2000"]]

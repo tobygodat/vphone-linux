@@ -131,6 +131,69 @@ struct Root: View {
         self.assertEqual(log, ["2"])
         self.assertNotIn("Not real", output)
 
+    def test_a_web_view_names_its_page(self):
+        output, log = self.run_app("""import SwiftUI
+import WebKit
+import AudioToolbox
+final class Steps: NSObject, WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        print("policy \\(action.request.url!.absoluteString)")
+        decisionHandler(action.request.url!.host == "blocked.example" ? .cancel : .allow)
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { print("start") }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { print("fail \\((error as? URLError)?.code.rawValue ?? 0)") }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { print("finish \\(webView.title ?? "-")") }
+}
+struct Page: UIViewRepresentable {
+    let view: WKWebView
+    let steps = Steps()
+    func makeCoordinator() -> Steps { steps }
+    func makeUIView(context: Context) -> WKWebView { view.navigationDelegate = context.coordinator; return view }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+struct Root: View {
+    @State private var view = WKWebView()
+    @State private var said = "ready"
+    var body: some View { VStack {
+        Page(view: view)
+        Text(said)
+        Button("Site") { view.load(URLRequest(url: URL(string: "https://a.example/x")!)); AudioServicesPlaySystemSound(1003) }
+        Button("Blocked") { view.load(URLRequest(url: URL(string: "https://blocked.example")!)) }
+        Button("HTML") { view.loadHTMLString("<title>Hello</title>", baseURL: nil) }
+        Button("Script") { view.evaluateJavaScript("1") { _, error in said = "error \\(error != nil)" } }
+    } }
+}""", [["tap", "Site"], ["expect", "https://a.example/x"], ["tap", "Script"], ["eventually", "error true", "5000"], ["tap", "Blocked"], ["tap", "HTML"],
+       ["tap", "Script"], ["expect", "about:blank"], ["eventually", "error true", "5000"]])
+        self.assertEqual(log, ["policy https://a.example/x", "start", "fail -1009", "policy about:blank", "start", "finish Hello"])
+        for line in ("WKWebView.load: the page was not loaded, as if offline", "WKWebView.loadHTMLString: the HTML was not drawn",
+                     "WKWebView.evaluateJavaScript: no JavaScript ran", "AudioServicesPlaySystemSound: there is no sound or vibration"):
+            self.assertIn("Not real: " + line, output)
+
+    def test_notifications_are_refused_and_kept(self):
+        output, _ = self.run_app("""import SwiftUI
+import UserNotifications
+struct Root: View {
+    @State private var said = "ready"
+    let center = UNUserNotificationCenter.current()
+    var body: some View { VStack {
+        Text(said)
+        Button("Ask") { center.requestAuthorization(options: [.alert, .sound]) { granted, _ in said = "granted \\(granted)" } }
+        Button("Status") { center.getNotificationSettings { said = "status \\($0.authorizationStatus.rawValue)" } }
+        Button("Plan") {
+            let content = UNMutableNotificationContent()
+            content.title = "Drink"
+            content.sound = .default
+            center.add(UNNotificationRequest(identifier: "a", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: true)))
+            content.title = "changed later"
+        }
+        Button("Pending") { Task { said = await center.pendingNotificationRequests().map { $0.content.title }.joined() + "!" } }
+        Button("Clear") { center.removePendingNotificationRequests(withIdentifiers: ["a"]) }
+    } }
+}""", [["tap", "Ask"], ["eventually", "granted false", "5000"], ["tap", "Status"], ["eventually", "status 1", "5000"], ["tap", "Plan"],
+       ["tap", "Pending"], ["eventually", "Drink!", "5000"], ["tap", "Clear"], ["tap", "Pending"], ["eventually", "!", "5000"]])
+        for line in ("requestAuthorization: permission was refused", "add: the notification is never shown"):
+            self.assertIn("Not real: UNUserNotificationCenter." + line, output)
+
 
 if __name__ == "__main__":
     unittest.main()
