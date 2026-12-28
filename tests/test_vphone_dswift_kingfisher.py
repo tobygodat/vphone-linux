@@ -67,6 +67,31 @@ struct Pictures: View {
 """
 
 
+LAZY = """import Nuke
+import NukeUI
+import SwiftUI
+
+struct Pictures: View {
+    @State private var log = "none"
+    var body: some View {
+        VStack {
+            LazyImage(url: URL(string: "https://example.com/a.png")) { state in
+                if let image = state.image { image.resizable().scaledToFit() } else { Text("Loading") }
+            }.frame(width: 200, height: 100)
+            LazyImage(url: URL(string: "https://example.com/missing.png")) { state in
+                if state.error != nil { Text("No picture") }
+            }
+            Text(log)
+        }
+        .task {
+            let request = ImageRequest(url: URL(string: "https://example.com/a.png"), processors: [.resize(width: 10, unit: .pixels), .gaussianBlur()])
+            do { let image = try await ImagePipeline.shared.image(for: request); log = "size \\(Int(image.size.width * image.scale))" } catch { log = "\\(error)" }
+        }
+    }
+}
+"""
+
+
 def png(width, height):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -101,6 +126,28 @@ class PictureTests(unittest.TestCase):
         result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Pictures", "--resources", "a.png", "--checks", "checks.json",
                                  "--json", "--output", "out"], cwd=self.work, capture_output=True, text=True, check=False)
         self.assertTrue(json.loads(result.stdout)["ok"], result.stdout + result.stderr[-2000:])
+
+    @unittest.skipUnless(os.environ.get("VPHONE_TEST_PACKAGES") == "1", "set VPHONE_TEST_PACKAGES=1 (needs a network)")
+    def test_nuke_loads_a_picture(self):
+        from fetch import checkout, check_license
+        from resources import compile_resources
+        from responses import compile_responses
+
+        folder = checkout(self.work / "packages", "https://github.com/kean/Nuke", "83e19143355b02e9261edb2323b3e1e93287ebb9")  # 12.9.0
+        check_license(folder)
+        manifest = {"name": "Nuke", "toolsVersion": {"_version": "6.0"}, "products": [], "targets": [
+            {"name": "Nuke", "type": "regular"}, {"name": "NukeUI", "type": "regular", "dependencies": [{"byName": ["Nuke", None]}]}]}
+        (self.work / "plan.json").write_text(json.dumps({"modules": ["Nuke", "NukeUI"], "problems": {}, "packages": {"nuke": [str(folder), manifest]}}))
+        (self.work / "App.swift").write_text(LAZY)
+        (self.work / "answers.json").write_text('{"GET https://example.com/a.png": {"file": "a.png"}}')
+        compile_resources([], self.work / "resources", language="en", source="en", sources=[self.work / "App.swift"])
+        compile_responses(self.work / "answers.json", self.work / "resources/bundle")
+        (self.work / "checks.json").write_text('{"load": [["eventually", "size 10", "5000"], ["eventually", "No picture", "5000"], ["absent", "Loading"]]}')
+        result = subprocess.run([ROOT / "swift-host/run", "App.swift", "--view", "Pictures", "--checks", "checks.json", "--packages", "plan.json",
+                                 "--resources", self.work / "resources", "--output", "out"], cwd=self.work, capture_output=True, text=True, check=False)
+        summary = json.loads(result.stdout)
+        self.assertTrue(summary["ok"], result.stdout + result.stderr[-2000:])
+        self.assertTrue(any("Nuke gaussianBlur" in call for call in summary["reached"]), summary)
 
     @unittest.skipUnless(os.environ.get("VPHONE_TEST_PACKAGES") == "1", "set VPHONE_TEST_PACKAGES=1 (needs a network)")
     def test_kingfisher_loads_a_picture(self):
