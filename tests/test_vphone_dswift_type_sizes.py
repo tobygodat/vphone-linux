@@ -30,6 +30,30 @@ class TypeSizes(unittest.TestCase):
             trace = json.loads((work / "out/swift-host/0001/trace.json").read_text())
             return [{item["title"]: item["rect"] for item in layout.positions(frame["tree"])} for frame in trace["frames"]]
 
+    def test_the_older_names_of_the_sizes(self):
+        """`sizeCategory` is `dynamicTypeSize` under its name from the first SwiftUI."""
+        frame = self.frames(r"""
+struct Size: View {
+    let name: String
+    @Environment(\.sizeCategory) private var category
+    @Environment(\.dynamicTypeSize) private var size
+    var body: some View { Text(verbatim: "\(name) \(category) \(size) \(category > .extraLarge) \(category.isAccessibilityCategory)") }
+}
+struct Root: View {
+    var body: some View {
+        VStack {
+            Size(name: "plain")
+            Size(name: "small").environment(\.sizeCategory, .extraSmall)
+            Size(name: "large").environment(\.sizeCategory, .accessibilityLarge)
+            Size(name: "newer").dynamicTypeSize(.xxxLarge)
+        }
+    }
+}
+""", [["expect", "plain large large false false"]])[0]
+        self.assertEqual(list(frame), ["plain large large false false", "small extraSmall xSmall false false",
+                                       "large accessibilityLarge accessibility2 true true", "newer extraExtraExtraLarge xxxLarge true false"])
+        self.assertLess(frame["small extraSmall xSmall false false"][3], frame["plain large large false false"][3])
+
     def test_limits_and_scaled_numbers(self):
         self.frames(r"""
 struct Size: View {

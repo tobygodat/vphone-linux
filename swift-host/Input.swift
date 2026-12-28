@@ -21,8 +21,7 @@ public struct TextInputAutocapitalization: Sendable {
 }
 
 public struct ScrollDismissesKeyboardMode: Equatable, Sendable {
-    enum Way { case never, immediately, interactively }
-    var way = Way.never
+    var way = KeyboardLeave.never
     /// As recorded in KeyboardScrolls, it keeps the keyboard.
     public static var automatic: Self { Self() }
     public static var immediately: Self { Self(way: .immediately) }
