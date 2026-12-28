@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker, redaction, search, searchBar, hidesLabels
         case pickerStyle, tabViewStyle, pageDots, pageBackground
     }
 
@@ -86,6 +86,22 @@ public struct EnvironmentValues {
     var buttonMaker: ButtonMaker? {
         get { self[.buttonMaker, default: nil] }
         set { self[.buttonMaker, default: nil] = newValue }
+    }
+    var hidesLabels: Bool {
+        get { self[.hidesLabels, default: false] }
+        set { self[.hidesLabels, default: false] = newValue }
+    }
+    var search: (isActive: Bool, close: () -> Void)? {
+        get { self[.search, default: nil] }
+        set { self[.search, default: nil] = newValue }
+    }
+    var searchBar: SearchBar? {
+        get { self[.searchBar, default: nil] }
+        set { self[.searchBar, default: nil] = newValue }
+    }
+    public var redactionReasons: RedactionReasons {
+        get { self[.redaction, default: []] }
+        set { self[.redaction, default: []] = newValue }
     }
     /// The menu whose items are being built.
     var menu: OpenMenu? {
