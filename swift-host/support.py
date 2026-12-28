@@ -16,8 +16,8 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
-    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
-                              r"|\.value\(\s*forKey\s*:|\.setValue\(|\bmach_task_basic_info\b"),
+    "VPhoneNames": re.compile(r"\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
+                              r"|\.value\(\s*forKey\s*:|\.setValue\(|\bmach_task_basic_info\b|\bk?CF(?!Bundle)[A-Z]\w+|\bnoErr\b|\bOSStatus\b|\bautoreleasepool\b|biquit"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
@@ -93,7 +93,7 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
             "Photos": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "EventKit": ("CoreLocation", "CoreGraphics", "VPhoneAssets"),
             "EventKitUI": ("EventKit", "CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "WeatherKit": ("CoreLocation",), "AuthenticationServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+            "Security": ("VPhoneNames",), "WeatherKit": ("CoreLocation",), "AuthenticationServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -111,7 +111,8 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift", "VPhoneXML": "support/XML.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift "
+                          "support/CoreFoundationNames.swift support/DarwinNotifications.swift support/CloudFiles.swift", "VPhoneXML": "support/XML.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
@@ -193,6 +194,7 @@ REWRITES = [
     (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
     (re.compile(r"(?<=import )Darwin\b(?:\.\w+)*"), "Glibc"),
+    (re.compile(r"(?<![\w.])Darwin(?=\.[a-z]\w*\()"), "Glibc"),
     (re.compile(r"(?<=import )os\.(?:log|signpost|lock)\b"), "os"),
     # Foundation on Linux has this operator itself, and Swift can't choose between two. SwiftyJSON declares one.
     (re.compile(r"\bfunc < ?(?=\(\s*lhs\s*:\s*NSNumber\s*,\s*rhs\s*:\s*NSNumber\s*\))"), "func _l"),
