@@ -303,7 +303,13 @@ extension Node {
     /// The change of the next step stays at its start if a `pump` comes before any other action.
     private static func holdIfPumped(_ later: ArraySlice<[String]>) {
         guard let motion = Motion.current else { return }
-        if Motion.films { return motion.hold(true) }
+        if Motion.films {
+            if Motion.asks {
+                motion.hold(false)
+                motion.finish()
+            }
+            return motion.hold(Motion.filming)
+        }
         motion.hold(later.first { !looksOnly.contains($0[0]) }?[0] == "pump")
         if !motion.holds { motion.finish() }
     }
@@ -513,7 +519,11 @@ extension Node {
                 return
             }
             guard trace.failure == nil, let line else { throw POSIXError(.EIO) }
-            let step = try JSONDecoder().decode([String].self, from: Data(bytes: line, count: size))
+            var step = try JSONDecoder().decode([String].self, from: Data(bytes: line, count: size))
+            if Motion.asks {
+                Motion.filming = step.first == "film"
+                if Motion.filming { step.removeFirst() }
+            }
             guard let op = step.first else { throw POSIXError(.EINVAL) }
             #if VPHONE_HOT
             let isPatched = op == "redraw"
@@ -554,7 +564,7 @@ extension Node {
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
             if Motion.films {
                 Motion.current = Motion(root)
-                Motion.current?.hold(true)
+                Motion.current?.hold(Motion.filming)
             }
             Launch.finish(root)
             #if VPHONE_FLOW
