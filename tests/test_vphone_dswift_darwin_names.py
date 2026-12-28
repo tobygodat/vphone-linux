@@ -52,9 +52,10 @@ func sockets() -> String {
     var on: Int32 = 1, address = sockaddr_in()
     address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
     address.sin_family = sa_family_t(AF_INET)
+    let flags = Int32(IFF_UP | IFF_RUNNING)
     let quiet = setsockopt(server, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     let length = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { $0.pointee.sa_len } }
-    return "\(server >= 0) \(quiet) \(length) \(Int32(IPPROTO_TCP)) \(SOCK_STREAM as Int32)"
+    return "\(server >= 0) \(quiet) \(length) \(Int32(IPPROTO_TCP)) \(SOCK_STREAM as Int32) \(flags & IFF_UP != 0) \(shutdown(server, SHUT_RDWR))"
 }
 
 struct Root: View {
@@ -90,7 +91,7 @@ class Names(unittest.TestCase):
             (work / "Root.swift").write_text(SOURCE)
             (work / "check.json").write_text(json.dumps({"a": [["tap", "Run"], *(["expect", line] for line in (
                 "time true true", "machine true build 0A000 other none true", "memory true true", "files true true true true true",
-                "sockets true 0 16 6 1", "secret [0, 0, 0]"))]}))
+                "sockets true 0 16 6 1 true -1", "secret [0, 0, 0]"))]}))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
                 cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)

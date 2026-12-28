@@ -148,6 +148,13 @@ private func user(_ name: UnsafePointer<CChar>) -> String { "user." + String(cSt
 @_disfavoredOverload public let IPPROTO_TCP: Int32 = 6
 @_disfavoredOverload public let IPPROTO_UDP: Int32 = 17
 @_disfavoredOverload public let IPPROTO_IPV6: Int32 = 41
+@_disfavoredOverload public let SHUT_RD: Int32 = 0
+@_disfavoredOverload public let SHUT_WR: Int32 = 1
+@_disfavoredOverload public let SHUT_RDWR: Int32 = 2
+@_disfavoredOverload public let IFF_UP: Int32 = 0x1
+@_disfavoredOverload public let IFF_BROADCAST: Int32 = 0x2
+@_disfavoredOverload public let IFF_LOOPBACK: Int32 = 0x8
+@_disfavoredOverload public let IFF_RUNNING: Int32 = 0x40
 
 /// Linux has no such option for one socket, so writing to a closed one gives EPIPE in the whole app.
 public struct _NoSignal: Sendable {}

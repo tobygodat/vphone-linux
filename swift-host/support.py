@@ -19,7 +19,7 @@ NEEDS = {
     "VPhoneNames": re.compile(r"\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
                               r"|\.value\(\s*forKey\s*:|\bsetValue\(|\bmach_task_basic_info\b|\bk?CF(?!Bundle)[A-Z]\w+|\bnoErr\b|\bOSStatus\b|\bautoreleasepool\b|biquit"
                               r"|\b(?:mach_(?:absolute|continuous|approximate)_time|mach_timebase_info\w*|clock_gettime_nsec_np|CLOCK_UPTIME_RAW\w*|os_proc_available_memory|task_vm_info\w*|task_threads|sysctlbyname"
-                              r"|rename(?:at)?x_np|(?:get|set|remove)xattr|memset_s|SO_NOSIGPIPE|SOCK_(?:STREAM|DGRAM|RAW)|IPPROTO_\w+|s(?:a|s|in6?|un)_len|vm_(?:kernel_)?page_size|natural_t)\b"),
+                              r"|rename(?:at)?x_np|(?:get|set|remove)xattr|memset_s|SO_NOSIGPIPE|SOCK_(?:STREAM|DGRAM|RAW)|IPPROTO_\w+|SHUT_(?:RD|WR|RDWR)|IFF_\w+|s(?:a|s|in6?|un)_len|vm_(?:kernel_)?page_size|natural_t)\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
