@@ -8,8 +8,9 @@ from pathlib import Path
 import text as fonts
 
 
+@lru_cache(maxsize=1)
 def app_fonts(folder, load=None):
-    """Packs without fonts don't carry the font reader."""
+    """Share one set of font bytes across drawings of a build. Packs without fonts don't carry the reader."""
     if not Path(__file__).with_name("appfont.py").is_file():
         return None
     from appfont import Typefaces

@@ -46,9 +46,10 @@ def joined(inner, outer):
     return inner if inner == "none" else ".".join(dict.fromkeys(f"{outer}.{inner}".split(".")))
 
 
-BOX, TEXT, SYMBOL = (frozenset([kind]) for kind in ("box", "text", "symbol"))
+BOX, TEXT, SYMBOL, CUSTOM = (frozenset([kind]) for kind in ("box", "text", "symbol", "custom"))
 # The default gaps of a column that iOS 27.2 gives with the body font, by what is above and below. Other pairs with a symbol have none.
-GAPS = {("text", "text"): 2, ("text", "box"): 10.66, ("box", "text"): 6.43, ("symbol", "box"): 3, ("box", "symbol"): 2}
+GAPS = {("text", "text"): 2, ("text", "box"): 10.66, ("box", "text"): 6.43, ("box", "custom"): 6.43,
+        ("symbol", "box"): 3, ("box", "symbol"): 2}
 
 
 class View:
@@ -130,7 +131,7 @@ class Label(View):
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
-        self.ends = end, end
+        self.ends = (CUSTOM if end == TEXT and self.type.face else end), end
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]

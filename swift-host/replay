@@ -314,6 +314,7 @@ class Replay:
         self.input_left = 512 * MIB
         self.assets = {}
         self.assets_left = ASSETS_LIMIT
+        self.fonts = None
 
     def account(self, size):
         self.remaining -= size
@@ -359,7 +360,9 @@ class Replay:
             with directory("assets", root) as folder:
                 return read(folder, name, FONT_LIMIT)
 
-        return app_fonts(None, load)
+        if self.fonts is None:
+            self.fonts = app_fonts(None, load)
+        return self.fonts
 
     def collect_fonts(self, typefaces):
         """Keep each font of the app's own that fits. Without its file, a text keeps its places but not its look."""

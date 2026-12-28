@@ -18,6 +18,7 @@ REGULAR, BOLD = (FONTS / f"Boxes-{style}.ttf" for style in ("Regular", "Bold"))
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
     import appfont
     import layout
+    import render
     import resources
     import text
     import typeset
@@ -75,6 +76,13 @@ class Faces(unittest.TestCase):
         self.assertIsNone(fonts.find("Missing", 400, False))
         self.assertIsNone(appfont.Typefaces(self.work / "nowhere").find("Boxes", 400, False))
 
+    def test_text_caches_keep_one_copy_of_a_fonts_bytes(self):
+        first, _ = compiled(self.work)
+        second, _ = compiled(self.work, ["Boxes-Bold.ttf"])
+        a = render.app_fonts(first).find("Boxes", 400, False)
+        self.assertIs(render.app_fonts(first).find("Boxes", 400, False), a)
+        self.assertEqual(render.app_fonts(second).find("Boxes", 400, False).weight, 700)
+
     def test_only_listed_fonts_of_apps_that_name_one(self):
         folder, _ = compiled(self.work, ["Boxes-Bold.ttf"])
         self.assertEqual(list(json.loads((folder / appfont.LIST).read_text())), ["Boxes-Bold"])
@@ -99,6 +107,14 @@ class Faces(unittest.TestCase):
             size = typeset.Setting([typeset.Run("a\na\na", env, font)], env).size(None, None)
             self.assertAlmostEqual(size[1], height, 3)
         self.assertAlmostEqual(text.ascent(font), 1.1 * 17)
+
+    def test_column_gaps_above_and_below_app_text(self):
+        folder, _ = compiled(self.work)
+        body = {"kind": "text", "title": "Body", "font": "body"}
+        custom = {"kind": "text", "title": "ab", "font": "body", "fontSize": 24, "fontName": "Boxes"}
+        tree = [{"kind": "column", "ordered": True, "children": [custom, body, custom, custom]}]
+        boxes = [n["rect"] for n in layout.positions(tree, appfont.Typefaces(folder))]
+        self.assertEqual([round(b[1] - a[1] - a[3]) for a, b in zip(boxes, boxes[1:])], [2, 0, 0])
 
     def test_drawing_never_thickens_or_slants_a_file(self):
         folder, _ = compiled(self.work, ["Boxes-Regular.ttf"])
