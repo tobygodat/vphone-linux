@@ -44,7 +44,12 @@
         (tree.tabs, tree.tag, tree.badge) = (nil, nil, nil)
         defer { (tree.tabs, tree.tag, tree.badge) = outer }
         return tree.hiding(unless: { isSelected }, hasAppeared: pages.map { pages in { pages.appeared.contains(index) } }) {
-            guard !tree.hasBars else { return content() }
+            guard !tree.hasBars else {
+                let isInTab = tree.screen?.isInTab
+                tree.screen?.isInTab = true
+                defer { if let isInTab { tree.screen?.isInTab = isInTab } }
+                return content()
+            }
             let start = tree.reports.end
             return tree.docked(content(), since: start)
         }

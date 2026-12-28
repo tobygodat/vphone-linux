@@ -53,6 +53,8 @@ struct NodeExtras {
     var place: [Int]?
     var transit: Transit?
     var scopes: [Scope] = []
+    /// How the digits of a text change. Empty if they fade.
+    var roll: String?
     #endif
 }
 
@@ -231,6 +233,10 @@ extension Node {
     var scopes: [Scope] {
         get { extras?.values.scopes ?? [] }
         set { change { $0.scopes = newValue } }
+    }
+    var roll: String? {
+        get { extras?.values.roll }
+        set { if extras != nil || newValue != nil { change { $0.roll = newValue } } }
     }
     #endif
 }

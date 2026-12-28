@@ -58,6 +58,31 @@ final class Transit {
 
     init(_ tree: ViewTree) { self.tree = tree }
 
+    // MARK: Digits that roll
+
+    /// Digits take as long as they were recorded to, whatever the animation of their change. motion.py moves them.
+    private static let rollTime = Animation.linear(duration: 0.9)
+    /// The texts in one screen whose digits roll.
+    private var rolling: [String] = []
+
+    /// The innermost transition counts for a text.
+    static func roll(_ group: Group, _ roll: String) -> Group {
+        func mark(_ nodes: inout [Node]) {
+            for i in nodes.indices {
+                if nodes[i].kind == "text", nodes[i].roll == nil { nodes[i].roll = roll }
+                if var children = nodes[i].children {
+                    mark(&children)
+                    nodes[i].children = children
+                }
+            }
+        }
+        return Group { tree in
+            var nodes = tree.render(group)
+            mark(&nodes)
+            return nodes
+        }
+    }
+
     // MARK: Which animation a change has
 
     /// Call this before a value changes. Changes with different transactions are built one after the other, as on Apple.
@@ -89,13 +114,17 @@ final class Transit {
     func around(_ tree: ViewTree, _ construct: () -> Void) {
         build += 1
         (animations, transaction, pending) = ([], pending ?? Transaction(), nil)
+        rolling = []
         let before = hasScreen ? json(tree.shownNodes, .before) : ""
+        let rolled = rolling
+        rolling = []
         let outside = index(transaction.animation)
         construct()
         defer { hasScreen = true }
         guard hasScreen, !animations.isEmpty else { return }
         let after = json(tree.shownNodes, .after)
         guard before != after else { return }
+        if rolling != rolled { _ = index(Self.rollTime) }
         if updates.count == 32 { updates.remove(at: updates.firstIndex(where: isOver) ?? 0) }
         updates.append(Update(before: before, after: after, build: build, start: Self.clock, animations: animations, outside: outside))
     }
@@ -321,6 +350,10 @@ final class Transit {
             text += ",\"scopes\":[" + scopes.map { scope in
                 "[\(scope.step),\(scope.build.map(String.init) ?? "null"),\(index(scope.animation).map(String.init) ?? "null")]"
             }.joined(separator: ",") + "]"
+        }
+        if let roll = node.roll, !roll.isEmpty {
+            rolling.append(node.title ?? "")
+            text += ",\"roll\":" + roll
         }
         if side != .now, let transit = node.transit {
             func looks(_ looks: [String]) -> String { "[" + looks.joined(separator: ",") + "]" }

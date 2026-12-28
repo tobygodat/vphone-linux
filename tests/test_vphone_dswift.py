@@ -52,6 +52,52 @@ class SwiftCommand(unittest.TestCase):
         self.assertEqual(summary, json.loads((self.work / "bad jobs/summary.json").read_text()))
         self.assertEqual((self.work / "starts").read_text().splitlines(), ["vphone_swift.py"])
 
+    def test_edited_host_never_runs_saved_bytecode(self):
+        copy = self.work / "checkout"
+        for name in ("vphone", "tools", "swift-host"):
+            source, target = ROOT / name, copy / name
+            copy.mkdir(exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+            else:
+                shutil.copy2(source, target)
+        self.cli = copy / "vphone"
+        (self.work / "swiftc").symlink_to(shutil.which("false"))
+        self.env["PATH"] = str(self.work) + os.pathsep + self.env["PATH"]
+        for name in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"):
+            self.env.pop(name, None)
+
+        def error():
+            shutil.rmtree(self.work / "out", ignore_errors=True)
+            return json.loads(self.invoke("--demo", "--jobs", "0", "--output", "out", "--json", status=2).stdout)["error"]
+
+        host = copy / "swift-host/run"
+        folder = host.parent / "__pycache__"
+        before = host.stat()
+        self.assertIn("1–64 jobs", error())
+        saved, = folder.glob("run*.pyc")
+        first = saved.read_bytes()
+        self.assertIn("1–64 jobs", error())
+        self.assertEqual(saved.read_bytes(), first)
+        # The same size and time, which Python's own check of a saved file would accept.
+        host.write_bytes(host.read_bytes().replace("1–64 jobs".encode(), "1–64 jabs".encode()))
+        os.utime(host, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(host.stat().st_size, before.st_size)
+        self.assertIn("1–64 jabs", error())
+        for damaged in (b"", first[:20], first):
+            saved.write_bytes(damaged)
+            self.assertIn("1–64 jabs", error())
+        shutil.rmtree(folder)
+        folder.write_text("no folder here")
+        self.assertIn("1–64 jabs", error())
+        folder.unlink()
+        folders = [copy, *(p for p in copy.rglob("*") if p.is_dir())]
+        self.addCleanup(lambda: [p.chmod(0o755) for p in folders])
+        for path in folders:
+            path.chmod(0o555)
+        self.assertIn("1–64 jabs", error())
+        self.assertFalse(folder.exists())
+
     def test_invalid_host_argument_still_returns_json(self):
         (self.work / "swiftc").symlink_to(shutil.which("false"))
         self.env["PATH"] = str(self.work) + os.pathsep + self.env["PATH"]

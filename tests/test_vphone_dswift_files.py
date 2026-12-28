@@ -36,6 +36,15 @@ struct Note: Codable, Transferable {
     var text = "a"
     static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .json) }
 }
+struct Picture: Transferable {
+    let data: Data
+    let name: String
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { $0.data }
+            .suggestedFileName { $0.name }
+        ProxyRepresentation { $0.name }
+    }
+}
 struct Root: View {
     @State private var opening = false
     @State private var picking = false
@@ -51,6 +60,7 @@ struct Root: View {
         Text("\\(UTType(filenameExtension: "jpg")!.preferredFilenameExtension!) \\(UTType(filenameExtension: "md")!.preferredMIMEType!) \\(UTType(mimeType: "audio/wav")!.preferredMIMEType!)")
         Text("\\(UTType(filenameExtension: "nosuchthing")!.isDynamic) \\(UTType(filenameExtension: "nosuchthing")!.preferredFilenameExtension!) \\(UTType("public.nothing") == nil)")
         Text("\\(UTType.folder.conforms(to: .data)) \\(UTType(filenameExtension: "png", conformingTo: .text)!.isDeclared) \\(UTType(mimeType: "text/plain") == .plainText)")
+        ShareLink("Send", item: Picture(data: Data(), name: "a"), preview: SharePreview("A"))
         Text(said)
         Text(opening || picking ? "open" : "closed")
         Button("Import") { opening = true }
