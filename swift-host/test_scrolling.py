@@ -219,9 +219,15 @@ class ScrollingTests(test_pointer.PointerTests):
     def test_a_long_scroll_is_one_step_and_the_wheel_at_the_end_moves_the_page(self):
         self.open_page("live")
         self.page.locator("#phone").check()
-        self.over("Row 1")
-        for _ in range(200):
-            self.mouse.wheel(0, 10)
+        x, y = self.over("Row 1")
+        # From inside the page, because a busy machine can hold the mouse still for so long that the scroll ends.
+        self.page.evaluate("""async ([x, y]) => {
+            const node = document.elementFromPoint(x, y);
+            for (let i = 0; i < 200; i++) {
+                if (i % 10 === 0) await new Promise(requestAnimationFrame);
+                node.dispatchEvent(new WheelEvent("wheel", {clientX: x, clientY: y, deltaY: 10, bubbles: true, cancelable: true}));
+            }
+        }""", [x, y])
         self.assertEqual(len(self.rests("live", 1)), 2)
         self.over("Button 1")
         self.mouse.wheel(0, 5000)
