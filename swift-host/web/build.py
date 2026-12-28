@@ -56,10 +56,15 @@ def link(*names):
 
 
 def engine():
+    sys.path.append("/host")
+    import symbols
+
+    symbols.install(SOURCE)
     for product in ("VphoneFrameworks", "CoreDataModelGen"):
         execute(["swift", "build", "--package-path", str(SOURCE), "-c", "release", "--disable-automatic-resolution",
                  "--scratch-path", str(ENGINE / "build"), "--product", product], "Engine build")
     LIBRARY.mkdir(exist_ok=True)
+    shutil.copy("/host/icons/LICENSE.txt", LIBRARY / "Phosphor.txt")
     execute(["strip", "--strip-debug", "-o", str(LIBRARY / "libVphoneFrameworks.so"), str(PRODUCTS / "libVphoneFrameworks.so")],
             "Engine library")
 

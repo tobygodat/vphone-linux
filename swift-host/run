@@ -604,8 +604,10 @@ def capture(app, directory, result, drawings=None):
             return dict(result, error=f"The engine did not draw {svg}")
         result["frames"].append(svg)
     for key, names in symbols.items():
+        if trace.get("drawn"):
+            names.update(trace.get("symbols", {}).get(key, ()))
         if names:
-            result[f"symbols_{key}"] = sorted(map(unescape, names))
+            result[f"symbols_{key}"] = sorted(names if trace.get("drawn") else map(unescape, names))
     if "unanswered" in trace:
         result["unanswered"] = trace["unanswered"].splitlines()
     if "effects" in trace:
