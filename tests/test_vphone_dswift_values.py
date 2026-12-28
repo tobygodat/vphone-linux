@@ -163,6 +163,15 @@ struct Root: View {
         self.assertIn("libFoundation", needs[True])
         self.assertNotIn("libFoundation", needs[False])
 
+    def test_shapes_do_not_load_foundation_for_their_paths(self):
+        self.exercise("""
+struct Root: View {
+    var body: some View { Text("only shapes and no paths").clipShape(Capsule()).background(Circle().stroke(.red)) }
+}
+""", [["expect", "only shapes and no paths"]])
+        app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
+        self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
+
 
 if __name__ == "__main__":
     unittest.main()
