@@ -264,26 +264,7 @@ open class UIStackView: UIView {
         changed()
     }
 
-    override var placedSubviews: [UIView] { subviews.filter { !arrangedSubviews.contains($0) } }
-    private var shown: [UIView] { arrangedSubviews.filter { !$0.isHidden && $0.superview === self } }
-    @_spi(Resources) open override var hasOwnSize: (width: Bool, height: Bool) { (!shown.isEmpty, !shown.isEmpty) }
-    @_spi(Resources) open override var content: Group? {
-        let (views, isRow) = (shown, axis == .horizontal)
-        guard !views.isEmpty else { return nil }
-        let isEven = distribution == .fillEqually, isFilled = alignment == .fill
-        let rows = ForEach(views.map { Row(view: $0) }) { row in
-            let own = row.view.fixedSize
-            let along = isEven || (isRow ? own.width : own.height) != nil
-            row.view.drawn(fills: isRow ? (along, isFilled) : (isFilled, along)).frame(width: own.width, height: own.height)
-        }
-        let isFirst = alignment == .leading, isLast = alignment == .trailing
-        return isRow ? Group(any: HStack(alignment: isFirst ? .top : isLast ? .bottom : .center, spacing: Double(spacing)) { rows })
-            : Group(any: VStack(alignment: isFirst ? .leading : isLast ? .trailing : .center, spacing: Double(spacing)) { rows })
-    }
-    private struct Row: Identifiable {
-        let view: UIView
-        var id: ObjectIdentifier { ObjectIdentifier(view) }
-    }
+    var shown: [UIView] { arrangedSubviews.filter { !$0.isHidden && $0.superview === self } }
 }
 
 // MARK: - Blur

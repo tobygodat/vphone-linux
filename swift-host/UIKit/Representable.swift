@@ -56,12 +56,10 @@ extension UIViewControllerRepresentable where Coordinator == Void {
     public func makeCoordinator() {}
 }
 
-/// The size an app gives for its view. The host can't tell what the view is offered, so it offers the screen's width.
-@MainActor private func fitted(_ view: UIView, _ type: Any.Type, _ size: (ProposedViewSize) -> CGSize?) -> Group {
-    let screen = ProposedViewSize(width: UIScreen.main.bounds.width, height: nil)
-    guard let size = size(screen) else { return view.hosted }
-    SideEffects.reached("\(type).sizeThatFits", "it was offered the width of the screen")
-    return Group(any: view.hosted.frame(width: Double(size.width), height: Double(size.height)))
+/// The view, with the size that the app gives for it if it gives one.
+@MainActor private func fitted(_ view: UIView, _ size: @escaping @MainActor (ProposedViewSize) -> CGSize?) -> Group {
+    guard size(ProposedViewSize(width: UIScreen.main.bounds.width, height: nil)) != nil else { return view.hosted }
+    return Group(any: AppSized(size: size) { view.hosted(isSized: true) })
 }
 
 private final class HostedUIView<Representable: UIViewRepresentable>: Hosted {
@@ -85,7 +83,7 @@ private final class HostedUIView<Representable: UIViewRepresentable>: Hosted {
     }
 
     override var content: Group {
-        fitted(view, Representable.self) { representable.sizeThatFits($0, uiView: view, context: context) }
+        fitted(view) { [self] in representable.sizeThatFits($0, uiView: view, context: context) }
     }
 
     override func appear() { view.enterWindow(true) }
@@ -122,7 +120,7 @@ private final class HostedUIViewController<Representable: UIViewControllerRepres
     }
 
     override var content: Group {
-        fitted(controller.view, Representable.self) { representable.sizeThatFits($0, uiViewController: controller, context: context) }
+        fitted(controller.view) { [self] in representable.sizeThatFits($0, uiViewController: controller, context: context) }
     }
 
     override func appear() {

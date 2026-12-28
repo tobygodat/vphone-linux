@@ -19,7 +19,13 @@
     }
     public nonisolated static let noIntrinsicMetric: CGFloat = -1
 
-    open var frame: CGRect { didSet { changed() } }
+    open var frame: CGRect {
+        didSet {
+            if frame.size != oldValue.size { resized(from: oldValue.size) }
+            // Frames that a layout sets are drawn right after it.
+            if Arranging.root == nil { changed() }
+        }
+    }
     open var bounds: CGRect {
         get { CGRect(origin: .zero, size: frame.size) }
         set { frame.size = newValue.size }
@@ -90,6 +96,7 @@
         didAddSubview(view)
         view.didMoveToSuperview()
         if view.window !== window { view.enter(window) }
+        needsLayout = true
         changed()
     }
     open func insertSubview(_ view: UIView, belowSubview other: UIView) { insertSubview(view, at: subviews.firstIndex(of: other) ?? 0) }
@@ -142,7 +149,10 @@
     }
     open func invalidateIntrinsicContentSize() { changed() }
     open func sizeToFit() {}
-    open func setNeedsLayout() { changed() }
+    open func setNeedsLayout() {
+        needsLayout = true
+        changed()
+    }
     open func layoutIfNeeded() {}
     open func setNeedsDisplay() { changed() }
     open func layoutSubviews() {}
@@ -164,7 +174,7 @@
     public final func changed() {
         var view = self
         while let above = view.superview { view = above }
-        view.host?.changed()
+        if view === Arranging.root { Arranging.isStale = true } else { view.host?.changed() }
     }
 
     /// What the view shows by itself, without its subviews and background. Nil for nothing.
@@ -172,46 +182,115 @@
     /// Whether `content` has a size of its own along each axis.
     @_spi(Resources) open var hasOwnSize: (width: Bool, height: Bool) { (false, false) }
 
-    /// The subviews that their frames or constraints place. A stack view arranges its own.
-    var placedSubviews: [UIView] { subviews }
-
     /// Whether VoiceOver reads the whole view as one text or control.
     var isElement: Bool { false }
 
-    /// The view as SwiftUI shows it. SwiftUI decides the size, so the view hears of the screen's size until then.
-    @_spi(Resources) public final var hosted: Group {
-        if frame.size == .zero {
-            frame.size = CGSize(width: UIScreen.main.bounds.width, height: UIScreen.main.bounds.height - 96)
-            defer { frame.size = .zero }
-            return arranged()
-        }
-        return arranged()
+    /// The view as SwiftUI shows it. SwiftUI decides the size, and then the views inside get theirs.
+    @_spi(Resources) public final var hosted: Group { hosted(isSized: false) }
+
+    /// `isSized` says that the app gives the size, whatever the view itself likes.
+    final func hosted(isSized: Bool) -> Group {
+        let shown = sized(content, isInside: isSized)
+        guard isArranged else { return finished(shown) }
+        let turn = Turn()
+        return finished(Group(any: shown.overlay(alignment: .topLeading) {
+            GeometryReader { [self] proxy in
+                let size = turn.size(proxy)
+                return Group(any: Measured { [self] sizes in
+                    let arranging = Arranging(self, sizes)
+                    arranging.run(size)
+                    return inside(arranging)
+                })
+            }
+        }))
     }
 
-    private func arranged() -> Group {
-        let before = subviews.map(\.frame)
-        layoutSubviews()
-        if zip(subviews, before).contains(where: { $0.frame != $1 && $0.frame != bounds }) {
-            SideEffects.reached("\(type(of: self)).layoutSubviews", "it was told that the view has the size of the screen")
-        }
-        return drawn()
+    /// Never the same twice, so that the views inside are built again after a change in them.
+    private final class Turn {
+        @MainActor func size(_ proxy: GeometryProxy) -> CGSize { proxy.size }
     }
 
-    /// `fills` says along which axes the superview chooses the size. The view's own priorities decide without it.
-    final func drawn(fills: (width: Bool, height: Bool)? = nil) -> Group {
+    /// Whether anything in the view depends on its size. The app's own views may have a layout that changes a layer.
+    private var isArranged: Bool {
+        !subviews.isEmpty || layer.sublayers?.isEmpty == false || !String(reflecting: type(of: self)).hasPrefix("UIKit.")
+    }
+
+    private func inside(_ arranging: Arranging) -> Group {
+        guard !subviews.isEmpty else { return Group {} }
+        let views = subviews.map { Inner(view: $0) }
+        // VoiceOver reads a view that is an element by itself, without those inside.
+        return Group(any: ZStack(alignment: .topLeading) { ForEach(views) { $0.view.framed(arranging) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).accessibilityHidden(isAccessibilityElement))
+    }
+    private struct Inner: Identifiable {
+        let view: UIView
+        var id: ObjectIdentifier { ObjectIdentifier(view) }
+    }
+
+    /// A view inside another, at the frame it has.
+    private func framed(_ arranging: Arranging) -> Group {
+        var shown = sized(arranging.content(of: self), isInside: true)
+        if !subviews.isEmpty { shown = Group(any: shown.overlay(alignment: .topLeading) { inside(arranging) }) }
+        shown = finished(Group(any: shown.frame(width: Double(frame.width), height: Double(frame.height))))
+        return Group(any: shown.offset(x: Double(frame.minX), y: Double(frame.minY)))
+    }
+
+    /// Runs the layouts of the views whose size or subviews changed, from the outside in. Returns whether any ran.
+    final func layOut() -> Bool {
+        var ran = needsLayout
+        if needsLayout {
+            needsLayout = false
+            layoutSubviews()
+        }
+        for view in subviews where view.layOut() { ran = true }
+        return ran
+    }
+    private var needsLayout = true
+
+    /// Whether constraints or a stack view place the view, and not its frame.
+    final var isPlacedByConstraints: Bool {
+        !translatesAutoresizingMaskIntoConstraints || (superview as? UIStackView)?.shown.contains { $0 === self } == true
+    }
+    final var hasConstrainedViews: Bool { subviews.contains { $0.isPlacedByConstraints || $0.hasConstrainedViews } }
+
+    /// Views with a flexible side or size share what the view around them grows by, in proportion to what they have of it.
+    private func resized(from old: CGSize) {
+        needsLayout = true
+        func share(_ start: CGFloat, _ length: CGFloat, of old: CGFloat, _ new: CGFloat, _ flexible: [Bool]) -> (CGFloat, CGFloat) {
+            let room = zip([start, length, old - start - length], flexible).map { $1 ? max($0, 0) : 0 }
+            let (total, count) = (room.reduce(0, +), flexible.count { $0 })
+            guard count > 0 else { return (start, length) }
+            func part(_ index: Int) -> CGFloat { flexible[index] ? (new - old) * (total > 0 ? room[index] / total : 1 / CGFloat(count)) : 0 }
+            return (start + part(0), max(length + part(1), 0))
+        }
+        for view in subviews where !view.isPlacedByConstraints && !view.autoresizingMask.isEmpty {
+            let (frame, mask) = (view.frame, view.autoresizingMask)
+            let (x, width) = share(frame.minX, frame.width, of: old.width, bounds.width,
+                                   [mask.contains(.flexibleLeftMargin), mask.contains(.flexibleWidth), mask.contains(.flexibleRightMargin)])
+            let (y, height) = share(frame.minY, frame.height, of: old.height, bounds.height,
+                                    [mask.contains(.flexibleTopMargin), mask.contains(.flexibleHeight), mask.contains(.flexibleBottomMargin)])
+            view.frame = CGRect(x: x, y: y, width: width, height: height)
+        }
+    }
+
+    /// The view's own content with the size it likes. A view inside another gets its size from there.
+    private func sized(_ content: Group?, isInside: Bool = false) -> Group {
         let size = intrinsicSize
         let owns = (width: hasOwnSize.width || size.width != nil, height: hasOwnSize.height || size.height != nil)
         var shown = content ?? Group(any: Color.clear)
         // SwiftUI's ideal size of a view without a size of its own is zero, not the 10 points of a color.
-        let ideal = (width: size.width ?? (fills == nil && !owns.width ? 0 : nil), height: size.height ?? (fills == nil && !owns.height ? 0 : nil))
+        let ideal = (width: size.width ?? (isInside || owns.width ? nil : 0), height: size.height ?? (isInside || owns.height ? nil : 0))
         if ideal.width != nil || ideal.height != nil {
             shown = Group(any: shown.frame(idealWidth: ideal.width, idealHeight: ideal.height))
         }
-        for view in placedSubviews { shown = Group(any: shown.overlay(alignment: .topLeading) { view.placed(in: self) }) }
-        func may(_ fill: Bool?, _ owns: Bool, _ priority: UILayoutPriority) -> Bool { !owns || fill ?? (priority <= .defaultLow) }
-        shown = shown.ownSize(grows: (may(fills?.width, owns.width, hugging.width), may(fills?.height, owns.height, hugging.height)),
-                              shrinks: (may(fills?.width, owns.width, resistance.width), may(fills?.height, owns.height, resistance.height)), isElement: isElement)
-        shown = layer.dress(shown, fill: backgroundColor.map { Color($0) })
+        func may(_ owns: Bool, _ priority: UILayoutPriority) -> Bool { !owns || isInside || priority <= .defaultLow }
+        return shown.ownSize(grows: (may(owns.width, hugging.width), may(owns.height, hugging.height)),
+                             shrinks: (may(owns.width, resistance.width), may(owns.height, resistance.height)), isElement: isElement)
+    }
+
+    /// With its layer, gestures and what checks know about it.
+    private func finished(_ shown: Group) -> Group {
+        var shown = layer.dress(shown, fill: backgroundColor.map { Color($0) })
         if let recognizers { shown = recognizers.attached(to: shown) }
         if let accessibilityLabel { shown = Group(any: shown.accessibilityLabel(accessibilityLabel)) }
         if let accessibilityIdentifier { shown = Group(any: shown.accessibilityIdentifier(accessibilityIdentifier)) }
@@ -225,15 +304,6 @@
         if own.width && own.height { return (nil, nil) }
         let size = intrinsicContentSize
         return (own.width || size.width < 0 ? nil : Double(size.width), own.height || size.height < 0 ? nil : Double(size.height))
-    }
-
-    private func placed(in parent: UIView) -> Group {
-        if !translatesAutoresizingMaskIntoConstraints { return constrained(in: parent) }
-        if frame == parent.bounds || autoresizingMask.isSuperset(of: [.flexibleWidth, .flexibleHeight]) { return drawn(fills: (true, true)) }
-        // UIKit gives a view that nobody placed no size.
-        guard frame.width > 0, frame.height > 0 else { return Group {} }
-        return Group(any: drawn(fills: (true, true)).frame(width: Double(frame.width), height: Double(frame.height))
-            .offset(x: Double(frame.minX), y: Double(frame.minY)))
     }
 }
 
@@ -266,7 +336,7 @@
     }
     public required init?(coder: NSCoder) { nil }
 
-    open func loadView() { viewIfLoaded = UIView(frame: .zero) }
+    open func loadView() { viewIfLoaded = UIView(frame: UIScreen.main.bounds) }
     open func viewDidLoad() {}
     open func viewWillAppear(_ animated: Bool) {}
     open func viewIsAppearing(_ animated: Bool) {}
