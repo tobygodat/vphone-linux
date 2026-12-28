@@ -40,6 +40,9 @@ Changed here: it has more quantity types and errors, the type of a series, divid
 swift-host/frameworks/Compression is adapted from Packages/WebGraphics and Packages/Shadows of commit cf16e9001b56.
 Changed here: it builds on Foundation for Linux, and only zlib works.
 
+swift-host/frameworks/CryptoKit is adapted from Sources/CryptoKit of commit cf16e9001b56.
+Changed here: it builds on Foundation for Linux and leaves out P384, P521, SHA-3, HPKE and the Secure Enclave.
+
 The project's NOTICE file:
 
 SwiftUIWeb

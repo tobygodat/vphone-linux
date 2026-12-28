@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = """import SwiftUI
+APP = r"""import SwiftUI
 import UIKit
 final class Box { var view: UIView? }
 struct Show: UIViewRepresentable {
@@ -27,7 +27,8 @@ final class Turned: UIViewController {
 }
 struct Root: View {
     @State private var box = Box()
-    @State private var state = "start", turn = "upright"
+    @State private var state = "start"
+    @State private var turn = "upright"
     private var alert: String {
         let alert = UIAlertController(title: "T", message: "M", preferredStyle: .alert)
         alert.addTextField { $0.placeholder = "Name" }
