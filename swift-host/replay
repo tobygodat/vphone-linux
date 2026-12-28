@@ -24,8 +24,8 @@ IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", 
 TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3, "did": 3,
          "swipe": 3, "move": 3, "scroll": 2, "appearance": 2, "pump": 2, "slide": 3, "adjust": 3, "pick": 3,
-         "taps": 3, "press": 3, "drag": 3, "pointer": 3, "maestro": 3}
-CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "scroll", "appearance", "slide", "adjust", "pick", "taps", "press", "drag", "pointer", "eventually", "pump", "maestro"}
+         "taps": 3, "press": 3, "drag": 3, "pinch": 3, "rotate": 3, "pointer": 3, "spread": 3, "pan": 3, "maestro": 3}
+CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "scroll", "appearance", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan", "eventually", "pump", "maestro"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
 DRAWING_HINTS = {"fontSize", "fontWeight", "fontDesign", "italic", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {
@@ -317,6 +317,7 @@ class Replay:
         self.assets = {}
         self.assets_left = ASSETS_LIMIT
         self.fonts = None
+        self.serif = False
 
     def account(self, size):
         self.remaining -= size
@@ -328,6 +329,7 @@ class Replay:
         svg = picture(frame, phone=phone, typefaces=typefaces).encode()
         if root is not None:
             self.collect_assets(root, svg)
+        self.serif = self.serif or b"'Source Serif 4'" in svg
         key = hashlib.sha256(svg).digest()
         if key not in images:
             data = base64.b64encode(svg).decode()
@@ -497,11 +499,12 @@ class Replay:
         self.account(len(template.encode()) + len(json_text(payload)))
         payload["cases"] = self.cases
         payload["images"] = [value for _, value in self.images.values()]
-        if self.images:
-            font = base64.b64encode((Path(__file__).parent / "font/Inter.woff2").read_bytes()).decode()
-            if len(font) + 16 <= self.remaining:
-                self.account(len(font) + 16)
-                payload["font"] = font
+        for name, file, used in (("font", "Inter", self.images), ("serif", "SourceSerif", self.serif)):
+            if used:
+                font = base64.b64encode((Path(__file__).parent / f"font/{file}.woff2").read_bytes()).decode()
+                if len(font) + 16 <= self.remaining:
+                    self.account(len(font) + 16)
+                    payload[name] = font
         payload["phone"] = self.phone_payload()
         if self.assets:
             payload["assets"] = self.assets

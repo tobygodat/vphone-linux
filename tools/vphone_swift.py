@@ -480,7 +480,7 @@ def host_command(args, output, resources, project=None):
 
         if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
             raise ValueError("--engine web has no \"did\" step yet")
-        for name in ("appearance", "slide", "adjust", "pick", "taps", "press", "drag", "pointer"):
+        for name in ("appearance", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"):
             if any(step[:1] == [name] for steps in json.loads(checks.read_text()).values() for step in steps):
                 raise ValueError(f"--engine web has no \"{name}\" step yet")
         image, root = web.prepare()

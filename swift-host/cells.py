@@ -80,7 +80,7 @@ class Grid(View):
         cells = [cell for cells, _, _ in self.rows for cell in cells if not cell.across]
         single = [[cell.view for cell in cells if cell.at == column and cell.span == 1] for column in range(self.count)]
         widths = share(room, self.count, lambda column, width: max((view.size(width, None)[0] for view in single[column]), default=0))
-        for cell in sorted((cell for cell in cells if cell.span > 1), key=lambda cell: cell.span):
+        for cell in (cell for cell in cells if cell.span > 1):
             have = self.wide(cell, widths)
             more = cell.view.size(None if room is None else room - sum(widths) + have, None)[0] - have
             if more > 0:
@@ -97,12 +97,13 @@ class Grid(View):
         return cell.view.size(wide, height)[1] if base is None else base
 
     def lifts(self, row, widths, height):
-        """How far each cell starts below the top of its row, if the row aligns baselines."""
+        """How far each cell starts below the top of its row, if the row aligns baselines. A cell that asks for no height has no say."""
         cells, name, _ = row
         if name not in ("firstTextBaseline", "lastTextBaseline"):
             return None
-        bases = [self.base(cell, self.wide(cell, widths), height, name == "lastTextBaseline") for cell in cells]
-        return [max(bases) - base for base in bases]
+        bases = [self.base(cell, self.wide(cell, widths), height, name == "lastTextBaseline") for cell in cells if not cell.down]
+        most, bases = max(bases, default=0), iter(bases)
+        return [None if cell.down else most - next(bases) for cell in cells]
 
     def tall(self, row, widths, height):
         lifts = self.lifts(row, widths, height) or [0] * len(row[0])
