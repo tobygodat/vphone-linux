@@ -205,7 +205,10 @@ def measure(data, docker, keep=None):
         for name in sources:
             if "v" in name and name not in errors:
                 variant.setdefault(int(name[1:5]), int(name[6:]))
-        screens = show(scenarios({index: forms[index] for index in sorted(variant)}, projects, variant), folder, docker)
+        views = scenarios({index: forms[index] for index in sorted(variant)}, projects, variant)
+        screens = show(views, folder, docker)
+        for form in sorted({forms[int(name[1:])] for name, (code, _) in views.items() if "hole()" in code and not screens[name][0]}):
+            print(f"No sample value in probes.py, so this counts as missing: {form}", file=sys.stderr)
         if keep:
             shutil.copytree(folder, keep)
     return judge(forms, variant, errors, screens)
