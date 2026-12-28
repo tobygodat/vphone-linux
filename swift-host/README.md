@@ -1054,7 +1054,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` makes them blue again.
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. Controls without a tint and `Color.accentColor` use the color that the build setting `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME` names, which is `AccentColor` in a new Xcode project. Without the setting, with an empty color and for plain Swift files they are blue. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` goes back to the app's own color or blue.
 
 ### Dark mode
 

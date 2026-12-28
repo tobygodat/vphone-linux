@@ -685,7 +685,7 @@ class Accent(Wrapper):
         self.accent = color
 
     def place(self, x, y, width, height, draw):
-        before, draw.accent = draw.accent, self.accent
+        before, draw.accent = draw.accent, draw.own_accent if self.accent == "accentColor" else self.accent
         self.child.place(x, y, width, height, draw)
         draw.accent = before
 
@@ -1810,10 +1810,11 @@ def joint(outer, inner):
 class Canvas:
     """Turns placed views into SVG."""
 
-    def __init__(self, phone, dark=False, typefaces=None):
+    def __init__(self, phone, dark=False, typefaces=None, accent="accentColor"):
         self.phone, self.typefaces = phone, typefaces
         self.builder = lambda: Builder(self)
-        self.dark, self.raised, self.accent = dark, False, "accentColor"
+        self.dark, self.raised = dark, False
+        self.accent = self.own_accent = accent
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -2611,9 +2612,15 @@ def content(canvas, nodes):
     return max(0, ch - h, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
 
 
+def look(tree, typefaces):
+    """What the first view says about the whole screen."""
+    first = tree[0] if tree else {}
+    return first.get("dark", False) is True, typefaces, first.get("accent", "accentColor")
+
+
 def draw(tree, *, phone=False, typefaces=None):
     """Draw the screen, taller than the phone if its content needs it, since nobody can scroll a picture."""
-    canvas = Canvas(phone, bool(tree) and tree[0].get("dark", False) is True, typefaces)
+    canvas = Canvas(phone, *look(tree, typefaces))
     for _ in range(3):
         canvas.start()
         extra = scene(canvas, tree)
@@ -2764,7 +2771,7 @@ def valid_node(node):
             good = valid_touch(value)
         elif key in ("disabled", "bold", "italic", "indicator"):
             good = type(value) is bool
-        elif key in ("foreground", "tint", "background"):
+        elif key in ("foreground", "tint", "background", "accent"):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)

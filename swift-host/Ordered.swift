@@ -7,7 +7,10 @@ extension String {
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
             self += "{\"kind\":\"\(node.kind)\""
-            if isRoot { self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true" }
+            if isRoot {
+                self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true"
+                if let accent = Appearance.accent { self += ",\"accent\":\"\(accent)\"" }
+            }
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }

@@ -27,7 +27,7 @@ class Selection:
         self.entries = collect(args.resource_paths)
         self.folders = [f for path in args.resource_paths if path.is_dir() for f in (path, *path.rglob("*")) if f.is_dir()]
         self.missing = []
-        self.info = self.fonts = None
+        self.info = self.fonts = self.accent = None
         self.packages = None  # The plan that swift-host/thirdparty.py makes for an app that imports packages.
         self.project = None
         self.source = "en"
@@ -55,6 +55,7 @@ class Selection:
         for path, _ in self.entries:
             project.observe(path)
         self.info = self.information(project, settings, plist)
+        self.accent = settings.get("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
 
     def adopt(self, reader, info):
         """Take the resources that swift-host/web/project.py found."""
@@ -202,7 +203,7 @@ class Selection:
             web = getattr(self.args, "engine", "host") == "web"
             report = compile_resources(
                 self.entries, out, language=self.args.language or self.source, source=self.source,
-                dark=self.args.dark if web else None, info=self.info, fonts=self.fonts, sources=sources, pdf=web,
+                dark=self.args.dark if web else None, info=self.info, fonts=self.fonts, sources=sources, pdf=web, accent=self.accent,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:
