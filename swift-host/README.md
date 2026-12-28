@@ -571,6 +571,8 @@ This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, li
 
 `Text("\(count) \(price)")` writes 1234567 and 0.25 as "1,234,567 0.250000" in English, as on iOS. So do the titles of buttons, toggles, fields, links, sections and other controls. A `String` variable and `Text(verbatim:)` keep Swift's own form, "1234567 0.25".
 
+Plain numeric literals use English separators by default. They don't need ICU. Set the view's locale to use other grouping and decimal separators.
+
 Use `specifier:` for a fixed number of places or `format:` for a price or percentage. For example, `Text("\(price, specifier: "%.2f")")` shows "1,234.50" for 1234.5. With `.environment(\.locale, Locale(identifier: "de_DE"))`, the same view shows "1.234,50", and `Text(price, format: .currency(code: "EUR"))` shows "1.234,50 €". Changing the view's locale does not change `Locale.current` or a `String` the app has already made.
 
 ### Scrolling and appearing

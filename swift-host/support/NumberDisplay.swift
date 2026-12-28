@@ -70,7 +70,7 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
 
         public mutating func appendLiteral(_ literal: String) { shown += literal }
         public mutating func appendInterpolation(_ value: LocalizedStringKey) { shown += value.shown }
-        mutating func appendNumber(_ digits: String, width: Int = 0) { shown += grouped(digits, locale: numberLocale, width: width) }
+        mutating func appendNumber(_ digits: String, width: Int = 0) { shown += grouped(digits, locale: nil, width: width) }
         #endif
 
         public mutating func appendInterpolation(_ value: String) { appendLiteral(value) }
@@ -87,17 +87,6 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
 extension Text {
     public init(_ key: LocalizedStringKey) { self = key.text() }
 }
-
-let numberLocale: Locale? = {
-    for key in ["LC_ALL", "LC_NUMERIC", "LANG"] {
-        guard let raw = getenv(key), let name = String(validatingCString: raw), !name.isEmpty else { continue }
-        switch name {
-        case "C", "C.UTF-8", "POSIX", "en_US", "en_US.UTF-8": return nil
-        default: return Locale(identifier: name)
-        }
-    }
-    return nil
-}()
 
 func written(_ format: String, _ value: some CVarArg) -> String {
     withVaList([value]) { list in

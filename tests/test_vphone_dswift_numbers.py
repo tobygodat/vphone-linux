@@ -76,22 +76,10 @@ class SwiftNumbers(unittest.TestCase):
     def test_texts_and_titles(self):
         self.assertEqual(self.shown(), SHOWN)
 
-    def test_numeric_literals_do_not_link_full_foundation(self):
+    def libraries(self, content, labels):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
-            (work / "Root.swift").write_text(r'''
-                import SwiftUI
-                struct Root: View {
-                    var body: some View {
-                        Text("count \(1234)")
-                        Text("percent \(0.5, format: .percent)")
-                        Text("price \(1234.5, format: .currency(code: "EUR"))")
-                        Text("fixed \(1234.5, specifier: "%.2f")")
-                        TextField("name \(1234)", text: .constant(""))
-                    }
-                }
-            ''')
-            labels = ["count 1,234", "percent 50%", "price €1,234.50", "fixed 1,234.50", "name 1,234"]
+            (work / "Root.swift").write_text("import SwiftUI\nstruct Root: View {\n" + content + "\n}\n")
             (work / "check.json").write_text(json.dumps({"check": [["expect", label] for label in labels]}))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
@@ -99,7 +87,37 @@ class SwiftNumbers(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             app, = (work / "cache/vphone-swift-host").glob("*/app")
-            self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-d", app], text=True))
+            return subprocess.check_output(["readelf", "-d", app], text=True)
+
+    def test_interpolating_a_name_does_not_link_icu(self):
+        source = r'''
+            let guest = "Mara"
+            var body: some View { Text("Hello \(guest)") }
+        '''
+        needed = self.libraries(source, ["Hello Mara"])
+        self.assertNotIn("libFoundation.so", needed)
+        self.assertNotIn("libFoundationInternationalization.so", needed)
+
+    def test_default_numeric_literals_do_not_link_icu(self):
+        source = r'''
+            var body: some View { Text("Count \(1234), rate \(0.5)") }
+        '''
+        needed = self.libraries(source, ["Count 1,234, rate 0.500000"])
+        self.assertNotIn("libFoundation.so", needed)
+        self.assertNotIn("libFoundationInternationalization.so", needed)
+
+    def test_numeric_literals_do_not_link_full_foundation(self):
+        source = r'''
+            var body: some View {
+                Text("count \(1234)")
+                Text("percent \(0.5, format: .percent)")
+                Text("price \(1234.5, format: .currency(code: "EUR"))")
+                Text("fixed \(1234.5, specifier: "%.2f")")
+                TextField("name \(1234)", text: .constant(""))
+            }
+        '''
+        labels = ["count 1,234", "percent 50%", "price €1,234.50", "fixed 1,234.50", "name 1,234"]
+        self.assertNotIn("libFoundation.so", self.libraries(source, labels))
 
     def test_the_module_for_translations_writes_the_same(self):
         self.assertEqual(self.shown('Text("**bold**")'), [SHOWN[0], "bold", *SHOWN[1:]])

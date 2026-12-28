@@ -1,5 +1,17 @@
 import FoundationEssentials
+import func Glibc.getenv
 @_spi(Resources) import SwiftUI
+
+let numberLocale: Locale? = {
+    for key in ["LC_ALL", "LC_NUMERIC", "LANG"] {
+        guard let raw = getenv(key), let name = String(validatingCString: raw), !name.isEmpty else { continue }
+        switch name {
+        case "C", "C.UTF-8", "POSIX", "en_US", "en_US.UTF-8": return nil
+        default: return Locale(identifier: name)
+        }
+    }
+    return nil
+}()
 
 extension LocalizedStringKey.StringInterpolation {
     #if !VPHONE_VIEW_LOCALE
