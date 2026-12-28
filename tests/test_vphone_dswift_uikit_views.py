@@ -331,6 +331,45 @@ struct Root: View {
             self.assertIn("Not real: " + line, self.output)
         self.assertEqual(len(json.loads((self.host / "report.json").read_text())["reached"]), 3)
 
+    def test_classes_with_their_own_init_can_use_their_parts(self):
+        """Every responder is on the main actor, so a subclass's `init()` is too."""
+        trace = self.run_app(SHOW + """final class Card: UIView {
+    let title = UILabel()
+    let inner = UIView()
+    init() {
+        super.init(frame: .zero)
+        inner.frame = CGRect(x: 0, y: 0, width: 100, height: 20)
+        title.frame = inner.frame
+        title.text = "In a view"
+        inner.addSubview(title)
+        addSubview(inner)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+final class Page: UIViewController {
+    let label = UILabel()
+    init() { super.init(nibName: nil, bundle: nil); label.text = "In a controller"; label.frame = CGRect(x: 0, y: 0, width: 140, height: 20) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidLoad() { super.viewDidLoad(); view.addSubview(label) }
+}
+final class Delegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    let card: Card
+    override init() { card = Card(); super.init(); card.isHidden = false }
+}
+struct ShowPage: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Page { Page() }
+    func updateUIViewController(_ page: Page, context: Context) {}
+}
+struct Root: View {
+    var body: some View { VStack {
+        Show { Card() }.frame(width: 100, height: 20)
+        ShowPage().frame(width: 140, height: 20)
+        Text(Delegate().card.title.text ?? "none")
+    } }
+}""", [["expect", "In a controller"]])
+        self.assertLessEqual({"In a view", "In a controller"}, set(self.places(trace["frames"][0])))
+
     def test_hot_edits_of_uikit_code_rebuild(self):
         source = """import SwiftUI
 import UIKit
