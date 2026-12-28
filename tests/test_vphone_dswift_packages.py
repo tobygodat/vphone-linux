@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -127,6 +128,20 @@ class PackageTests(unittest.TestCase):
         sources, _ = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
         self.assertEqual(sources, [self.source])
         self.assertEqual(fetch.named(self.work, seen)["remote"], [remote(kind="upToNextMajorVersion", minimumVersion="5.4.0")])
+        framework = re.search(r'framework = \{ isa = PBXFileReference;.*?\};', PROJECT)[0]
+        for path, tree, isApples in (
+            ("System/Library/Frameworks/HealthKit.framework", "SDKROOT", True),
+            ("Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS13.2.sdk/System/Library/Frameworks/CoreData.framework", "DEVELOPER_DIR", True),
+            ("Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/AppKit.framework", "DEVELOPER_DIR", False),
+            ("HealthKit.framework", "BUILT_PRODUCTS_DIR", False), ("usr/lib/libz.tbd", "SDKROOT", False),
+        ):
+            with self.subTest(path, tree=tree):
+                (bundle / "project.pbxproj").write_text(PROJECT.replace(framework, f'framework = {{ isa = PBXFileReference; path = "{path}"; sourceTree = {tree}; }};'))
+                if isApples:
+                    self.assertEqual(xcode_sources.resolve(bundle)[0], [self.source])
+                else:
+                    with self.assertRaisesRegex(ValueError, "linked frameworks"):
+                        xcode_sources.resolve(bundle)
         for old, new, message in (("[CP] Check", "Check", "PBXShellScript"), ("Pods-Hello.release", "Mine", "baseConfiguration"),
                                   ("Pods_Hello.framework", "Closed.framework", "linked frameworks"),
                                   ("XCRemoteSwift", "Other", "packageReferences")):
