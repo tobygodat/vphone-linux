@@ -1,6 +1,6 @@
 import Foundation
 import FoundationNetworking
-import SwiftUI
+@_spi(Resources) import SwiftUI
 import UIKit
 
 public enum AsyncImagePhase: Sendable {
@@ -34,13 +34,13 @@ public struct AsyncImage: View {
     @_disfavoredOverload public init(
         url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), content: @escaping (AsyncImagePhase) -> some View
     ) {
-        self.init(url: url, scale: scale, transaction: transaction) { (phase: AsyncImagePhase) -> Group in content(phase).group }
+        self.init(url: url, scale: scale, transaction: transaction) { (phase: AsyncImagePhase) -> Group in Group(any: content(phase)) }
     }
     @_disfavoredOverload public init(
         url: URL?, scale: CGFloat = 1, content: @escaping (Image) -> some View, placeholder: @escaping () -> some View
     ) {
         self.init(url: url, scale: scale, transaction: Transaction()) { (phase: AsyncImagePhase) -> Group in
-            if let image = phase.image { content(image).group } else { placeholder().group }
+            if let image = phase.image { Group(any: content(image)) } else { Group(any: placeholder()) }
         }
     }
     public init(url: URL?, scale: CGFloat = 1) {
