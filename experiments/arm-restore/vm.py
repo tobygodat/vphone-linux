@@ -4,6 +4,8 @@ import os
 import signal
 import socket
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -88,6 +90,19 @@ class Guest:
 
 
 @contextlib.contextmanager
+def guest_console():
+    with tempfile.NamedTemporaryFile(dir=".") as log:
+        try:
+            yield log.name
+        except (OSError, RuntimeError, ValueError):
+            size = log.seek(0, os.SEEK_END)
+            if size:
+                log.seek(max(0, size - 6000))
+                print("Arm guest console:", log.read().decode(errors="replace"), sep="\n", file=sys.stderr)
+            raise
+
+
+@contextlib.contextmanager
 def machine(*, boot=False, ram=MEMFD, window=MEMFD, virtio_serial=False):
     with contextlib.ExitStack() as stack:
         monitor, child = map(stack.enter_context, socket.socketpair())
@@ -103,13 +118,16 @@ def machine(*, boot=False, ram=MEMFD, window=MEMFD, virtio_serial=False):
             "-chardev", f"socket,id=channel,fd={channel.fileno()}",
         ]
         if virtio_serial:
+            log = stack.enter_context(guest_console())
+            args.extend(["-serial", f"file:{log}"])
             args.extend(["-device", "virtio-serial-pci,max_ports=2",
                          "-device", "virtserialport,nr=1,chardev=channel"])
         else:
             args.extend(["-serial", "chardev:channel"])
         if boot:
+            messages = "rootfstype=ramfs loglevel=7" if virtio_serial else "quiet loglevel=0"
             args.extend(["-kernel", "/Image", "-initrd", "root.cpio", "-append",
-                         "console=ttyAMA0 quiet loglevel=0 panic=1"])
+                         f"console=ttyAMA0 {messages} panic=1"])
         else:
             args.extend(["-S", "-incoming", "defer"])
         proc = subprocess.Popen(args, pass_fds=(child.fileno(), channel.fileno()),

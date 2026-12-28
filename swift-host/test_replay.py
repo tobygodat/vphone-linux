@@ -148,6 +148,23 @@ class ReplayTests(unittest.TestCase):
             ])
             browser.close()
 
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_replay_describes_taps_a_press_and_drags(self):
+        worker = self.record()
+        steps = [["taps", "Map", "2"], ["press", "Map", "0.8"], ["drag", "Map", "-60 20"], ["drag", "Map", "0 40 0.5"]]
+        self.results[0].update(steps=steps, completed=4, frames=[f"{n:03}.svg" for n in range(5)])
+        (worker / "trace.json").write_text(json.dumps({"completed": 4, "frames": [frame(n, str(n)) for n in range(5)]}))
+        self.generate()
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+            page = browser.new_page(offline=True)
+            page.goto(self.output.as_uri())
+            self.assertEqual(page.locator("ol button span").all_text_contents(), [
+                "Launch", "Tap Map 2 times", "Press Map for 0.8 s", "Drag Map by (-60, 20) points",
+                "Drag Map by (0, 40) points after holding for 0.5 s",
+            ])
+            browser.close()
+
     def test_selection_requires_a_match_and_a_complete_report(self):
         self.record()
         for choice in ("0", "-1", "1.5", "2", "10001", "first-failure"):
