@@ -176,6 +176,56 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "packageReferences"):
             xcode_sources.resolve(bundle)
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_gets_what_only_it_asks_for(self):
+        """The app itself uses neither Combine nor SystemConfiguration."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import Combine
+import SwiftUI
+import SystemConfiguration
+
+final class Counter: ObservableObject {
+    let changes = PassthroughSubject<Int, Never>()
+    @objc func send(_ n: Int) { changes.send(n) }
+}
+final class Lock {
+    var attributes = pthread_mutexattr_t()
+    init() {
+        pthread_mutexattr_init(&attributes)
+        pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE)
+    }
+}
+struct Pair<Content: View>: View {
+    let spacing: CGFloat?
+    let content: Content
+    var body: some View { VStack(spacing: spacing) { HStack(spacing: spacing) { content; Spacer(minLength: spacing) } } }
+}
+func isOnline() -> Bool {
+    var address = sockaddr()
+    address.sa_len = UInt8(MemoryLayout<sockaddr>.size)
+    address.sa_family = sa_family_t(AF_INET)
+    guard let target = SCNetworkReachabilityCreateWithAddress(nil, &address) else { return false }
+    var context = SCNetworkReachabilityContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: { (_: UnsafeRawPointer) -> Unmanaged<CFString> in
+        let name = "words"
+        return Unmanaged.passRetained(name as CFString)
+    })
+    let callback: SCNetworkReachabilityCallBack = { _, _, info in _ = info }
+    guard SCNetworkReachabilitySetCallback(target, callback, &context) else { return false }
+    var flags = SCNetworkReachabilityFlags()
+    return SCNetworkReachabilityGetFlags(target, &flags) && flags.contains(.reachable) && !flags.contains(.isWWAN)
+}
+public func word(_ n: Int) -> String {
+    let counter = Counter()
+    var last = -1
+    let watch = counter.changes.sink { last = $0 }
+    counter.send(n)
+    watch.cancel()
+    _ = (Lock(), Pair(spacing: nil, content: EmptyView()))
+    return isOnline() ? "Hello \(last)" : "offline"
+}
+"""})
+        built = self.run_app(plan, "asked")
+        self.assertTrue(built["ok"], built)
+
     def test_what_is_not_swift_is_refused(self):
         with self.assertRaisesRegex(ValueError, "package Words is not only Swift: words.c"):
             thirdparty.Packages(self.package(**{"Sources/Words/words.c": "int n;"}))

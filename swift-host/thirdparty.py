@@ -18,11 +18,26 @@ import source  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, module  # noqa: E402
-from support import APPLE, SOURCES, Support  # noqa: E402
+from support import APPLE, SOURCES, Support, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
 OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE, *SOURCES}
+
+# Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
+RETYPED = [
+    (re.compile(r"\bpthread_mutexattr_settype\((&\w+), *(PTHREAD_MUTEX_\w+)\)"), r"pthread_mutexattr_settype(\1, Int32(\2))"),
+    (re.compile(r"\bUnmanaged<CFString>"), "Unmanaged<NSString>"),
+    (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
+]
+
+
+def portable(path):
+    """The text of a package's file as Linux can compile it. No edit moves a line."""
+    text = rewrite(path.read_text(encoding="utf-8", errors="replace"))
+    for pattern, new in RETYPED:
+        text = pattern.sub(new, text)
+    return text
 
 
 def versions(root):
@@ -159,6 +174,9 @@ class Packages(Builder):
             raise ValueError(f"package {key[1]} has no sources")
         return files
 
+    def texts(self):
+        return [path.read_bytes() for files in self.sources.values() for path in files]
+
     def identity(self):
         return [(*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files]
 
@@ -170,7 +188,7 @@ class Packages(Builder):
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
-            contents = [(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]
+            contents = [(path.name, hashlib.sha256(portable(path).encode()).hexdigest()) for path in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
@@ -181,7 +199,7 @@ class Packages(Builder):
         copies = []
         for number, path in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
-            shutil.copyfile(path, copies[-1])
+            copies[-1].write_text(portable(path), encoding="utf-8")
         try:
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])

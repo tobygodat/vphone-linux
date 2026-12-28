@@ -17,6 +17,7 @@ Only what the app imports is fetched and built. An app that imports no package b
 | Package | What to expect |
 | --- | --- |
 | Alamofire | 5.4.4 and later build unchanged. An older 5.x is replaced by 5.4.4, and the run says so. 4.x is refused. Its Combine publishers are not there, because Alamofire leaves them out on Linux. |
+| Reachability | Always reports Wi-Fi, and never a change. |
 | Other packages | Built as they are. Most that use UIKit drawing, Core Image or Metal stop with the first error. |
 
 Requests get their answers from [`--responses`](RESOURCES.md#answer-requests-from-a-file).

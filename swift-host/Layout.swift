@@ -146,7 +146,7 @@ extension View {
         }
     }
 
-    public func aspectRatio(_ aspectRatio: Double? = nil, contentMode: ContentMode) -> some View {
+    public func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View {
         modify {
             if let aspectRatio, !(aspectRatio.isFinite && aspectRatio > 0) {
                 Host.unsupported = "Use a finite, positive aspect ratio."
