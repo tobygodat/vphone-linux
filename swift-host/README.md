@@ -491,9 +491,9 @@ Without `pump`, every change goes straight to its final screen, and a check cost
 
 The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
 
-**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. A `.spring`, `.smooth`, `.snappy` or `.bouncy` that interrupts another of them takes over its place and speed, up to 5 of 300 points from the recording. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
+**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. A `.spring`, `.smooth`, `.snappy` or `.bouncy` that interrupts another of them takes over its place and speed, up to 5 of 300 points from the recording. One that interrupts any other animation stops it and starts at rest from there, up to 6 points from it. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
 
-**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here; the cards of a list; and a spring that interrupts a linear or eased animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here, and the cards of a list. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
 
 ### Timelines, keyframes and phases
 
@@ -943,7 +943,9 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 ./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. Allow at least 4 GiB of memory for Docker. The build runs one compiler job per 4 GiB, up to the available CPU count. If the compiler runs out of memory, increase Docker’s memory limit and retry.
+
+After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
