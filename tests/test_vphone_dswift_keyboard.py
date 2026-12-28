@@ -117,6 +117,9 @@ struct Selects: View {
 }
 '''
 
+# Something that each view always shows, since a check has to expect something.
+ANY = {"Scrolls": "Foot", "Bar": "Unfocus", "Inside": "Field", "Selects": "Plain words"}
+
 
 class Keyboard(unittest.TestCase):
     @classmethod
@@ -129,7 +132,7 @@ class Keyboard(unittest.TestCase):
     def run_view(self, view, *steps):
         """The trees after each step that changes the screen, and what the app printed."""
         shutil.rmtree(self.work / view, ignore_errors=True)
-        (self.work / "checks.json").write_text(json.dumps({"all": steps}))
+        (self.work / "checks.json").write_text(json.dumps({"all": [*steps, ["expect", ANY[view]]]}))
         result = subprocess.run(
             [ROOT / "vphone", "swift", "App.swift", "--view", view, "--checks", "checks.json", "--output", view],
             cwd=self.work, env=dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache")), capture_output=True, text=True, timeout=300,
