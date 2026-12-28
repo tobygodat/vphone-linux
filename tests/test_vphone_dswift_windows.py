@@ -236,6 +236,79 @@ struct Root: View {
 }
 """
 
+GAUGES = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Told: GaugeStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+        configuration.currentValueLabel
+        Text(long)
+    }
+}
+struct Root: View {
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<72, id: \\.self) { n in
+                VStack {
+                    sample(n % 3, n / 3 % 6)
+                    Text("Row \\(n)")
+                }
+            }
+        }
+    }
+    @ViewBuilder func sample(_ form: Int, _ style: Int) -> some View {
+        switch style {
+        case 0: gauge(form)
+        case 1: gauge(form).gaugeStyle(.accessoryLinear)
+        case 2: gauge(form).gaugeStyle(.accessoryLinearCapacity)
+        case 3: gauge(form).gaugeStyle(.accessoryCircular)
+        case 4: gauge(form).gaugeStyle(.accessoryCircularCapacity)
+        default: gauge(form).gaugeStyle(Told())
+        }
+    }
+    @ViewBuilder func gauge(_ form: Int) -> some View {
+        switch form {
+        case 0: Gauge(value: 0.5) { Text("Plain") }
+        case 1: Gauge(value: 0.5) { Text(long) } currentValueLabel: { Text("5") }
+        default: Gauge(value: 0.5) { Text("All") } currentValueLabel: { Text(long) } minimumValueLabel: { Text("0") } maximumValueLabel: { Text("10") }
+        }
+    }
+}
+"""
+
+SIZED = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Root: View {
+    @State private var name = "Name"
+    @State private var isOn = true
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<12, id: \\.self) { part in
+                Section {
+                    ForEach(part * 7..<part * 7 + 7, id: \\.self) { n in
+                        VStack(alignment: .leading) {
+                            Text("Row \\(n)").font(.headline)
+                            switch n % 7 {
+                            case 0: Text(long)
+                            case 1: Text(long).font(.caption).lineLimit(2)
+                            case 2: Text(long).font(.system(size: 15))
+                            case 3: Text(long).font(.custom("Missing", size: 15, relativeTo: .title))
+                            case 4: TextField("Name", text: $name)
+                            case 5: Toggle("On", isOn: $isOn).font(.title2.weight(.light))
+                            default: HStack { Image(systemName: "star.fill"); Text("small").dynamicTypeSize(.xSmall) }
+                            }
+                        }
+                    }
+                    Text("Row 9\\(part + 100)")
+                } header: { Text("Head \\(part)") } footer: { Text(long) }
+            }
+        }.listStyle(STYLE).dynamicTypeSize(SIZE)
+    }
+}
+"""
+
 PLAIN = """import SwiftUI
 struct Root: View {
     var body: some View {
@@ -493,6 +566,8 @@ struct Root: View {
             ("search", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), placement: .navigationBarDrawer) }}'),
             ("searching", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), isPresented: .constant(true), placement: .navigationBarDrawer) }}'),
             ("low", 788, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant("")) }}'),
+            ("lower", 840, f'VStack {{ Button("Top") {{}}; NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
+            ("lower sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ VStack {{ Button("Top") {{}}; NavigationStack {{ {rows}.navigationTitle("Title") }} }} }}'),
             ("sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
         ):
             with self.subTest(name):
@@ -501,6 +576,34 @@ struct Root: View {
                 self.assertTrue(run["ok"], run.get("error"))
                 last = next(item["rect"] for item in layout.positions(run["trees"][-1]) if item["title"] == "r59")
                 self.assertAlmostEqual(last[1] + last[3], end, delta=1)
+
+    def test_a_bar_below_other_views_has_apples_place(self):
+        """As recorded on iOS 27.2 in the case NavInTabs. At the top of the screen or a sheet, a bar has another place."""
+        source = """import SwiftUI
+struct Root: View {
+    @State private var path: [Int] = []
+    @State private var sheet = false
+    var body: some View {
+        TabView {
+            VStack {
+                Button("Sheet") { sheet = true }
+                NavigationStack(path: $path) {
+                    VStack { Text("First root"); Button("Go 1") { path = [1] } }.navigationTitle("First")
+                        .navigationDestination(for: Int.self) { VStack { Text("leaf"); Button("Add") {} }.navigationTitle("Leaf \\($0)") }
+                }
+            }.tabItem { Label("One", systemImage: "star") }
+        }
+        .sheet(isPresented: $sheet) { VStack { Button("Close") {}; NavigationStack { Text("Inner root").navigationTitle("Inner") } } }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "First root"], ["tap", "Go 1"], ["expect", "leaf"], ["tap", "Sheet"], ["expect", "Inner root"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        leaf = next(index for index, tree in enumerate(run["trees"]) if "leaf" in json.dumps(tree))
+        first, second, sheet = ({item["title"]: item["rect"][1] for item in layout.positions(run["trees"][index])} for index in (0, leaf, -1))
+        for boxes, name, apple in ((first, "First", 160.67), (first, "First root", 478.67), (first, "Go 1", 501),
+                                   (second, "Back", 103), (second, "Leaf 1", 160.67), (second, "leaf", 478.67), (second, "Add", 501), (sheet, "Inner", 166.67)):
+            self.assertAlmostEqual(boxes[name], apple, delta=0.7, msg=name)
 
     def test_widths_match_those_that_are_drawn(self):
         """The app measures without kerning, so its widths differ a little."""
@@ -539,6 +642,115 @@ struct Root: View {
 
     def test_places_in_a_plain_list_with_sections_match_those_that_are_drawn(self):
         self.places_match(PLAIN)
+
+    def test_places_of_gauges_match_those_that_are_drawn(self):
+        self.places_match(GAUGES)
+
+    def test_places_at_other_text_sizes_match_those_that_are_drawn(self):
+        for size, style in ((".xSmall", ".insetGrouped"), (".xxxLarge", ".insetGrouped"), (".accessibility2", ".insetGrouped"), (".xxLarge", ".plain")):
+            with self.subTest(size, style=style):
+                self.places_match(SIZED.replace("SIZE", size).replace("STYLE", style))
+
+    def test_places_under_margins_and_minimum_heights_match_those_that_are_drawn(self):
+        modifiers = ".contentMargins(.vertical, 30).contentMargins(.leading, 60, for: .scrollContent)"
+        content = """ForEach(0..<20, id: \\.self) { part in Section {
+            ForEach(0..<3, id: \\.self) { n in VStack { Text("Row \\(part * 3 + n)"); if n == 1 { Text(long) } } }
+        } header: { Text("Short") } footer: { Text(long) } }"""
+        long = "let long = \"A long note that takes more than one line in a row that is narrower than the screen by its margins.\"\n"
+        for name, view in (
+            ("grouped", f"List {{ {content} }}"), ("plain", f"List {{ {content} }}.listStyle(.plain)"),
+            ("stack", f"ScrollView {{ LazyVStack {{ {content} }} }}"),
+        ):
+            with self.subTest(name):
+                heights = ".environment(\\.defaultMinListRowHeight, 90).environment(\\.defaultMinListHeaderHeight, 60)"
+                self.places_match(f"import SwiftUI\n{long}struct Root: View {{ var body: some View {{ {view}{modifiers}{heights} }} }}\n")
+
+    def test_margins_of_scroll_views_have_apples_numbers(self):
+        """As recorded on iOS 27.2 in the case ScrollNumbers: a row scrolled to the top stops below the margin, and the end above it."""
+        source = """import SwiftUI
+struct Root: View {
+    var body: some View {
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                Button("To 10") { proxy.scrollTo(10, anchor: .top) }
+                Button("To end") { proxy.scrollTo(29, anchor: .bottom) }
+                ScrollView {
+                    VStack(spacing: 0) { ForEach(0..<30, id: \\.self) { Text("r \\($0)").frame(height: 30).frame(maxWidth: .infinity) } }
+                }
+                .contentMargins(.vertical, 20, for: .scrollContent)
+                .contentMargins(.vertical, 70)
+                .contentMargins(90, for: .scrollIndicators)
+                .frame(height: 200)
+            }
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "r 0"], ["tap", "To 10"], ["tap", "To end"], ["scroll", "-100"], ["scroll", "-9000"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        tops = []
+        for tree in run["trees"]:
+            offset = next((node["offset"][1] for node in self.nodes(tree) if "offset" in node), 0)
+            boxes = {item["title"]: item["rect"] for item in layout.positions(tree)}
+            start = boxes["To end"][1] + boxes["To end"][3]
+            tops.append((round(offset - 20), round(boxes["r 0"][1] - 4.83 - start)))
+        self.assertEqual(tops, [(-20, 20), (280, -280), (720, -720), (620, -620), (-20, 20)])
+
+    def test_margins_beside_the_content_narrow_it(self):
+        source = """import SwiftUI
+struct Root: View {
+    var body: some View {
+        VStack {
+            ScrollView { Button("wide") {}.frame(maxWidth: .infinity).background(Color.red.accessibilityElement().accessibilityLabel("back")) }
+                .contentMargins([.leading, .trailing], 50).frame(height: 100)
+            ScrollView(.horizontal) { Text("side") }.contentMargins(.all, EdgeInsets(top: 1, leading: 30, bottom: 2, trailing: 4))
+            ScrollView { Text("usual") }.contentMargins(.leading, nil).frame(height: 50)
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "side"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        boxes = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(run["trees"][0])}
+        self.assertEqual([boxes["back"][0], boxes["back"][2]], [50, 302])
+        self.assertAlmostEqual(boxes["side"][0], 30, delta=0.1)
+        self.assertAlmostEqual(boxes["usual"][0] * 2 + boxes["usual"][2], 402, delta=0.1)
+
+    def test_the_refresh_action_of_the_environment(self):
+        """As recorded on iOS 27.2 in the case ListRefresh."""
+        source = """import SwiftUI
+struct RefreshButton: View {
+    let name: String
+    @Environment(\\.refresh) private var refresh
+    var body: some View {
+        let _ = print("body \\(name)")
+        Button(name) { Task { await refresh?(); print("code returned") } }
+        Text(verbatim: "\\(name) \\(refresh != nil)")
+    }
+}
+struct Root: View {
+    @State private var count = 3
+    var body: some View {
+        VStack {
+            VStack {
+                RefreshButton(name: "Outer")
+                List { RefreshButton(name: "Inner") }.refreshable { print("inner refresh"); count += 1 }
+            }
+            .refreshable { print("outer refresh \\(count)"); count = 9 }
+            Text("Count \\(count)")
+            RefreshButton(name: "None")
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [
+            ["expect", "Outer true"], ["expect", "Inner true"], ["expect", "None false"], ["tap", "Inner"], ["eventually", "Count 4", "2000"], ["tap", "Outer"], ["eventually", "Count 9", "2000"],
+        ]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        lines = run["log"]
+        self.assertEqual([line for line in lines if not line.startswith("body")][:3], ["inner refresh", "code returned", "outer refresh 4"])
+        # The last change of the count makes new closures, which run none of the views inside again.
+        self.assertFalse([line for line in lines[lines.index("outer refresh 4"):] if line.startswith("body")], lines)
 
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]

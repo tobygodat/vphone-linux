@@ -177,6 +177,28 @@ class SwiftLayout(unittest.TestCase):
                 ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#34c759")
                 self.assertEqual([ring.get(k) for k in ("width", "height", "stroke-width")], ["37", "37", "3"])
 
+    def test_styles_behind_or_over_a_screen_fill_its_safe_area(self):
+        fade = "LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)"
+        full, inside = ("0", "874"), ("62", "778")
+        forms = [(f"({fade})", full), ("(.thickMaterial)", full), (f"({fade}, ignoresSafeAreaEdges: .top)", ("0", "840")),
+                 (f"({fade}, ignoresSafeAreaEdges: [])", inside), ("(Color.red, ignoresSafeAreaEdges: [])", inside),
+                 (f" {{ {fade} }}", inside), (f"({fade}, in: Rectangle())", inside)]
+        forms = [(way + form, place) for way in (".background", ".overlay") for form, place in forms]
+        pages = "".join(f"case {index}: screen{form}\n" for index, (form, _) in enumerate(forms))
+        trees = self.run_app(f"""import SwiftUI
+            struct Root: View {{
+                @State private var page = 0
+                private var screen: some View {{ Button("Next") {{ page += 1 }}.frame(maxWidth: .infinity, maxHeight: .infinity) }}
+                var body: some View {{ switch page {{ {pages}default: screen }} }}
+            }}""", "Root", [["expect", "Next"], *[["tap", "Next"]] * len(forms)])
+        for (form, place), tree in zip(forms, trees):
+            with self.subTest(form):
+                back = [r for r in ET.fromstring(render(tree, phone=True)).findall(".//{*}rect") if r.get("width") == "402"][-1]
+                self.assertEqual((back.get("y"), back.get("height")), place)
+                # As recorded in StyleEdges, the gradient has the same colors at the same places whether or not it goes on outside.
+                for shade in ET.fromstring(render(tree, phone=True)).findall(".//{*}linearGradient"):
+                    self.assertEqual((shade.get("y1"), shade.get("y2")), ("62", "840"))
+
     def test_padding_keeps_its_place_among_backgrounds(self):
         (tree,) = self.exercise("""
             VStack(spacing: 0) {
@@ -195,6 +217,28 @@ class SwiftLayout(unittest.TestCase):
         """, [["expect", "end"]])
         ((name, box), _) = placed(tree)
         self.assertEqual((name, round(box.w)), ("star", 60))
+
+    def test_a_resizable_image_is_an_image(self):
+        """Apps store it, return it as `Image` and change it further, with the same places as in one chain."""
+        (tree,) = self.run_app("""import SwiftUI
+            struct Picture {
+                let name: String
+                @MainActor var image: Image { Image(systemName: name).resizable() }
+            }
+            struct Root: View {
+                let stored: Image = Image(systemName: "star").resizable()
+                var body: some View {
+                    VStack {
+                        stored.frame(width: 60, height: 30)
+                        Picture(name: "bolt").image.resizable().scaledToFit().frame(width: 50)
+                        Picture(name: "moon").image.interpolation(.high).antialiased(true).renderingMode(.template).padding(5).frame(width: 40, height: 40)
+                        Text("end")
+                    }
+                }
+            }
+        """, "Root", [["expect", "end"]])
+        boxes = dict(placed(tree))
+        self.assertEqual((boxes["star"].w, boxes["star"].h, boxes["bolt"].w, boxes["moon"].w, boxes["moon"].h), (60, 30, 50, 30, 30))
 
     def test_rows_start_at_the_top_of_a_fixed_height_list(self):
         (tree,) = self.exercise("""

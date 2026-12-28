@@ -16,10 +16,12 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
-    public static func buildExpression(_ view: some View) -> Group { view.group }
+    public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
-    public static func buildBlock(_ groups: Group...) -> Group {
+    public static func buildBlock<Content: View>(_ view: _BuiltView<Content>) -> _BuiltView<Content> { view }
+    public static func buildBlock(_ parts: any _BuiltPart...) -> Group {
+        let groups = parts.map(\._group)
         if groups.count == 1 { return groups[0] }
         var nodes: [Node] = []
         for group in groups {
@@ -40,9 +42,23 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     }
 
     public static func buildOptional(_ view: Group?) -> Group { (view ?? Group([])).branch(view != nil) }
-    public static func buildEither(first: Group) -> Group { first.branch(true) }
-    public static func buildEither(second: Group) -> Group { second.branch(false) }
+    public static func buildOptional(_ view: _BuiltView<some View>?) -> Group { buildOptional(view?._group) }
+    public static func buildEither(first: some _BuiltPart) -> Group { first._group.branch(true) }
+    public static func buildEither(second: some _BuiltPart) -> Group { second._group.branch(false) }
+
+    public static func buildFinalResult(_ group: Group) -> Group { group }
+    public static func buildFinalResult(_ view: _BuiltView<some View>) -> Group { view._group }
+    /// A single view keeps its type where the app names it, as in `where Content == EmptyView`.
+    @_disfavoredOverload public static func buildFinalResult<Content: View>(_ view: _BuiltView<Content>) -> Content { view.view }
 }
+
+/// What a `ViewBuilder` has made of one or more views.
+@preconcurrency @MainActor public protocol _BuiltPart { var _group: Group { get } }
+public struct _BuiltView<Content: View>: _BuiltPart {
+    let view: Content
+    public var _group: Group { view.group }
+}
+extension Group: _BuiltPart { public var _group: Group { self } }
 
 protocol Primitive: View where Body == Group {}
 
@@ -74,7 +90,6 @@ public struct Group: View, Primitive {
 }
 
 public enum PreviewLayout: Sendable { case device, sizeThatFits, fixed(width: Double, height: Double) }
-public enum HorizontalAlignment: String, Sendable, Encodable { case leading, center, trailing }
 public struct RoundedColor: Sendable {
     let color: Color
     let radius: Double
@@ -85,7 +100,11 @@ public struct RoundedColor: Sendable {
     }
 }
 
-public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
+public enum UIKeyboardType: String, Sendable, Encodable {
+    case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad
+    case twitter, webSearch, asciiCapableNumberPad
+    public static let alphabet = asciiCapable
+}
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
     public init() {}
@@ -174,6 +193,8 @@ struct Node {
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
+    /// The Dynamic Type size of the texts inside, if it differs from that further out.
+    var typeSize: String?
     var hasCase = false
     /// The views in a control's label, unless its title and symbol say it all.
     var content: [Node]?
@@ -397,6 +418,7 @@ public struct Image: View, Primitive {
     fileprivate let name: String
     fileprivate var picture: SymbolBox?
     fileprivate var look: SymbolLook?
+    private var isResizable = false
     public init(systemName: String) { name = systemName }
 
     @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
@@ -404,7 +426,11 @@ public struct Image: View, Primitive {
         picture = SymbolBox(width: width, height: height, file: file, template: template ? true : nil)
     }
 
-    public func resizable() -> ResizableImage { ResizableImage(image: self) }
+    public func resizable() -> Image {
+        var image = self
+        image.isResizable = true
+        return image
+    }
     public func renderingMode(_ mode: TemplateRenderingMode?) -> Image {
         var image = self
         if let mode {
@@ -414,8 +440,14 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
-        if name.isEmpty { return Group([Node.noImage([.frame(0, 0, .center)])]) }
-        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
+        if name.isEmpty { return Group([Node.noImage([isResizable ? .limits([nil, 0, nil, nil, 0, nil], .center) : .frame(0, 0, .center)])]) }
+        var node = Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)
+        if isResizable {
+            node.symbol?.fit = .stretch
+            node.stretch = picture.map { ($0.width, $0.height) } ?? (0, 0)
+            node.sizePicture(nil, nil)
+        }
+        return Group([node])
     }
 }
 
@@ -431,74 +463,31 @@ struct SymbolBox: Encodable {
     enum Fit: String, Encodable { case fill, stretch }
 }
 
-public struct ResizableImage: View, Primitive {
-    fileprivate let image: Image
-    fileprivate var fit: ContentMode?
-
-    public func aspectRatio(contentMode: ContentMode) -> Self { ResizableImage(image: image, fit: contentMode) }
-    public func scaledToFit() -> Self { aspectRatio(contentMode: .fit) }
-    public func scaledToFill() -> Self { aspectRatio(contentMode: .fill) }
-    public func renderingMode(_ mode: Image.TemplateRenderingMode?) -> Self {
-        ResizableImage(image: image.renderingMode(mode), fit: fit)
-    }
-
-    public func frame(width: Double? = nil, height: Double? = nil) -> SizedImage {
-        guard var box = image.picture else {
-            var symbol = SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
-            symbol.steps = (fit.map { [.aspect(nil, $0)] } ?? []) + [.frame(width, height, .center)]
-            if image.name.isEmpty { symbol.steps = [.limits([nil, 0, nil, nil, 0, nil], .center), .frame(width, height, .center)] }
-            symbol.look = image.look
-            return symbol
-        }
-        let ratio = fit == nil ? nil : box.width / box.height
-        box.fit = fit == nil ? .stretch : fit == .fill ? .fill : nil
-        (box.width, box.height) = (
-            width ?? height.flatMap { h in ratio.map { h * $0 } } ?? box.width,
-            height ?? width.flatMap { w in ratio.map { w / $0 } } ?? box.height
-        )
-        return SizedImage(name: image.name, box: box)
-    }
-
-    public var body: Group {
-        if image.name.isEmpty { return Group([Node.noImage([.limits([nil, 0, nil, nil, 0, nil], .center)])]) }
-        let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
-        guard let box = image.picture else {
-            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, steps: steps, ordered: true, extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
-        }
-        return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
-            nodes.map { node in
-                var node = node
-                node.stretch = (box.width, box.height)
-                node.steps = steps
-                return node
-            }
-        }
-    }
-}
-
 private extension Node {
     /// As on iOS, an image without a name takes its room and shows nothing.
     static func noImage(_ steps: [LayoutStep]) -> Node { Node(kind: "fill", foreground: .clear, steps: steps, ordered: true) }
 }
 
-public struct SizedImage: View, Primitive {
-    fileprivate let name: String
-    fileprivate var box: SymbolBox
-    fileprivate var steps: [LayoutStep]?
-    fileprivate var look: SymbolLook?
+extension Node {
+    /// Whether this is a picture with a fixed size and nothing else, which can stand beside the text of a control.
+    fileprivate var isSizedPicture: Bool {
+        guard stretch != nil, symbol?.file != nil, !ordered, case .frame? = steps.last else { return false }
+        return steps.dropLast().allSatisfy { if case .aspect(nil, _) = $0 { true } else { false } }
+    }
 
-    public var body: Group {
-        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
-        guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
-            Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
-            return Group([])
+    /// The flat drawing needs the size of a resizable image itself. Without a frame the image is as wide as the screen.
+    mutating func sizePicture(_ width: Double?, _ height: Double?) {
+        guard let own = stretch, steps.dropLast().allSatisfy({ if case .aspect(nil, _) = $0 { true } else { false } }) else { return }
+        guard var box = symbol, box.file != nil else {
+            if let width = width ?? height { symbol = SymbolBox(width: width, height: height ?? width) }
+            return
         }
-        if let steps {
-            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, steps: steps, ordered: true,
-                               extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
-        }
-        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
-                           extras: NodeExtrasBox(NodeExtras(frameWidth: box.width, frameHeight: box.height)))])
+        let ratio = box.fit == .stretch ? nil : own.width / own.height, given = width == nil && height == nil ? 390 : width
+        (box.width, box.height) = (
+            given ?? height.flatMap { h in ratio.map { h * $0 } } ?? own.width,
+            height ?? given.flatMap { w in ratio.map { w / $0 } } ?? own.height
+        )
+        (symbol, frameWidth, frameHeight) = (box, box.width, box.height)
     }
 }
 
@@ -511,7 +500,7 @@ extension Node {
         var symbolFont: Font?
         var text: Node?
         for child in children {
-            guard child.kind == "text", child.steps.isEmpty, child.tap == nil else { return nil }
+            guard child.kind == "text", child.steps.isEmpty || child.isSizedPicture, child.tap == nil else { return nil }
             if child.isSymbol {
                 guard symbol == nil, text == nil else { return nil }
                 (symbol, symbolFont) = (child.title, child.font)
@@ -797,17 +786,11 @@ extension ViewTree {
     func navigationColumn(
         for nodes: [Node], _ items: [BarItem], inherited: NavigationBarItem.TitleDisplayMode, back: (() -> Void)?
     ) -> Node {
-        let low = Node.bar(items, [.lowSearch])
-        if !low.isEmpty {
-            let isOpen = low.contains { $0.children?.count == 2 }
-            let others = items.filter { $0.placement != .lowSearch }
-            if !Node.bar(others, [.bottom]).isEmpty {
-                Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
-            }
-            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, inherited: inherited, back: back)]
-            var column = Node(kind: "column", children: above + [Node(kind: "row", children: low)])
-            (column.isDocked, column.ordered) = (true, true)
-            return column
+        for (index, item) in items.enumerated() {
+            guard let search = item.search else { continue }
+            var items = items
+            items[index].search = nil
+            return search(nodes, items) { self.navigationColumn(for: nodes, $0, inherited: inherited, back: back) }
         }
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
@@ -826,14 +809,7 @@ extension ViewTree {
         if let back, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
             header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: back))
         }
-        let search = isHidden ? [] : Node.bar(items, [.search])
-        if search.contains(where: { $0.children?.count == 2 }) {
-            // An open search takes the whole bar.
-            var column = Node(kind: "column", children: [Node(kind: "row", children: search)] + nodes, gap: 18, alignment: .leading, ordered: true)
-            column.navigationBar = .inline
-            return column
-        }
-        let slots = (isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])) + search
+        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing, .search])
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline
@@ -846,8 +822,11 @@ extension ViewTree {
         header += slots
         if !header.isEmpty {
             header.append(Node(kind: "spacer"))
-            column.children = [Node(kind: "row", children: header, gap: 14)] + nodes
+            var row = Node(kind: "row", children: header, gap: 14)
+            items.lazy.compactMap(\.fill).first?.apply(.navigationBar, in: items, to: &row)
+            column.children = [row] + nodes
             column.navigationBar = mode ?? .automatic
+            if row.ordered { column.ordered = true }
         }
         if !slots.isEmpty { column.ordered = true }
         let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])

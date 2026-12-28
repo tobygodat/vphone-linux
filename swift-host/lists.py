@@ -5,6 +5,7 @@ from collections import namedtuple
 from itertools import islice
 
 import paint
+import text as fonts
 from layout import MAX_HEIGHT, PLACES, Rect, View, default_gap, real, valid_color, valid_places
 from render import leaves
 
@@ -17,7 +18,7 @@ STYLES = {
     "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
 }
 ROW, ABOVE, END = 52, 15, 20
-FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle"}
+FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle", "sectionTop", "sectionBottom"}
 # The room for the round sign before a row in edit mode, an estimate: the recordings have only the frames of the rows.
 MARK, ROUND = 38, 22
 
@@ -32,15 +33,21 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
+        # The larger sizes for accessibility need more than the least height anyway.
+        size = env.get("typeSize", "large")
+        self.least = ROW if size.startswith("accessibility") else ROW + fonts.scaled("body", size)[1] - fonts.PITCH["body"]
         self.spots, self.top = {}, self.style.top
+        above, before, below, after = node.get("margins", (None,) * 4)
+        self.above, self.below = above, below
+        self.before, self.after = (self.style.margin if side is None else side for side in (before, after))
+        self.least, self.title_least = node.get("minRow", self.least), node.get("minHeader")
         self.offset, self.skips = node.get("offset", (0, 0))[1], skips([node])
 
     def row(self, node):
         traits = node.get("row", {})
         if node["kind"] == "skip":
             return Row(Skip(1, node["length"]), (0, 0, 0, 0), None)
-        usual = (ABOVE, self.style.inset) * 2
-        insets = [own if given is None else given for given, own in zip(traits.get("insets", (None,) * 4), usual)]
+        insets = self.inset(node, (ABOVE, self.style.inset) * 2)
         insets[1] += MARK * ("mark" in traits)
         if "opened" in traits:
             leads = traits["opened"] == "leading"
@@ -51,6 +58,10 @@ class Rows(View):
             return Row(Opened(self.builder.view(content, self.env, 0), list(zip(views, colors)), leads), insets, traits)
         return Row(self.builder.view(node, self.env), insets, traits, self.names(node["children"][:1] if traits.get("handle") else [node]) == 1)
 
+    def inset(self, node, usual):
+        """The space around a row, header or footer: what it asks for, or else the usual."""
+        return [own if given is None else given for given, own in zip(node.get("row", {}).get("insets", (None,) * 4), usual)]
+
     def read(self, nodes):
         sections, loose = [], []
         for node in [*self.flat(nodes), None]:
@@ -58,14 +69,23 @@ class Rows(View):
                 loose.append(node)
                 continue
             if loose:
-                sections.append(Section([], loose, [], {}))
+                sections.append(Section([], self.edged(loose), [], {}))
                 loose = []
             if node:
                 parts = {"header": [], None: [], "footer": []}
                 for child in self.flat(node["children"]):
                     parts[child.get("row", {}).get("part")].append(child)
-                sections.append(Section(parts["header"], parts[None], parts["footer"], node.get("row", {})))
+                sections.append(Section(parts["header"], self.edged(parts[None]), parts["footer"], node.get("row", {})))
         return sections
+
+    def edged(self, rows):
+        """Give the first and last row the lines that any row asked for around its section. Cards have none."""
+        for edge, index in (("top", 0), ("bottom", -1)):
+            given = [row["row"]["section" + edge.title()] for row in rows if "section" + edge.title() in row.get("row", {})]
+            if given and not self.style.cards:
+                rows = [*rows]
+                rows[index] = {**rows[index], "row": {edge: given[0], **rows[index].get("row", {})}}
+        return rows
 
     def flat(self, nodes):
         """The button and the views of a disclosure group are rows of their own."""
@@ -95,7 +115,7 @@ class Rows(View):
             insets = 7, beside, 8 + 1 / 3, beside
         else:
             insets = ABOVE, beside, ABOVE, beside
-        return Row(self.builder.view(node, env), insets, {}, self.names([node]) == 1)
+        return Row(self.builder.view(node, env), self.inset(node, insets), {}, self.names([node]) == 1)
 
     def layout(self, width):
         """Every view with its place in the content, and the height of it all. A picture never needs more than `MAX_HEIGHT`."""
@@ -105,8 +125,8 @@ class Rows(View):
 
     def spread(self, width):
         style = self.style
-        inner = max(0, width - 2 * style.margin)
-        y = 0
+        inner = max(0, width - self.before - self.after)
+        y = 0 if style.cards else self.above or 0
 
         def tall(row, least=0):
             top, leading, bottom, trailing = row.insets
@@ -114,30 +134,33 @@ class Rows(View):
 
         gap, footed = 0, False
         for number, section in enumerate(self.sections):
+            own = section.traits.get("spacing", self.node.get("sectionSpacing", style.gap))
             if not style.cards:
                 y += gap + 22 * bool(section.header)
             elif number == 0:
-                y += 0 if section.header else self.top
+                y += self.above if self.above is not None else 0 if section.header else self.top
             else:
-                y += gap * (2 - bool(section.header) - footed) / 2
+                # Each section brings half of its own spacing, and a header or footer takes the place of that half.
+                y += (0 if footed else gap / 2) + (0 if section.header else own / 2)
             for row in map(self.title, section.header):
-                high = tall(row)
+                high = tall(row, self.title_least or 0)
                 yield Spot(row, y, high, None)
                 y += high
             for index, row in enumerate(map(self.row, section.rows)):
                 if y - self.offset > MAX_HEIGHT:
                     break
-                high = tall(row, ROW)
+                high = tall(row, self.least)
                 yield Spot(row, y, high, (index == 0, index == len(section.rows) - 1))
                 # A footer that looks like a row keeps its distance like one.
                 y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1 or bool(section.footer) and not style.notes)
             for row in [self.title(node, False) for node in section.footer]:
-                high = tall(row, 0 if style.notes else ROW)
+                high = tall(row, self.title_least if self.title_least is not None else 0 if style.notes else self.least)
                 yield Spot(row, y, high, None)
                 y += high
             footed = bool(section.footer)
-            gap = section.traits.get("spacing", self.node.get("sectionSpacing", style.gap))
-        yield Spot(None, y + (END if self.sections and style.cards else 0), 0, None)
+            gap = own
+        end = END if self.sections and style.cards else 0
+        yield Spot(None, y + (end if self.below is None else self.below), 0, None)
 
     def content(self, width):
         return self.layout(width)[-1].y - self.offset
@@ -149,7 +172,6 @@ class Rows(View):
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
-        margin = self.style.margin
         if not self.node.get("bare"):
             color = draw.shade("#f2f2f7" if self.style.cards else "#ffffff")
             draw.rect(box, color)
@@ -162,7 +184,7 @@ class Rows(View):
                     break
                 if row.traits is None:
                     continue
-                card = Rect(x + margin, y + top - self.offset, box.w - 2 * margin, tall)
+                card = Rect(x + self.before, y + top - self.offset, max(0, box.w - self.before - self.after), tall)
                 before, leading, after, trailing = row.insets
                 room = max(0, card.w - leading - trailing)
                 if place:
@@ -232,7 +254,7 @@ class Lazy(View):
         super().__init__()
         self.axis = 0 if node["kind"] == "row" else 1
         self.tracks, self.gap = node.get("tracks"), node.get("gap")
-        self.aside = PLACES[node["alignment"][1 - self.axis]]
+        self.aside = PLACES.get(node["alignment"][1 - self.axis], 0.5)
         self.items = []
         self.read(node["children"], builder, env)
         self.lines = {}
@@ -273,7 +295,7 @@ class Lazy(View):
                 left -= width * count + (count - 1) * gap
                 waiting -= 1
             for _ in range(count):
-                tracks.append((at, width, *[PLACES.get(name, 0.5) for name in ((places or ("",) * 2)[1 - self.axis], (places or ("",) * 2)[self.axis])]))
+                tracks.append((at, width, *((PLACES.get(places[1 - self.axis], 0.5), PLACES.get(places[self.axis], 0.5)) if places else (self.aside, 0.5))))
                 at += width + gap
         return tracks, max(0, at - self.tracks[-1][3]) if self.tracks else 0
 
@@ -352,7 +374,7 @@ class Opened(View):
 
 def valid_list(node):
     return node.get("listStyle") in STYLES and node.get("form", True) is True and node.get("bare", True) is True \
-        and all(real(node.get(key, 0)) for key in ("rowSpacing", "sectionSpacing"))
+        and all(real(node.get(key, 0)) for key in ("rowSpacing", "sectionSpacing", "minRow", "minHeader"))
 
 
 def valid_row(row):

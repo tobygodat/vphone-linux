@@ -17,6 +17,9 @@ public struct GeometryReader: View, Primitive {
 }
 
 extension ViewTree {
+    /// Places the screen after each build, for views that depend on it.
+    func settles() { _ = Geometry.of(self) }
+
     /// A view whose content is built once its place is known, and again when it reads a place that changed. The size of
     /// `around` must not depend on that content.
     func placed(_ content: @escaping (GeometryProxy) -> Group, in around: ([Node]) -> Node) -> [Node] {

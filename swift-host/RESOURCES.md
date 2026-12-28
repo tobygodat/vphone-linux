@@ -15,7 +15,7 @@
 | Files | What works | Limits |
 | --- | --- | --- |
 | Color sets | `Color("Brand")`, `Color(.brand)`, `Color.brand`. sRGB, Display P3, linear and gray, converted to sRGB. | Colors and images keep their dark variant too, and follow [dark mode](README.md#dark-mode). |
-| Image sets | `Image("logo")`, `Image(.logo)`, `Label(_:image:)`, `resizable`, `scaledToFit`, `scaledToFill`, `aspectRatio(contentMode:)`, `renderingMode`. PNG, JPEG and SVG at the highest scale. Loose image files also work. `--engine web` also rasterizes single-page PDF image sets offline, up to 1,200 pixels on the long edge. | No PDF on the default host, custom symbols, slicing or clipping shapes. The image's name is its text in `expect`. |
+| Image sets | `Image("logo")`, `Image(.logo)`, `Label(_:image:)`, `resizable`, `scaledToFit`, `scaledToFill`, `aspectRatio(contentMode:)`, `renderingMode`, `interpolation`, `antialiased`. PNG, JPEG and SVG at the highest scale. Loose image files also work. `--engine web` also rasterizes single-page PDF image sets offline, up to 1,200 pixels on the long edge. | No PDF on the default host, custom symbols, slicing, tiles or clipping shapes. Pictures are always drawn smooth, also with `.interpolation(.none)`. The image's name is its text in `expect`. |
 | Data files | `Bundle.main` lookups by name, type and folder reference | Localized files use the run's language. No `Bundle.module` or other bundles. |
 | `Info.plist` | Version, name and identifier from the project settings, when the source reads them | No other build settings |
 | `.strings`, `.stringsdict`, `.xcstrings` | `Text`, buttons, titles, `String(localized:)`, `LocalizedStringKey`, `LocalizedStringResource`, `NSLocalizedString`. Arguments, positions, plurals and substitutions. | One language per run: `--language`, or the project's. Missing translations use the project's language, then the key. `NSLocalizedString` returns only the *other* plural form. |
@@ -85,6 +85,25 @@ A list answers repeated requests in order, and the last answer repeats. The orde
 ```
 Not in the responses file: GET https://api.example.com/birds?day=monday
 ```
+
+### Pictures from the network
+
+`AsyncImage` loads its picture through `URLSession.shared`, so give the picture as a `file`:
+
+```json
+{"GET https://api.example.com/heron.png": {"file": "heron.png"}}
+```
+
+The first screen of a check already shows the loaded picture. To check the placeholder, add a `wait`. Without an answer, or with data that isn't a picture, the phase is `.failure` and the placeholder stays. The host reads PNG and JPEG. The gray of `AsyncImage(url:)` without a placeholder of its own is an estimate, and `transaction` animates nothing.
+
+`import Kingfisher` gives `KFImage`, and `import SDWebImageSwiftUI` gives `WebImage`. Both take the same answers. They are this host's own views with the names of those packages, not the packages themselves:
+
+| Import | What works |
+|---|---|
+| `Kingfisher`, `KingfisherSwiftUI` | `KFImage` with `resizable`, `renderingMode`, `configure`, `placeholder`, `onFailureView`, `onSuccess`, `onFailure`, `fade` and `cancelOnDisappear`. `KingfisherManager.shared.retrieveImage(with:)` with `await`. `ImageCache.default` can be measured and cleared. |
+| `SDWebImageSwiftUI` | `WebImage` with `resizable`, `renderingMode`, `placeholder`, `indicator(.activity)`, `onSuccess` and `onFailure`. |
+
+A picture is requested once and then comes from a cache that starts empty at each launch. Image processors, animated pictures, options and `imageView.kf` don't compile.
 
 ### When answers arrive
 

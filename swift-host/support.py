@@ -20,6 +20,7 @@ NEEDS = {
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
@@ -48,6 +49,7 @@ NEEDS = {
     "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
+PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",), "HealthKit": ("CoreLocation",),
@@ -62,7 +64,10 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
+           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
+           "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "Kingfisher": "frameworks/Kingfisher/*.swift",
+           "KingfisherSwiftUI": "frameworks/KingfisherSwiftUI/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
+           "Lottie": "frameworks/Lottie/*.swift", "PhotosUI": "frameworks/PhotosUI/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
            "MapKit": "frameworks/MapKit/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
@@ -120,6 +125,8 @@ REWRITES = [
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+NEEDS.update({'VPhoneAsyncImage': re.compile('\\bAsyncImage(?:Phase)?\\b', re.NOFLAG), 'Kingfisher': re.compile('\\bimport\\s+(?:\\w+\\s+)?Kingfisher\\b', re.NOFLAG), 'KingfisherSwiftUI': re.compile('\\bimport\\s+(?:\\w+\\s+)?KingfisherSwiftUI\\b', re.NOFLAG), 'SDWebImageSwiftUI': re.compile('\\bimport\\s+(?:\\w+\\s+)?SDWebImageSwiftUI\\b', re.NOFLAG), 'Lottie': re.compile('\\bimport\\s+(?:\\w+\\s+)?Lottie\\b', re.NOFLAG), 'PhotosUI': re.compile('\\bimport\\s+(?:\\w+\\s+)?PhotosUI\\b', re.NOFLAG)})
+BUILT_ON.update({'VPhoneNetworking': ('FoundationNetworking',), 'VPhoneAsyncImage': ('UIKit', 'CoreGraphics', 'VPhoneAssets', 'FoundationNetworking'), 'Kingfisher': ('VPhoneRemoteImages', 'UIKit', 'CoreGraphics', 'VPhoneAssets', 'FoundationNetworking'), 'KingfisherSwiftUI': ('Kingfisher', 'VPhoneRemoteImages', 'UIKit', 'CoreGraphics', 'VPhoneAssets', 'FoundationNetworking'), 'SDWebImageSwiftUI': ('VPhoneRemoteImages', 'UIKit', 'CoreGraphics', 'VPhoneAssets', 'FoundationNetworking'), 'Lottie': ('UIKit', 'CoreGraphics', 'VPhoneAssets'), 'PhotosUI': ('UIKit', 'CoreGraphics', 'VPhoneAssets')})
 
 
 def managed(text):

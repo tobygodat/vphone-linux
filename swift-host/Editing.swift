@@ -58,14 +58,18 @@ public struct EditButton: View, Primitive {
     let pick: (AnyHashable, _ isEditing: Bool) -> Void
     /// Only for a list where several rows can be selected.
     var clear: (() -> Void)?
+    let isEmpty: () -> Bool
+    let deselect: () -> Void
 
     init<Value: Hashable>(_ selection: Binding<Value?>) {
+        (isEmpty, deselect) = ({ selection.wrappedValue == nil }, { selection.wrappedValue = nil })
         type = ObjectIdentifier(Value.self)
         has = { $0.base as? Value == selection.wrappedValue }
         pick = { value, _ in selection.wrappedValue = value.base as? Value }
     }
 
     init<Value: Hashable>(_ selection: Binding<Set<Value>>) {
+        (isEmpty, deselect) = ({ selection.wrappedValue.isEmpty }, { selection.wrappedValue = [] })
         type = ObjectIdentifier(Value.self)
         has = { ($0.base as? Value).map(selection.wrappedValue.contains) ?? false }
         pick = { value, isEditing in
