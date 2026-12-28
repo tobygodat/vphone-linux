@@ -201,11 +201,32 @@ struct Root: View {
         for names in needs[1:]:
             self.assertIn("libFoundationInternationalization", names)
 
-    def test_the_linker_finds_what_the_words_miss(self):
+    def runner(self):
         self.enterContext(patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]))
         loader = SourceFileLoader("host_run", str(ROOT / "swift-host/run"))
         run = module_from_spec(spec_from_loader("host_run", loader))
         loader.exec_module(run)
+        return run
+
+    def test_a_packed_app_has_icu_only_if_it_asks(self):
+        run = self.runner()
+        shown = 'Locale(identifier: "de_DE").localizedString(forLanguageCode: "en") ?? "plain locale"'
+        words = run.needs_icu
+        for text, expected, finds in (('"plain"', "plain", words), (shown, "Englisch", words), (shown, "Englisch", lambda text: False)):
+            with self.subTest(text=text, by_words=finds is words):
+                work = Path(tempfile.mkdtemp(dir=self.base))
+                (work / "Root.swift").write_text(
+                    "import SwiftUI\nstruct Root: View { var body: some View { Text(" + text + ") } }\n// " + str(finds is words))
+                options = Namespace(sources=[work / "Root.swift"], view="Root", swift_version="6", default_isolation="nonisolated")
+                with patch.dict(os.environ, self.env), patch.object(run, "needs_icu", finds), redirect_stderr(StringIO()):
+                    app, _ = run.build(options, portable=True)
+                self.assertEqual(b"icudt" in app.read_bytes(), expected != "plain")
+                _, error = run.launch(app, work, [["expect", expected]], 20)
+                self.assertIsNone(error)
+                self.assertNotIn("failure", json.loads((work / "trace.json").read_text()))
+
+    def test_the_linker_finds_what_the_words_miss(self):
+        run = self.runner()
         source = """import SwiftUI
 import Foundation
 @main struct Root: App { var body: some Scene { WindowGroup { Shown() } } }
