@@ -3,6 +3,7 @@
 import math
 from bisect import bisect_right
 from collections import namedtuple
+from functools import cached_property
 
 import text as fonts
 
@@ -150,8 +151,19 @@ class Setting:
         self.side = env.get("textAlignment")
         self.done = {}
 
+    @cached_property
+    def single(self):
+        """One plain line takes its natural size for any proposal that fits every prefix, regardless of height."""
+        if self.full.plain and "\n" not in self.full.title:
+            edges, _ = fonts.edges(self.full.title, self.full.font)
+            wide = fonts.up(edges[-1])
+            if max(edges) <= wide:
+                return wide, self.full.height(self.least or 1)
+
     def set(self, width, height):
         """The text at its scale, and its lines."""
+        if (size := self.single) and (width is None or width >= size[0]):
+            return self.full, [[(0, self.full.title)]]
         key = width, height
         if key not in self.done:
             self.done[key] = self.fit(math.inf if width is None else max(0, width), height)
@@ -180,6 +192,8 @@ class Setting:
         return text, lines
 
     def size(self, width, height):
+        if (size := self.single) and (width is None or width >= size[0]):
+            return size
         text, lines = self.set(width, height)
         widest = fonts.up(max(map(text.width, lines)))
         if width is not None:

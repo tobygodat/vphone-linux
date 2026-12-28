@@ -52,7 +52,7 @@ struct Panel: View {
 """
 
 
-@unittest.skipUnless(shutil.which("swiftc") and platform.machine() == "x86_64", "needs Linux x86-64 Swift")
+@unittest.skipUnless(shutil.which("swiftc") and platform.machine() in ("x86_64", "aarch64"), "needs Linux x86-64 or Arm64 Swift")
 class GridTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -284,6 +284,32 @@ class GridTests(unittest.TestCase):
         result = self.compare()
         self.assertEqual((result["state"], result["step"]), ("different", 0))
         self.finish()
+
+    def test_an_animation_goes_straight_to_its_last_screen(self):
+        source = self.root / "Slide.swift"
+        source.write_text("""import SwiftUI
+@main struct Slide: App { var body: some Scene { WindowGroup { Panel() } } }
+struct Panel: View {
+    @State var on = false
+    @State var beats = false
+    @State var ends = 0
+    var body: some View {
+        Button("Go") { withAnimation(.linear(duration: 5)) { on.toggle() } completion: { ends += 1 } }
+        Text("Ends \\(ends)")
+        if on { Text("Guest").transition(.opacity) }
+        Color.red.frame(width: on ? 200 : 100, height: 20)
+        Circle().frame(width: 20, height: 20).opacity(beats ? 0.5 : 1)
+            .animation(.linear(duration: 0.2).repeatForever(), value: beats).onAppear { beats = true }
+    }
+}
+""")
+        self.serve(source)
+        self.settled()
+        reply = self.step(1, "tap", "Go")
+        self.assertEqual(self.titles(reply), ["Go", "Ends 1", "Guest"])
+        (drawing,) = reply["drawings"].values()
+        self.assertEqual(set(drawing), {"items", "svg"})
+        self.assertIn('width="200"', drawing["svg"])
 
     def test_input_errors(self):
         for args, message in [
