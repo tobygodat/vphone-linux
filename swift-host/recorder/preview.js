@@ -18,6 +18,8 @@ let revision;
 let live;
 let changed = false;
 let playing;
+let sent = 0;
+const pointer = trackPointer($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record);
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -37,6 +39,11 @@ for (const tab of tabs) {
 }
 
 function record(step) {
+  if (moving(step) && pending.length > sent && moving(pending.at(-1))) pending = pending.slice(0, -1);
+  if (following(step) && pending.length >= 127) {
+    setStatus("Recording full", "Leave room for release. Start a new recording.");
+    return;
+  }
   if (live) {
     if (!revision || lastFrame?.failed) return;
     if (pending.length >= 128) {
@@ -217,6 +224,14 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
   $("#items").replaceChildren(inspector);
 }
 
+function follow(frame) {
+  stopFilm();
+  const picture = parsePicture(phone.checked ? frame.phone : frame.svg);
+  const previous = $("#picture").firstElementChild;
+  if (previous && moving(steps.at(-1))) morph(previous, picture);
+  else $("#picture").replaceChildren(picture);
+}
+
 function checks() {
   return steps.filter(([op]) => isCheck(op)).length;
 }
@@ -249,12 +264,12 @@ function displaySteps({failed, waited} = {}) {
 }
 
 function disableTools() {
-  const busy = running || (watch && !revision);
-  phone.disabled = busy || !lastFrame;
+  const busy = running || pointer.active || (watch && !revision);
+  phone.disabled = busy || !lastFrame?.phone || !lastFrame.svg;
   $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
-  $("#export").disabled = running || !checks();
+  $("#export").disabled = running || pointer.active || !checks();
   if (live) {
     $("#stop").disabled = !revision;
     $("#reset").disabled = running || !!revision;
@@ -313,9 +328,10 @@ function show(frame, elapsed, replay) {
 }
 
 function postLive(action, token, body, options) {
+  const layout = phone.checked ? "phone" : "plain";
   return fetch(`/live/${action}`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", "X-Revision": token, "X-Layout": phone.checked ? "phone" : "plain"},
+    headers: {"Content-Type": "application/json", "X-Revision": token, "X-Layout": following(body[0]) ? `follow-${layout}` : layout},
     body: JSON.stringify(body),
     ...options,
   });
@@ -348,7 +364,7 @@ function idle() {
 }
 
 function stillAvailable(before, after, [op, target]) {
-  if (isCheck(op) || op === "scroll") return true;
+  if (isCheck(op) || op === "scroll" || op === "pointer") return true;
   const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
   const previous = matches(before);
   const current = matches(after);
@@ -376,6 +392,7 @@ async function advance() {
         setStatus("Waiting…", `Waiting for ${JSON.stringify(step[1])} (up to ${step[2]} ms).`);
       }
       const start = performance.now();
+      sent = steps.length + 1;
       const response = await postLive("step", revision, [step], {signal});
       const frame = await response.json();
       if (signal.aborted) return;
@@ -388,7 +405,8 @@ async function advance() {
         live.owner = null;
         pending = steps;
       }
-      if (steps.length === pending.length) show(frame, Math.round(performance.now() - start));
+      if (following(step) && !frame.failed) follow(frame);
+      else if (steps.length === pending.length) show(frame, Math.round(performance.now() - start));
     }
     running = false;
     disableTools();
@@ -400,6 +418,7 @@ async function advance() {
 }
 
 async function reload() {
+  pointer.cancel();
   changed = true;
   if (running || !revision) return;
   changed = false;
@@ -503,6 +522,7 @@ async function run(next, replay = false) {
   }, 200);
   while (!watch || revision) {
     const attempt = pending;
+    sent = attempt.length;
     const requested = revision;
     const waits = attempt.filter(([op]) => op === "eventually");
     if (waits.length) {
@@ -516,7 +536,10 @@ async function run(next, replay = false) {
     try {
       const start = performance.now();
       const headers = {"Content-Type": "application/json"};
+      const tracking = pointer.active && following(attempt.at(-1));
       if (watch) headers["X-Revision"] = revision;
+      if (!watch && tracking) headers["X-Layout"] = phone.checked ? "follow-phone" : "follow-plain";
+      if (lastFrame?.contact) headers["X-Contact"] = lastFrame.contact;
       const response = await fetch("/frame", {
         method: "POST",
         headers,
@@ -549,6 +572,11 @@ async function run(next, replay = false) {
       }
       lastFrame = frame;
       if (frame.failed) pending = steps;
+      if (!frame.failed && tracking) {
+        follow(frame);
+        if (pending === attempt) break;
+        continue;
+      }
       if (pending !== attempt) continue;
       show(frame, Math.round(performance.now() - start), replay && steps === next);
     } catch (error) {
