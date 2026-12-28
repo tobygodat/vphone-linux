@@ -15,6 +15,12 @@ extension Data.WritingOptions {
     public static var atomicWrite: Self { .atomic }
 }
 
+extension ProcessInfo {
+    /// The app always runs as on an iPhone.
+    public var isiOSAppOnMac: Bool { false }
+    public var isMacCatalystApp: Bool { false }
+}
+
 extension FileManager {
     /// A folder for the group among the app's own files. iOS gives nil without the entitlement, which the host doesn't read.
     public func containerURL(forSecurityApplicationGroupIdentifier identifier: String) -> URL? {
