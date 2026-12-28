@@ -135,64 +135,31 @@ struct Node {
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
-    /// A gradient as JSON, in the form that the drawing of older screens reads.
-    var gradient: String?
-    /// Any other style as JSON, for `layout.py`.
-    var paint: String?
     var padding: Double?
-    var labelBackground: Color?
-    var radius: Double?
-    var border: (color: Color, width: Double)?
     var style: ButtonLook?
     var tint: Color?
-    var shadowRadius: Double = 0
-    var navigationTitle: String?
-    var titleDisplayMode: NavigationBarItem.TitleDisplayMode?
-    var navigationBar: NavigationBarItem.TitleDisplayMode?
-    var keyboardType: UIKeyboardType?
-    var textFieldStyle: RoundedBorderTextFieldStyle?
-    var autocapitalization: UITextAutocapitalizationType?
-    var maxWidth: Double?
-    var maxHeight: Double?
-    var frameWidth: Double?
-    var frameHeight: Double?
-    var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
-    /// Runs what the app does when Return is pressed in this field.
-    var submit: (() -> Void)?
-    var number: (() -> Double)?
     var focus: FieldFocus?
-    var shape: Outline?
     var layerAlignment: Alignment?
-    var scrollAxes: Axis.Set?
     var rowAlignment: VerticalAlignment?
     /// The app gave this stack a spacing. Otherwise `gap` is the host's default and Apple's depends on the children.
     var isSpaced = false
-    /// The natural size of a resizable image that has no frame of its own.
-    var stretch: (width: Double, height: Double)?
     /// Steps up to this index style a control's label. Later ones apply to the control.
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
     /// A button only for checks: it looks like the views that the gesture is on.
     var isGesture = false
-    var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
-    var tag: AnyHashable?
     /// `AnyHashable` drops the optional around a tag, but a list doesn't.
     var hasOptionalTag = false
     /// The Done of an `EditButton`. In a bar, iOS shows it as a checkmark.
     var isDone = false
-    var badge: Badge?
     var isTabs = false
     /// A tab draws its symbol, but checks don't read it as the value, as they do for other buttons.
     var isTab = false
-    /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
-    var picker: String?
-    /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
-    var turnPage: ((Int) -> Void)?
     /// Whether the last child is a tool bar at the bottom.
     var isDocked = false
     /// Whether that bar belongs to no navigation stack, which moves it up a little.
@@ -201,42 +168,23 @@ struct Node {
     var isLink = false
     /// A menu's item that shows another menu.
     var opensMenu = false
-    var fieldForm: FieldForm?
     var hidesLabel = false
     var isDisclosure = false
-    /// Where a group of items goes in its bar.
-    var slot: String?
     var isProminent = false
-    var hiddenBars: Set<ToolbarPlacement> = []
-    var sheetOptions: SheetOptions?
-    var presentation: Presentation?
     var isHidden = false
     var isRedacted: Bool?
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
     var hasCase = false
-    /// The label and the value label of a progress view, or one list with the parts of a joined text.
-    var parts: [[Node]]?
     /// The views in a control's label, unless its title and symbol say it all.
     var content: [Node]?
-    /// What Lists.swift knows about a list and its rows.
-    var row: Note?
-    var list: Note?
-    /// How far this list or scroll view is scrolled.
-    var spot: ScrollSpot?
     /// The IDs that name this view, for `scrollTo` and for building only the rows in view.
     var cell: Cell?
     /// The `onAppear` and similar modifiers around this view.
     var appears: AppearMark?
-    #if VPHONE_EVENTUALLY
-    /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
-    var place: [Int]?
-    var transit: Transit?
-    var scopes: [Scope] = []
-    #endif
-    /// How a check changes the value of a slider, stepper or picker.
-    var adjust: Note?
+    /// What few views have. See NodeExtras.swift.
+    var extras: NodeExtrasBox?
 }
 
 /// A row of a `ForEach`, or a view with an `.id`.
@@ -496,7 +444,7 @@ public struct ResizableImage: View, Primitive {
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
         if image.name.isEmpty { return Group([Node.noImage(steps)]) }
         guard let box = image.picture else {
-            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, steps: steps, ordered: true, extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
         return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
             nodes.map { node in
@@ -527,10 +475,11 @@ public struct SizedImage: View, Primitive {
         }
         if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         if let steps {
-            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, stretch: (0, 0), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, steps: steps, ordered: true,
+                               extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
-                           frameWidth: box.width, frameHeight: box.height)])
+                           extras: NodeExtrasBox(NodeExtras(frameWidth: box.width, frameHeight: box.height)))])
     }
 }
 
@@ -647,7 +596,7 @@ public struct TextField: View, Primitive {
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
     init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter, submit: submit) }
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter, extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -914,6 +863,6 @@ extension TextField {
             let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
-        }, number: { value.wrappedValue }) }
+        }, extras: NodeExtrasBox(NodeExtras(number: { value.wrappedValue }))) }
     }
 }
