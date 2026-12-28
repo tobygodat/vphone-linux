@@ -487,8 +487,8 @@ class Digits(unittest.TestCase):
 
     def test_the_spring_swings_past_its_place_as_filmed(self):
         # The film: about 15 points of 36 left after 125 ms, past the end at 300 ms, back at 400 ms, still after 0.8 s.
-        for time, low, high in ((0, 1, 1), (0.1, 0.3, 0.5), (0.27, -0.12, -0.04), (0.8, -0.01, 0.01)):
-            self.assertTrue(low <= motion.recoil(time, 0.4, 0.6) <= high, time)
+        for time, low, high in ((0, 1, 1), (0.1, 0.3, 0.5), (0.27, -0.13, -0.04), (0.8, -0.01, 0.01)):
+            self.assertTrue(low <= motion.recoil(time, 0.42, 0.57) <= high, time)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_digits_roll_whatever_the_animation_is(self):

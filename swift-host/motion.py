@@ -645,7 +645,7 @@ class Between(Still):
         small and blurred, and swings past its place. The animation of the change makes no difference. How other characters and
         numbers of another length take part is a guess."""
         self.mark(view.node, box)
-        swing, rest, size = recoil(time, 0.4, 0.6), recoil(time, 0.4, 1), view.font
+        swing, rest, size = recoil(time, 0.42, 0.57), recoil(time, 0.38, 1), view.font
         text, lines = placed
         whole = len(lines) == 1 and len(before.setting.set(None, None)[1]) == 1
         side = layout.typeset.SIDES[view.setting.side or "leading"]
@@ -657,8 +657,8 @@ class Between(Still):
             label = type(view)({**like.node, "title": title}, like.env, self, color=like.color)
             width = label.size(None, None)[0]
             spot = Rect(x - width / 2, box.y, width, box.h)
-            scale = 1 - 0.8 * (1 - share)
-            effects = [("opacity", [share]), ("offset", [shift * size]), ("blur", [0.25 * size * (1 - share)]), ("scale", [scale, scale, 0.5, 0.4])]
+            scale = 1 - 0.55 * (1 - share)
+            effects = [("opacity", [share]), ("offset", [shift * size]), ("blur", [0.125 * size * (1 - share)]), ("scale", [scale, scale, 0.5, 0.33])]
             self.styled(effects if share < 1 else [], spot, lambda at: Canvas.label(self, label, label.setting.set(None, None), at))
 
         if whole:
@@ -670,12 +670,12 @@ class Between(Still):
                     continue
                 middle = x + text.width([(0, new)]) / 2 if new else x - text.width([(0, old)]) / 2
                 if old.strip():
-                    piece(before, old, middle, rest, -0.3 * way * (1 - swing))
+                    piece(before, old, middle, rest, -0.35 * way * (1 - swing))
                 if new.strip():
-                    piece(view, new, middle, 1 - rest, 0.6 * way * swing)
+                    piece(view, new, middle, 1 - rest, 0.43 * way * swing)
         else:
-            piece(before, before.title, box.x + box.w / 2, rest, -0.3 * way * (1 - swing))
-            piece(view, view.title, box.x + box.w / 2, 1 - rest, 0.6 * way * swing)
+            piece(before, before.title, box.x + box.w / 2, rest, -0.35 * way * (1 - swing))
+            piece(view, view.title, box.x + box.w / 2, 1 - rest, 0.43 * way * swing)
         self.is_leaving = was_leaving
         self.lines[start:] = [ghostly(line) for line in self.lines[start:]]
 
