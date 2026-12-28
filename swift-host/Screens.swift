@@ -110,6 +110,8 @@ struct BarItem {
     let nodes: [Node]
     /// Whether no bar shows it. A failing check then says why.
     var isLost = false
+    /// Whether it comes from a stack inside the one with the bar. Those stand after the others.
+    var isInner = false
 }
 
 extension Node {
@@ -123,7 +125,8 @@ extension Node {
         var result: [Node] = []
         for slot in slots {
             // Items without a placement stand left of the other trailing ones.
-            let here = items.filter { $0.placement.slot == slot }
+            let all = items.filter { $0.placement.slot == slot }
+            let here = all.filter { !$0.isInner } + all.filter(\.isInner)
             let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
             for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where !group.isEmpty {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
