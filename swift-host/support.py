@@ -20,6 +20,7 @@ NEEDS = {
     ),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
+    "SwiftData": re.compile(r"\bimport\s+(?:\w+\s+)?SwiftData\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
@@ -36,19 +37,21 @@ NEEDS = {
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+BUILT_ON = {"SwiftData": ("CoreData",), "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
+           "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
            "MapKit": "frameworks/MapKit/*.swift", "CoreLocationUI": "web/modules/CoreLocationUI/*.swift",
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift"}
+
+MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
@@ -182,8 +185,26 @@ class Support:
             files += [(str(p.relative_to(self.compiled)), p) for p in sorted(self.compiled.rglob("*")) if p.is_file()]
         if self.models:
             files.append(("modelgen", HERE / "CoreData/ModelGen/main.swift"))
+        if "SwiftData" in self.modules:
+            files.append(("macros", MACROS))
         changed = [(str(path), hashlib.sha256(text.encode()).hexdigest()) for path, text in self.rewritten.items()]
         return [(name, hashlib.sha256(path.read_bytes()).hexdigest()) for name, path in files] + changed
+
+    def macros(self, run, compiler, cache, folder):
+        """The compiler plugin for @Model, compiled once with the SwiftSyntax that every Swift toolchain has."""
+        if "SwiftData" not in self.modules:
+            return []
+        syntax = Path(compiler).resolve().parent.parent / "lib/swift/host"
+        plugin = cache / f"swiftdata-{hashlib.sha256(MACROS.read_bytes() + str(syntax).encode()).hexdigest()}" / "libSwiftDataMacros.so"
+        if not plugin.exists():
+            made = folder / "macros"
+            made.mkdir()
+            run([compiler, "-O", "-swift-version", "5", "-parse-as-library", "-emit-library", "-module-name", "SwiftDataMacros", "-I", syntax,
+                 "-L", syntax, "-lSwiftSyntax", "-lSwiftSyntaxMacros", "-lSwiftDiagnostics", "-lSwiftSyntaxBuilder",
+                 "-Xlinker", "-rpath", "-Xlinker", syntax, MACROS, "-o", made / plugin.name])
+            shutil.rmtree(plugin.parent, ignore_errors=True)
+            made.rename(plugin.parent)
+        return ["-load-plugin-library", plugin]
 
     def core_data(self, run, compiler, cache, folder):
         """The file that joins the app to Core Data: the names it takes from there, and the classes that Xcode would

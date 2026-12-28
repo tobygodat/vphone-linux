@@ -37,7 +37,7 @@ def combine_sources(text):
 
 def observes(text):
     """Only @Observable apps pay for loading the Observation library."""
-    return re.search(rb"\b(Observable|Observation\w*|withObservationTracking)\b", text)
+    return re.search(rb"\b(Observable|Observation\w*|withObservationTracking|import SwiftData)\b", text)
 
 
 def needs_icu(text):
@@ -422,14 +422,15 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
             shared, modules = [], []
+            macros = support.macros(compile_source, compiler, cache, tmp)
             if support.inputs():
                 shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
+                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags + macros, clang, library, tmp / "support"))
                 modules = support.link(built, whole=bool(hot))
             if hot:
                 includes = [library / "include", *([built] if shared else [])]
                 objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
-            command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            command = flags + macros + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
