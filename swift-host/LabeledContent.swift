@@ -1,4 +1,5 @@
-/// A label with its value at the trailing edge. Both are one element, unless one of them holds a control.
+/// A label with its value at the trailing edge. Both are one element, unless one of them holds a control. Several texts in the
+/// value are an element each, with the label in front, as recorded in TapForms.
 public struct LabeledContent: View, Primitive {
     public let body: Group
 
@@ -9,6 +10,16 @@ public struct LabeledContent: View, Primitive {
             content().foregroundStyle(.secondary)
         }
         body = row.group.map { nodes in
+            if !nodes.contains(where: \.holdsControl), nodes.count == 1, var parts = nodes[0].children, let gap = parts.firstIndex(where: { $0.kind == "spacer" }) {
+                let title = parts[..<gap].compactMap(\.title).joined(separator: ", "), values = parts[(gap + 1)...]
+                if values.count > 1, values.allSatisfy({ $0.kind == "text" && $0.title != nil && $0.children == nil }) {
+                    for index in parts.indices where index < gap { parts[index].isUnspoken = true }
+                    for index in parts.indices where index > gap && parts[index].label == nil { parts[index].label = "\(title), \(parts[index].title!)" }
+                    var row = nodes[0]
+                    row.children = parts
+                    return [row]
+                }
+            }
             guard !nodes.contains(where: \.holdsControl), var element = Node.control("text", holding: nodes) else { return nodes }
             element.value = nil
             return [element]

@@ -105,6 +105,7 @@ class Labeled(unittest.TestCase):
                         HStack { Text("10").font(.system(size: 30)).bold(); Spacer() }.frame(width: 44)
                         HStack { Text("Wifi"); Toggle("Wireless", isOn: $on).labelsHidden(); Text("after") }
                         LabeledContent("Plain", value: "7")
+                        LabeledContent("Custom") { Text("a"); Text("b") }
                         DisclosureGroup("More", isExpanded: $open) { Text("Inside") }
                         Text("End")
                     }
@@ -118,6 +119,10 @@ class Labeled(unittest.TestCase):
         self.assertAlmostEqual(places["Wireless"][0] - places["Wifi"][0] - places["Wifi"][2], 8, delta=0.02)
         self.assertEqual(places["Wireless"][2:], [62, 28])
         self.assertEqual([places["Plain, 7"][i] for i in (0, 2, 3)], [0, 402, 20.33])
+        # As in TapForms, where VoiceOver reads the title with each text.
+        for name, left in (("a", 374.67), ("b", 391.67)):
+            self.assertAlmostEqual(places[name][0], left, delta=0.34)
+        self.assertEqual([self.named(trees[1])[name]["label"] for name in ("a", "b")], ["Custom, a", "Custom, b"])
         more, inside, end = (places[name] for name in ("More", "Inside", "End"))
         self.assertEqual([more[0], more[2], more[3]], [0, 402, 28.33])
         self.assertAlmostEqual(inside[1] - more[1] - more[3], 0, delta=0.02)
