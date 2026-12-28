@@ -1,24 +1,31 @@
 """Test many live apps in one page: through its server, and with genuine browser input."""
 
+import contextlib
 import http.client
+import io
 import json
 import os
 import platform
 import shutil
 import signal
+import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 try:
     from playwright.sync_api import expect, sync_playwright
 except ImportError:
     sync_playwright = None
 
+import grid
 from grid import differences
+from one_library import Unlinked
 
 HERE = Path(__file__).resolve().parent
 SOURCE = r"""import Glibc
@@ -50,6 +57,102 @@ struct Panel: View {
     }
 }
 """
+
+ISLAND = r"""import Foundation
+import SwiftUI
+
+@main struct Island: App {
+    init() {
+        let file = fopen(getenv("LEDGER"), "a")!
+        fputs("\(getpid())\n", file)
+        fclose(file)
+    }
+    var body: some Scene { WindowGroup { Shore() } }
+}
+
+enum Tide { nonisolated(unsafe) static var level = "low" }
+
+struct Shore: View {
+    @State var seen = "Nothing"
+    func look() {
+        let seed = dlsym(nil, "_swift_stdlib_Hashing_parameters")?.load(fromByteOffset: 16, as: Bool.self) ?? false
+        seen = [Tide.level, NSTimeZone.default.identifier, String(cString: getenv("BUOY") ?? strdup("none")),
+                UserDefaults.standard.string(forKey: "boat") ?? "none", "\(seed)"].joined(separator: " ")
+    }
+    var body: some View {
+        Text(seen)
+        Button("Look") { look() }
+        Button("Change") {
+            Tide.level = "high"
+            NSTimeZone.default = TimeZone(identifier: "Asia/Tokyo")!
+            setenv("BUOY", "red", 1)
+            UserDefaults.standard.set("ferry", forKey: "boat")
+            dlsym(nil, "_swift_stdlib_Hashing_parameters")?.storeBytes(of: true, toByteOffset: 16, as: Bool.self)
+            look()
+        }
+        Button("Crash") { fatalError("Aground") }
+        Button("Smash") { UnsafeMutableRawPointer(bitPattern: 8)!.storeBytes(of: 1, as: Int.self) }
+    }
+}
+"""
+RADIO = r"""import Foundation
+import SwiftUI
+
+@main struct Radio: App { var body: some Scene { WindowGroup { Dial() } } }
+
+struct Dial: View {
+    @State var heard = "Nothing"
+    @State var address = ""
+    var body: some View {
+        Text(heard)
+        TextField("Address", text: $address)
+        Button("Call") {
+            let done = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var answer = "An answer"
+            URLSession.shared.dataTask(with: URL(string: address)!) { _, _, error in
+                if let error = error as? URLError { answer = "\(error.code.rawValue)" }
+                done.signal()
+            }.resume()
+            heard = done.wait(timeout: .now() + 5) == .success ? answer : "Silence"
+        }
+    }
+}
+"""
+
+
+class WithoutTheLibraryTests(unittest.TestCase):
+    """The grid also works where the library can't be built or loaded, or where an app can't use it."""
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(sys, "path", [str(HERE.parent / "tools"), *sys.path]))
+        self.args = grid.options(["One.swift", "Two.swift"])
+        self.said = io.StringIO()
+
+    def launcher(self, build):
+        with mock.patch.dict(grid.RUN, build=build), contextlib.redirect_stderr(self.said):
+            return grid.shared_launcher(self.args)
+
+    def test_it_can_not_be_built(self):
+        self.assertIsNone(self.launcher(mock.Mock(side_effect=ValueError("clang exited 1\nno lld here"))))
+        self.assertIn("each gets its own copy of Swift: no lld here\n", self.said.getvalue())
+
+    def test_it_can_not_be_loaded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder, "launcher")
+            program.write_text("#!/bin/sh\necho libvphone.so: file too short >&2\nexit 127\n")
+            program.chmod(0o755)
+            self.assertIsNone(self.launcher(mock.Mock(return_value=Path(folder))))
+        self.assertIn("each gets its own copy of Swift: libvphone.so: file too short\n", self.said.getvalue())
+
+    def test_an_app_can_not_use_it(self):
+        def build(options, run, *, portable, pooled=False):
+            if pooled and options.sources[0].stem == "Two":
+                raise Unlinked("undefined symbol")
+            return Path("pooled" if pooled else "portable")
+        with mock.patch("vphone_swift.build", build), mock.patch("vphone_swift.resolve_sources"), contextlib.redirect_stderr(self.said):
+            apps = grid.build_apps(self.args, pooled=True)
+        self.assertEqual([(str(app.path), app.pooled) for app in apps], [("pooled", True), ("portable", False)])
+        self.assertIn("Two can't use the shared library", self.said.getvalue())
 
 
 @unittest.skipUnless(shutil.which("swiftc") and platform.machine() in ("x86_64", "aarch64"), "needs Linux x86-64 or Arm64 Swift")
@@ -170,6 +273,84 @@ class GridTests(unittest.TestCase):
             self.request("/memory")
             return [row["error"] for row in self.request("/sessions") if row["state"] == "failed"]
         self.assertIn("SIGTERM", self.until(noticed)[0])
+        self.finish()
+
+    def parents(self):
+        """The launcher of each app that has started, in that order."""
+        return [int(Path("/proc", pid, "stat").read_text().rpartition(")")[2].split()[1]) for pid in self.ledger.read_text().split()]
+
+    def test_apps_that_share_a_library_stay_apart(self):
+        island, other = self.root / "Island.swift", self.root / "Other.swift"
+        island.write_text(ISLAND)
+        other.write_text(ISLAND.replace('"low"', '"ebb"'))
+        self.serve(island, other, "--sessions", "4")
+        rows = self.settled()
+        self.assertEqual([(row["app"], row["state"]) for row in rows], [("Island", "running")] * 2 + [("Other", "running")] * 2)
+        self.assertEqual(len(set(self.parents())), 1)
+
+        def tap(number, title):
+            revision = self.request("/sessions")[number - 1]["revision"]
+            return self.step(number, "tap", title, revision=revision)
+
+        def look(number):
+            return self.titles(tap(number, "Look"))[0]
+        before, foreign = look(2), look(3)
+        self.assertRegex(before, "^low .* none none false$")
+        self.assertRegex(foreign, "^ebb .* none none false$")
+        self.assertEqual(self.titles(tap(1, "Change"))[0], "high Asia/Tokyo red ferry true")
+        self.assertEqual((look(2), look(3)), (before, foreign))
+        for button, reason in (("Crash", "SIGILL|SIGTRAP"), ("Smash", "SIGSEGV")):
+            self.request("/open", {"session": 1, "steps": []})
+            (state,) = tap(1, button)["sessions"]
+            self.assertRegex(state["error"], reason)
+            self.assertEqual([row["state"] for row in self.request("/sessions")], ["failed", "running", "running", "running"])
+        self.request("/open", {"session": 1, "steps": []})
+        self.assertEqual((look(1), look(2), look(3)), (before, before, foreign))
+        self.finish()
+
+    def test_an_app_that_shares_the_library_stays_offline(self):
+        radio = self.root / "Radio.swift"
+        radio.write_text(RADIO)
+        self.serve(radio, self.folder, "--sessions", "2")
+        self.settled()
+        with socket.create_server(("127.0.0.1", 0)) as station:
+            port = station.getsockname()[1]
+            # This server never answers, so an app that reached it would hear silence. Offline.c blocks the connection.
+            self.assertEqual(self.titles(self.step(1, "enter", "Address", f"http://localhost:{port}/"))[0], "Nothing")
+            self.assertEqual(self.titles(self.step(1, "tap", "Call", revision=2))[0], "-1")
+        self.finish()
+
+    def test_apps_with_and_without_a_locale_of_their_own_share_the_library(self):
+        apps = [self.root / "Plain.swift", self.root / "German.swift"]
+        for app, locale in zip(apps, ("", '.environment(\\.locale, Locale(identifier: "de_DE"))'), strict=True):
+            app.write_text(SOURCE.replace("import Glibc", "import Foundation").replace("count = 0", "count = 1234567")
+                           .replace("{ Panel() }", "{ Panel()" + locale + " }"))
+        self.serve(*apps, "--sessions", "2")
+        self.settled()
+        self.assertEqual(len(set(self.parents())), 1)
+        self.assertEqual([self.titles(self.request(f"/screens/{number}"))[0] for number in (1, 2)], ["Count 1,234,567", "Count 1.234.567"])
+        self.finish()
+
+    def test_a_new_launcher_takes_over(self):
+        self.serve(self.source, self.folder, "--sessions", "3")
+        self.settled()
+        (launcher,) = set(self.parents())
+        self.ledger.write_text("")
+        os.kill(launcher, signal.SIGKILL)
+
+        def noticed():
+            self.request("/memory")
+            rows = self.request("/sessions")
+            return rows if all(row["state"] == "failed" for row in rows) else None
+        for row in self.until(noticed):
+            self.assertIn("The program that starts the apps stopped", row["error"])
+        for number in (1, 2, 3):
+            self.request("/open", {"session": number, "steps": []})
+        self.assertEqual([row["state"] for row in self.request("/sessions")], ["running"] * 3)
+        self.assertEqual(len(set(self.parents())), 1)
+        self.assertNotIn(launcher, self.parents())
+        self.assertIn("Count 1", self.titles(self.step(1, "tap", "Add", revision=self.request("/sessions")[0]["revision"])))
+        self.assertEqual(self.titles(self.request("/screens/3")), ["Second file"])
         self.finish()
 
     def test_only_this_page_can_ask(self):

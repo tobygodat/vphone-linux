@@ -21,7 +21,7 @@ from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3,
-         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3}
+         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -250,7 +250,7 @@ def make_once(target, make):
     return made
 
 
-def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
+def build(args, *, eventual=False, portable=False, pooled=False, flow=False, host_only=None):
     import hashlib
 
     compiler = shutil.which("swiftc")
@@ -270,6 +270,13 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     texts = [p.read_bytes() for p in sources]
     combine = combine_sources(b"\n".join(texts))
     names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
+    exported = names
+    if pooled:
+        # One host for every app, whatever it uses.
+        import one_library
+
+        combine = sorted((HERE / "Combine").glob("*.swift"))
+        exported = "FoundationModelNames"
     models = [names, "Observation" if any(map(needs_observation, texts)) else None]
     batch = HERE / "Batch.c"
     native = [batch, HERE / "LivePool.c"] if portable else [batch]
@@ -292,12 +299,14 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
 
         packages = Packages(plan)
     support = Support(sources, getattr(args, "resources", None), packages.support.modules if packages else ())
+    if pooled:
+        support.view_locale = True
     app_flags = ["-swift-version", args.swift_version, "-O"]
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
         app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
-    incremental = not portable and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
+    incremental = not portable and not pooled and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags.extend([
             "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
@@ -305,17 +314,22 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         ])
     else:
         app_flags.append("-wmo")
-    app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
-    packaged = packages.texts() if packages else []
-    if any(needs_icu(text) for text in [*texts, *packaged, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
-        app_flags.extend(LINK_ICU)
+    if pooled:
+        app_flags.extend(support.flags)
     else:
-        for name in ASKS_ICU:
-            app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
+        app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
+        icu_inputs = [path for name, files in support.built() if name != "VPhoneNumbers" for path in files]
+        if len(combine) > 1:
+            icu_inputs.extend(combine)
+        if any(map(needs_icu, [*texts, *(packages.texts() if packages else [])])) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
+            app_flags.extend(LINK_ICU)
+        else:
+            for name in ASKS_ICU:
+                app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
     hot = getattr(args, "hot_build", None)
     if hot:
         app_flags.extend(hot.flags)
-    elif parallel:
+    elif parallel and not pooled:
         app_flags.extend(["-Xlinker", "--gc-sections"])
     if getattr(args, "hot_host", False):
         host_flags.extend(["-D", "VPHONE_HOT"])
@@ -325,8 +339,10 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
-    if any(map(observes, texts)):
+    if pooled or any(map(observes, texts)):
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
+    if support.view_locale:
+        host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
@@ -340,9 +356,9 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
 
     def entries():
         version = toolchain(compiler, clang)
-        host_inputs = [*module, *combine, *native, plugin]
+        host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
-        config = ["SwiftUI", host_flags, object_flags, host_objects, names]
+        config = ["SwiftUI", host_flags, object_flags, host_objects, exported]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
@@ -357,12 +373,12 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             "-wmo", "-module-name", "Combine", "-emit-object", "-o", staging / "Combine.o",
             "-emit-module", "-emit-module-path", interface.with_name("Combine.swiftmodule"), *combine,
         ])
-        if names:
-            source = staging / f"{names}.swift"
+        if exported:
+            source = staging / f"{exported}.swift"
             source.write_text("".join(f"@_exported import {name}\n" for name in MODEL_NAMES))
             compile_source(flags + [
-                "-I", interface.parent, "-module-name", names,
-                "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
+                "-I", interface.parent, "-module-name", exported,
+                "-emit-module", "-emit-module-path", interface.with_name(f"{exported}.swiftmodule"), source,
             ])
         order = module
         if parallel:
@@ -379,6 +395,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
+        if pooled:
+            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")])
         if initial != entries():
             raise ValueError("Host changed during compilation; rerun")
         return staging
@@ -439,7 +457,11 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
                 includes = [library / "include", *shared, *built]
                 objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
-            if incremental:
+            if pooled:
+                includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
+                compile_source(flags + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", "-o", tmp / "app.o"])
+                one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules)
+            elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
             else:
@@ -512,21 +534,26 @@ def screen(tree):
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field", "slider"):
+        if touch := [name for name in node.get("touch", ()) if name != "tap"]:
+            item["touch"] = touch
+        if node["kind"] not in ("button", "toggle", "field", "slider") and not node.get("touch"):
             continue
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
+        if node.get("touch") == []:
+            item["target"] = None
+            continue
         keys = [node[k] for k in ("identifier", "label", "title") if k in node]
         candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
-        controls.append((item, candidates))
+        controls.append((item, candidates, node["kind"] != "text" or "tap" in node["touch"]))
         aliases = set(candidates.values())
         matches.update(aliases)
         if not disabled:
             enabled.update(aliases)
 
     unnamed = 0
-    for item, candidates in controls:
+    for item, candidates, can_act in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
         action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
@@ -536,7 +563,7 @@ def screen(tree):
             unnamed += 1
             target = f"Slider {unnamed}"
         item["target"] = target
-        if target is not None and not item["disabled"]:
+        if target is not None and not item["disabled"] and can_act:
             item["action"] = action
     return items
 
