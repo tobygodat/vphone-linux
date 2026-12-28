@@ -307,18 +307,15 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         ])
     else:
         app_flags.append("-wmo")
-<<<<<<< HEAD
-    if not pooled:
-        app_flags.extend(["-Xlinker", "--wrap=main"])
-    app_flags.extend(support.flags)
-=======
-    app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
-    if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
-        app_flags.extend(LINK_ICU)
+    if pooled:
+        app_flags.extend(support.flags)
     else:
-        for name in ASKS_ICU:
-            app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
->>>>>>> origin/main
+        app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
+        if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
+            app_flags.extend(LINK_ICU)
+        else:
+            for name in ASKS_ICU:
+                app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
     hot = getattr(args, "hot_build", None)
     if hot:
         app_flags.extend(hot.flags)
