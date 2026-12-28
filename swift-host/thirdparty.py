@@ -36,10 +36,11 @@ RETYPED = [
 
 def portable(path):
     """The text of a package's file as Linux can compile it. No edit moves a line."""
-    text = rewrite(path.read_text(encoding="utf-8", errors="replace"))
+    given = path.read_text(encoding="utf-8", errors="replace")
+    text = rewrite(given)
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
-    if "os_unfair_lock" in text and not re.search(r"#else|\b(Linux|Glibc)\b", text):  # Only for Darwin, but the host has these locks.
+    if "os_unfair_lock" in given and not re.search(r"#else|\b(Linux|Glibc)\b", given):  # Only for Darwin, but the host has these locks.
         text = text.replace("canImport(Darwin)", "canImport(Glibc)")
     return text
 
