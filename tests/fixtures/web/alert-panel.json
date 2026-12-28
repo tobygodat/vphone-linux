@@ -1,0 +1,12 @@
+{
+    "light": [
+        ["tap", "Request"], ["expect", "Please try again later."],
+        ["tap", "OK"], ["absent", "Unavailable"],
+        ["tap", "Confirm"], ["absent", "OK"], ["tap", "Retry"], ["expect", "Retried"]
+    ],
+    "dark": [
+        ["tap", "Dark"], ["tap", "Request"], ["expect", "Please try again later."],
+        ["tap", "OK"], ["absent", "Unavailable"],
+        ["tap", "Confirm"], ["absent", "OK"], ["tap", "Retry"], ["expect", "Retried"]
+    ]
+}

@@ -29,7 +29,7 @@
     }
     #endif
 
-    func skip(_ ids: ArraySlice<AnyHashable>) -> Node { Node(kind: "skip", list: SkipNote(self, ids)) }
+    func skip(_ ids: ArraySlice<AnyHashable>) -> Node { Node(kind: "skip", extras: NodeExtrasBox(NodeExtras(list: SkipNote(self, ids)))) }
 
     func isSkipped(_ id: AnyHashable) -> Bool {
         guard !needsAll, !built.contains(id) else { return false }
@@ -177,7 +177,7 @@ struct Holding: RowPlacement {
     /// Whether each spot shows. One that doesn't includes the space around it, which the drawing can't know.
     fileprivate var seen: [(Bool, Spot)] {
         guard !isList else { return spots.map { (shows($0), $0) } }
-        let shown = spots.map(shows)
+        let shown = spots.map { shows($0) }
         return spots.indices.map { index in
             var spot = spots[index]
             if !shown[index], spot.end > spot.start {
@@ -187,7 +187,10 @@ struct Holding: RowPlacement {
             return (shown[index], spot)
         }
     }
-    func shows(_ spot: Spot) -> Bool { spot.end > spot.start && spot.end > start + 0.01 && spot.start < end - 0.01 }
+    func shows(_ spot: Spot, from first: Double? = nil) -> Bool {
+        let beginning = first ?? spot.start
+        return spot.end > beginning && spot.end > start + 0.01 && beginning < end - 0.01
+    }
 }
 
 private extension Node {
@@ -296,7 +299,7 @@ private extension Node {
                     if start == nil { extent.first = spot.edges.0 }
                     extent.last = spot.edges.1
                     found[ObjectIdentifier(rows), default: (rows, [], [:])].extents[known.id] = extent
-                    if holding.shows(spot) { found[ObjectIdentifier(rows)]!.wanted.insert(known.id) }
+                    if holding.shows(spot, from: spot.own == nil ? start : nil) { found[ObjectIdentifier(rows)]!.wanted.insert(known.id) }
                 }
             }
             for spot in holding.spots {
@@ -380,7 +383,7 @@ private extension Node {
             if part == nil, let before = result.last?.list as? SkipNote, result.last?.row == nil, result.last?.kind == "skip" {
                 before.end = last.end
             } else {
-                result.append(Node(kind: "skip", row: part, list: SkipNote(from: first.start, to: last.end)))
+                result.append(Node(kind: "skip", extras: NodeExtrasBox(NodeExtras(row: part, list: SkipNote(from: first.start, to: last.end)))))
             }
         }
         for node in nodes {
