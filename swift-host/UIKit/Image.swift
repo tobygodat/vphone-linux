@@ -58,6 +58,11 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         guard let asset = CatalogImage(name, bundle: bundle) else { return nil }
         self.init(.asset(asset), points: asset.size, scale: 3)
     }
+    public convenience init?(named name: String, in bundle: Bundle?, with configuration: Configuration?) {
+        self.init(named: name, in: bundle, compatibleWith: nil)
+    }
+    /// The host has one look for each picture, so nothing in here changes one.
+    open class Configuration: NSObject, @unchecked Sendable {}
     /// Stops the app if there is no such picture, as Apple's does.
     public required convenience init(imageLiteralResourceName name: String) {
         let asset = CatalogImage(name, bundle: nil)
@@ -80,6 +85,14 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     open func withRenderingMode(_ mode: RenderingMode) -> UIImage {
         UIImage(source, points: points, scale: scale, orientation: imageOrientation, mode: mode)
     }
+
+    open func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { preparingThumbnail(of: size) }
+    open func prepareThumbnail(of size: CGSize, completionHandler: @escaping @Sendable (UIImage?) -> Void) {
+        let made = preparingThumbnail(of: size)
+        DispatchQueue.global().async { completionHandler(made) }
+    }
+    open func preparingForDisplay() -> UIImage? { points == .zero ? nil : self }
+    open func byPreparingForDisplay() async -> UIImage? { preparingForDisplay() }
 
     /// The picture before it is turned as `imageOrientation` says. Nil for a symbol.
     open var cgImage: CGImage? {
@@ -151,16 +164,17 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     }()
 
     /// What SwiftUI shows.
-    @MainActor var image: Image {
+    @MainActor var image: Image { shown(as: "image") }
+    @MainActor func shown(as label: String) -> Image {
         let template = renderingMode == .alwaysTemplate
         switch source {
         case .none:
-            return Image(name: "image", file: Self.nothing, width: 0.01, height: 0.01, template: false)
+            return Image(name: label, file: Self.nothing, width: 0.01, height: 0.01, template: false)
         case .symbol(let name): return Image(systemName: name)
         case .asset(let asset):
             return Image(name: asset.name, file: asset.file, width: points.width, height: points.height,
                          template: renderingMode == .automatic ? asset.isTemplate : template)
-        case .data: return Image(name: "image", file: stored!, width: points.width, height: points.height, template: template)
+        case .data: return Image(name: label, file: stored!, width: points.width, height: points.height, template: template)
         }
     }
 
@@ -261,4 +275,23 @@ struct Header {
 
 extension Image {
     public init(uiImage: UIImage) { self = uiImage.image }
+    public init(decorative image: CGImage, scale: CGFloat, orientation: Orientation = .up) {
+        self = Self.picture(image, scale, orientation).image
+    }
+    public init(_ image: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
+        self = Self.picture(image, scale, orientation).shown(as: label.plain)
+    }
+    private static func picture(_ image: CGImage, _ scale: CGFloat, _ orientation: Orientation) -> UIImage {
+        let turned: UIImage.Orientation = switch orientation {
+        case .up: .up
+        case .upMirrored: .upMirrored
+        case .down: .down
+        case .downMirrored: .downMirrored
+        case .left: .left
+        case .leftMirrored: .leftMirrored
+        case .right: .right
+        case .rightMirrored: .rightMirrored
+        }
+        return UIImage(cgImage: image, scale: scale, orientation: turned)
+    }
 }

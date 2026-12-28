@@ -259,6 +259,160 @@ public func word(_ n: Int) -> String {
         built = self.run_app(plan, "asked")
         self.assertTrue(built["ok"], built)
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_names_what_the_host_has_under_another_name(self):
+        """NetworkImage, CustomDump, SwiftyJSON and url-image do this. Lottie is a binary target here, so its names are the host's."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import ImageIO
+import Lottie
+import StoreKit
+import SwiftUI
+import UIKit
+
+struct Choice<Content: View>: View {
+    let content: (Bool) -> Content
+    init<A: View, B: View>(@ViewBuilder first: @escaping () -> A, @ViewBuilder second: @escaping () -> B)
+        where Content == _ConditionalContent<_ConditionalContent<A, B>, B> {
+        content = Self.choose { if $0 { first() } else { second() } }
+    }
+    static func choose(@ViewBuilder _ content: @escaping (Bool) -> Content) -> (Bool) -> Content { content }
+    var body: some View { content(true) }
+}
+func < (lhs: NSNumber, rhs: NSNumber) -> Bool { lhs.compare(rhs) == .orderedAscending }
+func name(_ state: SKPaymentTransactionState, _ unit: SKProduct.PeriodUnit) -> String {
+    switch state {
+    case .purchasing, .purchased, .failed, .restored, .deferred: "\\(state.rawValue) \\(unit.rawValue)"
+    @unknown default: "new"
+    }
+}
+let load: (URL) async throws -> (Data, URLResponse) = URLSession.shared.data(from:)
+enum Loaded: Equatable { case image(Image, CGSize), none }
+@MainActor func tied() -> String {
+    let (parent, child) = (UIView(), UIView())
+    parent.addSubview(child)
+    let edge = NSLayoutConstraint(item: child, attribute: .leading, relatedBy: .equal, toItem: parent.safeAreaLayoutGuide, attribute: .leading, multiplier: 1, constant: 4)
+    let size = NSLayoutConstraint(item: child, attribute: .width, relatedBy: .equal, toItem: nil, attribute: .notAnAttribute, multiplier: 1, constant: 40)
+    NSLayoutConstraint.activate([edge, size])
+    return "\\(edge.firstItem === child) \\(edge.secondItem === parent) \\(edge.secondAttribute == .leading) \\(size.secondItem == nil) \\(child.constraints.count)"
+}
+@MainActor func play(_ view: LottieAnimationView) {
+    view.play(fromProgress: 0, toProgress: 1, loopMode: .loop) { _ in }
+}
+public func word(_ n: Int) -> String {
+    let source = CGImageSourceCreateIncremental(nil)
+    CGImageSourceUpdateData(source, Data([1, 2]), true)
+    guard NSNumber(value: 1) < NSNumber(value: 2), !(NSNumber(value: 2) < NSNumber(value: 1)), name(.deferred, .year) == "4 3",
+          CGImageSourceGetStatus(source) == .statusUnknownType,
+          Loaded.image(Image(systemName: "star"), .zero) == .image(Image(systemName: "star"), .zero), Image(systemName: "star") != Image(systemName: "sun.max"),
+          MainActor.assumeIsolated({ tied() }) == "true true true true 2" else { return "wrong" }
+    return "Hello \\(n)"
+}
+"""})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": ["Lottie", None]}]
+        targets.append({"name": "Lottie", "type": "binary"})
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "names")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_names_what_only_other_devices_show(self):
+        """SwiftUINavigation, MarkdownUI and a tooltip do this. Kingfisher takes Security and ImageIO together."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import ImageIO
+import Security
+import SwiftUI
+import UIKit
+
+public protocol Bindable {
+    associatedtype Value
+    @MainActor var wrappedValue: Value { get nonmutating set }
+}
+extension AccessibilityFocusState: Bindable {}
+extension AccessibilityFocusState.Binding: Bindable {}
+extension FocusedBinding: Bindable {}
+extension Button where Label == Text {
+    init(loud title: String, action: @escaping () -> Void) { self.init(action: action) { Text(title.uppercased()) } }
+}
+struct Shown: View {
+    @AccessibilityFocusState private var isRead: Bool
+    @AccessibilityFocusState private var line: Int?
+    let font: Font?, gap: CGFloat?
+    var body: some View {
+        VStack {
+            Text([Text("a").accessibilityHeading(.h1), Text("b").accessibilityTextContentType(.narrative).accessibilityLabel("B").speechSpellsOutCharacters()].count.description)
+                .fontWidth(.condensed).font(font).padding(.top, gap).accessibilityFocused($isRead)
+            Button(loud: "read") { (isRead, line) = (true, 2) }.accessibilityFocused($line, equals: 2)
+            Rectangle().compositingGroup().luminanceToAlpha()
+        }.font(Font.body.smallCaps().width(.expanded))
+    }
+}
+final class Saver {
+    struct Full: Error {}
+    var saved = 0
+    func save() throws { saved += 1; throw Full() }
+    @MainActor @objc func keep(_ sender: UIButton) throws -> Int { saved += 10; throw Full() }
+}
+@MainActor func saves() -> Int {
+    let saver = Saver(), button = UIButton()
+    button.addTarget(saver, action: #selector(Saver.save), for: .touchUpInside)
+    button.addTarget(saver, action: #selector(Saver.keep(_:)), for: .touchUpInside)
+    button.sendActions(for: .touchUpInside)
+    return saver.saved
+}
+public func word(_ n: Int) -> String {
+    let item = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: "me", kSecValueData: Data([7])] as [String: Any]
+    var found: CFTypeRef?
+    let options: CFDictionary = [kCGImageSourceShouldCache: false]
+    if n == 0, SecItemAdd(item as CFDictionary, nil) != errSecSuccess { return "not added" }
+    guard SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecReturnData: true] as CFDictionary, &found) == errSecSuccess,
+          found as? Data == Data([7]) else { return "not found" }
+    guard CGImageSourceCreateWithData(Data(), options) != nil else { return "no source" }
+    let around = CGRectUnion(CGRect(x: 0, y: 0, width: 1, height: 1), CGRect(x: 2, y: 3, width: 1, height: 1))
+    guard around == CGRect(x: 0, y: 0, width: 3, height: 4) else { return "\\(around)" }
+    let (saved, picture) = MainActor.assumeIsolated { (saves(), UIImage(named: "none", in: nil, with: nil)) }
+    guard saved == 11, picture == nil else { return "saved \\(saved)" }
+    guard EdgeInsets(.init(top: 1, leading: 2, bottom: 3, trailing: 4)) == EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4) else { return "insets" }
+    return "Hello \\(n)"
+}
+"""})
+        built = self.run_app(plan, "others")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_request_view_keeps_its_content_and_placeholder_apart(self):
+        """The package Request asks for a TupleView of the two."""
+        plan = self.package(**{"Sources/Words/RequestView.swift": """import SwiftUI
+public struct RequestView<Content, Placeholder> : View where Content: View, Placeholder: View {
+    private let content: (Data?) -> TupleView<(Content, Placeholder)>
+    @State private var data: Data? = nil
+    public init(@ViewBuilder content: @escaping (Data?) -> TupleView<(Content, Placeholder)>) { self.content = content }
+    public var body: some View {
+        VStack {
+            if data == nil { AnyView(content(nil).value.1) } else { AnyView(content(data).value.0) }
+            Button("Load") { data = Data([7]) }
+        }
+    }
+}
+""", "Sources/Words/Words.swift": "import Foundation\n", "Sources/Greetings/One/Text.swift": "@_exported import Words\n"})
+        data = json.loads(plan.read_text())
+        data["packages"]["greetings"][1]["name"] = "Request"
+        plan.write_text(json.dumps(data))
+        self.source.write_text("""import SwiftUI
+import Greetings
+@main struct Hello: App {
+    var body: some Scene {
+        WindowGroup {
+            RequestView { data in
+                if let data { Text("Got \\(data[0])") }
+                Text("Loading")
+            }
+        }
+    }
+}
+""")
+        built = self.run_app(plan, "request", steps=[["expect", "Loading"], ["absent", "Got 7"], ["tap", "Load"], ["expect", "Got 7"], ["absent", "Loading"]])
+        self.assertTrue(built["ok"], built)
+
     def test_a_package_takes_its_way_without_security(self):
         self.source.write_text("#if canImport(Security) && canImport(Combine)\nimport Security\n#endif\n")
         self.assertEqual(thirdparty.portable(self.source), "#if false && canImport(Combine)\nimport Security\n#endif\n")

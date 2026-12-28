@@ -4,11 +4,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+import broken_previews  # noqa: E402
+
 TOOLCHAIN = ["--docker"] if os.environ.get("VPHONE_TEST_SWIFT_DOCKER") == "1" else []
 SCREEN = r'''
 import SwiftUI
@@ -37,6 +42,20 @@ struct Screen: View {
     }
 }
 '''
+
+
+class LeftOut(unittest.TestCase):
+    def test_a_crash_after_the_errors_of_a_preview(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.check(Path(temp) / "Crash.swift")
+
+    def check(self, source):
+        source.write_text("#Preview { Missing() }\n")
+        crash = "error: compile command failed due to signal 11 (use -v to see invocation)\n"
+        with mock.patch.object(broken_previews, "blocks", return_value=[(0, 22, [0, 23])]):
+            texts, notes = broken_previews.without(None, f"{source}:1:12: error: cannot find 'Missing' in scope\n{crash}", [source], {}, source.parent)
+            self.assertEqual((texts, notes), ({source: " " * 22 + "\n"}, [f"#Preview left out: {source}:1: cannot find 'Missing' in scope"]))
+            self.assertEqual(broken_previews.without(None, crash, [source], {}, source.parent), ({}, []))
 
 
 @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")

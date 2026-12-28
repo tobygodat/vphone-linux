@@ -2,8 +2,8 @@ public struct SearchFieldPlacement: Sendable {
     public struct NavigationBarDrawerDisplayMode: Sendable {
         public static let automatic = Self(), always = Self()
     }
-    var isDrawer = false
-    public static let automatic = Self(), sidebar = Self(), toolbar = Self(), toolbarPrincipal = Self()
+    var isDrawer = false, isAutomatic = false
+    public static let automatic = Self(isAutomatic: true), sidebar = Self(), toolbar = Self(), toolbarPrincipal = Self()
     public static let navigationBarDrawer = Self(isDrawer: true)
     public static func navigationBarDrawer(displayMode: NavigationBarDrawerDisplayMode) -> Self { navigationBarDrawer }
 }
@@ -21,7 +21,7 @@ private struct Searchable: View {
     let text: Binding<String>
     let isPresented: Binding<Bool>?
     let prompt: String
-    let isDrawer: Bool
+    let placement: SearchFieldPlacement
 
     private func set(_ active: Bool) {
         isActive = active
@@ -52,6 +52,9 @@ private struct Searchable: View {
     var body: Group {
         Group { tree in
             let isActive = isPresented?.wrappedValue ?? isActive
+            // As recorded in SearchTabs, the field of a screen in a tab hides above its content until someone pulls it down.
+            let tab: ObjectIdentifier? = tree.environment[.tabLevel, default: nil]
+            let isAway = placement.isAutomatic && tab == ObjectIdentifier(tree.level), isDrawer = placement.isDrawer || isAway
             let close = {
                 if !text.wrappedValue.isEmpty { text.wrappedValue = "" }
                 set(false)
@@ -61,6 +64,7 @@ private struct Searchable: View {
                 text.wrappedValue = $0
             }, ordered: true)
             field.fieldForm = .search
+            if isAway, !isActive { field.setText("isAway", "true") }
             var nodes = [field]
             if isActive { nodes.append(Node(kind: "button", title: isDrawer ? "Close" : "close", tap: close, ordered: true)) }
             let bar = BarItem(placement: isDrawer ? .search : .lowSearch, nodes: nodes, search: isDrawer ? Self.drawer : Self.low)
@@ -76,21 +80,21 @@ private struct Searchable: View {
 
 extension View {
     public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View {
-        Searchable(content: group, text: text, isPresented: nil, prompt: prompt?.title ?? "Search", isDrawer: placement.isDrawer)
+        Searchable(content: group, text: text, isPresented: nil, prompt: prompt?.title ?? "Search", placement: placement)
     }
     @_disfavoredOverload
     public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: some StringProtocol) -> some View {
-        Searchable(content: group, text: text, isPresented: nil, prompt: String(prompt), isDrawer: placement.isDrawer)
+        Searchable(content: group, text: text, isPresented: nil, prompt: String(prompt), placement: placement)
     }
     public func searchable(
         text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil
     ) -> some View {
-        Searchable(content: group, text: text, isPresented: isPresented, prompt: prompt?.title ?? "Search", isDrawer: placement.isDrawer)
+        Searchable(content: group, text: text, isPresented: isPresented, prompt: prompt?.title ?? "Search", placement: placement)
     }
     @_disfavoredOverload public func searchable(
         text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: some StringProtocol
     ) -> some View {
-        Searchable(content: group, text: text, isPresented: isPresented, prompt: String(prompt), isDrawer: placement.isDrawer)
+        Searchable(content: group, text: text, isPresented: isPresented, prompt: String(prompt), placement: placement)
     }
 }
 

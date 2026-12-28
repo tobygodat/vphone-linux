@@ -32,6 +32,11 @@ import Foundation
 }
 
 extension AppStorage {
+    /// Nothing here moves or hides a tab, so nothing is stored.
+    public init(_ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization {
+        self.init(key, store, TabViewCustomization(), find: { _ in nil }, change: { _, _ in })
+    }
+
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool {
         self.init(key, store, wrappedValue, find: { $0.bool(forKey: key) }, change: { $0.set($1, forKey: key) })
     }

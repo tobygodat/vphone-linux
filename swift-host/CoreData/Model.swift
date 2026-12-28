@@ -234,7 +234,7 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
             let parts = className.split(separator: ".").map(String.init)
             let bare = parts.last ?? className
             // An `@objc` name is not the class's own name.
-            if let names = _cdType(named: "_VPhoneClassNames", in: _cdAppModule, kind: "O") as? _ObjCClassNames.Type, let type = names.classes[className] {
+            if let names = _cdType(named: "_VPhoneClassNames", in: _cdAppModule, kind: "O") as? _ObjCClassNames.Type, let type = names.classes[className] ?? names.classes[bare] {
                 _class = type
                 return type
             }
@@ -539,8 +539,9 @@ enum _CDModelRegistry {
 
     static func model(named name: String, module: String?) -> NSManagedObjectModel? {
         if let model = models[name] { return model }
-        if let module, let type = _cdType(named: typeName(for: name), in: module, kind: "O") as? _GeneratedCoreDataModel.Type {
-            return type.model
+        // The app holds the models of its own frameworks too.
+        for module in [module, _cdAppModule].compactMap({ $0 }) {
+            if let type = _cdType(named: typeName(for: name), in: module, kind: "O") as? _GeneratedCoreDataModel.Type { return type.model }
         }
         return nil
     }

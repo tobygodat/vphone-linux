@@ -4,8 +4,8 @@ import re
 import subprocess
 
 ERROR = re.compile(r"^(?:(?P<path>\S.*?):(?P<line>\d+):(?P<column>\d+): )?error: (?P<text>.*)$", re.M)
-# The driver's own words for a compiler that found errors.
-DRIVER = re.compile(r"\S+ command failed with exit code 1\b|fatalError$")
+# The driver's own words for a compiler that found errors, or that crashed after it. The second build crashes too if that had another reason.
+DRIVER = re.compile(r"\S+ command failed (?:with exit code 1\b|due to signal \d)|fatalError$")
 # A #Preview at the top level, from its first character to its last token.
 BLOCK = re.compile(r"^  \(macro_expansion_decl \S+ range=\[.*:(\d+):(\d+) - line:(\d+):(\d+)\][^\n]* \"Preview\"", re.M)
 # The compiler doesn't list the previews inside these. Without the lines, everything between them is at the top level too.
