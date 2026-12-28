@@ -527,6 +527,62 @@ public struct Greeting {
         built = self.run_app(plan, "c")
         self.assertTrue(built["ok"], built)
 
+    def macros(self, word="Hello", **files):
+        """The package with a macro for both the package and the app, and one that nothing needs."""
+        plan = self.package(**{
+            "Sources/Plugin/Plugin.swift": """import SwiftCompilerPlugin
+import SwiftSyntax
+import SwiftSyntaxMacros
+import Wording
+@main struct Plugin: CompilerPlugin { let providingMacros: [any Macro.Type] = [WordMacro.self] }
+struct WordMacro: ExpressionMacro {
+    static func expansion(of node: some FreestandingMacroExpansionSyntax, in context: some MacroExpansionContext) -> ExprSyntax {
+        "\\(literal: wording) + \\" \\" + String(\\(node.arguments.first!.expression))"
+    }
+}
+""", "Sources/Wording/Wording.swift": f'public let wording = "{word}"\n',
+            "Sources/Unused/Unused.swift": "this is not Swift\n",
+            "Sources/Words/Words.swift": """@freestanding(expression) public macro word(_ n: Int) -> String = #externalMacro(module: "Plugin", type: "WordMacro")
+public func word(_ n: Int) -> String { #word(n) }
+""", **files})
+        data = json.loads(plan.read_text())
+        folder, manifest = data["packages"]["greetings"]
+        syntax = ["SwiftSyntax", "SwiftSyntaxMacros", "SwiftCompilerPlugin"]
+        manifest["targets"][1]["dependencies"] = [{"byName": ["Plugin", None]}]
+        manifest["targets"] += [
+            {"name": "Plugin", "type": "macro", "dependencies": [{"byName": ["Wording", None]}, *({"product": [name, "swift-syntax", None, None]} for name in syntax)]},
+            {"name": "Wording", "type": "regular"}, {"name": "Unused", "type": "macro"}]
+        data["packages"]["swift-syntax"] = [str(self.work / "none"), {
+            "name": "swift-syntax", "toolsVersion": {"_version": "5.9.0"}, "products": [{"name": name, "targets": [name]} for name in syntax],
+            "targets": [{"name": name, "type": "regular"} for name in syntax]}]
+        plan.write_text(json.dumps(data))
+        return plan
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_brings_macros(self):
+        self.source.write_text(APP.replace("Greeting(count: count).text", '#word(count) + Greeting(count: count).text.dropFirst(6)').replace(
+            "import Greetings", "import Greetings\nimport Words"))
+        steps = (["expect", "Hello 00"], ["tap", "Hello 00"], ["expect", "Hello 11"])
+        cache = self.work / "cache"
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache)}):
+            os.environ.pop("VPHONE_HOST_STORE", None)
+            built = self.run_app(self.macros(), "one", steps=steps)
+            self.assertTrue(built["ok"], built)
+            built = self.run_app(self.macros(**{"Sources/Greetings/Two/Text.swift": "func other() {}\n"}), "two", steps=steps)
+            self.assertEqual((built["ok"], built["build"]), (True, "built"))
+            self.assertEqual(len(list(cache.glob("vphone-swift-host/macro-*/libPlugin.so"))), 1)
+            changed = self.run_app(self.macros(word="Bye"), "three", steps=steps)
+            self.assertIn("Hello 00", changed["first_failure"]["error"])
+            broken = self.run_app(self.macros(**{"Sources/Wording/Wording.swift": "public let wording: Strin = 1\n"}), "four", steps=steps)
+            self.assertEqual(broken["error"], "macro Wording does not compile: 1 errors, first Wording.swift:1: cannot find type 'Strin' in scope")
+
+    def test_the_output_names_the_macros_that_run(self):
+        data = json.loads(self.macros().read_text())
+        packages = {name: (Path(folder), manifest) for name, (folder, manifest) in data["packages"].items()}
+        builder = thirdparty.Builder(packages, {}, None, [], [])
+        self.assertEqual(thirdparty.remarks(builder, ["Greetings"]), ["Code of packages that runs during the build: Plugin (greetings)"])
+        self.assertEqual(thirdparty.remarks(builder, ["Wording"]), [])
+
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_an_app_uses_a_package(self):
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
