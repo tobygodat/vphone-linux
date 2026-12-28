@@ -824,7 +824,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. `ContentUnavailableView` has the sizes and spacing of Apple's recording. Checks see its picture and title as two elements, where Apple makes them one.
 
-`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either, and `.presentationCompactAdaptation(.popover)` still shows a popover as a sheet. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. An app may have several scenes; an iPhone opens the first. `.commands`, `.defaultSize` and `.windowResizability` change nothing there, because it has no menu bar and its windows fill the screen. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)`, `.onHover` and `.hoverEffect` compile and change nothing, because nothing scrolls and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either, and `.presentationCompactAdaptation(.popover)` still shows a popover as a sheet. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -882,7 +882,7 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 
 - `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` follows [dark mode](#dark-mode). `editMode` is always nil.
 - `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
-- `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
+- `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`, also inside `.visualEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
 - `DynamicProperty`: property wrappers of your own, with `@State` or `@ObservedObject` inside. `update()` runs before each body of the view.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.

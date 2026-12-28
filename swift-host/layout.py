@@ -791,6 +791,19 @@ class Accent(Wrapper):
         draw.accent = before
 
 
+class Backing(Wrapper):
+    """Draws its child with another background style."""
+
+    def __init__(self, child, style):
+        super().__init__(child)
+        self.style = style
+
+    def place(self, x, y, width, height, draw):
+        before, draw.backing = draw.backing, self.style
+        self.child.place(x, y, width, height, draw)
+        draw.backing = before
+
+
 class SafeArea(Wrapper):
     """Lets its child grow to the screen's edges where it already reaches the safe area. With "kept", a gradient does not grow with it."""
 
@@ -2003,6 +2016,8 @@ class Builder:
                 view = SafeArea(view, values)
             elif kind == "accent":
                 view = Accent(view, *values)
+            elif kind == "back":
+                view = Backing(view, *values)
             elif kind == "scheme":
                 view = Scheme(view, *values)
             elif kind == "priority":
@@ -2068,7 +2083,7 @@ class Canvas:
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
         self.builder = lambda: Builder(self)
-        self.dark, self.raised, self.accent = dark, False, "accentColor"
+        self.dark, self.raised, self.accent, self.backing = dark, False, "accentColor", None
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -2248,6 +2263,8 @@ class Canvas:
     def ink(self, env, box, default="primary", spill=0):
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
+        if self.backing and style.get("color") == "background":
+            style = {**style, **self.backing, "opacity": style.get("opacity", 1) * self.backing.get("opacity", 1)}
         solid = self.solid(style, env)
         if style["kind"] == "mesh":
             name = self.name()
@@ -3103,6 +3120,8 @@ def valid_step(step):
         return values in (["dark"], ["light"])
     if kind == "accent":
         return len(values) == 1 and valid_color(values[0])
+    if kind == "back":
+        return len(values) == 1 and paint.valid_paint(values[0], PHONE_COLORS)
     if kind == "guide":
         return (len(values) == 3 and valid_places([values[0], "top"]) and values[1] in (0, 1) and isinstance(values[2], str)
                 and ANSWERS.fullmatch(values[2]) is not None)

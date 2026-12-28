@@ -17,7 +17,7 @@ import Combine
 @preconcurrency @MainActor public protocol App {
     associatedtype Body: Scene
     init()
-    var body: Body { get }
+    @SceneBuilder var body: Body { get }
 }
 
 extension App {
