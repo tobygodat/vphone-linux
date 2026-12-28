@@ -19,6 +19,11 @@ result = subprocess.run(["{swiftc}", *sys.argv[1:], *extra], stdout=-1, stderr=-
 lines = result.stdout.splitlines(True)
 with open("{log}", "a") as log:
     log.writelines(line for line in lines if "remark: Incremental" in line)
+if "--wrap=main" in sys.argv:
+    with open("{log}.links", "a") as log:
+        print("--gc-sections" in sys.argv, "-use-ld=lld" in sys.argv, file=log)
+    with open("{log}.optimization", "a") as log:
+        print(next(flag for flag in sys.argv if flag.startswith("-O")), file=log)
 sys.stdout.writelines(line for line in lines if "remark: Incremental" not in line)
 sys.exit(result.returncode)
 """
@@ -90,6 +95,44 @@ class SwiftEdits(unittest.TestCase):
         if status == 0:
             self.assertIn(expected, (output / "swift-host/0001/000.svg").read_text())
         return json.loads(result.stdout), result.stderr, self.compiled()
+
+    @unittest.skipUnless(hasattr(os, "sched_getaffinity") and len(os.sched_getaffinity(0)) > 1, "needs parallel host")
+    def test_edits_keep_section_collection_and_use_lld_when_available(self):
+        self.build("whole 24")
+        self.save("Footer.swift", FILES["Footer.swift"].replace("Thanks 1", "Thanks 2"))
+        self.assertEqual(self.build("Thanks 2")[2], {"Footer.swift"})
+        self.assertEqual(self.build("Thanks 2")[0]["build"], "hit")
+        self.source = self.base / "Single"
+        self.source.mkdir()
+        for value, state in [("One", "built"), ("One", "hit"), ("Two", "built"), ("Two", "hit"), ("One", "hit")]:
+            self.save("App.swift", FILES["App.swift"].split("#Preview")[0].replace("Receipt()", f'Text("{value}")'))
+            self.assertEqual(self.build(value)[0]["build"], state)
+        links = (self.base / "driver.log.links").read_text().splitlines()
+        self.assertEqual(links, [f"True {bool(shutil.which('ld.lld'))}"] * 4)
+
+    def test_fast_edits_keep_release_assertions_and_reuse_objects(self):
+        footer = """import SwiftUI
+struct Footer: View {
+    var body: some View {
+        var message = "First"
+        assert({ message = "Debug"; return true }())
+        return Text(message)
+    }
+}
+"""
+        self.save("Footer.swift", footer)
+        self.build("First")
+        self.save("Footer.swift", footer.replace("First", "Edited"))
+        self.assertEqual(self.build("Edited")[2], {"Footer.swift"})
+        self.assertEqual(self.build("Edited")[0]["build"], "hit")
+        result = subprocess.run(
+            [ROOT / "swift-host/run", *sorted(self.source.glob("*.swift")), "--checks", self.base / "checks.json",
+             "--prepare", self.base / "prepared"],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        modes = (self.base / "driver.log.optimization").read_text().splitlines()
+        self.assertEqual(modes, ["-Onone", "-Onone", "-O"])
 
     def test_same_size_backdated_edits_reach_dependents(self):
         self.build("whole 24")

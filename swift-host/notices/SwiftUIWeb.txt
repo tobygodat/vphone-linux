@@ -12,6 +12,12 @@ Changed here:
 - NSAttributeDescription has its newer type names. Managed objects are not Sendable.
 - The changes that swift-host/web/patches.py makes to the same files are included.
 
+swift-host/frameworks/StoreKit is adapted from Sources/StoreKit of commit cf16e9001b56. It builds on this host's SwiftUI and UIKit.
+Offers, billing plans and the older products and payment queue are left out. Updates never end.
+
+swift-host/support/Measurements.swift and FileCoordination.swift are adapted from Packages/WebGraphics of commit cf16e9001b56.
+Attributed measurements are left out, and minutes are told apart from meters.
+
 swift-host/frameworks/CoreLocation and swift-host/frameworks/MapKit are adapted in part from Sources/CoreLocation and
 Sources/MapKit of the same commit.
 
@@ -23,6 +29,13 @@ Changed here:
 
 swift-host/frameworks/AVFAudio/AVAudioSession.swift is adapted from Sources/AVFAudio/AVAudio.swift of the same commit.
 Changed here: it does not ask a browser for the microphone, which is always refused, and it has one output and no inputs.
+
+swift-host/frameworks/UniformTypeIdentifiers/UTType.swift and swift-host/frameworks/MobileCoreServices are adapted from
+Packages/WebGraphics and Packages/Shadows of the same commit. Changed here: they build on Foundation for Linux, without the
+engine's drag and drop, and Core Foundation's strings are Swift strings.
+
+swift-host/frameworks/HealthKit/Types.swift is adapted from Sources/HealthKit/HealthKit.swift of the same commit.
+Changed here: it has more quantity types and errors, the type of a series, divided units by name, and Fahrenheit and kelvin.
 
 The project's NOTICE file:
 

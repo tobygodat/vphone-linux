@@ -43,10 +43,16 @@ struct PathAccess {
 
     fileprivate weak var tree: ViewTree?
 
-    fileprivate func close(from depth: Int, inPath count: Int) {
-        tree?.isGoingBack = true
+    /// The last column of a split view is built behind the others until it is in front. When it leaves, it is built once
+    /// more, so that its views see what changed.
+    fileprivate enum Detail { case behind, front, leaving, gone }
+    fileprivate var detail = Detail.behind
+
+    fileprivate func close(from depth: Int, inPath path: Range<Int>) {
+        // A split view goes back by changing a selection, which `onChange` hears of first.
+        tree?.isGoingBack = depth > path.lowerBound
         // Screens that a value opened leave together, and those on top of them stay.
-        if depth <= count { closers[depth - 1]() } else { for close in closers[(depth - 1)...].reversed() { close() } }
+        if path.contains(depth - 1) { closers[depth - 1]() } else { for close in closers[(depth - 1)...].reversed() { close() } }
     }
 }
 
@@ -71,7 +77,7 @@ extension ViewTree {
             offer(.link(key: key)) { _ in destination() }
             tap = { screen.push(key) }
         } else {
-            tap = { if let value { screen.append(value) } }
+            tap = { if let value, screen.column?.select?(value) != true { screen.append(value) } }
         }
         // An `EmptyView` as label hides a link that only its binding opens.
         if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
@@ -81,15 +87,20 @@ extension ViewTree {
     }
 
     /// The screens that values opened come first, then those that links and bindings opened.
-    fileprivate func stack(
-        _ root: Group, _ path: PathAccess, pushed: Binding<[[Identity]]>, _ memory: NavigationMemory, legacy: Bool = false
+    func stack(
+        _ root: Group, _ path: PathAccess, pushed: Binding<[[Identity]]>, _ memory: NavigationMemory, legacy: Bool = false,
+        columns: [() -> Group] = [], front: Binding<Int>? = nil, again: @escaping () -> Void = {}
     ) -> [Node] {
-        guard screen == nil else {
+        let outer = screen
+        guard outer == nil || outer?.column?.holdsStack == false && columns.isEmpty else {
             Host.unsupported = "Nested navigation containers are unsupported."
             return []
         }
         let outerBars = hasBars
-        defer { (screen, hasBars) = (nil, outerBars) }
+        defer {
+            (screen, hasBars) = (outer, outerBars)
+            screen?.column?.holdsStack = true
+        }
         screen = NavigationScreen(push: { pushed.wrappedValue.append($0) }, pop: { pushed.wrappedValue.removeLast() }, append: { value in
             if memory.types.contains(ObjectIdentifier(type(of: value.base))) { path.append(value) }
         })
@@ -98,6 +109,8 @@ extension ViewTree {
         if memory.tree == nil { choices += 1 }
         memory.tree = self
         let values = path.values(), keys = pushed.wrappedValue
+        // How many columns of a split view are on top of the first one.
+        var over = 0, isDue = false
         var (ways, used, next, closers): ([Way], Set<Int>, Int, [() -> Void]) = ([], [], 0, [])
         var inherited = NavigationBarItem.TitleDisplayMode.automatic
         var (content, depth, value): (Group, Int, AnyHashable?) = (root, 0, nil)
@@ -113,6 +126,8 @@ extension ViewTree {
         while true {
             let start = reports.end
             (screen!.base, screen!.scope) = (self.path.count + 2, memory.scope(of: value, at: depth))
+            screen!.column = depth == over && depth <= columns.count && !columns.isEmpty
+                ? SplitColumn(back: depth == 0 ? nil : { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }) : nil
             let nodes = render(Group { [content] in $0.render(content, at: .id(AnyHashable(value))) }, at: .screen(depth))
             ways += reports.removeLinks(since: start)
             var items = reports.removeBars(since: start)
@@ -123,11 +138,19 @@ extension ViewTree {
             }
             // What is on top of the screens built so far. Swift 6.2 can't compile this as a local function.
             var opened: (Group, close: () -> Void)?
-            if depth < values.count {
-                let (value, type) = (values[depth], ObjectIdentifier(type(of: values[depth].base)))
+            let column = screen!.column
+            if let column, depth < columns.count, column.deselect != nil || front.map({ $0.wrappedValue > depth }) == true {
+                over += 1
+                opened = (Destination(content: columns[depth]).group, { [depth] in
+                    column.deselect?()
+                    if let front, front.wrappedValue > depth { front.wrappedValue = depth }
+                })
+            } else if depth - over < values.count {
+                let index = depth - over
+                let (value, type) = (values[index], ObjectIdentifier(type(of: values[index].base)))
                 let way = ways.first { if case .values(type) = $0.kind { true } else { false } }
                 let group = way.map { way in Destination { way.destination(value) }.group }
-                opened = (group ?? Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).group, { [depth] in path.keepFirst(depth) })
+                opened = (group ?? Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).group, { path.keepFirst(index) })
             } else if next < keys.count, let way = ways.last(where: { if case .link(keys[next]) = $0.kind { true } else { false } }) {
                 next += 1
                 opened = (Destination { way.destination(nil) }.group, { [next] in pushed.wrappedValue = Array(keys.prefix(next - 1)) })
@@ -154,22 +177,40 @@ extension ViewTree {
                 memory.closers = closers
                 memory.forget(above: depth)
                 memory.types = Set(ways.compactMap { if case .values(let type) = $0.kind { type } else { nil } })
-                let back = depth == 0 ? nil : { [depth] in memory.close(from: depth, inPath: values.count) }
+                if let detail = columns.last {
+                    switch memory.detail {
+                    case _ where over == columns.count: memory.detail = .front
+                    case .front: (memory.detail, isDue) = (.leaving, true)
+                    case .leaving: memory.detail = .gone
+                    default: break
+                    }
+                    if depth == over, memory.detail == .behind || memory.detail == .leaving {
+                        screen!.column = SplitColumn()
+                        _ = hiding(unless: { false }, hasAppeared: { true }) {
+                            render(Group { $0.render(Destination(content: detail).group.closing {}, at: .id(AnyHashable(AnyHashable?.none))) }, at: .screen(columns.count))
+                        }
+                    }
+                }
+                if isDue { _ = render(Group([]), onAppear: again) }
+                let back = depth == 0 ? outer?.column?.back : { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }
+                if column?.holdsStack == true { return nodes }
                 return [navigationColumn(for: nodes, items, inherited: inherited, back: back)]
             }
             inherited = displayMode(of: nodes) ?? inherited
             // Only the top screen is on show, so going Back makes the one below appear again. When several values open at
             // once, the screens between appear too.
-            if depth >= values.count || memory.seen[depth] == .some(value) {
+            if depth - over >= values.count || memory.seen[depth] == .some(value) {
                 reports.removeAppearing(since: start)
             } else {
                 show()
+                // A column below the first one in front appears once, and leaves at once.
+                if depth < over { (memory.seen[depth], isDue) = (.some(value), true) }
                 covered.append(reports.added(since: start).appearing)
             }
             closers.append(close)
             depth += 1
-            value = depth <= values.count ? values[depth - 1] : nil
-            content = above.closing { [depth] in memory.close(from: depth, inPath: values.count) }
+            value = depth > over && depth - over <= values.count ? values[depth - over - 1] : nil
+            content = above.closing { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }
         }
     }
 }
