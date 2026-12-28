@@ -415,6 +415,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | [`import AppIntents`, `CoreSpotlight`](#app-intents-and-spotlight) | Buttons and toggles run intents in the app. No Siri, Shortcuts or Spotlight, no schemas, and no `EntityPropertyQuery`. |
+| [`import CloudKit`](#cloudkit) | Records, references, shares and queries as values. Every request fails as on an iPhone that is signed out. No `CKSyncEngine`. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
 | `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
 | `import HealthKit` | [An empty store that refuses the app](#files-and-health-data). |
@@ -974,6 +975,16 @@ An app that imports `AppIntents` or `CoreSpotlight` gets a stand-in. Other apps 
 - Reading a parameter that has neither a value nor a default stops the app with a message that names it.
 - `CSSearchableIndex` takes every item without an error and keeps none.
 - Without `@AppIntent(schema:)` and the other App Intents macros, `EntityPropertyQuery`, and `@Dependency` values that are made asynchronously.
+
+### CloudKit
+
+An app that imports `CloudKit` gets a stand-in for an iPhone where nobody is signed in to iCloud. Other apps don't compile or link it. A check that reaches iCloud prints a `Not real:` line.
+
+- **Every request fails with `CKError.notAuthenticated`**, with `async`, completion handlers and operations. `accountStatus` gives `.noAccount`. Nothing is stored, not even for one run.
+- The answers of completion handlers and operations come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
+- Records, IDs, references, assets, zones, shares, queries and subscriptions work as values. What the server would set, such as `creationDate`, is `nil`.
+- `UICloudSharingController` shows a placeholder and invites nobody. No push arrives, so `CKNotification(fromRemoteNotificationDictionary:)` gives `nil`.
+- Without `CKSyncEngine`.
 
 ### Files and health data
 
