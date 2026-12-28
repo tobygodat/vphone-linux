@@ -1,5 +1,6 @@
 import FoundationNetworking
 import VPhoneRemoteImages
+@_spi(Resources) import SwiftUI
 @_exported import UIKit
 
 // The names of Kingfisher (https://github.com/onevcat/Kingfisher) that apps use most, over this host's own loader.
@@ -109,9 +110,9 @@ public struct KFImage: View {
     public func configure(_ block: @escaping (Image) -> Image) -> KFImage { with { $0.changes.append(block) } }
 
     public func placeholder(@ViewBuilder _ content: @escaping () -> Group) -> KFImage { with { $0.placeholder = content } }
-    @_disfavoredOverload public func placeholder(_ content: @escaping () -> some View) -> KFImage { with { $0.placeholder = { content().group } } }
+    @_disfavoredOverload public func placeholder(_ content: @escaping () -> some View) -> KFImage { with { $0.placeholder = { Group(any: content()) } } }
     public func onFailureView(@ViewBuilder _ content: @escaping () -> Group) -> KFImage { with { $0.failureView = content } }
-    @_disfavoredOverload public func onFailureView(_ content: @escaping () -> some View) -> KFImage { with { $0.failureView = { content().group } } }
+    @_disfavoredOverload public func onFailureView(_ content: @escaping () -> some View) -> KFImage { with { $0.failureView = { Group(any: content()) } } }
 
     public func onSuccess(_ block: ((RetrieveImageResult) -> Void)?) -> KFImage {
         with { $0.succeeded = block.map { block in { block(RetrieveImageResult($0)) } } }
