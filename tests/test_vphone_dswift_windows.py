@@ -236,6 +236,38 @@ struct Root: View {
 }
 """
 
+SIZED = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Root: View {
+    @State private var name = "Name"
+    @State private var isOn = true
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<12, id: \\.self) { part in
+                Section {
+                    ForEach(part * 7..<part * 7 + 7, id: \\.self) { n in
+                        VStack(alignment: .leading) {
+                            Text("Row \\(n)").font(.headline)
+                            switch n % 7 {
+                            case 0: Text(long)
+                            case 1: Text(long).font(.caption).lineLimit(2)
+                            case 2: Text(long).font(.system(size: 15))
+                            case 3: Text(long).font(.custom("Missing", size: 15, relativeTo: .title))
+                            case 4: TextField("Name", text: $name)
+                            case 5: Toggle("On", isOn: $isOn).font(.title2.weight(.light))
+                            default: HStack { Image(systemName: "star.fill"); Text("small").dynamicTypeSize(.xSmall) }
+                            }
+                        }
+                    }
+                    Text("Row 9\\(part + 100)")
+                } header: { Text("Head \\(part)") } footer: { Text(long) }
+            }
+        }.listStyle(STYLE).dynamicTypeSize(SIZE)
+    }
+}
+"""
+
 PLAIN = """import SwiftUI
 struct Root: View {
     var body: some View {
@@ -539,6 +571,11 @@ struct Root: View {
 
     def test_places_in_a_plain_list_with_sections_match_those_that_are_drawn(self):
         self.places_match(PLAIN)
+
+    def test_places_at_other_text_sizes_match_those_that_are_drawn(self):
+        for size, style in ((".xSmall", ".insetGrouped"), (".xxxLarge", ".insetGrouped"), (".accessibility2", ".insetGrouped"), (".xxLarge", ".plain")):
+            with self.subTest(size, style=style):
+                self.places_match(SIZED.replace("SIZE", size).replace("STYLE", style))
 
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
