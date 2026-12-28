@@ -26,14 +26,21 @@ NEEDS = {
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
+    "Kingfisher": re.compile(r"\bimport\s+(?:\w+\s+)?Kingfisher\b"),
+    "KingfisherSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?KingfisherSwiftUI\b"),
+    "SDWebImageSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?SDWebImageSwiftUI\b"),
 }
+PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
-            "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
+            "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "Kingfisher": PICTURES,
+            "KingfisherSwiftUI": ("Kingfisher", *PICTURES), "SDWebImageSwiftUI": PICTURES}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
-           "SafariServices": "frameworks/SafariServices/*.swift"}
+           "SafariServices": "frameworks/SafariServices/*.swift", "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift",
+           "Kingfisher": "frameworks/Kingfisher/*.swift", "KingfisherSwiftUI": "frameworks/KingfisherSwiftUI/*.swift",
+           "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
