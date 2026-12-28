@@ -5,10 +5,10 @@ import SwiftUI
 
 extension Button {
     public init(_ key: LocalizedStringKey, role: ButtonRole?, action: @escaping () -> Void) {
-        self.init(key.resolved(), role: role, action: action)
+        self.init(role: role, action: action) { Text(key) }
     }
     public init(_ key: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.init(key.resolved(), systemImage: systemImage, role: role, action: action)
+        self.init(role: role, action: action) { Label(key, systemImage: systemImage) }
     }
 }
 
@@ -63,10 +63,10 @@ extension View {
 
 extension Tab {
     public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
-        self.init(key.resolved(), systemImage: systemImage, content: content)
+        self.init(content: content) { Label(key, systemImage: systemImage) }
     }
     public init(_ key: LocalizedStringKey, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group) {
-        self.init(key.resolved(), systemImage: systemImage, value: value, content: content)
+        self.init(value: value, content: content) { Label(key, systemImage: systemImage) }
     }
 }
 
@@ -84,11 +84,11 @@ extension View {
 }
 
 extension Menu {
-    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(key.resolved(), content: content) }
+    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(content: content) { Text(key) } }
     public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group, primaryAction: @escaping () -> Void) {
-        self.init(key.resolved(), content: content, primaryAction: primaryAction)
+        self.init(content: content, label: { Text(key) }, primaryAction: primaryAction)
     }
     public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Group) {
-        self.init(key.resolved(), systemImage: systemImage, content: content)
+        self.init(content: content) { Label(key, systemImage: systemImage) }
     }
 }
