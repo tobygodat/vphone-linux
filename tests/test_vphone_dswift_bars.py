@@ -107,7 +107,7 @@ class Bars(unittest.TestCase):
         self.assertNotEqual(*glasses)
 
     def test_labels_of_bar_buttons_with_a_look_of_their_own(self):
-        """The places are those of BarLabels."""
+        """The places are those of BarLabels, except that the plain button at the end is 40 high there and starts at 64."""
         _, trees = self.exercise("""
             struct Root: View {
                 @State private var page = 0
