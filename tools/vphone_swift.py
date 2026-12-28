@@ -665,6 +665,10 @@ def main(worker=None):
         from grid import main as grid
 
         return grid(sys.argv[2:])
+    if sys.argv[1:2] == ["test"] and not worker:
+        from swift_tests import main as test
+
+        return test(sys.argv[2:])
     args = options(worker)
     choose_scheme(args)
     args.project = None

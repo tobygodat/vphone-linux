@@ -327,6 +327,10 @@ Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-v
 - **Some warnings do not appear on Apple.** Apple ties `@State`, `Binding`, `@ViewBuilder`, `@Environment`, `@FocusState`, `@SceneStorage`, `@Bindable`, `PresentationMode`, `ToolbarItemGroup`, `@ToolbarContentBuilder`, `Alert`, `ActionSheet` and the binding of `@AppStorage` to no actor. Here they belong to the main actor, so Swift 6 mode warns about code that Apple accepts silently.
 - **Using state from a background thread stops the app.** Apple updates the screen when `DispatchQueue.global().async { count = 1 }` sets a `@State`. Here `app.log` says "@State was set from a background thread". The same goes for reading it, for setting it through a `Binding`, and for `@SceneStorage`, `@FocusState`, `dismiss` and `openURL`. Move the change into `DispatchQueue.main.async` and check it with [`eventually`](#check-a-delayed-update).
 
+## Run the app's own unit tests
+
+`./vphone swift test Store.xcodeproj` runs the project's XCTest and Swift Testing tests in the started app. See [Run an app's own unit tests](TESTS.md) for what runs and what differs from Xcode.
+
 ## Run Maestro flows
 
 If you already have [Maestro](https://github.com/mobile-dev-inc/Maestro) flows, pass the YAML file to `--checks`:
