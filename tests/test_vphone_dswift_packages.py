@@ -560,6 +560,15 @@ import zlib
         self.assertEqual([name for _, name in packages.order], ["CZLib", "Words", "Greetings"])
         self.assertEqual(packages.linked(("greetings", "Words")), ["z"])
 
+    def test_what_foundation_offers_on_ios(self):
+        for given, wanted in (("import Foundation\n@Observable class A {}\n", "import Foundation; import Observation\n@Observable class A {}\n"),
+                              ("import Foundation\nimport SwiftUI\n@Observable class A {}\n", None), ("import Foundation\nclass A {}\n", None),
+                              ("public import Foundation\nclass A: ObservableObject {}\n",
+                               "public import Foundation; public import protocol Combine.ObservableObject; public import struct Combine.Published\nclass A: ObservableObject {}\n"),
+                              ("import Foundation\nimport protocol Combine.ObservableObject\nclass A: ObservableObject {}\n", None)):
+            self.source.write_text(given)
+            self.assertEqual(thirdparty.portable(self.source), wanted or given)
+
     def test_a_file_that_may_be_nil(self):
         self.source.write_text("if append {\n    fseeko(result, 0, SEEK_END)\n}\n")
         self.assertEqual(thirdparty.portable(self.source), "if append, let result {\n    fseeko(result, 0, SEEK_END)\n}\n")

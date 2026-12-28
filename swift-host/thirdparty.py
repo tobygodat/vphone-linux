@@ -54,10 +54,20 @@ def unlinked(text):
     return LINK.sub(lambda match: "" if match[1] in LIBRARIES else match[0], text)
 
 
+# What Apple's Foundation offers besides its own names, with the modules that a file may import for it instead.
+OFFERED = [(re.compile(r"\b(?:Observable|withObservationTracking|ObservationRegistrar)\b"), re.compile(r"^\s*(?:@\w+\s+)*import\s+(?:SwiftUI|Observation)\b", re.M), ("Observation",)),
+           (re.compile(r"\b(?:ObservableObject|Published)\b"), re.compile(r"^\s*(?:@\w+\s+)*import\s+(?:\w+\s+)?(?:SwiftUI|Combine)\b", re.M),
+            ("protocol Combine.ObservableObject", "struct Combine.Published"))]
+FOUNDATION = re.compile(r"^([ \t]*(?:(?:@\w+|public|package|internal)[ \t]+)*import[ \t]+)(?:Foundation|UIKit|SwiftData)\b(?!\.)", re.M)
+
+
 def portable(path):
     """The text of a package's file as Linux can compile it. No edit moves a line."""
     given = path.read_text(encoding="utf-8", errors="replace")
     text = rewrite(given)
+    for names, there, modules in OFFERED:
+        if names.search(given) and not there.search(given):
+            text = FOUNDATION.sub(lambda found: found[0] + "".join(f"; {found[1].strip()} {name}" for name in modules), text)
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
     if "os_unfair_lock" in given and not re.search(r"#else|\b(Linux|Glibc)\b", given):  # Only for Darwin, but the host has these locks.

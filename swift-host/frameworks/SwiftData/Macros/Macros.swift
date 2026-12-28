@@ -75,7 +75,12 @@ public struct ModelMacro: MemberMacro, MemberAttributeMacro, ExtensionMacro {
                 \(raw: table.joined(separator: ",\n    "))
             ]
             """,
-            "nonisolated public static var _unique: [[PartialKeyPath<\(raw: name)>]] { [\(raw: unique.joined(separator: ", "))] }",
+            """
+            nonisolated public static var _unique: [[AnyKeyPath]] {
+                let paths: [[PartialKeyPath<\(raw: name)>]] = [\(raw: unique.joined(separator: ", "))]
+                return paths
+            }
+            """,
             """
             required public init(_backing backing: SwiftData._Backing) {
                 \(raw: assigned.joined(separator: "\n    "))
