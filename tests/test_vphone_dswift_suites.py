@@ -16,7 +16,9 @@ SHOP = """import Foundation
 import SwiftUI
 
 enum Catalog {
+    static let started = DispatchSemaphore(value: 0)
     static let name: String = {
+        started.signal()
         Thread.sleep(forTimeInterval: 0.05)
         return "Pears"
     }()
@@ -29,9 +31,7 @@ struct Shelf: View {
     var body: some View {
         Text(name)
         Button("Open") {
-            let ready = DispatchSemaphore(value: 0)
-            Thread.detachNewThread { ready.signal(); _ = Catalog.name }
-            ready.wait()
+            Thread.detachNewThread { Catalog.started.wait(); _ = Catalog.name }
             let found = Catalog.name
             DispatchQueue.main.async { name = found }
         }
