@@ -96,5 +96,68 @@ class Apps(unittest.TestCase):
         self.assertIn("UIApplication.setAlternateIconName: the app keeps its icon", result.stdout + result.stderr)
 
 
+COMMON = """import CommonCrypto
+import SwiftUI
+
+struct Common: View {
+    let key = Array("0123456789abcdef".utf8), text = Array("The quick brown fox".utf8)
+    func hex(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+    var hash: String {
+        var (digest, context) = ([UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH)), CC_SHA256_CTX())
+        CC_SHA256_Init(&context)
+        for byte in text { withUnsafePointer(to: byte) { _ = CC_SHA256_Update(&context, $0, 1) } }
+        CC_SHA256_Final(&digest, &context)
+        return hex(digest.prefix(8))
+    }
+    var mac: String {
+        var mac = [UInt8](repeating: 0, count: Int(CC_SHA1_DIGEST_LENGTH))
+        CCHmac(CCHmacAlgorithm(kCCHmacAlgSHA1), key, key.count, text, text.count, &mac)
+        return hex(mac.prefix(8))
+    }
+    var derived: String {
+        var key = [UInt8](repeating: 0, count: kCCKeySizeAES256)
+        let status = CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), "secret", 6, text, text.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 1000, &key, key.count)
+        return status == kCCSuccess ? hex(key.prefix(8)) : "\\(status)"
+    }
+    func crypt(_ operation: Int, _ given: [UInt8], room: Int = 64) -> (Int32, [UInt8]) {
+        var (out, count) = ([UInt8](repeating: 0, count: room), 0)
+        let status = CCCrypt(CCOperation(operation), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding), key, key.count, key, given, given.count, &out, room, &count)
+        return (status, status == kCCSuccess ? Array(out.prefix(count)) : [])
+    }
+    var stream: String {
+        var (cryptor, out, count): (CCCryptorRef?, [UInt8], Int) = (nil, [UInt8](repeating: 0, count: 19), 0)
+        CCCryptorCreateWithMode(CCOperation(kCCEncrypt), CCMode(kCCModeCTR), CCAlgorithm(kCCAlgorithmAES), CCPadding(ccNoPadding), key, key, key.count, nil, 0, 0,
+                                CCModeOptions(kCCModeOptionCTR_BE), &cryptor)
+        defer { CCCryptorRelease(cryptor) }
+        CCCryptorUpdate(cryptor, text, text.count, &out, out.count, &count)
+        return hex(out.suffix(8))
+    }
+    var body: some View {
+        Text("hash \\(hash)")
+        Text("mac \\(mac)")
+        Text("derived \\(derived)")
+        Text("sealed \\(hex(crypt(kCCEncrypt, text).1.suffix(8)))")
+        Text("opened \\(String(decoding: crypt(kCCDecrypt, crypt(kCCEncrypt, text).1).1, as: UTF8.self))")
+        Text("small \\(crypt(kCCEncrypt, text, room: 20).0)")
+        Text("stream \\(stream)")
+    }
+}
+"""
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+class CommonCryptoTests(unittest.TestCase):
+    def test_it_computes_what_apple_does(self):
+        """The values are from Apple's CommonCrypto."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "App.swift").write_text(COMMON)
+            Path(tmp, "checks.json").write_text(json.dumps({"common": [["expect", text] for text in (
+                "hash 5cac4f980fedc3d3", "mac 58029de7d71dde00", "derived 2a0cdfd11a722f33", "sealed 1fb8647e665751bc",
+                "opened The quick brown fox", "small -4301", "stream 1a167edb4597a2b3")]}))
+            result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Common", "--checks", "checks.json", "--json", "--output", "out"],
+                                    cwd=tmp, capture_output=True, text=True, check=False)
+            self.assertTrue(json.loads(result.stdout)["ok"], result.stdout + result.stderr[-2000:])
+
+
 if __name__ == "__main__":
     unittest.main()

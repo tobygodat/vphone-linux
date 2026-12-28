@@ -1121,6 +1121,10 @@ An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile
 
 An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
 
+### CommonCrypto
+
+An app that imports `CommonCrypto` gets MD5, SHA-1, SHA-2, HMAC, PBKDF2, `CCRandomGenerateBytes` and AES in the ECB, CBC, CTR, CFB, CFB8 and OFB modes, all of which really compute. Results, lengths and errors are the same as Apple's in a comparison of 14,678 calls, also where Apple is lenient: decrypting with a wrong key gives bytes and no error. DES, 3DES, RC4, Blowfish and CAST return `kCCUnimplemented`. The code is for checks: nobody has reviewed it for secrets that matter. Other apps don't compile or link it.
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone, unless its content asks for `.presentationCompactAdaptation(.popover)`; it then stands above its view, or below or beside it where it fits), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
