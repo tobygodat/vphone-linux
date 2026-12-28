@@ -537,6 +537,10 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.buttonStyle` takes `.bordered`, `.borderedProminent`, `.plain`, `.borderless`, `.automatic` and your own `ButtonStyle` and `PrimitiveButtonStyle` types. They also apply to `NavigationLink`. `configuration.isPressed` is always false, because a check taps at once. With a `PrimitiveButtonStyle`, everything it shows is one button, as on Apple. `.controlSize` does not change buttons.
 
+`Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. Order, sizes and places are those recorded on iOS 27. Apple's recorder can't press an item, so what follows a press is from Apple's documentation. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
+
+`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` never runs, because checks don't press Return. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
+
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
 Symbols draw as open icons that stand in for Apple's, which this project does not have: they show what is meant, not how it looks on an iPhone. The size of the font, its weight, the color, `.resizable()`, `.imageScale`, `.symbolVariant` and `.symbolRenderingMode` apply to them. A name without an icon draws as a plate with the name on it, and `symbols_without_icon` in the report lists these names. That does not say whether Apple has the symbol. `symbols_missing_on_ios` lists names that iOS 27.2 is known to lack; they draw nothing, as there. [icons/README.md](icons/README.md) has the source of the icons and how to add one.
@@ -807,6 +811,15 @@ The web engine's window is 402 by 874 points. The safe area leaves 62 points at 
 App, package and engine code run without a network, as your user, on a read-only root. No engine or package source is in this repository. `web/patches.py` lists every change to the engine. It uses this host's own [Combine](Combine) module. Read the engine's `LICENSE` and `NOTICE`, and each package's license, before you share a binary built with them.
 
 ## Verify the host
+
+Run `./tests/run` from the repository root for `tests/test_*.py`, `swift-host/test_*.py` and `experiments/arm-restore/test_swift.py`. The log in `runs/` starts with the commit and tree and ends with each skip or failure. A test without a result fails the run.
+
+```sh
+./tests/run --jobs 2 --log runs/suite.log
+./tests/run tests/test_vphone_dswift_frames.py 'swift-host/test_preview*.py'
+```
+
+By default, one class runs per CPU. Tests with tight time limits run alone at the end. Matching native builds share compiled host modules in `$XDG_CACHE_HOME/vphone-tests` (default `~/.cache/vphone-tests`). Use `--fresh` for an empty module store. The usual `unittest` switches apply: set `VPHONE_TEST_WEB_ENGINE=1` for the web engine or `VPHONE_TEST_SWIFT_DOCKER=1` for Docker builds. The real Arm guest run is separate.
 
 Run `./swift-host/conformance/run` to [compare the host with recordings of Apple's simulator](conformance/README.md).
 

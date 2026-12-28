@@ -316,3 +316,18 @@ extension ProgressView {
         self.init(value: value, total: total) { key.text() }
     }
 }
+
+extension Link {
+    public init(_ key: LocalizedStringKey, destination: URL) { self.init(destination: destination) { key.text() } }
+}
+
+extension SecureField {
+    public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(key.text().plain, text: text, prompt: prompt) }
+}
+
+extension TextField {
+    public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text?) { self.init(key.text().plain, text: text, prompt: prompt) }
+    public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis) {
+        self.init(key.text().plain, text: text, prompt: prompt, axis: axis)
+    }
+}
