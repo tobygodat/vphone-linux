@@ -360,6 +360,17 @@ class RealEngine(WebEngine):
         self.assertNotIn("rgb(0%, 20%, 40%)", archive)
         self.assertNotIn("rgb(40%, 0%, 20%)", archive)
 
+    def test_alert_appearance_and_default_action(self):
+        report = self.report(FIXTURE / "AlertPanel.swift", "--checks", FIXTURE / "alert-panel.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            dark = result["name"] == "dark"
+            svg = Path(report["output"], result["directory"], "002.svg" if dark else "001.svg").read_text()
+            panel = "10.980392%, 10.980392%, 11.764706%" if dark else "92.941176%, 92.941176%, 92.941176%"
+            message = "92.156863%, 92.156863%, 96.078431%" if dark else "23.529412%, 23.529412%, 26.27451%"
+            self.assertIn(f'fill="rgb({panel})"', svg)
+            self.assertIn(f'fill="rgb({message})"', svg)
+
     def test_symbols_use_open_icons_and_report_missing_names(self):
         report = self.report(FIXTURE / "Symbols.swift", "--checks", FIXTURE / "symbols.json")
         self.assertEqual(report["symbols_without_icon"], ["applelogo"])

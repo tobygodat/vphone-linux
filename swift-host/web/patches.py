@@ -982,6 +982,16 @@ import Foundation
 """),
     ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "        guard let view = entry.view else {\n",
      "        guard let view = entry.view.map(_vphoneScreen) else {\n"),
+    ("Sources/SwiftUIWebCore/API/Presentation.swift",
+     "        let content = AnyView(_AlertContent(title: title, message: AnyView(message()), actions: AnyView(actions())))",
+     """\
+        let buttons = A.self == EmptyView.self ? AnyView(Button("OK") {}) : AnyView(actions())
+        let content = AnyView(_AlertContent(title: title, message: AnyView(message()), actions: buttons))"""),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift",
+     "            let fill = dialog ? m.dialogGlassFill : (m.alertFill ?? m.presentationGlassFill)",
+     """\
+            let alert = environment._isDark ? environment._groupedCard : (m.alertFill ?? m.presentationGlassFill)
+            let fill = dialog ? m.dialogGlassFill : alert"""),
     ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "presented.update(view: modifier.content.make())",
      "presented.update(view: content())"),
     ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "kind: modifier.kind, view: modifier.content.make(), environment",
