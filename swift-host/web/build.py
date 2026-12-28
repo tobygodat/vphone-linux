@@ -80,7 +80,7 @@ def adapter():
         start = f"{temp}/Start.o"
         execute(["clang", "-O2", "-fPIC", "-I/usr/include/cairo", "-c", str(HERE / "Start.c"), "-o", start], "clang")
         execute(["swiftc", "-O", "-wmo", "-swift-version", "6", "-parse-as-library", "-module-name", "VphoneAdapter",
-                 "-import-objc-header", str(HERE / "Start.h"), "-emit-library", str(HERE / "Adapter.swift"), start, *options,
+                 "-import-objc-header", str(HERE / "Start.h"), "-emit-library", str(HERE / "Adapter.swift"), "/Responses.swift", start, *options,
                  *link("VphoneFrameworks"), "-lcairo", "-lfontconfig", "-o", str(LIBRARY / "libVphoneAdapter.so")], "Adapter build")
     execute(["swiftc", "-O", "-wmo", "-swift-version", "6", "-parse-as-library", "-module-name", "VphoneLocale",
              "-c", str(HERE / "Locale.swift"), "-o", str(LIBRARY / "Locale.o")], "Locale build")

@@ -770,7 +770,9 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 **CocoaPods and Carthage** dependencies are fetched the same way, from their own repositories, at the versions in `Podfile.lock` or `Cartfile.resolved`. Without those files, the lowest version the project allows is used. No install step or script runs, and a pod that has only a binary download is left out. Kingfisher, Alamofire and Lottie 3 build from their own source, with the small edits listed in `web/packages.py`.
 
-**Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. `reached` lists the calls a check actually made to them and what the app got instead, such as `NWPathMonitor: the network always reads as offline`. If the app stops, the same lines are in its `app.log`. Mail and message composers report that they can't send, and stop the app if it opens one anyway. Requests stay offline, and `--responses` isn't supported yet.
+**Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. `reached` lists the calls a check actually made to them and what the app got instead, such as `NWPathMonitor: the network always reads as offline`. If the app stops, the same lines are in its `app.log`. Mail and message composers report that they can't send, and stop the app if it opens one anyway.
+
+Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. A local answer doesn't make a network reachability check report that the device is online.
 
 ### More controls
 
