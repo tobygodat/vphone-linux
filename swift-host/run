@@ -300,7 +300,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import Support
 
-    support = Support(sources, getattr(args, "resources", None), packages.support.modules if packages else ())
+    support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
     if pooled:
         support.view_locale = True
     hot_host = getattr(args, "hot_host", False)

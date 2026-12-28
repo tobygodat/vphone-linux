@@ -199,7 +199,7 @@ def module_files(name):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
-    def __init__(self, sources, compiled=None, more=()):
+    def __init__(self, sources, compiled=None, package=None):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
@@ -216,9 +216,16 @@ class Support:
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
-        self.flags = [flag for name in sorted(self.modules) if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
-        # What only a package needs is built and linked, but not visible in the app's own files.
-        self.modules += [name for name in more if name not in self.modules]
+        if package:
+            # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
+            for names in (self.modules, package.modules):
+                if "VPhoneNumbers" in names and "VPhoneStrings" in (*self.modules, *package.modules):
+                    names[names.index("VPhoneNumbers")] = "VPhoneStrings"
+        self.visible = sorted(self.modules)
+        if package:
+            # What only a package needs is built and linked, but not visible in the app's own files.
+            package.visible = sorted(package.modules)
+            self.modules += [name for name in package.modules if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
@@ -232,6 +239,10 @@ class Support:
         if not (self.symbols and self.symbols.is_file()):
             self.symbols = None
         self.symbols_digest = self.symbols and hashlib.sha256(self.symbols.read_bytes()).hexdigest()
+
+    @property
+    def flags(self):
+        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
 
     def __bool__(self):
         return bool(self.modules or self.compiled or self.rewritten)
