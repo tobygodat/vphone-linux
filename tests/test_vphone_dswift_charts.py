@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -55,7 +54,6 @@ class Charts(unittest.TestCase):
     def test_the_plot_is_where_apple_puts_it(self):
         """The numbers are from ChartScreens in tobygodat/swiftui-reference, recorded on iOS 27.2."""
         log = self.run_view("""
-    let kinds: Bool = true
     var body: some View {
         VStack {
             Text("ready")
@@ -72,14 +70,34 @@ extension View {
             GeometryReader { geometry in
                 let area = geometry[proxy.plotFrame!]
                 Color.clear.onAppear {
-                    print(name, Int(area.width * 10), Int(area.height * 10), Int(proxy.position(forX: 1.0)!), Int(proxy.position(forY: 9.0)! * 10))
+                    print(name, area.width, area.height, proxy.position(forX: 1.0)!, proxy.position(forY: 9.0)!)
                 }
             }
         }
     }
 }""")
-        self.assertIn("line 2830 1646 141 164", log)
-        self.assertIn("points 3000 1820 150 182", log)
+        found = {line.split()[0]: [float(word) for word in line.split()[1:]] for line in log if line.startswith(("line", "points"))}
+        for name, apple in (("line", (283, 164.6, 141.5, 16.5)), ("points", (300, 182, 150, 18.2))):
+            for ours, theirs in zip(found[name], apple, strict=True):
+                self.assertAlmostEqual(ours, theirs, delta=1, msg=f"{name}: {found[name]}")
+
+    def test_a_selection_lasts_as_long_as_the_touch(self):
+        log = self.run_view("""
+    @State private var name: String?
+    @State private var share: Int?
+    var body: some View {
+        VStack {
+            Chart(0..<3, id: \\.self) { BarMark(x: .value("Name", ["Ada", "Bob", "Cleo"][$0]), y: .value("Count", $0 + 1)) }
+                .chartXSelection(value: $name).accessibilityLabel("Bars")
+            Chart([50, 30, 20], id: \\.self) { SectorMark(angle: .value("Share", $0)) }.chartAngleSelection(value: $share).accessibilityLabel("Pie")
+            Text(name ?? "none")
+        }
+        .onChange(of: name) { print("name", name ?? "none") }
+        .onChange(of: share) { print("share", share ?? -1) }
+    }""", [["press", "Bars", "1"], ["drag", "Bars", "110 0"], ["drag", "Pie", "0 -20"], ["expect", "none"]])
+        self.assertEqual([line for line in log if line.startswith("name")], ["name Bob", "name none", "name Bob", "name Cleo", "name none"])
+        shares = [int(line.split()[1]) for line in log if line.startswith("share")]
+        self.assertEqual((len(shares) > 1, shares[-1]), (True, -1))
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ func multiples(of step: Double, _ low: Double, _ high: Double, roundLow: Bool = 
     guard first <= last, last - first < 10_000 else { return [] }
     // Dividing by a whole number keeps 0.3 from becoming 0.30000000000000004.
     let part = (1 / step).rounded()
-    return stride(from: first, through: last, by: 1).map { step < 1 && abs(part * step - 1) < 1e-9 ? $0 / part : $0 * step }
+    return stride(from: first, through: last, by: 1).map { step < 1 && abs(part * step - 1) < 1e-9 ? $0 / part : $0 * step }.map { $0 == 0 ? 0 : $0 }
 }
 
 /// Every so many hours, days or the like.

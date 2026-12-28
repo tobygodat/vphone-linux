@@ -62,7 +62,7 @@ struct Words {
 
 /// The numbers behind Apple's layout. Recordings in tobygodat/swiftui-reference show them.
 enum Usual {
-    static let labelFont = Font.caption, labelGap = (x: 4.0, y: 3.67), legendFont = Font.caption, legendGap = 3.0
+    static let labelFont = Font.caption2, labelGap = (x: 4.0, y: 4.0), legendFont = Font.caption2, legendGap = 4.0
     static let barPart = 0.7, barTip = 2.0, behind = 4.0, noteGap = 4.0, tick = 4.0, steps = 5
     static let gridColor = Color.primary.opacity(0.13)
 }
@@ -274,7 +274,8 @@ enum Usual {
                     }
                     let view = options.content?() ?? Group(any: Text(verbatim: options.text?(value) ?? words.text(value, step: step)))
                     let piece = sizes.piece(Group(any: view.font(part.font ?? Usual.labelFont).foregroundStyle(part.style ?? AnyShapeStyle(Color.secondary)).unlisted()))
-                    let size = piece.size(width: isX && scale.isNames ? scale.band : nil)
+                    var size = piece.size(width: isX && scale.isNames ? scale.band : nil)
+                    size = CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
                     row.labels.append((value, part, options, piece, size))
                     room = max(room, isX ? size.height + (options.gaps.y ?? Usual.labelGap.y) : size.width + (options.gaps.x ?? Usual.labelGap.x))
                 }
