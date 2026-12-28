@@ -1399,22 +1399,37 @@ class Back(View):
 
 
 class TabBar(View):
-    """Tabs as wide as recorded for three. With more, they share the width of the screen."""
+    """Tabs as wide as recorded for three. With more than fit, they share the width of the screen, as recorded for five."""
 
-    TAB, STEP, HIGH = 94, 86, 54
+    TAB, STEP, HIGH, OVER, ROOM, LONGEST = 94, 86, 54, 20, 41, 360
 
     def __init__(self, tabs, tint, paint=None):
         super().__init__()
         self.tabs, self.tint, self.paint = tabs, tint, paint
 
-    def step(self, width):
-        return min(self.STEP, (width - 8 - self.TAB) / max(1, len(self.tabs) - 1))
+    def widths(self, width):
+        """How wide each tab is, and how far it reaches over the next one. A long name gets its room if the others have some to spare."""
+        count, over, room = len(self.tabs), self.TAB - self.STEP, min(width, self.LONGEST) - 8
+        if self.STEP * (count - 1) + self.TAB <= room:
+            return [self.TAB] * count, over
+        needs = [(name.size(None, None)[0] if name else 0) + self.ROOM for _, _, name, _ in self.tabs]
+        left, widths = room + self.OVER * (count - 1), [0] * count
+        fits = sum(needs) <= left
+        for rank, index in enumerate(sorted(range(count), key=needs.__getitem__, reverse=fits)):
+            share = left / (count - rank)
+            widths[index] = max(share, needs[index]) if fits else min(share, needs[index])
+            left -= widths[index]
+        return widths, self.OVER
 
     def measure(self, width, height):
-        return self.step(width) * (len(self.tabs) - 1) + self.TAB + 8, self.HIGH + 8
+        widths, over = self.widths(width)
+        return sum(widths) - over * (len(widths) - 1) + 8, self.HIGH + 8
 
     def place(self, x, y, width, height, draw):
-        places = [Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH) for index in range(len(self.tabs))]
+        (widths, over), places, left = self.widths(width), [], x + 4
+        for wide in widths:
+            places.append(Rect(left, y + 4, wide, self.HIGH))
+            left += wide - over
         chosen = next((box for (node, *_), box in zip(self.tabs, places) if node.get("selected")), None)
         if chosen:
             plate, back, ink = draw.through("chosen", chosen, draw.shade("#76768024")), draw.behind(chosen), self.tint
@@ -1422,7 +1437,7 @@ class TabBar(View):
                 ink = shades.vivid(paint.channels(draw.color(ink))[:3], draw.dark, average([color for row in back for color in row]))
         draw.glass(Rect(x, y, *self.size(width, height)), 31, 8)
         if chosen:
-            # With more than three tabs, it reaches under the names beside it.
+            # With five tabs, it can reach under the names beside it.
             draw.rect(chosen, plate, 27)
         for (node, icon, name, badge), box in zip(self.tabs, places):
             if node["kind"] != "button":
