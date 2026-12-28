@@ -23,14 +23,16 @@ DARK = {
     "#dfdfdf": "#3c3c3c",  # its buttons
     "#fbfbfd": "#2c2c2e",  # a menu
     "#c6c6c8": "#38383a",  # a separator
+    "#d1d1d6": "#3a3a3c",  # a selected row
     "#3c3c434d": "#ebebf54c",  # third level, placeholder
     "#3c3c432e": "#ebebf528",
     "#3c3c4316": "#ebebf514",
     "#76768018": "#76768030",
-    "#fdfdfd": "#1c1c1e",  # tool bar buttons and the tab bar
+    "#fdfdfd": "#202020",  # tool bar buttons and the tab bar
+    "#0000002e": "#ffffff2e",  # a redacted text or symbol
     "#7676801f": "#7676803d",  # behind segments and the chosen row of a wheel
     "#ffffffff": "#5a5a5f",  # the chosen segment
-    "#76768024": "#7676803d",  # the selected tab
+    "#76768024": "#000000b0",  # the selected tab
     "#76768029": "#76768052",
     "#78788033": "#7878805b",  # behind a progress bar
     "#30303848": "#78787d94",  # a switch that is off

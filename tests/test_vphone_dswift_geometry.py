@@ -238,6 +238,28 @@ class Geometry(unittest.TestCase):
             "root", "closure 200", "inside 200", "preference 200", "appears",
         ])
 
+    def test_short_readers_are_centered_in_list_rows_after_scrolling(self):
+        log, trees = self.play("""
+            struct Root: View {
+                var body: some View {
+                    List(0..<60, id: \\.self) { item in
+                        GeometryReader { proxy in
+                            let box = proxy.frame(in: .global)
+                            let _ = print("frame", item, box.minX, box.minY, box.width, box.height)
+                            Box("mark \\(item)")
+                            Text("row \\(item)")
+                        }
+                        .listRowInsets(item == 0 ? nil : EdgeInsets(top: 3, leading: 5, bottom: 7, trailing: 11))
+                    }
+                }
+            }
+        """, [["expect", "row 0"], ["scroll", "row 40"], ["expect", "row 40"]])
+        found = self.frames(log)
+        for step, item in ((0, "0"), (2, "40")):
+            drawn = next(node["rect"] for node in layout.positions(trees[step]) if node.get("label") == f"mark {item}")
+            for mine, python in zip(found[item], drawn, strict=True):
+                self.assertAlmostEqual(mine, python, delta=1.01, msg=item)
+
     def test_readers_inside_readers_lists_and_sheets(self):
         log, trees = self.play("""
             struct Root: View {

@@ -151,7 +151,7 @@ extension Node {
     }
 
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
-        if isHidden { return [] }
+        if isHidden || isRedacted == true { return [] }
         let disabled = parent || self.disabled == true
         let tap = isControl ? nil : self.tap ?? outer
         // What was added after the tap gesture is not part of it.
@@ -175,7 +175,12 @@ extension Node {
                 if case .front(let nodes, _) = step { front += inside(nodes, after: i, tap: i < count ? tap : outer) }
             }
         }
-        if let children { return behind + inside(children, after: 0, tap: tap) + front }
+        if let children {
+            var leaves = inside(children, after: 0, tap: tap)
+            // The badge of a row such as a `Label` is the value of its text.
+            if let badge, let text = leaves.firstIndex(where: { !$0.isSymbol }), leaves[text].badge == nil { leaves[text].badge = badge }
+            return behind + leaves + front
+        }
         var leaf = self
         leaf.disabled = disabled
         if !isControl { leaf.tap = tap }
@@ -374,7 +379,7 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || $0.badge != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 if op == "value", matches.isEmpty,
@@ -392,7 +397,7 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    let value = control.value ?? (control.isSelected ? "selected" : nil)
+                    let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break

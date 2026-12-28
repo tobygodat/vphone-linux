@@ -31,7 +31,7 @@ public struct Menu: View {
                 outer?.close()
             }
             let menu = OpenMenu(close: close)
-            let button = Button.styled(role: nil, label: label) { if let primary { primary() } else { isOpen = true } }
+            let button = Button.styled(role: nil, label: label, .anyViews) { if let primary { primary() } else { isOpen = true } }
             let content = Group { tree in Self.items(of: tree.render(items), close: close) }
                 .environment { ($0.menu, $0.buttonMaker) = (menu, nil) }
             let nodes = tree.present(over: button, .menu, id: isOpen ? true : nil, close: close, content: content)

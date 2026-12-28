@@ -232,6 +232,52 @@ class Bars(unittest.TestCase):
         """, [["tap", "Plus"], ["expect", "Count 1"], ["absent", "Finish"], ["enter", "Note", "a"], ["tap", "Finish"], ["absent", "Finish"],
               ["tap", "Open"], ["expect", "Inside"], ["absent", "Hidden"], ["absent", "Back"]])
 
+    def test_badges(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var count = 3
+                private let none: String? = nil
+                var body: some View {
+                    TabView {
+                        NavigationStack {
+                            List {
+                                Button("Clear") { count = 0 }
+                                Text("Inbox").badge(count)
+                                Text("Drafts").badge("New")
+                                Label("Junk", systemImage: "trash").badge("Few")
+                                Text("Sent").badge(none)
+                                NavigationLink("Trash") { Text("Trash page") }.badge(Text("Old"))
+                            }
+                        }
+                        .tabItem { Label("Mail", systemImage: "envelope") }.badge(count)
+                        Text("Second page").badge("Hot").tabItem { Text("News") }
+                    }
+                }
+            }
+        """, [["value", "Inbox", "3"], ["value", "Trash", "Old"], ["value", "Mail", "3 items"], ["value", "News", "Hot"], ["value", "Junk", "Few"],
+              ["tap", "Clear"], ["value", "Mail", "selected"], ["tap", "News"], ["expect", "Second page"]])
+
+        def badges(nodes):
+            for node in nodes:
+                if "badge" in node:
+                    yield node.get("title"), node["badge"]
+                yield from badges(node.get("children", ()))
+
+        self.assertEqual(dict(badges(trees[0])), {None: "Few", "Inbox": "3", "Drafts": "New", "Trash": "Old", "Mail": "3", "News": "Hot"})
+        self.assertEqual(dict(badges(trees[6])), {None: "Few", "Drafts": "New", "Trash": "Old", "News": "Hot"})
+        self.assertEqual(dict(badges(trees[8]))["News"], "Hot")
+        # A row is as high with a badge as without, and its badge is no element of its own.
+        found = self.places(trees[0])
+        self.assertEqual({found[title][3] for title in ("Clear", "Inbox", "Sent", "Trash")}, {52})
+        self.assertNotIn("New", found)
+        self.assertIn(">New</tspan>", render(trees[0], phone=True))
+        # A tab keeps its symbol, though checks don't read it as the value.
+        mail = next(node for node in trees[6][0]["children"][-1]["children"] if node.get("title") == "Mail")
+        self.assertEqual(mail.get("value"), "envelope")
+        shown = render(trees[6], phone=True)
+        del mail["value"]
+        self.assertNotEqual(render(trees[6], phone=True), shown)
+
     def test_picker_tags_and_title_mode(self):
         _, trees = self.exercise("""
             enum Size: String { case small, large }

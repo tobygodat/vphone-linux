@@ -17,7 +17,9 @@ STYLES = {
     "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
 }
 ROW, ABOVE, END = 52, 15, 20
-FLAGS = {"prominent", "moves", "top", "bottom"}
+FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle"}
+# The room for the round sign before a row in edit mode, an estimate: the recordings have only the frames of the rows.
+MARK, ROUND = 38, 22
 
 Row = namedtuple("Row", "view insets traits single", defaults=(False,))
 Section = namedtuple("Section", "header rows footer traits")
@@ -30,7 +32,7 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
-        self.spots = {}
+        self.spots, self.top = {}, self.style.top
         self.offset, self.skips = node.get("offset", (0, 0))[1], skips([node])
 
     def row(self, node):
@@ -39,6 +41,7 @@ class Rows(View):
             return Row(Skip(1, node["length"]), (0, 0, 0, 0), None)
         usual = (ABOVE, self.style.inset) * 2
         insets = [own if given is None else given for given, own in zip(traits.get("insets", (None,) * 4), usual)]
+        insets[1] += MARK * ("mark" in traits)
         if "opened" in traits:
             leads = traits["opened"] == "leading"
             *actions, content = node["children"] if leads else node["children"][1:] + node["children"][:1]
@@ -46,11 +49,11 @@ class Rows(View):
             actions = [{**{k: v for k, v in n.items() if k != "paint"}, "foreground": "white"} for n in actions]
             views = self.builder.views(actions, self.env)
             return Row(Opened(self.builder.view(content, self.env, 0), list(zip(views, colors)), leads), insets, traits)
-        return Row(self.builder.view(node, self.env), insets, traits, self.names([node]) == 1)
+        return Row(self.builder.view(node, self.env), insets, traits, self.names(node["children"][:1] if traits.get("handle") else [node]) == 1)
 
     def read(self, nodes):
         sections, loose = [], []
-        for node in [*nodes, None]:
+        for node in [*self.flat(nodes), None]:
             if node and not node.get("section"):
                 loose.append(node)
                 continue
@@ -59,10 +62,18 @@ class Rows(View):
                 loose = []
             if node:
                 parts = {"header": [], None: [], "footer": []}
-                for child in node["children"]:
+                for child in self.flat(node["children"]):
                     parts[child.get("row", {}).get("part")].append(child)
                 sections.append(Section(parts["header"], parts[None], parts["footer"], node.get("row", {})))
         return sections
+
+    def flat(self, nodes):
+        """The button and the views of a disclosure group are rows of their own."""
+        for node in nodes:
+            if node.get("disclosure") and "children" in node:
+                yield from self.flat(node["children"])
+            else:
+                yield node
 
     def names(self, nodes):
         """How many elements a screen reader finds. A single one stands for its whole row."""
@@ -104,7 +115,7 @@ class Rows(View):
         gap, footed = 0, False
         for number, section in enumerate(self.sections):
             if number == 0:
-                y += 0 if section.header else style.top
+                y += 0 if section.header else self.top
             elif style.cards:
                 y += gap * (2 - bool(section.header) - footed) / 2
             else:
@@ -155,6 +166,8 @@ class Rows(View):
                 room = max(0, card.w - leading - trailing)
                 if place:
                     self.back(row, card, place, draw)
+                    if "mark" in row.traits:
+                        draw.rounded(row.traits["mark"], card.x + leading - MARK + ROUND / 2, card.y + tall / 2, ROUND)
                 draw.cell = card if row.single else None
                 draw.texts = []
                 high = row.view.size(room, None)[1]
@@ -169,7 +182,11 @@ class Rows(View):
 
     def back(self, row, card, place, draw):
         first, last = place
-        if "background" in row.traits:
+        if row.traits.get("picked"):
+            radius = 26 if self.style.margin else 0
+            corners = [radius * first, radius * first, radius * last, radius * last]
+            draw.lines.append(f'<path d="{paint.path({"shape": "uneven", "corners": corners}, card)}" fill="{draw.shade("#d1d1d6")}"/>')
+        elif "background" in row.traits:
             with draw.aside():
                 for view in self.builder.views(row.traits["background"], {}):
                     view.place(*card, draw)
@@ -339,7 +356,7 @@ def valid_list(node):
 def valid_row(row):
     good = {
         "part": lambda v: v in ("header", "footer"), "opened": lambda v: v in ("leading", "trailing"), "spacing": real,
-        "insets": lambda v: isinstance(v, list) and len(v) == 4 and all(i is None or real(i, -100_000) for i in v),
+        "mark": lambda v: v in ("remove", "picked", "open"), "insets": lambda v: isinstance(v, list) and len(v) == 4 and all(i is None or real(i, -100_000) for i in v),
         "topTint": valid_color, "bottomTint": valid_color, "background": lambda v: isinstance(v, list),
     }
     return isinstance(row, dict) and all(type(v) is bool if k in FLAGS else k in good and good[k](v) for k, v in row.items())

@@ -20,6 +20,11 @@ final class ListBox: ScrollBox {
     }
 
     static let row = 52.0
+    /// What the round sign of a row in edit mode takes from its text.
+    static let markRoom = 38.0
+
+    /// Whether it follows a large title or a search field, which no space parts from the first card.
+    var isBelowTitle = false
 
     private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
     private var parts: [Part] = []
@@ -36,14 +41,14 @@ final class ListBox: ScrollBox {
             if !loose.rows.isEmpty { parts.append(loose) }
             loose = Part()
         }
-        for child in node.children ?? [] {
+        for child in Self.flat(node.children) {
             guard child.isSection else {
                 loose.rows.append(child)
                 continue
             }
             endLoose()
             var part = Part()
-            for node in child.children ?? [] {
+            for node in Self.flat(child.children) {
                 switch node.rowTraits?.part {
                 case .header: part.header.append(node)
                 case .footer: part.footer.append(node)
@@ -54,6 +59,11 @@ final class ListBox: ScrollBox {
             parts.append(part)
         }
         endLoose()
+    }
+
+    /// The button and the views of a disclosure group are rows of their own.
+    private static func flat(_ nodes: [Node]?) -> [Node] {
+        (nodes ?? []).flatMap { $0.isDisclosure && $0.children != nil ? flat($0.children) : [$0] }
     }
 
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -75,7 +85,11 @@ final class ListBox: ScrollBox {
             if let id = scene.sought, scene.target == nil, row.has(id) {
                 scene.target = (self, Box(x: x, y: y + row.start, width: box.width, height: row.end - row.start), view != nil)
             }
-            if let view, holding.shows(row) { view.put(x + style.margin + insets[1], y + row.start + insets[0], width, nil, in: scene) }
+            if let view, holding.shows(row) {
+                let room = row.end - row.start - insets[0] - insets[2]
+                let top = y + row.start + insets[0] + (room - view.size(width, nil).height) / 2
+                view.put(x + style.margin + insets[1], top, width, nil, in: scene)
+            }
         }
     }
 
@@ -95,7 +109,8 @@ final class ListBox: ScrollBox {
                 }
                 return
             }
-            let insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }
+            var insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }
+            if node.rowTraits?.mark != nil { insets[1] += Self.markRoom }
             var content = node
             if let edge = node.rowTraits?.opened, let children = node.children {
                 content = edge == .leading ? children[children.count - 1] : children[0]
@@ -110,7 +125,7 @@ final class ListBox: ScrollBox {
         var (gap, isFooted) = (0.0, false)
         for (index, part) in parts.enumerated() {
             if index == 0 {
-                y += part.header.isEmpty ? style.top : 0
+                y += part.header.isEmpty && !isBelowTitle ? style.top : 0
             } else if style.hasCards {
                 y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
             } else {
