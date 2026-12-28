@@ -1,6 +1,8 @@
 """Check that swift-host/conformance/run can't count a wrong, crashed or unfinished case as a match."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import runpy
@@ -136,8 +138,19 @@ class Verdicts(unittest.TestCase):
         apple["steps"][1]["command"], apple["steps"][2]["command"] = ["color", "screen", "8 90"], ["ink", "a"]
         same = [leaf("text", "a")]
         result = self.judge(apple, same, completed=2)
-        self.assertEqual((result["status"], result["colors"]), ("match", 2))
-        self.assertIn("2 colors not compared", runner["reason"](result))
+        self.assertEqual((result["status"], result["colors"]), ("matches, colors not compared", 2))
+        self.assertIn("2 colors left out", runner["reason"](result))
+        self.assertEqual(self.judge(apple, same, [leaf("text", "b")], completed=2)["status"], "differs")
+
+        def lost(old, new):
+            before, after = ({"engine": "default", "reference": "r", "host": "0" * 40, "frames": None, "results": {"A.main": r}} for r in (old, new))
+            with contextlib.redirect_stdout(io.StringIO()):
+                return runner["changes"](before, after)
+        full = {key: value for key, value in result.items() if key != "colors"} | {"status": "match"}
+        differs = {"status": "differs", "difference": {"text": "step 1"}}
+        self.assertFalse(lost(full, result))
+        self.assertFalse(lost(result, full))
+        self.assertTrue(lost(result, differs))
 
     def test_missing_names_come_from_the_compiler(self):
         errors = ("a.swift:3:4: error: type 'Color' has no member 'gray'\na.swift:5:1: error: cannot find type 'Wide' in scope\n"
