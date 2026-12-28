@@ -851,6 +851,8 @@ def batch(app, output, cases, jobs, timeout):
         env.setdefault("LD_BIND_NOW", "1")
         command = [app, "--swift-host-batch", str(jobs), str(timeout), str(int(bind))]
         with subprocess.Popen(command, stdin=inputs, stdout=subprocess.PIPE, cwd=output, env=env) as parent:
+            import layout  # noqa: F401  (loads the drawing code while the app starts)
+
             for line in parent.stdout:
                 index, pid, status, expired = map(int, line.split())
                 name, steps = cases[index - 1]

@@ -473,6 +473,16 @@ struct Demo: View {
         self.assertEqual((rounded[:2], rounded[2]), (plain[:2], 5))
         self.assertEqual(circle[0], circle[1])
 
+    def test_wrapped_lines_in_a_plain_button_start_at_the_left(self):
+        """Apple's recording ButtonLines: the default style centers them, and the plain style leaves them where they are."""
+        title = {"kind": "text", "title": "A wrapped title long enough for three lines of this label"}
+        for style, extra, centered in (({}, {}, True), ({"style": "plain"}, {}, False), ({"style": "plain"}, {"textAlignment": "center"}, True)):
+            with self.subTest(style=style, extra=extra):
+                button = {"kind": "button", "title": "x", "content": [{**title, **extra}], "steps": [["frame", 220, None, ["center", "center"]]], **style}
+                drawing = render([{"kind": "column", "ordered": True, "children": [button]}], phone=True)
+                starts = {float(x) for x in re.findall(r'<tspan x="([\d.]+)"', drawing)}
+                self.assertEqual(len(starts) > 1, centered, starts)
+
     def test_a_turn_in_space_follows_its_perspective(self):
         box = layout.Rect(100, 200, 120, 80)
         for values in ([50, 0, 1, 0, 0.5, 0.5, 0, 1], [60, 1, 0, 0, 0.5, 1, 0, 1], [40, 1, 1, 0, 0, 0, 10, 0.5]):
