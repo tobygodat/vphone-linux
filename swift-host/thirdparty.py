@@ -147,6 +147,9 @@ class Packages(Builder):
             raise ValueError(f"package {key[1]} has no sources")
         return files
 
+    def texts(self):
+        return [path.read_bytes() for files in self.sources.values() for path in files]
+
     def identity(self):
         return [(*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files]
 
