@@ -16,7 +16,7 @@ public struct Stepper: View, Primitive {
                 return Button { press(isUp) } label: {
                     Image(systemName: isUp ? "plus" : "minus").foregroundColor(move(isUp) == nil ? .secondary.opacity(0.5) : .primary).frame(width: 47, height: 32)
                 }
-                .modify { ($0.label, $0.value, $0.fades) = (name.map { "\($0), \(word)" } ?? word, value, true) }
+                .modify { ($0.label, $0.value, $0.fades) = (name.map { "\($0), \(word)" } ?? word, value, false) }
             }
             let buttons = HStack(spacing: 0) {
                 half(false)

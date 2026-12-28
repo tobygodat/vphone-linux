@@ -267,6 +267,8 @@ class Labels(unittest.TestCase):
             Link("Link", destination: URL(string: "https://example.com")!)
             Button("Teal") {}.foregroundStyle(.teal)
             Button {} label: { Text("Faint").foregroundStyle(.secondary) }
+            Picker("Pick", selection: .constant(1)) { Text("Small").tag(1) }.pickerStyle(.menu)
+            Stepper("Step", value: .constant(1))
         """
         rows = """
             Button("Row") {}
@@ -283,8 +285,10 @@ class Labels(unittest.TestCase):
                 }}
             }}
         """, [["tap", "Rows"], ["expect", "Words"]])
+        signs = [node for node, _ in leaves(trees[0]) if node.get("label", "").startswith("Step, ")]
+        self.assertEqual([node["fades"] for node in signs], [False, False], "Apple's signs stay black and white")
         gray, plain, alone = dict.fromkeys(("Bordered", "Red", "Filled", "Remove"), ("c2c2c5", "525257")), ("000000", "ffffff"), ("c5c5c7", "464649")
-        views = {**gray, "Menu": alone, "Link": alone, "Teal": ("00c3d0", "00d2e0"), "Faint": ("8a8a8e", "8d8d93")}
+        views = {**gray, "Menu": alone, "Link": alone, "Small": alone, "Step": plain, "Teal": ("00c3d0", "00d2e0"), "Faint": ("8a8a8e", "8d8d93")}
         cells = {"Row": ("bfbfbf", "555556"), "Erase": ("bfbfbf", "555556"), "Black": plain, "Words": plain}
         behind = {**dict.fromkeys(gray, ("e9e9eb", "262629")), **dict.fromkeys(cells, ("ffffff", "1c1c1e"))}
 

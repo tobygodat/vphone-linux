@@ -1489,6 +1489,8 @@ class Builder:
         """Whether iOS draws the whole control fainter when it is disabled. The others change parts of it, or nothing."""
         if "fades" in node or node["kind"] != "button" or node.get("gesture"):
             return node.get("fades", False)
+        if node.get("picker") == "menu" and not env.get("row") and "style" not in env:
+            return False
         return "picker" in node or env.get("style") in (*CHROME, "plain") or env.get("row") and (node.get("navigationLink") or node.get("disclosure"))
 
     def badge(self, node, env):
@@ -1533,7 +1535,8 @@ class Builder:
         if node.get("picker") in ("menu", "link"):
             pale = {key: value for key, value in env.items() if key != "paint"}
             title = Label({"kind": "text", "title": node["title"]}, {"foreground": "primary", **env}, self.draw, lines=1)
-            pale["foreground"] = "secondary" if env.get("row") else env.get("tint", "accentColor")
+            tint = env.get("tint", "accentColor") if not env.get("disabled") or self.fades(node, env) else DISABLED
+            pale["foreground"] = "secondary" if env.get("row") else tint
             return Choice(title, Label({"kind": "text", "title": node.get("value", "")}, pale, self.draw, lines=1), node, pale)
         if node.get("picker") == "row":
             env = {"foreground": "primary", **env}
