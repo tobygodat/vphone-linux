@@ -302,9 +302,13 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
                 "-I", interface.parent, "-module-name", names,
                 "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
             ])
+        order = module
+        if parallel:
+            by_size = sorted(module, key=lambda path: path.stat().st_size, reverse=True)
+            order = by_size[::2] + by_size[1::2]
         emit = [
             "-I", interface.parent, "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
-            "-working-directory", staging, *module,
+            "-working-directory", staging, *order,
         ]
         compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
         if not interface.is_file():
