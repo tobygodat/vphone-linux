@@ -40,7 +40,7 @@ def portable(path):
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
     if "os_unfair_lock" in text and not re.search(r"#else|\b(Linux|Glibc)\b", text):  # Only for Darwin, but the host has these locks.
-        text = text.replace("canImport(Darwin)", "canImport(Glibc)").replace("import Darwin", "import Glibc")
+        text = text.replace("canImport(Darwin)", "canImport(Glibc)")
     return text
 
 
