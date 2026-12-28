@@ -145,6 +145,33 @@ class Bars(unittest.TestCase):
         for index, shown in enumerate((True, False, False, False, True, True)):
             self.assertEqual("#34c759" in render(trees[index], phone=True), shown)
 
+    def test_a_view_above_the_tab_bar(self):
+        """The places are those of the recording BottomAccessory."""
+        _, trees = self.exercise("""
+            struct Shown: View {
+                @Environment(\\.tabViewBottomAccessoryPlacement) private var placement
+                var body: some View {
+                    HStack { Text(placement == .expanded ? "Playing" : "Other"); Spacer(); Button("Stop") {} }.padding(.horizontal, 14)
+                }
+            }
+            struct Root: View {
+                @State private var isOn = true
+                var body: some View {
+                    TabView {
+                        Tab("Home", systemImage: "house") { Button("Turn") { isOn.toggle() } }
+                        Tab("Other", systemImage: "star") { Text("Second") }
+                    }
+                    .tabViewBottomAccessory(isEnabled: isOn) { Shown() }
+                }
+            }
+        """, [["tap", "Turn"], ["absent", "Playing"], ["tap", "Turn"], ["tap", "Other"], ["expect", "Playing"]])
+        with_view, without = self.places(trees[0]), self.places(trees[1])
+        for name, apples in (("Playing", (35, 748.83, 55, 20.33)), ("Stop", (331.33, 749, 35.67, 20)), ("Home", (25, 795, 176, 54)), ("Other", (201, 795, 176, 54))):
+            for ours, theirs in zip(with_view[name], apples):
+                self.assertAlmostEqual(ours, theirs, delta=1.7)
+        self.assertEqual([without[name][0] for name in ("Home", "Other")], [111, 197])
+        self.assertAlmostEqual(without["Turn"][1] - with_view["Turn"][1], 28, delta=0.4)
+
     def test_a_pinned_item_stands_right_of_the_overflow_menu(self):
         """The places are those of OverflowMenus."""
         _, trees = self.exercise("""

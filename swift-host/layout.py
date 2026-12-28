@@ -1241,17 +1241,24 @@ class Dock(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         close = self.free or not self.tabs and draw.bottom > 34
+        above = getattr(self.bar, "above", None)
         room = 48 if close else (49 if self.tabs else 52) if draw.bottom else 66
-        draw.bottom += room
-        cw, ch = self.content.size(w, h - room)
-        self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
-        draw.bottom -= room
+        over = 56 if above else 0
+        draw.bottom += room + over
+        cw, ch = self.content.size(w, h - room - over)
+        self.content.place(x + (w - cw) / 2, y + (h - room - over - ch) / 2, w, h - room - over, draw)
+        draw.bottom -= room + over
         bw, bh = self.bar.size(w - 32, None)
         top = y + h - room + (0 if self.tabs else 2 if close else 12)
         if self.tabs and self.bar.paint:
             strip = Rect(x, top, w, draw.height - top)
             draw.rect(strip, draw.ink({"paint": self.bar.paint}, strip))
         self.bar.place(x + (w - bw) / 2, top, w - 32, None, draw)
+        if above:
+            box = Rect(x + 21, top - 56, w - 42, 48)
+            draw.glass(box, 24, 8)
+            aw, ah = above.size(box.w, box.h)
+            above.place(box.x + (box.w - aw) / 2, box.y + (box.h - ah) / 2, box.w, box.h, draw)
 
 
 class Choice(View):
@@ -1435,15 +1442,18 @@ class Back(View):
 
 
 class TabBar(View):
-    """Tabs as wide as recorded for three. With more, they share the width of the screen."""
+    """Tabs as wide as recorded for three. With more, they share the width of the screen, and so do they below another view."""
 
     TAB, STEP, HIGH = 94, 86, 54
 
-    def __init__(self, tabs, tint, paint=None):
+    def __init__(self, tabs, tint, paint=None, above=None):
         super().__init__()
-        self.tabs, self.tint, self.paint = tabs, tint, paint
+        self.tabs, self.tint, self.paint, self.above = tabs, tint, paint, above
 
     def step(self, width):
+        if self.above and len(self.tabs) < 4:
+            self.TAB = (width - 18) / max(1, len(self.tabs))
+            return self.TAB
         return min(self.STEP, (width - 8 - self.TAB) / max(1, len(self.tabs) - 1))
 
     def measure(self, width, height):
@@ -2028,7 +2038,10 @@ class Builder:
 
     def tab_bar(self, bar, env):
         tabs, tint = [], env.get("tint", bar.get("tint", "accentColor"))
+        extra = [item for node in bar["children"] if node.get("slot") == "accessory" for item in node["children"]]
         for node in bar["children"]:
+            if node.get("slot") == "accessory":
+                continue
             color = tint if node.get("selected") else "primary"
             # A tab bar shows the solid form of a symbol that has one.
             own = {"foreground": color, "disabled": node.get("disabled"), "symbolVariant": "fill"}
@@ -2038,7 +2051,8 @@ class Builder:
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
             badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
             tabs.append((node, icon, name, badge))
-        return TabBar(tabs, tint, bar.get("paint"))
+        above = self.views(extra, env, 0)
+        return TabBar(tabs, tint, bar.get("paint"), (above[0] if len(above) == 1 else Stack(0, above, 8, 0.5)) if above else None)
 
     def layers(self, values, env):
         env = {key: value for key, value in env.items() if key not in ("row", "foreground", "paint")}
@@ -3148,7 +3162,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch", "scopes"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch", "scopes", "accessory"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},

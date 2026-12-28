@@ -1107,13 +1107,13 @@ private final class InsetBox: Around {
 
 /// Tabs, a tool bar or a search field at the bottom of the screen, over what is left for the content.
 private final class DockBox: Sized {
-    let content: Sized, isTabs, isFree, isSearch: Bool
-    init(_ content: Sized, isTabs: Bool, isFree: Bool, isSearch: Bool) {
-        (self.content, self.isTabs, self.isFree, self.isSearch) = (content, isTabs, isFree, isSearch)
+    let content: Sized, isTabs, isFree, isSearch, hasAccessory: Bool
+    init(_ content: Sized, isTabs: Bool, isFree: Bool, isSearch: Bool, hasAccessory: Bool) {
+        (self.content, self.isTabs, self.isFree, self.isSearch, self.hasAccessory) = (content, isTabs, isFree, isSearch, hasAccessory)
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
-        let room = !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? 49 : 52
+        let room = !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? hasAccessory ? 105 : 49 : 52
         scene.safe.height -= room
         center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, .center, scene)
         scene.safe.height += room
@@ -1411,7 +1411,7 @@ extension Alignment {
         if node.kind == "skip" { return Sized() }
         if node.isTabs || node.isDocked {
             let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true
-            return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree, isSearch: isSearch)
+            return DockBox(stack(Array(children.dropLast()), face), isTabs: node.isTabs, isFree: node.isFree, isSearch: isSearch, hasAccessory: children.last?.children?.last?.slot == "accessory")
         }
         if node.navigationBar != nil, let bar = children.first?.children {
             let titled = bar.contains { $0.kind == "text" }
