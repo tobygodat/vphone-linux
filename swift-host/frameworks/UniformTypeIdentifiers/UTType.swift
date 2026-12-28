@@ -4,12 +4,21 @@ import Foundation
 /// A uniform type identifier.
 public struct UTType: Hashable, Sendable, CustomStringConvertible {
     public let identifier: String
-    /// The type with the identifier; nil for an empty one. Apple's initializer is failable
-    /// (nil for a type the system doesn't declare); here every non-empty identifier counts as declared.
+    /// The type with the identifier, or nil if nobody declares it, as in Apple's recording TypeValues. The host doesn't read
+    /// which types an app declares, so any name outside `public.` that looks like an identifier counts as declared.
     public init?(_ identifier: String) {
-        guard !identifier.isEmpty else { return nil }
+        guard identifier.contains("."), !identifier.contains(" ") else { return nil }
+        if identifier.hasPrefix("public."), Self.descriptions[identifier] == nil, !Self.otherPublic.contains(identifier) { return nil }
         self.identifier = identifier
     }
+    /// Types of the system without a constant or a description here.
+    private static let otherPublic: Set<String> = [
+        "public.xml", "public.3gpp", "public.3gpp2", "public.aifc-audio", "public.au-audio", "public.ulaw-audio", "public.ac3-audio",
+        "public.enhanced-ac3-audio", "public.mp2", "public.dv-movie", "public.jpeg-2000", "public.jpeg-standard", "public.heic-standard",
+        "public.heif-standard", "public.avif", "public.avci", "public.truetype-font", "public.truetype-ttf-font", "public.truetype-collection-font",
+        "public.opentype-font", "public.xhtml", "public.symlink", "public.object-code", "public.unix-executable", "public.case-insensitive-text",
+        "public.filename-extension", "public.mime-type", "public.url-name", "public.phone-number", "public.contact", "public.message",
+    ]
     /// The type with an identifier the SDK declares itself (its constants, MIME and drag lookups).
     init(declared identifier: String) { self.identifier = identifier }
     /// A type the app declares (its Info.plist's exported types on iOS; here the identifier).
@@ -162,13 +171,12 @@ public struct UTType: Hashable, Sendable, CustomStringConvertible {
     public var description: String { identifier }
     /// Whether the system declares the type: the `public.` and `com.apple.` ones.
     public var isPublic: Bool { identifier.hasPrefix("public.") }
-    public var isDeclared: Bool { true }
+    public var isDeclared: Bool { !isDynamic }
     public var isDynamic: Bool { identifier.hasPrefix("dyn.") }
 
-    /// The type for a filename extension, where one is known here.
+    /// The type for a filename extension. One that nobody declares gets a dynamic type, which only this extension names.
     public init?(filenameExtension: String) {
-        guard let identifier = TypeTable.identifier(forFilenameExtension: filenameExtension) else { return nil }
-        self.identifier = identifier
+        self.identifier = TypeTable.identifier(forFilenameExtension: filenameExtension) ?? TypeTable.dynamic(filenameExtension)
     }
 
     /// Every filename extension that names the type, its preferred one first: the list its
@@ -187,7 +195,7 @@ public struct UTType: Hashable, Sendable, CustomStringConvertible {
     /// `URL.appendingPathComponent(_:conformingTo:)`): each declared type's preferred tag in
     /// Apple's system type table, nil for the abstract ones (data, image, movie, archive…).
     public var preferredFilenameExtension: String? {
-        if let known = TypeTable.preferredExtensions[identifier] { return known }
+        if let known = TypeTable.preferredExtensions[identifier] ?? TypeTable.dynamicExtension(of: identifier) { return known }
         // An exported type's identifier ends with its extension by convention ("com.example.notes").
         guard !identifier.hasPrefix("public."), !identifier.hasPrefix("com.apple."), !identifier.hasPrefix("dyn.") else { return nil }
         return identifier.split(separator: ".").last.map(String.init)
@@ -251,7 +259,7 @@ extension UTType: Codable, CustomDebugStringConvertible {
         "com.microsoft.bmp": "BMP Image", "public.svg-image": "SVG Image", "org.webmproject.webp": "WebP Image",
         "public.movie": "Movie", "public.video": "Video", "public.audio": "Audio", "public.audiovisual-content": "Audiovisual Content",
         "public.mpeg-4": "MPEG-4 Movie", "com.apple.quicktime-movie": "QuickTime Movie", "public.mp3": "MP3 Audio",
-        "public.mpeg-4-audio": "MPEG-4 Audio", "com.microsoft.waveform-audio": "Waveform Audio", "public.archive": "Archive",
+        "public.mpeg-4-audio": "MPEG-4 Audio", "com.apple.m4a-audio": "Apple MPEG-4 Audio", "net.daringfireball.markdown": "Markdown Document", "com.microsoft.waveform-audio": "Waveform Audio", "public.archive": "Archive",
         "public.zip-archive": "ZIP Archive", "org.gnu.gnu-zip-archive": "Gzip Archive", "public.vcard": "vCard",
         "public.email-message": "Email Message", "org.idpf.epub-container": "EPUB Document", "public.folder": "Folder",
         "public.directory": "Directory", "public.font": "Font", "public.source-code": "Source Code", "public.presentation": "Presentation",
@@ -395,7 +403,8 @@ extension UTType {
         let lower = mime.lowercased()
         let identifier: String
         switch lower.split(separator: ";").first.map(String.init) ?? lower {
-        case "text/plain", "text": identifier = "public.utf8-plain-text"
+        case "text/plain": identifier = "public.plain-text"
+        case "text": identifier = "public.utf8-plain-text"
         case "text/uri-list", "url": identifier = "public.url"
         case "text/html": identifier = "public.html"
         case "application/json": identifier = "public.json"
@@ -418,11 +427,15 @@ extension UTType {
     /// the text types (but URLs) to `text`, and everything to `data`, `item` and `content`.
     public func conforms(to other: UTType) -> Bool {
         if self == other { return true }
-        if other == .data || other == .item || other == .content { return true }
+        if other == .item { return true }
+        if other == .data || other == .content { return !isDirectory }
         if other == .plainText && self == .utf8PlainText { return true }
         if other == .text && isText && self != .url && self != .fileURL { return true }
         return ancestors.contains(other.identifier)
     }
+
+    /// A folder is an item without data of its own.
+    private var isDirectory: Bool { identifier == "public.directory" || ancestors.contains("public.directory") }
 
     /// Every identifier up the type's parents, following both a type's parent and, for the few
     /// types with more than one (an app bundle is a bundle and an application), the others.
@@ -449,7 +462,7 @@ extension UTType {
 
     /// The types this one conforms to, through its parents.
     public var supertypes: Set<UTType> {
-        var found: Set<UTType> = [.data, .item, .content]
+        var found: Set<UTType> = isDirectory ? [.item] : [.data, .item, .content]
         for parent in ancestors { found.insert(UTType(declared: parent)) }
         if isText && self != .url && self != .fileURL { found.insert(.text) }
         found.remove(self)
@@ -470,7 +483,7 @@ extension UTType {
         "public.movie": "public.audiovisual-content", "public.video": "public.movie",
         "public.mpeg-4": "public.movie", "com.apple.quicktime-movie": "public.movie",
         "public.audio": "public.audiovisual-content", "public.mp3": "public.audio",
-        "public.mpeg-4-audio": "public.audio", "com.microsoft.waveform-audio": "public.audio",
+        "public.mpeg-4-audio": "public.audio", "com.apple.m4a-audio": "public.mpeg-4-audio", "net.daringfireball.markdown": "public.plain-text", "com.microsoft.waveform-audio": "public.audio",
         "com.adobe.pdf": "public.composite-content", "org.idpf.epub-container": "public.composite-content",
         "public.zip-archive": "public.archive", "org.gnu.gnu-zip-archive": "public.archive",
         "public.folder": "public.directory", "public.file-url": "public.url",
@@ -491,7 +504,9 @@ extension UTType {
         case "com.apple.quicktime-movie": return "video/quicktime"
         case "public.mp3": return "audio/mpeg"
         case "public.mpeg-4-audio": return "audio/mp4"
-        case "com.microsoft.waveform-audio": return "audio/wav"
+        case "com.apple.m4a-audio": return "audio/x-m4a"
+        case "net.daringfireball.markdown": return "text/markdown"
+        case "com.microsoft.waveform-audio": return "audio/vnd.wave"
         case "public.zip-archive": return "application/zip"
         case "org.gnu.gnu-zip-archive": return "application/gzip"
         case "com.adobe.pdf": return "application/pdf"
@@ -538,7 +553,8 @@ extension UTType {
             "image/gif": "com.compuserve.gif", "image/heic": "public.heic", "image/tiff": "public.tiff", "image/bmp": "com.microsoft.bmp",
             "image/svg+xml": "public.svg-image", "image/webp": "org.webmproject.webp", "video/mp4": "public.mpeg-4",
             "video/quicktime": "com.apple.quicktime-movie", "audio/mpeg": "public.mp3", "audio/mp4": "public.mpeg-4-audio",
-            "audio/wav": "com.microsoft.waveform-audio", "application/zip": "public.zip-archive", "application/gzip": "org.gnu.gnu-zip-archive",
+            "audio/wav": "com.microsoft.waveform-audio", "audio/vnd.wave": "com.microsoft.waveform-audio", "audio/x-m4a": "com.apple.m4a-audio",
+            "text/markdown": "net.daringfireball.markdown", "application/zip": "public.zip-archive", "application/gzip": "org.gnu.gnu-zip-archive",
             "application/pdf": "com.adobe.pdf", "text/vcard": "public.vcard", "text/javascript": "com.netscape.javascript-source",
             "text/tab-separated-values": "public.tab-separated-values-text", "application/epub+zip": "org.idpf.epub-container",
             "audio/aiff": "public.aiff-audio", "video/avi": "public.avi", "application/x-bzip2": "public.bzip2-archive", "text/calendar": "public.calendar-event", "text/css": "public.css", "image/x-adobe-dng": "com.adobe.raw-image", "image/x-exr": "com.ilm.openexr-image", "application/geo+json": "public.geojson", "image/heic-sequence": "public.heics", "image/heif": "public.heif", "image/vnd.microsoft.icon": "com.microsoft.ico", "image/jxl": "public.jpeg-xl", "audio/mpegurl": "public.m3u-playlist", "audio/midi": "public.midi-audio", "video/mpeg": "public.mpeg", "video/mp2t": "public.mpeg-2-transport-stream", "text/x-perl-script": "public.perl-script", "text/php": "public.php-script", "application/x-pkcs12": "com.rsa.pkcs-12", "text/x-python-script": "public.python-script", "text/x-ruby-script": "public.ruby-script", "application/x-sh": "public.shell-script", "application/x-tar": "public.tar-archive", "model/vnd.usdz+zip": "com.pixar.universal-scene-description-mobile", "application/x-webarchive": "com.apple.webarchive", "application/x-x509-ca-cert": "public.x509-certificate",
@@ -553,10 +569,10 @@ extension UTType {
         guard conforms(to: supertype) else { return nil }
     }
 
-    /// The type for a filename extension that conforms to the given type.
+    /// The type for a filename extension that conforms to the given type, or a dynamic type if none does.
     public init?(filenameExtension: String, conformingTo supertype: UTType) {
-        guard let type = UTType(filenameExtension: filenameExtension), type.conforms(to: supertype) else { return nil }
-        self = type
+        guard let type = UTType(filenameExtension: filenameExtension) else { return nil }
+        self = type.conforms(to: supertype) ? type : UTType(declared: TypeTable.dynamic(filenameExtension))
     }
 
     /// The type's tags: the filename extensions that name it (the preferred one first) and its
@@ -595,13 +611,13 @@ enum TypeTable {
     /// Each declared type's preferred filename extension (the system type table's first tag).
     static let preferredExtensions: [String: String] = [
         "public.plain-text": "txt", "public.utf8-plain-text": "txt", "public.utf16-plain-text": "txt", "public.text": "txt",
-        "public.json": "json", "public.png": "png", "public.jpeg": "jpg", "com.adobe.pdf": "pdf", "public.rtf": "rtf",
+        "public.json": "json", "public.png": "png", "public.jpeg": "jpeg", "com.adobe.pdf": "pdf", "public.rtf": "rtf",
         "public.html": "html", "public.xml": "xml", "public.comma-separated-values-text": "csv",
         "public.tab-separated-values-text": "tsv", "public.swift-source": "swift", "com.netscape.javascript-source": "js",
         "com.apple.property-list": "plist", "public.yaml": "yaml", "public.log": "log", "com.compuserve.gif": "gif",
         "public.heic": "heic", "public.tiff": "tiff", "com.microsoft.bmp": "bmp", "public.svg-image": "svg",
         "org.webmproject.webp": "webp", "public.mpeg-4": "mp4", "com.apple.quicktime-movie": "mov", "public.mp3": "mp3",
-        "public.mpeg-4-audio": "m4a", "com.microsoft.waveform-audio": "wav", "public.zip-archive": "zip",
+        "public.mpeg-4-audio": "m4a", "com.apple.m4a-audio": "m4a", "net.daringfireball.markdown": "md", "com.microsoft.waveform-audio": "wav", "public.zip-archive": "zip",
         "org.gnu.gnu-zip-archive": "gz", "public.vcard": "vcf", "public.email-message": "eml", "org.idpf.epub-container": "epub",
         "com.apple.haptics.ahap": "ahap", "public.aiff-audio": "aiff", "com.apple.archive": "aar", "com.apple.protected-mpeg-4-audio": "m4p", "com.apple.applescript.text": "applescript", "com.apple.application-bundle": "app", "com.apple.application-and-system-extension": "appex", "com.apple.arobject": "arobject", "public.assembly-source": "s", "public.avi": "avi", "public.bzip2-archive": "bz2", "public.c-header": "h", "public.c-plus-plus-header": "hpp", "public.c-plus-plus-source": "cpp", "public.c-source": "c", "public.calendar-event": "ics", "public.css": "css", "com.adobe.raw-image": "dng", "com.microsoft.windows-executable": "exe", "com.ilm.openexr-image": "exr", "com.apple.framework": "framework", "public.geojson": "geojson", "public.heics": "heics", "public.heif": "heif", "com.apple.icns": "icns", "com.microsoft.ico": "ico", "com.apple.internet-location": "webloc", "com.microsoft.internet-shortcut": "url", "public.jpeg-xl": "jxl", "public.m3u-playlist": "m3u", "public.midi-audio": "mid", "public.mpeg": "mpg", "public.mpeg-2-transport-stream": "ts", "public.mpeg-2-video": "m2v", "public.objective-c-plus-plus-source": "mm", "public.objective-c-source": "m", "com.apple.applescript.script": "scpt", "com.apple.applescript.script-bundle": "scptd", "public.perl-script": "pl", "public.php-script": "php", "com.rsa.pkcs-12": "p12", "com.apple.plugin": "plugin", "public.python-script": "py", "com.apple.quicklook-generator": "qlgenerator", "com.apple.reality": "reality", "public.ruby-script": "rb", "com.apple.scenekit.scene": "scn", "public.shell-script": "sh", "com.apple.metadata-importer": "mdimporter", "com.apple.systempreference.prefpane": "prefPane", "public.tar-archive": "tar", "com.pixar.universal-scene-description": "usd", "com.pixar.universal-scene-description-mobile": "usdz", "com.apple.webarchive": "webarchive", "public.x509-certificate": "cer", "com.apple.xpc-service": "xpc",
     ]
@@ -609,9 +625,10 @@ enum TypeTable {
     /// The extensions besides each type's preferred one that name it, in the order the type's tag
     /// list gives them after the preferred one.
     static let extensionAliases: [(extension: String, identifier: String)] = [
-        ("txt", "public.plain-text"), ("text", "public.plain-text"), ("jpeg", "public.jpeg"), ("jpe", "public.jpeg"),
+        ("txt", "public.plain-text"), ("text", "public.plain-text"), ("jpg", "public.jpeg"), ("jpe", "public.jpeg"),
         ("htm", "public.html"), ("tif", "public.tiff"), ("yml", "public.yaml"), ("m4v", "public.mpeg-4"),
         ("qt", "com.apple.quicktime-movie"), ("wave", "com.microsoft.waveform-audio"),
+        ("m4a", "com.apple.m4a-audio"), ("markdown", "net.daringfireball.markdown"),
     ]
 
     /// The identifier of the type a filename extension names, where one is known here.
@@ -621,4 +638,34 @@ enum TypeTable {
             ?? preferredExtensions.first(where: { $0.value == lower })?.key
     }
 
+    private static let digits = Array("abcdefghkmnpqrstuvwxyz0123456789".utf8)
+
+    /// The identifier of a type that only a filename extension names. It holds the extension, five bits to a letter.
+    static func dynamic(_ filenameExtension: String) -> String {
+        var (letters, bits, count): ([UInt8], Int, Int) = ([], 0, 0)
+        for byte in filenameExtension.lowercased().utf8 {
+            (bits, count) = (bits << 8 | Int(byte), count + 8)
+            while count >= 5 {
+                count -= 5
+                letters.append(digits[bits >> count & 31])
+            }
+            bits &= 1 << count - 1
+        }
+        if count > 0 { letters.append(digits[bits << (5 - count) & 31]) }
+        return "dyn.a" + String(decoding: letters, as: UTF8.self)
+    }
+    static func dynamicExtension(of identifier: String) -> String? {
+        guard identifier.hasPrefix("dyn.a") else { return nil }
+        var (bytes, bits, count): ([UInt8], Int, Int) = ([], 0, 0)
+        for letter in identifier.utf8.dropFirst(5) {
+            guard let digit = digits.firstIndex(of: letter) else { return nil }
+            (bits, count) = (bits << 5 | digit, count + 5)
+            if count >= 8 {
+                count -= 8
+                bytes.append(UInt8(bits >> count & 255))
+            }
+            bits &= 1 << count - 1
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
 }

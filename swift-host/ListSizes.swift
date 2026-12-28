@@ -111,6 +111,8 @@ final class ListBox: ScrollBox {
                 let room = row.end - row.start - insets[0] - insets[2]
                 let top = y + row.start + insets[0] + (room - view.size(width, nil).height) / 2
                 view.put(x + sides.0 + insets[1], top, width, nil, in: scene)
+                // `layout.py` draws the separators with these answers.
+                if view.isGuided { for edge in 7...8 { _ = view.guide(Line(number: UInt16(edge)), true, width, nil) } }
             }
         }
     }
