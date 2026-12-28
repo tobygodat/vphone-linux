@@ -409,6 +409,27 @@ import Foundation
      """\
         let y = chrome.source.inDrawer ? barHeight : frame.height - chrome.bottom
         let band = CGRect(x: 0, y: y, width: frame.width, height: chrome.fieldBand)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "    private var barTopInset: CGFloat {",
+     """\
+    private func enclosingToolbarItems() -> [_ToolbarItemData] {
+        var ancestor = parent
+        while let node = ancestor, !(node is PresentationNode) {
+            if let stack = node as? NavigationStackNode {
+                return stack.toolbarSources.filter { source in
+                    guard let wrapper = source.node, wrapper.isMounted else { return false }
+                    return _vphoneIsInside(wrapper)
+                }.flatMap(\\.items)
+            }
+            ancestor = node.parent
+        }
+        return []
+    }
+
+    private var barTopInset: CGFloat {"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let items = toolbarItems(over: nodes).filter(\\.placement.isInIOSNavigationBar)",
+     """\
+let inherited = index == 0 ? enclosingToolbarItems() : []
+        let items = (toolbarItems(over: nodes) + inherited).filter(\\.placement.isInIOSNavigationBar)"""),
     ("Sources/SwiftUIWebCore/API/Navigation.swift", "    @State private var localPath: [AnyHashable] = []\n",
      """\
     @State private var localPath: [AnyHashable] = []
