@@ -125,7 +125,7 @@ extension Node {
             // Items without a placement stand left of the other trailing ones.
             let here = items.filter { $0.placement.slot == slot }
             let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where !group.isEmpty {
+            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where group.contains(where: { !$0.nodes.isEmpty }) {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
                     guard item.isDone else { return item }
                     var item = item
