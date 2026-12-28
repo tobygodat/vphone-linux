@@ -53,3 +53,11 @@ enum Menu {
     static let isDebug = false
     #endif
 }
+
+#Preview {
+    struct Shown: View {
+        @StateObject var cart = Cart()
+        var body: some View { CartView(cart: cart) }
+    }
+    return Shown()
+}
