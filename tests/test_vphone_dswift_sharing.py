@@ -86,6 +86,31 @@ struct Screen: View {
 """, [["expect", "Seen 1,000, limit 7"], ["tap", "Add"], ["expect", "Seen 2,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
 
+    def test_the_app_becomes_active_after_its_first_screen(self):
+        """The log is the one in the LaunchPhase recording."""
+        self.run_app(r"""
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var log: [String] = []
+    @State private var late = false
+    var body: some View {
+        Text("Log " + log.joined(separator: " "))
+        Text("Now \(name(phase))")
+        Button("Next") { log.append("tap"); late = true }
+        if late { Inside() }
+        Text("Watch")
+            .onAppear { log.append("appear-" + name(phase)) }
+            .onChange(of: phase, initial: true) { old, new in log.append(name(old) + ">" + name(new)) }
+    }
+}
+struct Inside: View {
+    @Environment(\.scenePhase) private var phase
+    var body: some View { Text("Inside \(name(phase))") }
+}
+func name(_ phase: ScenePhase) -> String { phase == .active ? "active" : phase == .inactive ? "inactive" : "background" }
+""", [["expect", "Log appear-inactive inactive>inactive inactive>active"], ["expect", "Now active"], ["tap", "Next"],
+              ["expect", "Log appear-inactive inactive>inactive inactive>active tap"], ["expect", "Inside active"]], "--view", "Root")
+
     def test_values_that_apple_converts(self):
         """Swift alone doesn't choose between UIColor and CGColor, and doesn't convert an optional or an array of CGFloat."""
         trace = self.run_app(r"""

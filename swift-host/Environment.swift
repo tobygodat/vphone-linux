@@ -45,7 +45,7 @@ extension EnvironmentValues {
         get { self[.verticalSizeClass, default: .regular] }
         set { self[.verticalSizeClass, default: .regular] = newValue }
     }
-    public var scenePhase: ScenePhase { get { self[.scenePhase, default: .active] } set { self[.scenePhase, default: .active] = newValue } }
+    public var scenePhase: ScenePhase { get { self[.scenePhase, default: .atLaunch] } set { self[.scenePhase, default: .active] = newValue } }
     public var dynamicTypeSize: DynamicTypeSize {
         get { self[.dynamicTypeSize, default: .large] }
         set { self[.dynamicTypeSize, default: .large] = newValue }
@@ -77,7 +77,16 @@ extension EnvironmentValues {
 public enum ColorSchemeContrast: Hashable, Sendable, CaseIterable { case standard, increased }
 public enum LayoutDirection: Hashable, Sendable, CaseIterable { case leftToRight, rightToLeft }
 public enum UserInterfaceSizeClass: Hashable, Sendable { case compact, regular }
-public enum ScenePhase: Hashable, Comparable, Sendable { case background, inactive, active }
+public enum ScenePhase: Hashable, Comparable, Sendable {
+    case background, inactive, active
+
+    /// What a view reads until the host passes down that the app is active. An app that reads no phase at launch starts out active.
+    static var atLaunch: ScenePhase {
+        if Launch.isActive, Launch.activate == nil { return .active }
+        Launch.activate = { $0.pass { $0.scenePhase = .active } }
+        return .inactive
+    }
+}
 public enum DynamicTypeSize: Hashable, Comparable, Sendable, CaseIterable {
     case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge
     case accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
