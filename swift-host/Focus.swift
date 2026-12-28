@@ -131,3 +131,17 @@ extension View {
         }
     }
 }
+
+/// Here and not beside `onSubmit`, because every app that is checked links it, and that file brings the shapes with it.
+extension Node {
+    /// Whether Return submits this field. In a text editor or a field that grows, it adds a line.
+    var submits: Bool { kind == "field" && enter != nil && fieldForm != .editor && fieldForm != .tall }
+
+    /// Presses Return. The field still has the focus while the app's actions run and loses it afterwards, unless one of them chose where it goes.
+    @MainActor func pressReturn(in tree: ViewTree) {
+        if let focus, !focus.active { focus.active = true }
+        tree.choseFocus = false
+        submit?()
+        if let focus, !tree.choseFocus { focus.active = false }
+    }
+}
