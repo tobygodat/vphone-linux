@@ -1,6 +1,6 @@
-# Run an app's own unit tests
+# Run an app's own tests
 
-If your Xcode project has a unit test target, run it on Linux with one command:
+If your Xcode project has unit tests or UI tests, run them on Linux with one command:
 
 ```sh
 ./vphone swift test "Tea Shop.xcodeproj"
@@ -24,9 +24,9 @@ The results directory holds `summary.json`, which `--json` also prints, `swift-h
 ## What runs
 
 - **XCTest and Swift Testing**, with `@testable import`, async tests, tests on the main actor, and every form of `setUp` and `tearDown`. The compiler lists the tests, so a subclass also runs the ones it inherits.
-- **Every unit test target of the app**, or only those you name with `--tests NAME`. If one doesn't compile, the others still run. UI test targets are named but don't run.
+- **Every test target of the app**, or only those you name with `--tests NAME`. If one doesn't compile, the others still run. Unit tests run first, then [UI tests](#ui-tests).
 - **A Debug build.** `#if DEBUG` and your other Debug conditions are set, as when Xcode tests.
-- **Inside the started app.** The command starts the app, waits for its first screen, and runs the tests in the same process. If the app crashes first, or shows something the host can't, no test passes.
+- **Unit tests inside the started app.** The command starts the app, waits for its first screen, and runs the tests in the same process. If the app crashes first, or shows something the host can't, no test passes.
 - **In Xcode's order:** XCTest classes by name, then their methods by name, then Swift Testing, which runs its tests side by side.
 - **With the app's resources and [packages](PACKAGES.md).** Files of the test target lie in the app's bundle, where `Bundle(for:)` finds them. If both have a file of one name, the app's counts, and the command says so.
 
@@ -34,18 +34,51 @@ After a crash, the rest runs in a new process that keeps the app's files. So doe
 
 Nothing reaches a network. A test that needs one fails or is skipped as its own code decides, or gets its answers from [`--responses`](RESOURCES.md#answer-requests-from-a-file).
 
+## UI tests
+
+UI tests run in a process of their own. Each `launch()` starts the app again, with the test's `launchArguments` and `launchEnvironment`, and keeps the app's files. The tests then find, tap and type as in Xcode:
+
+```swift
+let app = XCUIApplication()
+app.launch()
+app.buttons["Add"].tap()
+app.textFields["Name"].typeText("Earl Grey")
+XCTAssertTrue(app.staticTexts["Earl Grey"].waitForExistence(timeout: 2))
+```
+
+| Works | |
+| --- | --- |
+| The app | `launch`, `terminate`, `activate`, `state`, `wait(for:timeout:)` |
+| Finding | queries by type, name, predicate, place, `children`, `descendants`, `containing` and `firstMatch` |
+| Reading | `exists`, `label`, `identifier`, `value`, `placeholderValue`, `isEnabled`, `isSelected`, `isHittable`, `hasFocus`, `frame`, `snapshot()`, `debugDescription`, and waiting for each |
+| Touching | `tap`, `doubleTap`, `press(forDuration:)`, the four swipes, `typeText`, sliders, picker wheels, and taps at a coordinate |
+| Reports | `XCTAttachment`, screenshots, `XCTContext.runActivity`, and `measure` with `XCTClockMetric` and `XCTApplicationLaunchMetric` |
+
+**A call that isn't supported fails its test and names itself.** These are other apps by bundle identifier, `XCUIDevice`, `typeKey`, dragging one element to another, two fingers, `pngRepresentation`, and other metrics.
+
+Attachments lie in `swift-host/attachments` of the results directory. A screenshot is an SVG drawing, not a PNG.
+
+### Differences from a simulator
+
+- **What the system draws around an app isn't there**, such as the status bar, permission alerts and the share sheet. The keyboard has only its Return key.
+- **Rows that a list has out of view don't exist**, as on iOS. In a `ScrollView` they exist but aren't hittable.
+- `isHittable` tells whether the middle of an element is on the screen and not scrolled away. It doesn't see what lies on top.
+- How far a swipe scrolls is an estimate, and `velocity` changes nothing.
+- An SF Symbol without a label goes by its symbol's name, except for a few whose spoken names are recorded.
+- A launch takes milliseconds here, so a launch time can't be compared with one from a device.
+
 ## Differences from Xcode
 
 These come from XCTest on Linux:
 
-- **`continueAfterFailure = false` doesn't stop a test.** The code after a failed assertion still runs, so one mistake can show as several failures or a crash.
+- **After `continueAfterFailure = false`, a failure ends the process of the test.** `tearDown` runs, but not an async one, and the next test starts in a new process.
 - **A second `fulfill()` of an expectation isn't a failure**, unless you set `assertForOverFulfill`.
-- `XCTAttachment`, `XCTMeasureOptions`, `XCTMetric`, `XCTExpectFailure` and `XCTIssue` don't exist. A target that uses them doesn't compile.
+- `XCTExpectFailure` and `XCTIssue` don't exist. A target that uses them doesn't compile.
 - `name` is `CartTests.testAdd`, not `-[CartTests testAdd]`.
 - A test that throws names its first line, not the one that threw.
 
 And these from this host:
 
-- The screen isn't redrawn while a test runs. Models, timers, Combine and tasks work in real time.
+- The screen isn't redrawn while a unit test runs. Models, timers, Combine and tasks work in real time.
 - Texts come in one [language](RESOURCES.md) per run. In another language's folder, tests find its strings but no other files.
 - Test targets that belong only to a Swift package don't run, nor do tests in Objective-C.

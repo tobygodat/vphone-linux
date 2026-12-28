@@ -128,7 +128,7 @@ The JSON result reports them as `project.swift_version` and `project.default_iso
 the app uses Swift 6 and `nonisolated`. The CLI rejects per-SDK values and build configurations that disagree.
 It [loads images, colors, strings and data files](../swift-host/RESOURCES.md) and can [answer `URLSession` requests from a file](../swift-host/RESOURCES.md#answer-requests-from-a-file).
 It does not apply other Xcode build settings, run scripts or plugins from the project, or build the test targets.
-To run the project's own unit tests, use [`./vphone swift test`](../swift-host/TESTS.md).
+To run the project's own unit and UI tests, use [`./vphone swift test`](../swift-host/TESTS.md).
 The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
 
 The CLI picks the iPhone app target. Of several, it takes the one named like the project, or the one you name with `--target NAME`.
