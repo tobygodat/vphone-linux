@@ -67,7 +67,8 @@ import Testing
         arguments.eventStreamOutputPath = "/dev/fd/\(Events.file)"
         arguments.eventStreamSchemaVersion = "0"
         arguments.parallel = environment["VPHONE_TESTS_SERIAL"] == nil
-        arguments.skip = done.map { "^\(NSRegularExpression.escapedPattern(for: $0))$" }
+        let others = environment["VPHONE_TESTS_OTHERS"]?.split(separator: ",").map { "^\($0)\\." } ?? []
+        arguments.skip = done.map { "^\(NSRegularExpression.escapedPattern(for: $0))$" } + others
         let running = Running()
         Task.detached { [arguments] in
             let _: CInt = await Testing.__swiftPMEntryPoint(passing: arguments)

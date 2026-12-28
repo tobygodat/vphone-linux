@@ -243,7 +243,8 @@ class Run:
         home = str(self.output / "home")
         read, write = os.pipe()
         env = dict(os.environ, HOME=home, TMPDIR=home, XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no",
-                   VPHONE_TESTS_EVENTS=str(write), VPHONE_TESTS_DONE=str(done), **({"VPHONE_TESTS_SERIAL": "1"} if self.serial else {}))
+                   VPHONE_TESTS_EVENTS=str(write), VPHONE_TESTS_DONE=str(done),
+                   VPHONE_TESTS_OTHERS=",".join(target["module"] for target in self.targets if target["ui"] != self.ui), **({"VPHONE_TESTS_SERIAL": "1"} if self.serial else {}))
         given = [write]
         if self.ui:
             given += self.phone.connect()
@@ -327,7 +328,7 @@ class Run:
                 place, name = payload["sourceLocation"], payload["id"]
                 module, _, rest = name.partition(".")
                 target = next((target["name"] for target in self.targets if target["module"] == module), module)
-                self.tests.setdefault(name, {"id": name, "test": payload.get("displayName") or payload["name"], "target": target, "failures": [],
+                self.tests.setdefault(name, {"id": name, "test": payload.get("displayName") or payload["name"], "target": target, "ui": self.ui, "failures": [],
                                              "class": rest.rpartition("/" + payload["name"])[0],
                                              "file": place.get("_filePath") or place.get("filePath"), "line": place["line"]})
             return
