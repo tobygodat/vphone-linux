@@ -151,7 +151,7 @@ extension Node {
     }
 
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
-        if isHidden { return [] }
+        if isHidden || isRedacted == true { return [] }
         let disabled = parent || self.disabled == true
         let tap = isControl ? nil : self.tap ?? outer
         // What was added after the tap gesture is not part of it.
@@ -161,7 +161,12 @@ extension Node {
             for (i, step) in steps.enumerated().reversed() { if case .behind(let nodes, _) = step { behind += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
             for (i, step) in steps.enumerated() { if case .front(let nodes, _) = step { front += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
         }
-        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled, tap: tap) } + front }
+        if let children {
+            var inside = children.flatMap { $0.leaves(disabled: disabled, tap: tap) }
+            // The badge of a row such as a `Label` is the value of its text.
+            if let badge, let text = inside.firstIndex(where: { !$0.isSymbol }), inside[text].badge == nil { inside[text].badge = badge }
+            return behind + inside + front
+        }
         var leaf = self
         leaf.disabled = disabled
         if !isControl { leaf.tap = tap }
@@ -337,7 +342,7 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || $0.badge != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
@@ -346,7 +351,7 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    let value = control.value ?? (control.isSelected ? "selected" : nil)
+                    let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break
@@ -359,6 +364,11 @@ extension Node {
                     SideEffects.begin(step: trace.completed + 1)
                     if op == "tap", let tap = control.tap {
                         tap()
+                    } else if op == "submit", control.submits {
+                        control.pressReturn(in: root)
+                    } else if op == "submit", control.enter != nil {
+                        trace.failure = "Return adds a line to \(target) instead of submitting it. Enter the text with its line breaks"
+                        break
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
                         // Leaving the field writes its text once more, as on Apple. A focused field is not left.
@@ -415,7 +425,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "swipe", "move"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
