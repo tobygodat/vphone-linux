@@ -315,9 +315,9 @@ class GridTests(unittest.TestCase):
         self.settled()
         with socket.create_server(("127.0.0.1", 0)) as station:
             port = station.getsockname()[1]
-            # An app that reached the machine's own resolver would find this name.
+            # This server never answers, so an app that reached it would hear silence. Offline.c blocks the connection.
             self.assertEqual(self.titles(self.step(1, "enter", "Address", f"http://localhost:{port}/"))[0], "Nothing")
-            self.assertEqual(self.titles(self.step(1, "tap", "Call", revision=2))[0], "-1003")
+            self.assertEqual(self.titles(self.step(1, "tap", "Call", revision=2))[0], "-1")
         self.finish()
 
     def test_a_new_launcher_takes_over(self):
