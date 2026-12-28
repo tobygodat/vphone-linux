@@ -16,6 +16,7 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
+    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -45,6 +46,7 @@ NEEDS = {
     "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
     "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
     "LinkPresentation": re.compile(r"\bimport\s+(?:\w+\s+)?LinkPresentation\b"),
+    "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
@@ -61,7 +63,7 @@ BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
@@ -78,6 +80,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
            "StoreKit": "frameworks/StoreKit/*.swift",
            "LinkPresentation": "frameworks/LinkPresentation/*.swift",
+           "CryptoKit": "frameworks/CryptoKit/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
 

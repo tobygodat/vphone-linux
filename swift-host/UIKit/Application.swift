@@ -66,6 +66,14 @@ public enum UIBackgroundFetchResult: UInt, Sendable { case newData, noData, fail
     public let isRegisteredForRemoteNotifications = false
     public let supportsAlternateIcons = false
     public let alternateIconName: String? = nil
+    open func setAlternateIconName(_ name: String?, completionHandler: (@MainActor @Sendable ((any Error)?) -> Void)? = nil) {
+        SideEffects.reached("UIApplication.setAlternateIconName", "the app keeps its icon")
+        if let completionHandler { DispatchQueue.main.async { completionHandler(name == nil ? nil : CocoaError(.featureUnsupported)) } }
+    }
+    open func setAlternateIconName(_ name: String?) async throws {
+        SideEffects.reached("UIApplication.setAlternateIconName", "the app keeps its icon")
+        if name != nil { throw CocoaError(.featureUnsupported) }
+    }
     public let backgroundTimeRemaining = TimeInterval.greatestFiniteMagnitude
 
     /// No answer comes, as on a phone without a network.
