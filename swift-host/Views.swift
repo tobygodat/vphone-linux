@@ -134,78 +134,40 @@ struct Node {
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
-    /// A gradient as JSON, in the form that the drawing of older screens reads.
-    var gradient: String?
-    /// Any other style as JSON, for `layout.py`.
-    var paint: String?
     var padding: Double?
-    var labelBackground: Color?
-    var radius: Double?
-    var border: (color: Color, width: Double)?
     var style: ButtonLook?
     var tint: Color?
-    var shadowRadius: Double = 0
-    var navigationTitle: String?
-    var titleDisplayMode: NavigationBarItem.TitleDisplayMode?
-    var navigationBar: NavigationBarItem.TitleDisplayMode?
-    var keyboardType: UIKeyboardType?
-    var textFieldStyle: RoundedBorderTextFieldStyle?
-    var autocapitalization: UITextAutocapitalizationType?
-    var maxWidth: Double?
-    var maxHeight: Double?
-    var frameWidth: Double?
-    var frameHeight: Double?
-    var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
-    var number: (() -> Double)?
     var focus: FieldFocus?
-    var shape: Outline?
     var layerAlignment: Alignment?
-    var scrollAxes: Axis.Set?
     var rowAlignment: VerticalAlignment?
     /// The app gave this stack a spacing. Otherwise `gap` is the host's default and Apple's depends on the children.
     var isSpaced = false
-    /// The natural size of a resizable image that has no frame of its own.
-    var stretch: (width: Double, height: Double)?
     /// Steps up to this index style a control's label. Later ones apply to the control.
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
     /// A button only for checks: it looks like the views that the gesture is on.
     var isGesture = false
-    var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
-    var tag: AnyHashable?
     var isTabs = false
-    /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
-    var picker: String?
-    /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
-    var turnPage: ((Int) -> Void)?
     /// Whether the last child is a tool bar at the bottom.
     var isDocked = false
     /// Whether that bar belongs to no navigation stack, which moves it up a little.
     var isFree = false
     var isSelected = false
-    /// Where a group of items goes in its bar.
-    var slot: String?
     var isProminent = false
-    var hiddenBars: Set<ToolbarPlacement> = []
-    var sheetOptions: SheetOptions?
-    var presentation: Presentation?
     var isHidden = false
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
     var hasCase = false
-    /// The label and the value label of a progress view, or one list with the parts of a joined text.
-    var parts: [[Node]]?
     /// The views in a control's label, unless its title and symbol say it all.
     var content: [Node]?
-    /// What Lists.swift knows about a list and its rows.
-    var row: Note?
-    var list: Note?
+    /// What few views have. See NodeExtras.swift.
+    var extras: NodeExtrasBox?
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
@@ -415,7 +377,7 @@ public struct ResizableImage: View, Primitive {
     public var body: Group {
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
         guard let box = image.picture else {
-            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, steps: steps, ordered: true, extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
         return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
             nodes.map { node in
@@ -440,10 +402,11 @@ public struct SizedImage: View, Primitive {
             return Group([])
         }
         if let steps {
-            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, stretch: (0, 0), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, steps: steps, ordered: true,
+                               extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
-                           frameWidth: box.width, frameHeight: box.height)])
+                           extras: NodeExtrasBox(NodeExtras(frameWidth: box.width, frameHeight: box.height)))])
     }
 }
 

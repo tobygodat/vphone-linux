@@ -48,7 +48,7 @@ extension Shape {
 
     /// The shape in this style. Without one it takes the style around it.
     private func drawn(_ paint: _Paint?, _ change: (inout Outline) -> Void = { _ in }) -> Group {
-        var node = Node(kind: "fill", shape: outline, ordered: true)
+        var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: outline)))
         if let paint { node.style(paint) }
         change(&node.shape!)
         return Group([node])
@@ -214,6 +214,7 @@ extension Color: View, Primitive {
 
 extension RoundedColor: View, Primitive {
     public var body: Group {
-        Group([Node(kind: "fill", foreground: color, shape: Outline(kind: .rounded, radius: radius), ordered: true)])
+        Group([Node(kind: "fill", foreground: color, ordered: true,
+                    extras: NodeExtrasBox(NodeExtras(shape: Outline(kind: .rounded, radius: radius))))])
     }
 }
