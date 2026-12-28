@@ -241,8 +241,8 @@ def ghostly(line):
 class Still(Canvas):
     """Notes where everything stands in one of the screens, without drawing it."""
 
-    def __init__(self, phone, dark):
-        super().__init__(phone, dark)
+    def __init__(self, phone, dark, typefaces=None):
+        super().__init__(phone, dark, typefaces)
         self.shift, self.row, self.is_leaving = (0, 0), None, False
         self.spots, self.seen_values, self.stands, self.heroes = {}, {}, {}, {}
 
@@ -363,8 +363,8 @@ def way(now, changes):
 class Between(Still):
     """Draws the views of the last screen where they are at this moment."""
 
-    def __init__(self, phone, dark, updates):
-        super().__init__(phone, dark)
+    def __init__(self, phone, dark, updates, typefaces=None):
+        super().__init__(phone, dark, typefaces)
         self.updates = updates
 
     def changes(self, place, name):
@@ -538,8 +538,8 @@ def part_of(look, away, box):
 class Screen(Still):
     """One screen of a change, laid out."""
 
-    def __init__(self, tree, phone, outside, build):
-        super().__init__(phone, bool(tree) and tree[0].get("dark", False) is True)
+    def __init__(self, tree, phone, outside, build, typefaces):
+        super().__init__(phone, bool(tree) and tree[0].get("dark", False) is True, typefaces)
         self.members = {}
         self.tree = annotate(tree, (), outside, build, self.members)
 
@@ -550,11 +550,11 @@ class Screen(Still):
 class Update:
     """One change that is still moving."""
 
-    def __init__(self, change, phone, parts):
+    def __init__(self, change, phone, parts, typefaces):
         self.parts, self.springs = parts, change["springs"]
         self.outside = change["outside"]
-        self.before = Screen(change["before"], phone, self.outside, change["build"])
-        self.after = Screen(change["after"], phone, self.outside, change["build"])
+        self.before = Screen(change["before"], phone, self.outside, change["build"], typefaces)
+        self.after = Screen(change["after"], phone, self.outside, change["build"], typefaces)
         self.animations = {}
         gather(self.after.tree, self.animations)
 
@@ -612,12 +612,12 @@ def haunt(nodes, ghosts):
                 haunt(node[key], ghosts)
 
 
-def canvas(motion, phone, kind=Between):
+def canvas(motion, phone, kind=Between, typefaces=None):
     """The canvas of a moment, drawn."""
-    updates = [Update(change, phone, change["parts"]) for change in motion["updates"]]
+    updates = [Update(change, phone, change["parts"], typefaces) for change in motion["updates"]]
     members = {}
     tree = annotate(motion["now"], (), None, None, members)
-    return moment(tree, members, updates, prepare(updates), phone, kind)
+    return moment(tree, members, updates, prepare(updates), phone, kind, typefaces)
 
 
 def prepare(updates):
@@ -629,7 +629,7 @@ def prepare(updates):
     return watched
 
 
-def moment(tree, members, updates, watched, phone, kind=Between):
+def moment(tree, members, updates, watched, phone, kind=Between, typefaces=None):
     ghosts, gone = {}, set()
     for update in reversed(updates):
         for place in update.passed():
@@ -638,7 +638,7 @@ def moment(tree, members, updates, watched, phone, kind=Between):
             gone.add(place)
             ghosts.setdefault(place[:-1], []).append(update.before.stands[place])
     haunt(tree, ghosts)
-    drawn = kind(phone, bool(tree) and tree[0].get("dark", False) is True, updates)
+    drawn = kind(phone, bool(tree) and tree[0].get("dark", False) is True, updates, typefaces)
     for _ in range(3):
         extra = show(drawn, tree, watched)
         if extra < 1 or drawn.height + extra > layout.MAX_HEIGHT:
@@ -647,9 +647,9 @@ def moment(tree, members, updates, watched, phone, kind=Between):
     return drawn
 
 
-def film(data, *, phone=False):
+def film(data, *, phone=False, typefaces=None):
     """A movement for the live preview: the lines of its first picture, and for each later one the lines that differ."""
-    changes = [Update(change, phone, ()) for change in data["changes"]]
+    changes = [Update(change, phone, (), typefaces) for change in data["changes"]]
     watched = prepare(changes)
     shots, lines, tree, members = [], None, None, {}
     for shot in data["shots"]:
@@ -660,7 +660,7 @@ def film(data, *, phone=False):
         for index, parts in shot["updates"]:
             changes[index].parts = parts
             updates.append(changes[index])
-        new = moment(tree, members, updates, watched, phone).svg().split("\n")
+        new = moment(tree, members, updates, watched, phone, typefaces=typefaces).svg().split("\n")
         if lines is None or len(lines) != len(new):
             shots.append(new)
         else:
@@ -669,8 +669,8 @@ def film(data, *, phone=False):
     return {"shots": shots, "loop": data["loop"]}
 
 
-def draw(motion, *, phone=False):
-    return canvas(motion, phone).svg()
+def draw(motion, *, phone=False, typefaces=None):
+    return canvas(motion, phone, typefaces=typefaces).svg()
 
 
 def positions(motion):

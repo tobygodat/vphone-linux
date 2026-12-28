@@ -13,6 +13,8 @@ import stat
 import struct
 from pathlib import Path
 
+import appfont
+
 MIB = 1024 * 1024
 FILE_LIMIT = 64 * MIB
 TEXT_LIMIT = 32 * MIB
@@ -20,6 +22,7 @@ CATALOG_LIMIT = MIB
 TOTAL_LIMIT = 512 * MIB
 COUNT_LIMIT = 20000
 IMAGE_SIDE = 16384
+OWN_FONT = re.compile(r"\bcustom\b")
 OWN_FILES = {"app", "vphone-assets", "vphone-assets.json", "vphone-strings.json", "vphone-responses", "vphone-responses.json"}
 CODE = {
     ".swift", ".h", ".m", ".mm", ".c", ".cpp", ".metal", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel",
@@ -565,8 +568,31 @@ def swift_symbols(catalogs, declared):
     return "\n".join(["import SwiftUI", *lines]) + "\n"
 
 
-def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, sources=()):
-    """Write out/bundle, the files beside the executable, and out/AssetSymbols.swift. Report what was left out."""
+def save_fonts(bundle, names, wanted, sources):
+    """Keep the app's own fonts where drawings find them, if its code names any. Returns why some were left out."""
+    names = [name for name in names if wanted is None or name in wanted]
+    if not names or not any(OWN_FONT.search(path.read_text(encoding="utf-8", errors="replace")) for path in sources):
+        return []
+    known, skipped = {}, []
+    store = bundle / "vphone-assets"
+    store.mkdir(exist_ok=True)
+    for name in names:
+        data = (bundle / name).read_bytes()
+        try:
+            face = appfont.Face(data)
+        except ValueError as error:
+            skipped.append(f"{name}: {error}")
+            continue
+        file = hashlib.sha256(data).hexdigest()[:24] + name[-4:].lower()
+        (store / file).write_bytes(data)
+        known[face.name] = face.entry(file)
+    write_json(store / appfont.LIST, known)
+    return skipped
+
+
+def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=()):
+    """Write out/bundle, the files beside the executable, and out/AssetSymbols.swift. Report what was left out.
+    `fonts` names the font files that Info.plist lists. Without an Info.plist, every font file counts."""
     bundle = out / "bundle"
     bundle.mkdir(parents=True)
     catalogs, strings = Catalogs(bundle, dark), Strings(language, source)
@@ -610,6 +636,7 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
         loose.append((name, data)) if path.suffix.lower() in (".png", ".jpg", ".jpeg") else None
     for name, data in loose:
         catalogs.loose(name, data)
+    skipped += save_fonts(bundle, [name for name in seen if name.lower().endswith((".ttf", ".otf"))], fonts, sources)
     if info and "Info.plist" not in seen:
         (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
     problems = {kind: found for kind, found in catalogs.problems.items() if found}
