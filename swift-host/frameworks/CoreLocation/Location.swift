@@ -76,7 +76,7 @@ open class CLLocation: NSObject, @unchecked Sendable {
     }
 }
 
-public struct CLError: CustomNSError, LocalizedError, Hashable, Sendable {
+public struct CLError: CustomNSError, Hashable, Sendable {
     public enum Code: Int, Sendable {
         case locationUnknown, denied, network, headingFailure, regionMonitoringDenied, regionMonitoringFailure
         case regionMonitoringSetupDelayed, regionMonitoringResponseDelayed, geocodeFoundNoResult, geocodeFoundPartialResult
@@ -87,7 +87,9 @@ public struct CLError: CustomNSError, LocalizedError, Hashable, Sendable {
     public init(_ code: Code) { self.code = code }
     public static var errorDomain: String { "kCLErrorDomain" }
     public var errorCode: Int { code.rawValue }
-    public var errorDescription: String? { "The operation couldn’t be completed. (kCLErrorDomain error \(code.rawValue).)" }
+    public var errorUserInfo: [String: Any] {
+        [NSLocalizedDescriptionKey: "The operation couldn’t be completed. (kCLErrorDomain error \(code.rawValue).)"]
+    }
     public static var locationUnknown: Code { .locationUnknown }
     public static var denied: Code { .denied }
     public static var network: Code { .network }

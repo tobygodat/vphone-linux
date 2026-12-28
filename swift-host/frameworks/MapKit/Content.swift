@@ -8,7 +8,7 @@
 }
 extension MapContent { public var _listed: [AnyMapItem] { body._listed } }
 extension Never: MapContent {
-    public var body: Never { fatalError("Never has no content.") }
+    public var body: Never { return fatalError("Never has no content.") }
     public var _listed: [AnyMapItem] { [] }
 }
 
@@ -17,20 +17,15 @@ public struct AnyMapItem {
     let place: CLLocationCoordinate2D?
 }
 public protocol _MapItem: MapContent where Body == Never {}
-extension _MapItem { public var body: Never { fatalError("The map draws this itself.") } }
+extension _MapItem { public var body: Never { return fatalError("The map draws this itself.") } }
 
 @resultBuilder @MainActor public enum MapContentBuilder {
-    public static func buildBlock() -> EmptyMapContent { EmptyMapContent() }
-    public static func buildExpression<C: MapContent>(_ content: C) -> C { content }
-    public static func buildBlock<each C: MapContent>(_ content: repeat each C) -> _MapList {
-        var all: [AnyMapItem] = []
-        repeat all += (each content)._listed
-        return _MapList(_listed: all)
-    }
-    public static func buildIf<C: MapContent>(_ content: C?) -> _MapList { _MapList(_listed: content?._listed ?? []) }
-    public static func buildEither<C: MapContent>(first: C) -> _MapList { _MapList(_listed: first._listed) }
-    public static func buildEither<C: MapContent>(second: C) -> _MapList { _MapList(_listed: second._listed) }
-    public static func buildLimitedAvailability<C: MapContent>(_ content: C) -> _MapList { _MapList(_listed: content._listed) }
+    public static func buildExpression(_ content: some MapContent) -> _MapList { _MapList(_listed: content._listed) }
+    public static func buildBlock(_ parts: _MapList...) -> _MapList { _MapList(_listed: parts.flatMap(\._listed)) }
+    public static func buildIf(_ content: _MapList?) -> _MapList { content ?? _MapList(_listed: []) }
+    public static func buildEither(first: _MapList) -> _MapList { first }
+    public static func buildEither(second: _MapList) -> _MapList { second }
+    public static func buildLimitedAvailability(_ content: _MapList) -> _MapList { content }
 }
 
 public struct _MapList: _MapItem { public let _listed: [AnyMapItem] }
@@ -88,11 +83,11 @@ public struct _MapShape: _MapItem {
 public enum _ContourStyle: Sendable { case straight, geodesic }
 
 extension MapContent {
-    public func tint(_ color: Color?) -> some MapContent { self }
-    public func tag(_ tag: some Hashable) -> some MapContent { self }
-    public func annotationTitles(_ visibility: Visibility) -> some MapContent { self }
-    public func annotationSubtitles(_ visibility: Visibility) -> some MapContent { self }
-    public func foregroundStyle(_ style: some ShapeStyle) -> some MapContent { self }
-    public func stroke(_ style: some ShapeStyle, lineWidth: Double = 1) -> some MapContent { self }
-    public func stroke(_ style: some ShapeStyle, style stroke: StrokeStyle) -> some MapContent { self }
+    public func tint(_ color: Color?) -> Self { self }
+    public func tag(_ tag: some Hashable) -> Self { self }
+    public func annotationTitles(_ visibility: Visibility) -> Self { self }
+    public func annotationSubtitles(_ visibility: Visibility) -> Self { self }
+    public func foregroundStyle(_ style: some ShapeStyle) -> Self { self }
+    public func stroke(_ style: some ShapeStyle, lineWidth: Double = 1) -> Self { self }
+    public func stroke(_ style: some ShapeStyle, style stroke: StrokeStyle) -> Self { self }
 }

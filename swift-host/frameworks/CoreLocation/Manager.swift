@@ -71,7 +71,11 @@ extension CLLocationManagerDelegate {
     public func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: any Error) {}
 }
 
-func reached(_ call: String, _ note: String) { Task { @MainActor in SideEffects.reached(call, note) } }
+/// Runs now on the main thread, because a plain check step ends before a task would run.
+@_spi(Resources) public func _onMain(_ body: @escaping @MainActor @Sendable () -> Void) {
+    if Thread.isMainThread { MainActor.assumeIsolated(body) } else { Task { @MainActor in body() } }
+}
+func reached(_ call: String, _ note: String) { _onMain { SideEffects.reached(call, note) } }
 
 /// There is no location here. The app hears what it would if the person tapped Don't Allow.
 open class CLLocationManager: NSObject, @unchecked Sendable {

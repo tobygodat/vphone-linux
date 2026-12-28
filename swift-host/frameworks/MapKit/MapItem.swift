@@ -1,3 +1,4 @@
+@_spi(Resources) import CoreLocation
 @_spi(Resources) import SwiftUI
 
 public let MKLaunchOptionsDirectionsModeKey = "MKLaunchOptionsDirectionsMode"
@@ -28,7 +29,7 @@ open class MKMapItem: NSObject, @unchecked Sendable {
     /// A check sees it with ["did", "maps", name or place].
     @discardableResult open func openInMaps(launchOptions: [String: Any]? = nil) -> Bool {
         let value = name ?? _spelled(placemark.coordinate)
-        Task { @MainActor in
+        _onMain {
             SideEffects.reached("MKMapItem.openInMaps", "the Maps app did not open")
             SideEffects.record("maps", value)
         }
