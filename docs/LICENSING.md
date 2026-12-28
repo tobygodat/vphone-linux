@@ -21,6 +21,8 @@ advice; each project's own license files are authoritative.
 | Locations and maps for Linux | `swift-host/frameworks/CoreLocation/` and `swift-host/frameworks/MapKit/`, adapted in part from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) at the same commit | **Apache-2.0** (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
 | Audio session for Linux | `swift-host/frameworks/AVFAudio/AVAudioSession.swift`, adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) at the same commit | **Apache-2.0** (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
 | SwiftData for Linux | `swift-host/frameworks/SwiftData/Macros/Macros.swift`, started from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web)'s `@Model` macro. The rest of the module is this repository's own | **Apache-2.0** for that file (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
+| SQLite's interface | `swift-host/frameworks/SQLite3/sqlite3.h`, the header of SQLite 3.37.2 without its comments. The library itself is the computer's | **Public domain** ([SQLite's statement](https://sqlite.org/copyright.html)) |
+| CommonCrypto for Linux | `swift-host/frameworks/CommonCrypto/`: this repository's own code behind the names and values of Apple's interface, with no Apple code | **MIT**, like the glue |
 | vphone-cli | not included: used on the Mac, or linked from a checkout by `linux-create/sync-sources.sh` | MIT |
 | `linux-create/` | this repository (Linux build files, shims, overlays and edits for vphone-cli) | **MIT**; its overlays are modified vphone-cli files, also MIT |
 | OpenAVB, OpenSEP | not included: unzipped from vphone-cli's release by the user | See each one's `LICENSE` (OpenAVB includes APSL-2.0 parts) |
