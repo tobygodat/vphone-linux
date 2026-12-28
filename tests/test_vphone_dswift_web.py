@@ -343,6 +343,19 @@ class RealEngine(WebEngine):
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
 
+    def test_market_draws_every_half_point_divider(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(EXAMPLES / "Market.swift", "--checks", EXAMPLES / "market.json")
+        for result in report["results"]:
+            folder = Path(report["output"], result["directory"])
+            for frame in json.loads((folder / "trace.json").read_text())["frames"]:
+                svg = (folder / f"{frame['step']:03}.svg").read_text()
+                lines = re.findall(r'fill-opacity="0\.290196" d="M [\d.]+ ([\d.]+) L [\d.]+ [\d.]+ L [\d.]+ ([\d.]+)', svg)
+                with self.subTest(result["name"], step=frame["step"]):
+                    self.assertEqual(len(lines), 3 if any(item["title"] == "Boxes" for item in frame["tree"]) else 2)
+                    for top, bottom in lines:
+                        self.assertEqual(float(bottom) - float(top), 0.5)
+
     def test_bar_colors_follow_appearance_unless_the_active_tab_overrides_it(self):
         report = self.report(FIXTURE / "BarColors.swift", "--checks", FIXTURE / "bar-colors.json")
         folder = Path(report["output"], "0001")
