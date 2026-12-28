@@ -144,14 +144,35 @@ open class UIControl: UIView {
         public static let normal: Self = [], highlighted = Self(rawValue: 1), disabled = Self(rawValue: 2), selected = Self(rawValue: 4)
     }
 
+    private struct Target {
+        weak var object: AnyObject?
+        let action: Selector, event: Event
+    }
     private var actions: [(event: Event, action: UIAction)] = []
+    private var targets: [Target] = []
     open var isEnabled = true { didSet { changed() } }
     open var isSelected = false { didSet { changed() } }
     open var isHighlighted = false
     open func addAction(_ action: UIAction, for event: Event) { actions.append((event, action)) }
     open func removeAction(_ action: UIAction, for event: Event) { actions.removeAll { $0.action === action && $0.event == event } }
+    /// The control doesn't keep the target, as on Apple.
+    open func addTarget(_ target: Any?, action: Selector, for event: Event) {
+        targets.append(Target(object: target as AnyObject?, action: action, event: event))
+    }
+    open func removeTarget(_ target: Any?, action: Selector?, for event: Event) {
+        let mine = { (entry: Target) in (target == nil || entry.object === target as AnyObject?) && !entry.event.isDisjoint(with: event) }
+        guard let action else { return targets.removeAll(where: mine) }
+        // Two #selector of the same method are two values here, so only one that is kept in a variable can be found again.
+        if targets.contains(where: mine), !targets.contains(where: { mine($0) && $0.action == action }) {
+            Launch.fail("UIControl.removeTarget: keep the #selector in a variable and pass the same one, or pass nil to remove all.")
+        }
+        targets.removeAll { mine($0) && $0.action == action }
+    }
     open func sendActions(for event: Event) {
         for entry in actions where !entry.event.isDisjoint(with: event) { entry.action.handler(entry.action) }
+        for entry in targets where !entry.event.isDisjoint(with: event) {
+            if let object = entry.object { entry.action.perform(on: object, with: self) }
+        }
     }
 }
 
