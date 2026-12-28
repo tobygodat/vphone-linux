@@ -764,6 +764,13 @@ class RealEngine(WebEngine):
                 self.assertGreater(top, 778)
                 self.assertLessEqual(top + height, 840)
 
+    def test_index_app_entities_keeps_typed_identifiers_in_the_local_index(self):
+        checks = self.work / "indexednotes.json"
+        checks.write_text(json.dumps({"check": [["eventually", "Two local notes", "1000"]]}))
+        report = self.report(FIXTURE / "IndexedNotes.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("CSSearchableIndex.indexAppEntities: in-memory only, no system index or ranking", report["reached"])
+
     def test_local_reads_and_unsupported_uploads(self):
         report = self.report(FIXTURE / "LocalFiles.swift", "--checks", FIXTURE / "local-files.json")
         self.assertIn("MeasurementFormatter: units have English short names and are never converted", report["reached"])
