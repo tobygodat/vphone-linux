@@ -25,6 +25,18 @@ LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
 OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE, *SOURCES}
 
 
+# The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
+RETYPED = [(re.compile(r"\bcanImport\(Security\)"), "false")]
+
+
+def portable(path):
+    """The text of a package's file as Linux can compile it. No edit moves a line."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for pattern, new in RETYPED:
+        text = pattern.sub(new, text)
+    return text
+
+
 def versions(root):
     """The package versions that the project's Package.resolved files record."""
     found = {}
@@ -161,7 +173,7 @@ class Packages(Builder):
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
-            contents = [(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]
+            contents = [(path.name, hashlib.sha256(portable(path).encode()).hexdigest()) for path in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
@@ -172,7 +184,7 @@ class Packages(Builder):
         copies = []
         for number, path in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
-            shutil.copyfile(path, copies[-1])
+            copies[-1].write_text(portable(path), encoding="utf-8")
         try:
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])
