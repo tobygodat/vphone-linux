@@ -21,7 +21,7 @@ from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from render import app_fonts, leaves, render
+from render import app_fonts, leaves, picture
 from lists import skips
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +29,7 @@ RUN = runpy.run_path(str(HERE / "run"))
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/screen.js": ("screen.js", "text/javascript"),
+    "/film.js": ("film.js", "text/javascript"),
     "/preview.js": ("preview.js", "text/javascript"),
     "/preview.css": ("preview.css", "text/css"),
     "/Inter.woff2": ("../font/Inter.woff2", "font/woff2"),
@@ -115,12 +116,15 @@ def frame(app, steps, timeout):
     return screen(trace, app)
 
 
-def screen(trace, app):
-    tree, typefaces = trace["frames"][-1]["tree"], app_fonts(app.resolve().parent / "vphone-assets")
+def screen(trace, app, layout=None):
+    last, typefaces = trace["frames"][-1], app_fonts(app.resolve().parent / "vphone-assets")
     sliders = itertools.count(1)
-    result = {"items": [item(*leaf, sliders) for leaf in leaves(tree)], "svg": render(tree, typefaces=typefaces),
-              "phone": render(tree, phone=True, typefaces=typefaces)}
-    result["scrolls"] = skips(tree)
+    result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "svg": picture(last, typefaces=typefaces),
+              "phone": picture(last, phone=True, typefaces=typefaces), "scrolls": skips(last["tree"])}
+    if layout and "film" in last:
+        import motion
+
+        result["film"] = motion.film(last["film"], phone=layout == "phone", typefaces=typefaces)
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1
@@ -179,7 +183,7 @@ class Live:
             self.server.app = self.hot.app
             self.counter = Counter()
             self.decode = self.counter.trace
-        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app))
+        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app, VPHONE_FILM="1"))
         os.set_blocking(self.send.fileno(), False)
 
     def close(self):
@@ -264,10 +268,11 @@ class Live:
         if reply["step"] != self.count:
             raise ValueError("Unexpected live step.")
         collect_images(Path(f"/proc/{self.app.pid}/cwd"))
-        return screen(trace, self.server.app)
+        return screen(trace, self.server.app, self.layout)
 
     def request(self, handler, steps):
         action = handler.path
+        self.layout = handler.headers.get("X-Layout")
         if len(steps) != int(action == "/live/step"):
             return handler.reply(400, {"error": "Expected exactly one step, or none to start or stop."})
         revisions = handler.headers.get_all("X-Revision", [])

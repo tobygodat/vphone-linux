@@ -745,9 +745,9 @@ private final class BadgedBox: Around {
 }
 
 private final class ButtonBox: Around {
-    let isBordered, isFull: Bool
-    init(_ child: Sized, isBordered: Bool, isFull: Bool) {
-        (self.isBordered, self.isFull) = (isBordered, isFull)
+    let isBordered, isCircle, isFull: Bool
+    init(_ child: Sized, isBordered: Bool, isCircle: Bool, isFull: Bool) {
+        (self.isBordered, self.isCircle, self.isFull) = (isBordered, isCircle, isFull)
         super.init(child)
         alignment = (0.5, 0.5)
         if isBordered { ends = (.box, .box) }
@@ -757,7 +757,10 @@ private final class ButtonBox: Around {
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = super.measure(width, height)
-        if isBordered { return Size(width: own.width + 24, height: own.height + 14) }
+        if isBordered {
+            let (width, height) = (own.width + 24, own.height + 14)
+            return isCircle ? Size(width: max(width, height), height: max(width, height)) : Size(width: width, height: height)
+        }
         return isFull ? Size(width: max(own.width + 20, width ?? 0), height: own.height) : own
     }
 }
@@ -1060,7 +1063,7 @@ extension Alignment {
         let control: Sized = switch node.kind {
         case "toggle": ToggleBox(label, isUnlabeled: node.hidesLabel, isInRow: face.isInRow)
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
-        default: ButtonBox(label, isBordered: isBordered, isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
+        default: ButtonBox(label, isBordered: isBordered, isCircle: face.name("buttonShape") == "circle", isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
         }
         return steps(control, node.steps[count...], face)
     }

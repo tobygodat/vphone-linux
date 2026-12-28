@@ -17,6 +17,7 @@ let watch;
 let revision;
 let live;
 let changed = false;
+let playing;
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -105,9 +106,18 @@ function draw(frame) {
   drawScreen(frame);
 }
 
-phone.onchange = () => drawScreen(lastFrame);
+phone.onchange = () => {
+  stopFilm();
+  drawScreen(lastFrame);
+};
+
+function stopFilm() {
+  playing?.stop();
+  playing = null;
+}
 
 function drawScreen({svg, phone: light, items, scrolls, failed}) {
+  stopFilm();
   $("#down").hidden = $("#up").hidden = !scrolls;
   $("#down").disabled = $("#up").disabled = !!failed;
   const correction = !live && failed && steps[failed - 1][0] === "expect";
@@ -274,7 +284,10 @@ function unavailable(label, detail, hint) {
 }
 
 function show(frame, elapsed, replay) {
+  const goesOn = playing?.film.loop != null && !frame.film && isCheck(steps.at(-1)?.[0]) ? playing.film : null;
   draw(frame);
+  const film = frame.film ?? goesOn;
+  if (film && !frame.failed) playing = {film, stop: playFilm($("#picture"), film, $("#picture").firstElementChild)};
   displaySteps(frame);
   if (frame.failed) {
     const step = steps[frame.failed - 1];
@@ -302,7 +315,7 @@ function show(frame, elapsed, replay) {
 function postLive(action, token, body, options) {
   return fetch(`/live/${action}`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", "X-Revision": token},
+    headers: {"Content-Type": "application/json", "X-Revision": token, "X-Layout": phone.checked ? "phone" : "plain"},
     body: JSON.stringify(body),
     ...options,
   });
