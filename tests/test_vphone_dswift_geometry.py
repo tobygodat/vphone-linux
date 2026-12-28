@@ -111,6 +111,43 @@ class Geometry(unittest.TestCase):
             for mine, python in zip(frame[:4], drawn[name], strict=True):
                 self.assertAlmostEqual(mine, python, delta=1.01, msg=name)
 
+    def test_controls_have_the_size_they_are_drawn_with(self):
+        log, trees = self.play("""
+            extension View {
+                func told(_ name: String) -> some View {
+                    onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { box in
+                        print("\\(name)|\\(box.minX),\\(box.minY),\\(box.width),\\(box.height)")
+                    }
+                    .overlay { Color.clear.accessibilityLabel(name) }
+                }
+            }
+            struct Root: View {
+                @State private var number = 0.5
+                @State private var guests = 2
+                @State private var isOn = true
+                @State private var day = Date(timeIntervalSince1970: 1_790_000_000)
+                var body: some View {
+                    VStack {
+                        Text("Controls")
+                        Slider(value: $number).told("slider")
+                        Slider(value: $number) { Text("Volume") } minimumValueLabel: { Text("0") } maximumValueLabel: { Text("1") }.told("labels")
+                        Stepper("Guests", value: $guests).told("stepper")
+                        Stepper("Guests", value: $guests).labelsHidden().told("bare stepper")
+                        Toggle("On", isOn: $isOn).told("toggle")
+                        Toggle("On", isOn: $isOn).labelsHidden().told("bare toggle")
+                        DatePicker("Due", selection: $day).told("date")
+                        HStack { Text("Left"); Slider(value: $number) }.told("row")
+                    }
+                }
+            }
+        """, [["expect", "Controls"]])
+        drawn = {item["label"]: item["rect"] for item in layout.positions(trees[0]) if "label" in item}
+        told = dict(line.split("|") for line in log if "|" in line)
+        self.assertEqual(len(told), 8)
+        for name, frame in told.items():
+            for mine, python in zip(map(float, frame.split(",")), drawn[name], strict=True):
+                self.assertAlmostEqual(mine, python, delta=1.01, msg=name)
+
     def test_the_closure_runs_once_with_the_right_size_and_keeps_state(self):
         log, _ = self.play("""
             struct Width: PreferenceKey {
