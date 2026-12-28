@@ -72,7 +72,7 @@ class Tests:
     def compile(self, run, compiler, flags, includes, names, modules, cache, tmp, combine):
         """Compile each target and the runner. Return their objects. A target that doesn't compile leaves the others to run."""
         objects, listed, files = [], [], []
-        run([*flags, "-O", "-wmo", "-swift-version", "6", "-module-name", "XCUIAutomation", *AUTOMATION,
+        run([*flags, "-O", "-wmo", "-swift-version", "6", "-module-name", "XCUIAutomation", *includes, "-I", modules, *AUTOMATION,
              "-emit-module", "-emit-module-path", modules / "XCUIAutomation.swiftmodule", "-emit-object", "-o", tmp / "automation.o"])
         for number, target in enumerate(self.targets):
             work = tmp / f"tests-{number}"
