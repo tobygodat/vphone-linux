@@ -216,7 +216,8 @@ extension ViewTree {
                 keeps(self.path + [.screen(depth)], isShown: true)
                 if depth < memory.top { for gone in (depth + 1)...memory.top {
                     forgets(self.path + [.screen(gone)])
-                    poppedScreens.append(self.path + [.screen(gone)])
+                    let screen = self.path + [.screen(gone)]
+                    if !poppedScreens.contains(screen) { poppedScreens.append(screen) }
                 } }
                 memory.top = depth
                 if column?.holdsStack == true { return nodes }

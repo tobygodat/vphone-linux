@@ -14,6 +14,7 @@ extension View {
             let nodes = tree.keep(beside: content) { (previous: Receiver<P>?) in
                 if let previous, previous.watches(publisher) {
                     previous.listener.action = action
+                    previous.isRebuilt = true
                     receiver = previous
                 } else {
                     receiver = Receiver(publisher, Listener(tree.receivers, action))
@@ -63,12 +64,16 @@ final class Receivers: @unchecked Sendable {
         return count > 0
     }
 
-    /// The views to subscribe. A publisher that has finished, such as Just, is subscribed again whenever the screen changes.
+    /// The views to subscribe. A publisher that has finished, such as Just, is subscribed again when its view is built
+    /// again for another screen, except inside an `if` or a `ForEach`.
     @MainActor func waiting(_ built: [Built], showing nodes: [Node]) -> [Built] {
         guard built.contains(where: { $0.receiver.isNew || $0.receiver.isFinished }) else { return [] }
         screen = nil
         if built.contains(where: \.receiver.isFinished) { screen = Node.text(of: nodes) }
-        started = built.filter { $0.receiver.isNew || $0.receiver.isFinished && screen != shown }
+        started = built.filter { place, receiver in
+            defer { receiver.isRebuilt = false }
+            return receiver.isNew || receiver.isFinished && receiver.isRebuilt && screen != shown && Reporter.choices(place) == 0
+        }
         return started
     }
 
@@ -87,6 +92,8 @@ final class Receivers: @unchecked Sendable {
 
 protocol Subscribing: AnyObject {
     var isNew: Bool { get }
+    /// Whether its view was built since the last screen.
+    var isRebuilt: Bool { get set }
     var isFinished: Bool { get }
     /// Subscribes unless a subscription is still running. Returns whether a value arrived.
     func subscribe() -> Bool
@@ -96,6 +103,7 @@ protocol Subscribing: AnyObject {
 private final class Receiver<P: Publisher>: Subscribing where P.Failure == Never {
     private let publisher: P
     let listener: Listener<P.Output>
+    var isRebuilt = true
 
     init(_ publisher: P, _ listener: Listener<P.Output>) {
         self.publisher = publisher
