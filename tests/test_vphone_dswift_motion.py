@@ -600,6 +600,56 @@ class Digits(unittest.TestCase):
         self.assertIn(">c1</tspan>", slow)
 
 
+@unittest.skipUnless(shutil.which("swiftc") and sys.platform == "linux", "Swift on Linux")
+class AskedRounds(unittest.TestCase):
+    """Rounds of a repeating animation that an app runs by hand. The numbers are Apple's, from CurveValues on iOS 27.2."""
+
+    def test_a_round_begins_when_the_last_one_is_found_over(self):
+        source = """import Foundation
+import SwiftUI
+struct Asker: CustomAnimation {
+    nonisolated(unsafe) static var isDone = false
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        guard !Self.isDone else { return nil }
+        Self.isDone = true
+        tell(.linear(duration: 0.4).repeatForever(), [40, 50, 75, 90, 130], value, context)
+        tell(.linear(duration: 0.4).repeatCount(3, autoreverses: false), [40, 50, 90], value, context)
+        tell(.linear(duration: 0.4).repeatCount(2, autoreverses: false).delay(0.2), [10, 60, 75, 100], value, context)
+        return nil
+    }
+    private func tell<V: VectorArithmetic>(_ animation: Animation, _ frames: [Int], _ value: V, _ context: AnimationContext<V>) {
+        var context = context, shown = ["asked"]
+        for frame in 0...130 {
+            guard let part = animation.base.animate(value: value, time: Double(frame) / 100, context: &context) else { shown.append("over \\(frame)"); break }
+            if frames.contains(frame) { shown.append(String(format: "%.4f", (part.magnitudeSquared / value.magnitudeSquared).squareRoot())) }
+        }
+        print(shown.joined(separator: " "))
+    }
+}
+struct Meter: ViewModifier, Animatable {
+    var animatableData: CGFloat
+    func body(content: Content) -> some View { content.opacity(animatableData / 100) }
+}
+struct Root: View {
+    @State private var on = false
+    var body: some View { VStack {
+        Button("Go") { withAnimation(Animation(Asker())) { on = true } }
+        Text("on \\(on)").modifier(Meter(animatableData: on ? 100 : 50))
+    } }
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(source)
+            (work / "check.json").write_text(json.dumps({"check": [["tap", "Go"], ["pump", 100], ["expect", "on true"]]}))
+            result = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+                                    cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            log = next((work / "out").rglob("app.log")).read_text()
+        self.assertEqual(re.findall(r"^asked (.*)$", log, re.M),
+                         ["1.0000 0.7750 0.1500 0.2250 0.8000", "1.0000 0.2250 0.2250 over 122", "0.0000 1.0000 0.3500 0.9750 over 101"])
+
+
 class PumpStep(unittest.TestCase):
     def test_the_time_is_checked(self):
         import runpy

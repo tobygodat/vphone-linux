@@ -86,7 +86,7 @@ extension ViewTree {
             cancel?()
             close()
         }
-        let style = style == .popover ? options.adaptation ?? .sheet : style
+        let style = style == .popover ? options.adaptation ?? .sheet : style == .sheet && options.adaptation == .cover ? .cover : style
         let canDismiss = style == .dialog || style == .menu || (style == .sheet || style == .popover) && !options.staysOpen
         // Read from the storage, so that a sheet alone does not link Environment.swift.
         if style == .sheet || style == .cover || style == .popover, let size = environment.storage.values[.builtIn(.dynamicTypeSize)] {
@@ -151,6 +151,24 @@ extension View {
         @ViewBuilder content: @escaping (Item) -> Group
     ) -> some View {
         presents(.popover, item, nil, content)
+    }
+
+    /// For content given as a function.
+    @_disfavoredOverload public func sheet(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, content: @escaping () -> some View) -> some View {
+        presents(.sheet, isPresented, onDismiss) { content().group }
+    }
+    @_disfavoredOverload public func sheet<Item: Identifiable>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, content: @escaping (Item) -> some View
+    ) -> some View {
+        presents(.sheet, item, onDismiss) { content($0).group }
+    }
+    @_disfavoredOverload public func fullScreenCover(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, content: @escaping () -> some View) -> some View {
+        presents(.cover, isPresented, onDismiss) { content().group }
+    }
+    @_disfavoredOverload public func fullScreenCover<Item: Identifiable>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, content: @escaping (Item) -> some View
+    ) -> some View {
+        presents(.cover, item, onDismiss) { content($0).group }
     }
 
     private func presents(

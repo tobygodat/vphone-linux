@@ -65,7 +65,7 @@ extension String {
             if let mode = node.navigationBar { self += ",\"navigationBar\":\"\(mode == .inline ? "inline" : "large")\"" }
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection),
-                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
+                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden), ("unspoken", node.isUnspoken),
                 ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent), ("gesture", node.isGesture),
                 ("link", node.isLink), ("submenu", node.opensMenu), ("redacted", node.isRedacted == true), ("unlabeled", node.hidesLabel), ("disclosure", node.isDisclosure),
             ] where flag { self += ",\"\(key)\":true" }
@@ -103,6 +103,9 @@ extension String {
                 if let line = shape.line { try appendNumber(shape.isInset ? "innerLine" : "line", line) }
                 self += shape.detail
             }
+            #if VPHONE_EVENTUALLY
+            if let spot = node.spot, spot.number > 0 { self += ",\"pan\":[\(spot.number),\(spot.refresh != nil)]" }
+            #endif
             if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }

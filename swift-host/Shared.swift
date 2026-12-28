@@ -22,8 +22,8 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker, redaction, search, searchBar, hidesLabels
-        case pickerStyle, tabViewStyle, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, menuMaker, toggleMaker, redaction, search, searchBar, hidesLabels
+        case pickerStyle, tabViewStyle, pageDots, pageBackground, textAlignment, scrollEnabled, scrollRules, refreshes
     }
 
     /// Never changes, so two values with the same storage are equal.
@@ -90,6 +90,10 @@ public struct EnvironmentValues {
     var toggleMaker: ToggleMaker? {
         get { self[.toggleMaker, default: nil] }
         set { self[.toggleMaker, default: nil] = newValue }
+    }
+    var menuMaker: MenuMaker? {
+        get { self[.menuMaker, default: nil] }
+        set { self[.menuMaker, default: nil] = newValue }
     }
     var buttonMaker: ButtonMaker? {
         get { self[.buttonMaker, default: nil] }
@@ -226,12 +230,18 @@ struct PreferenceValues {
     /// Runs what they can do now, without waiting for clocks. Returns whether anything ran.
     func rest() -> Bool {
         guard count > 0 else { return false }
+        let ran = cancel()
+        return restHost() != 0 || ran
+    }
+
+    /// Cancels the tasks of the views that left, and runs what each does then.
+    @discardableResult func cancel() -> Bool {
         var ran = false
         while !cancelled.isEmpty {
             cancelled.removeFirst().cancel()
             if restHost() != 0 { ran = true }
         }
-        return restHost() != 0 || ran
+        return ran
     }
 }
 

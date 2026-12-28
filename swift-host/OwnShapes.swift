@@ -37,12 +37,17 @@ extension Shape {
         }
     }
     nonisolated private func edited(_ change: @escaping PathLook.Edit) -> EditedShape {
-        EditedShape(_look: _Look((_look.own as? PathLook ?? PathLook(self)).then(change)))
+        var inside = _look
+        let stroke = inside.stroke
+        inside.stroke = nil
+        var own = inside.own as? PathLook ?? PathLook(EditedShape(_look: inside))
+        if let stroke { own = own.then { path, _ in path.strokedPath(stroke) } }
+        return EditedShape(_look: _Look(own.then(change)))
     }
 }
 
 extension _Look {
-    fileprivate init(_ own: PathLook) {
+    init(_ own: PathLook) {
         self.init(Outline(kind: .path))
         self.own = own
     }
@@ -56,7 +61,11 @@ final class PathLook: OwnLook, @unchecked Sendable {
     init(_ shape: any Shape, _ edits: [Edit] = []) { (self.shape, self.edits) = (shape, edits) }
 
     func then(_ edit: @escaping Edit) -> PathLook { PathLook(shape, edits + [edit]) }
-    override func path(in rect: CGRect) -> Path { edits.reduce(shape.path(in: rect)) { $1($0, rect) } }
+    func path(in rect: CGRect) -> Path { edits.reduce(shape.path(in: rect)) { $1($0, rect) } }
+    override func path(in rect: CGRect, along stroke: StrokeStyle?) -> Path {
+        let path = path(in: rect)
+        return stroke.map { path.strokedPath($0) } ?? path
+    }
     override func trimmed(from start: Double, to end: Double) -> OwnLook {
         then { path, _ in path.trimmedPath(from: CGFloat(start), to: CGFloat(end)) }
     }
@@ -82,12 +91,17 @@ private struct DrawnShape<Content: Shape>: View, Animatable {
         let look = PathLook(shape, edits)
         return Group { tree in
             tree.placed { place in
-                var outline = look.path(in: CGRect(origin: .zero, size: place.size)).outline
-                // While the size of the view moves, motion.py stretches the path from this one.
-                outline.detail += ",\"made\":[\(Double(place.size.width)),\(Double(place.size.height))]"
-                var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: outline)))
-                change(&node)
-                return Group([node])
+                let path = look.path(in: CGRect(origin: .zero, size: place.size))
+                func drawn(_ path: Path) -> Node {
+                    var outline = path.outline
+                    // While the size of the view moves, motion.py stretches the path from this one.
+                    outline.detail += ",\"made\":[\(Double(place.size.width)),\(Double(place.size.height))]"
+                    var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: outline)))
+                    change(&node)
+                    return node
+                }
+                let node = drawn(path)
+                return Group([path.stroke != nil && node.shape?.line != nil ? drawn(path.outlined) : node])
             } in: { inside in
                 var node = Node(kind: "layers", children: inside, layerAlignment: .topLeading)
                 node.order(.limits([0, 10, .infinity, 0, 10, .infinity], .topLeading))

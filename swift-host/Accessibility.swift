@@ -53,7 +53,8 @@ extension View {
     }
     @_disfavoredOverload public func accessibilityValue(_ value: some StringProtocol) -> some View { accessibilityValue(Text(verbatim: String(value))) }
 
-    public func accessibilityHidden(_ hidden: Bool) -> some View { self }
+    /// The view is drawn and found in checks as before. Only the comparison with Apple's recordings leaves it out.
+    public func accessibilityHidden(_ hidden: Bool) -> some View { modify { $0.isUnspoken = hidden || $0.isUnspoken } }
     public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { self }
     public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { self }
     public func accessibilityAction(_ kind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> some View { self }
@@ -61,7 +62,7 @@ extension View {
     @_disfavoredOverload public func accessibilityAction(named name: some StringProtocol, _ handler: @escaping () -> Void) -> some View { self }
 
     // The names before iOS 14.
-    public func accessibility(hidden: Bool) -> some View { self }
+    public func accessibility(hidden: Bool) -> some View { accessibilityHidden(hidden) }
     public func accessibility(addTraits traits: AccessibilityTraits) -> some View { self }
     public func accessibility(removeTraits traits: AccessibilityTraits) -> some View { self }
     public func accessibility(hint: Text) -> some View { self }
