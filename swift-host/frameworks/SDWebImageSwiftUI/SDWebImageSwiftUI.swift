@@ -1,4 +1,5 @@
 import VPhoneRemoteImages
+@_spi(Resources) import SwiftUI
 @_exported import UIKit
 
 // The names of SDWebImageSwiftUI (https://github.com/SDWebImage/SDWebImageSwiftUI) that apps use most, over this host's
@@ -32,17 +33,17 @@ public struct WebImage: View {
         return with { $0.placeholder = { content } }
     }
     @_disfavoredOverload public func placeholder(content: () -> some View) -> WebImage {
-        let content = content().group
+        let content = Group(any: content())
         return with { $0.placeholder = { content } }
     }
     public func placeholder(_ image: Image) -> WebImage {
         with { view in
             let changed = view.changes.reduce(image) { $1($0) }
             let isResizable = view.isResizable
-            view.placeholder = { isResizable ? changed.resizable().group : changed.group }
+            view.placeholder = { isResizable ? Group(any: changed.resizable()) : Group(any: changed) }
         }
     }
-    public func indicator(_ indicator: Indicator) -> some View { with { $0.indicator = { ProgressView().group } } }
+    public func indicator(_ indicator: Indicator) -> some View { with { $0.indicator = { Group(any: ProgressView()) } } }
 
     public func onSuccess(perform action: ((UIImage, Data?, SDImageCacheType) -> Void)? = nil) -> WebImage {
         with {
