@@ -106,6 +106,21 @@ class Bars(unittest.TestCase):
         self.assertEqual([len(found) for found in glasses], [2, 2])
         self.assertNotEqual(*glasses)
 
+    def test_the_label_of_a_bar_button_keeps_its_background(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar {
+                            Button {} label: { Text("Save").foregroundColor(.white).padding(10).background(Color.green).frame(height: 30).cornerRadius(15) }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "Page"]])
+        self.assertEqual(self.places(trees[0])["Save"][3], 36)
+        self.assertIn("#34c759", render(trees[0], phone=True))
+
     def test_a_bare_bar_item_reaches_the_margin(self):
         """The places are those of ToolbarGroups."""
         _, trees = self.exercise("""

@@ -1968,6 +1968,8 @@ class Builder:
                 tint = DISABLED_BAR if own.get("disabled") else item.get("tint", env.get("tint", "primary"))
                 own["foreground"] = item.get("foreground", tint)
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
+                # How far the glass is from a label with a size or a background of its own is an estimate.
+                view = self.steps(view, item.get("steps", [])[:item.get("labelSteps", 0)], own)
             else:
                 view = self.view(item, env, 0)
             if not is_symbol:
