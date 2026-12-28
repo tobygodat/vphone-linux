@@ -662,7 +662,7 @@ class Accent(Wrapper):
 
 
 class SafeArea(Wrapper):
-    """Lets its child grow to the screen's edges where it already reaches the safe area."""
+    """Lets its child grow to the screen's edges where it already reaches the safe area. With "kept", a gradient does not grow with it."""
 
     def __init__(self, child, edges):
         super().__init__(child)
@@ -672,7 +672,9 @@ class SafeArea(Wrapper):
         box = Rect(x, y, *self.size(width, height))
         grown = draw.bleed(box, self.edges)
         draw.covers = draw.covers or grown.y < box.y
+        draw.kept = box if "kept" in self.edges else None
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
+        draw.kept = None
 
 
 def default_gap(first, second):
@@ -1802,7 +1804,7 @@ class Canvas:
 
     def open(self):
         self.lists = []
-        self.covers = False
+        self.covers, self.kept = False, None
         self.edge = self.top
         self.texts = []
         self.under = None
@@ -2135,7 +2137,8 @@ class Canvas:
             stops = [[i / (len(plain["colors"]) - 1), color] for i, color in enumerate(plain["colors"])]
             ends = {"from": POINTS[plain["startPoint"]], "to": POINTS[plain["endPoint"]]}
             env = {**env, "paint": {"kind": "linear", "stops": stops, **ends}}
-        color = self.ink(env, box, spill=node.get("line", 0) + abs(node.get("inset", 0)))
+        kept = self.kept or box
+        color = self.ink(env, kept, spill=node.get("line", 0) + abs(node.get("inset", 0)) + max(kept.y - box.y, box.y + box.h - kept.y - kept.h))
         shadow = (env.get("paint") or {}).get("shadow")
         if shadow:
             self.lines.append(f'<g filter="url(#{self.filter("shadow", [*shadow[1:], shadow[0]])})">')
@@ -2616,7 +2619,7 @@ def valid_step(step):
         return len(values) == 1 and valid_color(values[0])
     if kind == "priority":
         return len(values) == 1 and real(values[0], -100_000)
-    return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
+    return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing", "kept"}
 
 
 def valid_node(node):
