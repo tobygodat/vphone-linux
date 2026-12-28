@@ -880,6 +880,14 @@ class RealEngine(WebEngine):
         self.assertIn("CBCentralManager: Bluetooth is unsupported", report["reached"])
         self.assertNotIn("lenient_steps", report)
 
+    def test_camera_and_document_scanners_cannot_capture(self):
+        checks = self.work / "scanners.json"
+        checks.write_text(json.dumps({"check": [["eventually", "No scanner", "1000"]]}))
+        report = self.report(FIXTURE / "Scanners.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("VisionKit", report["stand_ins"])
+        self.assertIn("DataScannerViewController: scanning is unavailable", report["reached"])
+
     def test_photos_from_local_answers(self):
         from test_vphone_dswift_uikit import png
 
