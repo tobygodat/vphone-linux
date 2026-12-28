@@ -695,7 +695,7 @@ private final class ViewRecord<V: View>: Record {
                 .sorted { $0.updates(before: $1) }
             for view in inside {
                 let receiver = waiting.remove(at: waiting.firstIndex { $0.place == view.place }!).receiver
-                let index = actions.firstIndex { !view.place.starts(with: $0.place) || Reporter.isAround($0.place, view.place) } ?? actions.count
+                let index = actions.firstIndex { !view.place.starts(with: $0.place) || $0.place == view.place || Reporter.isAround($0.place, view.place) } ?? actions.count
                 actions.insert((view.place, receive(receiver)), at: index)
             }
         }
