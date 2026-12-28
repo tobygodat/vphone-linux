@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import marshal
 import os
@@ -296,19 +297,26 @@ def shared_library(args, eventual):
     return library if (library / "archive").exists() else None, tried
 
 
-def build(args, *, eventual=False, portable=False, pooled=False, flow=False, host_only=None, program=False):
-    """With program, the app is a program of its own that uses the shared library."""
-    import hashlib
+def alone_marker(args, library):
+    """Says that this app needs something the library doesn't offer, so that later builds don't try again."""
+    names = json.dumps([str(path.resolve()) for path in args.sources])
+    return library.parent / f"alone-{hashlib.sha256((library.name + names).encode()).hexdigest()}"
+
+
+def build(args, *, eventual=False, portable=False, pooled=False, flow=False, host_only=None, program=None):
+    """With program, the path of the shared library, the app is a program of its own that uses it."""
 
     tried = False
     if not (portable or pooled or flow or host_only or any(getattr(args, name, None) for name in ("hot_build", "hot_host", "prepare"))):
         library, tried = shared_library(args, eventual)
-        if library:
+        if library and not alone_marker(args, library).exists():
             from one_library import Unavailable, Unlinked
 
             try:
-                return build(args, eventual=eventual, pooled=True, program=True)
-            except (Unavailable, Unlinked):
+                return build(args, eventual=eventual, pooled=True, program=library)
+            except Unlinked:
+                alone_marker(args, library).touch()
+            except Unavailable:
                 pass
     compiler = shutil.which("swiftc")
     if not compiler:
@@ -416,7 +424,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             and timed_calls(texts, len(combine) > 1, [path.read_bytes() for path in support.inputs()],
                             packages.texts() if packages else [])):
         if program:
-            raise one_library.Unlinked("Checks of this app jump to its next timer.")
+            raise one_library.Unavailable("Checks of this app jump to its next timer.")
         host_flags.extend(["-D", "VPHONE_TIMERS"])
         if len(combine) == 1:
             combine.append(HERE / "Combine/Clock.swift")
@@ -439,7 +447,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
-        host = key(fingerprints(host_inputs), config, version)
+        host = program.name if program else key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *(["program"] if program else []), *support.identity(), *(packages.identity() if packages else ())]
         return cache / host, cache / key(files, config, version), files, stamps
@@ -569,7 +577,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             if pooled:
                 objects = [work / f"{i}.o" for i in range(len(files))] if incremental else [tmp / "app.o"]
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
-                                 objects, program=program or bool(hot_host), hot=bool(hot))
+                                 objects, program=bool(program or hot_host), hot=bool(hot))
             elif not incremental:
                 compile_source([*command, tmp / "app"], env=link_environment())
             if initial != entries():
