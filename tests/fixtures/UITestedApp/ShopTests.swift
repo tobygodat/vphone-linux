@@ -1,0 +1,86 @@
+import XCTest
+
+final class ShopTests: XCTestCase {
+    let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    func testArgumentsAndEnvironment() {
+        app.launchArguments = ["--empty"]
+        app.launchEnvironment = ["SHOP": "Corner"]
+        app.launch()
+        XCTAssertEqual(app.staticTexts["shop"].label, "Corner")
+        XCTAssertFalse(app.buttons["Assam"].exists)
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["Assam"].exists)
+    }
+
+    func testControls() {
+        app.launch()
+        app.tabBars.buttons["Order"].tap()
+        XCTAssertEqual(app.switches["Gift"].value as? String, "0")
+        app.switches["Gift"].tap()
+        XCTAssertEqual(app.switches["Gift"].value as? String, "1")
+        app.segmentedControls.buttons["Iced"].tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Iced"].isSelected)
+        app.sliders["Warmth"].adjust(toNormalizedSliderPosition: 1)
+        XCTAssertEqual(app.staticTexts["summary"].label, "Iced, 100")
+    }
+
+    func testDelete() {
+        app.launch()
+        app.cells.containing(.button, identifier: "Ceylon").firstMatch.swipeLeft()
+        app.buttons["Delete"].tap()
+        app.alerts["Delete Tea?"].buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["Ceylon"].waitForNonExistence(timeout: 1))
+        XCTAssertTrue(app.buttons["Assam"].exists)
+    }
+
+    func testLate() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Late"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Never"].waitForExistence(timeout: 0.1))
+    }
+
+    func testNavigation() {
+        app.launch()
+        app.buttons["Darjeeling"].tap()
+        XCTAssertTrue(app.navigationBars["Darjeeling"].exists)
+        XCTAssertEqual(app.navigationBars.buttons.element(boundBy: 0).label, "Teas")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Teas"].exists)
+    }
+
+    func testPicture() {
+        app.launch()
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = "Teas"
+        picture.lifetime = .keepAlways
+        add(picture)
+        measure(metrics: [XCTApplicationLaunchMetric()]) { app.launch() }
+    }
+
+    func testScrolling() {
+        app.launch()
+        XCTAssertFalse(app.staticTexts["Cup 39"].exists)
+        for _ in 0..<10 where !app.staticTexts["Cup 39"].exists { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Cup 39"].exists)
+        XCTAssertFalse(app.buttons["Assam"].exists)
+    }
+
+    func testTyping() {
+        app.launch()
+        app.buttons["Add"].tap()
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        let name = app.textFields["Name"]
+        XCTAssertEqual(name.value as? String, "Name")
+        name.tap()
+        name.typeText("Earl Grey")
+        name.doubleTap()
+        name.typeText("Green")
+        XCTAssertEqual(name.value as? String, "Earl Green")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Earl Green"].waitForExistence(timeout: 2))
+    }
+}

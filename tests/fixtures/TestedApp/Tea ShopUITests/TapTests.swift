@@ -1,17 +1,10 @@
 import XCTest
 
 final class TapTests: XCTestCase {
-    func testAdd() { XCUIApplication().launch() }
-
-    func testScreen() {
+    func testAdd() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
-        print(app.debugDescription)
-        XCTAssertGreaterThan(app.staticTexts.count, 0)
-    }
-
-    func testUnsupported() {
-        XCUIDevice.shared.press(.home)
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["Cups: 1"].waitForExistence(timeout: 2))
     }
 }

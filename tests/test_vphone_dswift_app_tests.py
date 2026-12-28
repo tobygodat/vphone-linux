@@ -33,16 +33,17 @@ class Targets(TestedApp):
         text = (self.bundle / "project.pbxproj").read_text()
         return Project(self.root, parse(text), lambda path: None)
 
-    def test_unit_tests_run_and_ui_tests_are_named(self):
-        self.assertEqual(self.project().test_targets("app"), (["units"], ["Tea ShopUITests"]))
-        with self.assertRaisesRegex(ValueError, "no unit test target named 'Other'. The project has: 'Tea ShopTests'"):
+    def test_unit_tests_and_ui_tests_run(self):
+        self.assertEqual(self.project().test_targets("app"), [("units", False), ("screens", True)])
+        self.assertEqual(self.project().test_targets("app", ["Tea ShopUITests"]), [("screens", True)])
+        with self.assertRaisesRegex(ValueError, "no test target named 'Other'. The project has: 'Tea ShopTests', 'Tea ShopUITests'"):
             self.project().test_targets("app", ["Other"])
 
     def test_tests_of_another_app_are_left_out(self):
         project = self.project()
         project.objects["other"] = dict(project.objects["app"], name="Other")
         project.objects["dependency"]["target"] = "other"
-        with self.assertRaisesRegex(ValueError, "no unit test target for this app"):
+        with self.assertRaisesRegex(ValueError, "no test target for this app"):
             project.test_targets("app")
 
     def test_conditions_come_from_the_debug_build(self):
@@ -82,7 +83,7 @@ class Runs(TestedApp):
 
     def test_xctest_and_swift_testing_pass_in_the_app(self):
         report, tests = self.run_tests(status=0)
-        self.assertEqual((report["passed"], report["failed"], report["skipped"]), (15, 0, 2))
+        self.assertEqual((report["passed"], report["failed"], report["skipped"]), (16, 0, 2))
         self.assertEqual([name for name in tests if name.startswith(CART)], sorted(
             f"{CART}/{name}" for name in ("testAdd", "testAppIsRunning", "testFetch", "testFixture", "testIsDebugBuild",
                                           "testNoticeComesAfterAPause", "testPrices", "testSkipped", "testStartsEmpty", "testWaitsWithoutALimit")))
@@ -91,7 +92,7 @@ class Runs(TestedApp):
         line = (self.root / "Tea ShopTests/CartTests.swift").read_text().splitlines().index("    func testAdd() {") + 1
         self.assertIn(f"PASS CartTests/testAdd (Tea ShopTests/CartTests.swift:{line})", self.printed)
         self.assertIn("SKIP CartTests/testSkipped", self.printed)
-        self.assertIn("Not run: 'Tea ShopUITests' holds UI tests", self.printed)
+        self.assertIn("PASS TapTests/testAdd (Tea ShopUITests/TapTests.swift:4)", self.printed)
 
     def test_failures_name_their_line_and_change_the_exit_code(self):
         self.replace("Tea Shop/TeaShop.swift", "cups += 1", "cups += 2")
@@ -119,7 +120,7 @@ class Runs(TestedApp):
         (self.root / "Late").mkdir()
         (self.root / "Late/LateTests.swift").write_text("import XCTest\nclass LateTests: XCTestCase { func testLate() { missing() } }\n")
         report, tests = self.run_tests(status=1)
-        self.assertEqual((report["ok"], report["passed"], report["failed"], report["skipped"]), (False, 15, 0, 2))
+        self.assertEqual((report["ok"], report["passed"], report["failed"], report["skipped"]), (False, 16, 0, 2))
         self.assertEqual([target["target"] for target in report["not_compiled"]], ["Late"])
         self.assertIn("LateTests.swift:2", report["not_compiled"][0]["error"])
         self.assertIn("FAIL test target 'Late' does not compile", self.printed)
@@ -140,7 +141,7 @@ class Runs(TestedApp):
         self.assertRegex(failed[f"{CART}/testAdd"], r"The app crashed \(SIG\w+\): .*spilled")
         self.assertEqual(failed[f"{CART}/testIsDebugBuild"], "No progress for 4 s")
         self.assertTrue(any("price" in name for name in failed))
-        self.assertEqual((report["passed"], report["skipped"]), (12, 2))
+        self.assertEqual((report["passed"], report["skipped"]), (13, 2))
 
     def test_no_test_passes_if_the_app_does_not_start(self):
         self.replace("Tea Shop/TeaShop.swift", "cart.opened = true", 'fatalError("no water")')
