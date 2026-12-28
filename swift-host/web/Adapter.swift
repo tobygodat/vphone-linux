@@ -1,4 +1,5 @@
 import Foundation
+import FoundationNetworking
 import SwiftUI
 import SwiftUIWebCore
 import WebGraphics
@@ -425,9 +426,40 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
     return AssetCatalog(images: Dictionary(uniqueKeysWithValues: images), colors: colors)
 }
 
+@MainActor private final class LocalImages: _ImageLoading {
+    private weak var scene: (any HostedScene)?
+    private var requests: [String: Task<Void, Never>] = [:]
+    private var states: [String: _ImageLoadState] = [:]
+
+    init(_ scene: any HostedScene) { self.scene = scene }
+
+    func state(for url: String) -> _ImageLoadState {
+        if let state = states[url] { return state }
+        if requests[url] != nil { return .loading }
+        guard let address = URL(string: url), let scheme = address.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else { return .failed }
+        requests[url] = Task { [weak self] in
+            let answer = try? await URLSession.shared.data(from: address)
+            guard let self, !Task.isCancelled else { return }
+            if let (data, response) = answer, let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode), let size = painter.loadPNG(data, for: url) {
+                states[url] = .loaded(pixelSize: size)
+            } else {
+                states[url] = .failed
+            }
+            requests[url] = nil
+            scene?.imageLoadDidFinish()
+        }
+        return .loading
+    }
+
+    func cancel(_ url: String) { requests.removeValue(forKey: url)?.cancel() }
+}
+
 @MainActor private func prepare(_ scene: any HostedScene) {
     scene.textEngine = cairoText()
     scene.assetCatalog = assets()
+    if hasAnswers { scene.imageLoader = LocalImages(scene) }
 }
 
 @MainActor private func configureScreen() {
