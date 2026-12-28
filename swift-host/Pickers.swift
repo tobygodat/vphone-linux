@@ -49,21 +49,37 @@ public struct Picker<Selection: Hashable>: View {
         self.init(label.title, selection: selection, content: content)
     }
 
-    /// An option is a text or a label. Only a segment can be a symbol alone, and it shows just the title of a label.
-    private func options(in tree: ViewTree, symbols: Bool) -> [(Selection, Node)] {
+    /// What each style shows of an option is recorded in LabelPicks: a menu its first text and first image, a segmented
+    /// picker one segment for a label and else one for each text and image, and a wheel or a list everything.
+    private func options(in tree: ViewTree, for style: String) -> [(Selection, Node)] {
         tree.namesRows = true
         defer { tree.namesRows = false }
-        return tree.render(content, id: "options").compactMap { node in
-            guard var label = node.controlLabel(for: symbols || node.kind == "row" ? "button" : "picker") else {
-                Host.unsupported = "Picker needs one Text or Label per ForEach option."
-                return nil
+        return tree.render(content, id: "options").flatMap { node -> [(Selection, Node)] in
+            var node = node
+            let isLabel = node.text.contains { $0.key == "isLabel" }
+            node.text.removeAll { $0.key == "isLabel" }
+            guard !node.holdsControl else {
+                Host.unsupported = "Picker needs one Text, Image, Label or stack of them per option, and no controls inside."
+                return []
             }
-            if symbols, label.value != nil { (label.value, label.symbol) = (nil, nil) }
             guard let tag = node.tag, let id = tag.base as? Selection else {
                 Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
-                return nil
+                return []
             }
-            return (id, label)
+            let whole = node.controlLabel(for: "button")
+            if style == "segmented" {
+                if var whole, isLabel || whole.value == nil {
+                    if whole.value != nil { (whole.value, whole.symbol) = (nil, nil) }
+                    return [(id, whole)]
+                }
+                return node.shown.map { (id, $0) }
+            }
+            if let whole { return [(id, whole)] }
+            if style == "inline" || style == "wheel" { return Node.control("button", holding: [node]).map { [(id, $0)] } ?? [] }
+            let shown = node.shown, symbol = shown.first(where: \.isSymbol)
+            guard var option = shown.first(where: { !$0.isSymbol }) else { return [(id, symbol ?? Node(kind: "text", title: ""))] }
+            if let symbol { (option.value, option.symbol, option.ordered) = (symbol.title, symbol.symbol, true) }
+            return [(id, option)]
         }
     }
 
@@ -83,10 +99,13 @@ public struct Picker<Selection: Hashable>: View {
 
     /// Every option at once, with the chosen one marked.
     private func open(_ options: [(Selection, Node)], _ selected: Selection, as look: String, in tree: ViewTree) -> Node {
+        var isFound = false
         let buttons = options.map { id, label in
             var option = label
             option.kind = "button"
-            option.isSelected = id == selected
+            // Of an option with several segments, only the first is marked.
+            option.isSelected = id == selected && !(isFound && look == "segmented")
+            isFound = isFound || option.isSelected
             option.labelSteps = option.steps.count
             option.tap = { selection.wrappedValue = id }
             return option
@@ -105,17 +124,24 @@ public struct Picker<Selection: Hashable>: View {
 
     public var body: Group {
         return Group { tree in
-            guard tree.environment.menu == nil else { return menuItems(options(in: tree, symbols: false)) }
+            guard tree.environment.menu == nil else { return menuItems(options(in: tree, for: "menu")) }
             let style: String = tree.environment[.pickerStyle, default: "automatic"]
-            let options = options(in: tree, symbols: style == "segmented")
+            let options = options(in: tree, for: style)
             let selected = selection.wrappedValue
             if ["segmented", "inline", "wheel"].contains(style) {
                 return tree.render(beside: Group([open(options, selected, as: style, in: tree)]))
             }
             var label = named(in: tree)
-            label.value = options.first { $0.0 == selected }?.1.title
+            let shown = options.first { $0.0 == selected }?.1
+            label.value = shown?.title
+            if var icon = shown, icon.isSymbol || icon.value != nil {
+                (icon.kind, icon.title, icon.isSymbol, icon.value) = ("text", icon.value ?? icon.title, true, nil)
+                label.parts = [[icon]]
+                label.ordered = true
+            }
             if let current {
                 label.value = tree.render(current, id: "current").flatMap { $0.leaves() }.compactMap(\.title).joined(separator: ", ")
+                label.parts = nil
             }
             return tree.render(beside: closed(options, selected, label, style, hidesLabel: tree.environment.hidesLabels))
         }
@@ -138,7 +164,7 @@ public struct Picker<Selection: Hashable>: View {
     private func closed(_ options: [(Selection, Node)], _ selected: Selection, _ label: Node, _ style: String, hidesLabel: Bool) -> Group {
         var label = label
         label.picker = style == "navigationLink" ? "link" : "menu"
-        (label.ordered, label.hidesLabel) = (style == "menu" || label.content != nil, hidesLabel)
+        (label.ordered, label.hidesLabel) = (label.ordered || style == "menu" || label.content != nil, hidesLabel)
         guard style == "navigationLink" else {
             return Menu { Group { _ in menuItems(options) } } label: { Group([label]) }.group
         }
@@ -149,6 +175,17 @@ public struct Picker<Selection: Hashable>: View {
                     choices(options, selected) { pop?() }
                 }.padding().navigationTitle(label.title ?? "").group
             })
+        }
+    }
+}
+
+private extension Node {
+    /// Its texts and images without the views around them.
+    var shown: [Node] {
+        leaves().filter { $0.kind == "text" }.map { leaf in
+            var leaf = leaf
+            (leaf.steps, leaf.tap) = ([], nil)
+            return leaf
         }
     }
 }

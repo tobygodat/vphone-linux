@@ -165,6 +165,6 @@ extension StrokedShape {
 }
 
 extension Path {
-    public func stroke(_ content: some ShapeStyle, lineWidth: Double = 1) -> some View { stroke(content, style: StrokeStyle(lineWidth: lineWidth)) }
-    public func stroke(_ content: some ShapeStyle, style: StrokeStyle) -> some View { EditedShape(_look: outlined._look).stroke(content, style: style) }
+    @MainActor public func stroke(_ content: some ShapeStyle, lineWidth: Double = 1) -> some View { stroke(content, style: StrokeStyle(lineWidth: lineWidth)) }
+    @MainActor public func stroke(_ content: some ShapeStyle, style: StrokeStyle) -> some View { EditedShape(_look: outlined._look).stroke(content, style: style) }
 }
