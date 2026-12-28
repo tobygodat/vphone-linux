@@ -68,7 +68,7 @@ open class LottieAnimationView: UIView {
         animation?.size ?? CGSize(width: Self.noIntrinsicMetric, height: Self.noIntrinsicMetric)
     }
 
-    /// An animation that ends does so at once, so that an app which waits for it goes on. One that loops never ends.
+    /// An animation that ends does so at once, so that an app which waits for it goes on. A check sees that with `eventually`. One that loops never ends.
     open func play(completion: LottieCompletionBlock? = nil) {
         SideEffects.reached("LottieAnimationView", "its room stays empty, because the host does not draw Lottie animations")
         guard animation != nil else { return }

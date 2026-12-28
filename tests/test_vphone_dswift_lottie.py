@@ -77,7 +77,7 @@ class Packages(unittest.TestCase):
                     }
                 }
             }
-        """, [["expect", "Ended 1"], ["expect", "3 seconds"], ["tap", "Turn"]])
+        """, [["eventually", "Ended 1", "1000"], ["expect", "3 seconds"], ["tap", "Turn"]])
         self.assertIn("Not real: LottieAnimationView: its room stays empty", output)
         ended = next(item for item in layout.positions(trace["frames"][-1]["tree"]) if item.get("title") == "Ended 1")
         self.assertGreaterEqual(ended["rect"][1], 200)
