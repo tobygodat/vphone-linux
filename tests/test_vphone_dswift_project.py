@@ -209,6 +209,63 @@ extension LapCount: View {
         self.assertFalse((self.root / "runs").exists())
         self.assertFalse((self.root / "ran").exists())
 
+    def read(self, text, target=None):
+        """What the reader chooses from this project, without a build."""
+        (self.root / METADATA).write_text(text)
+        result = subprocess.run(
+            ["python3", "-c", "import json, sys; from pathlib import Path; from xcode_sources import resolve; "
+             "print(json.dumps(resolve(Path(sys.argv[1]), target=json.loads(sys.argv[2]))[1]))",
+             self.root / BUNDLE, json.dumps(target)], cwd=ROOT / "tools", capture_output=True, text=True, check=False)
+        return json.loads(result.stdout) if result.returncode == 0 else result.stderr.splitlines()[-1]
+
+    def test_the_iphone_app_is_chosen_among_targets(self):
+        def beside(kind, settings="", name="Other", app=""):
+            return SYNC.replace("targets = (tests, app,)", "targets = (other, tests, app,)").replace(
+                "dependencies = ();", f"dependencies = ({app});", 1).replace("        configs = {", f"""
+        waits = {{isa = PBXTargetDependency; target = other; }};
+        other = {{isa = PBXNativeTarget; name = {name}; productType = "com.apple.product-type.{kind}"; buildConfigurationList = others; }};
+        others = {{isa = XCConfigurationList; buildConfigurations = (another,); }};
+        another = {{isa = XCBuildConfiguration; name = Debug; buildSettings = {{{settings}}}; }};
+        configs = {{""", 1)
+
+        for kind, settings in (("app-extension", ""), ("application.watchapp2", ""), ("application", "SDKROOT = macosx;"),
+                               ("application", "SDKROOT = watchos;"),
+                               ("application", 'SDKROOT = xros; SUPPORTED_PLATFORMS = "xros xrsimulator";')):
+            for waits in ("", "waits,"):
+                with self.subTest(kind=kind, settings=settings, waits=waits):
+                    project = self.read(beside(kind, settings, app=waits))
+                    self.assertEqual((project["target"], project["left_out"]), ("Lap Book", ["Other"]))
+        self.assertNotIn("left_out", self.read(SYNC))
+        both = beside("application", 'SDKROOT = auto; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";')
+        self.assertIn("found 2: 'Lap Book', 'Other'. Choose one with --target", self.read(both))
+        self.assertEqual(self.read(both, "Lap Book")["left_out"], ["Other"])
+        self.assertIn("no single app target 'Shop'", self.read(both, "Shop"))
+        self.assertIn("unsupported target type", self.read(beside("framework")))
+
+    def test_what_does_not_change_the_code_is_accepted(self):
+        def linking(path, tree):
+            return SYNC.replace("PBXFrameworksBuildPhase; files = ()", "PBXFrameworksBuildPhase; files = (lib)").replace(
+                "        configs = {", f"""        lib = {{isa = PBXBuildFile; fileRef = binary; }};
+        binary = {{isa = PBXFileReference; path = "{path}"; sourceTree = "{tree}"; }};
+        configs = {{""", 1)
+
+        def phase(text):
+            return SYNC.replace("resources = {isa = PBXResourcesBuildPhase;", f"resources = {{{text}")
+
+        lint = r'isa = PBXShellScriptBuildPhase; shellScript = "%s";'
+        path = r'export PATH=\"$PATH:/opt/homebrew/bin\"\n'
+        for text in (linking("System/Library/Frameworks/HealthKit.framework", "SDKROOT"),
+                     linking("Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/CloudKit.framework", "DEVELOPER_DIR"),
+                     phase("isa = PBXCopyFilesBuildPhase; dstSubfolderSpec = 13;"),
+                     phase(lint % (path + r'if which swiftlint >/dev/null; then\n  swiftlint\nelse\n  echo \"warning: missing\"\nfi\n')),
+                     SYNC.replace("buildSettings = {", "buildSettings = {SWIFT_VERSION = 5.9;")):
+            project = self.read(text)
+            self.assertIsInstance(project, dict, project)
+        for text, message in ((linking("Closed.framework", "<group>"), "linked frameworks"),
+                              (phase("isa = PBXCopyFilesBuildPhase; dstSubfolderSpec = 7;"), "PBXCopyFiles"),
+                              (phase(lint % r"swiftlint\n./make-secrets.sh > Secrets.swift\n"), "PBXShellScript")):
+            self.assertIn(message, self.read(text))
+
     @unittest.skipUnless(TOOLCHAIN or shutil.which("swiftc"), "needs Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_a_path_may_go_up_inside_the_project(self):
         self.assertIn("path = LapBook.swift", EXPLICIT)

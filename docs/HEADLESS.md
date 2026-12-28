@@ -123,14 +123,15 @@ To discover controls before writing checks, use [explore](../swift-host/README.m
 Use a new recording path. Restart exploration after an edit to the project, source files, or target membership.
 
 This runs **Swift source on Linux**, not an Xcode build.
-The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
+The CLI reads `project.pbxproj` without changing it. It applies two build settings to the app: `SWIFT_VERSION` (from 5 on, only its first number counts) and `SWIFT_DEFAULT_ACTOR_ISOLATION`.
 The JSON result reports them as `project.swift_version` and `project.default_isolation`. Without them,
 the app uses Swift 6 and `nonisolated`. The CLI rejects per-SDK values and build configurations that disagree.
 It [loads images, colors, strings and data files](../swift-host/RESOURCES.md) and can [answer `URLSession` requests from a file](../swift-host/RESOURCES.md#answer-requests-from-a-file).
 It does not apply other Xcode build settings, run scripts or plugins from the project, or build the test targets.
 The selected Swift code runs with the same [trust requirements](#toolchain-and-storage) as explicit files.
 
-The project must have one app target. Separate unit and UI test targets are fine.
+The project needs one iPhone app target. With several, choose one with `--target NAME`.
+Test targets are ignored. App extensions, watch apps and apps for other systems are left out, and `project.left_out` lists them.
 The app must use group-relative paths inside the project directory and one of these layouts:
 
 - **Explicit sources:** The Sources phase lists Swift files without per-file settings or platform filters.
@@ -140,7 +141,8 @@ The app must use group-relative paths inside the project directory and one of th
   It accepts only [known resource extensions](../tools/xcode_sources.py) alongside Swift files.
 
 Mixed layouts, symlinks in source paths, configuration-based file filters, `.xcconfig` files,
-package or target dependencies, linked frameworks, and custom build phases return exit `2`.
+dependencies on framework targets, third-party binary frameworks, and custom build phases return exit `2`.
+Apple's own linked frameworks, phases that embed frameworks or extensions, and scripts that only run SwiftLint are accepted. No script ever runs.
 For a standalone view from an unsupported project, pass its Swift files with `--view` instead.
 
 ### Read the evidence

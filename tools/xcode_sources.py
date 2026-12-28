@@ -10,7 +10,13 @@ UNSUPPORTED_SETTINGS = {
     "EXCLUDED_SOURCE_FILE_NAMES", "INCLUDED_SOURCE_FILE_NAMES", "OTHER_SWIFT_FLAGS", "OTHER_LDFLAGS",
     "SWIFT_OBJC_BRIDGING_HEADER", "SWIFT_INCLUDE_PATHS", "SWIFT_EXEC",
 }
-SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2", "5": "5", "5.0": "5", "6": "6", "6.0": "6"}
+SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2"}
+APP = "com.apple.product-type.application"
+TESTS = {"com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"}
+# These run beside the app or on another device, so the app compiles without them.
+BESIDE = {"com.apple.product-type.app-extension", "com.apple.product-type.extensionkit-extension",
+          "com.apple.product-type.watchkit2-extension", f"{APP}.watchapp2", f"{APP}.watchapp2-container"}
+EMBEDDING = {"10", "13", "16"}  # Frameworks, extensions and watch apps.
 RESOURCES = {".plist", ".entitlements", ".strings", ".stringsdict", ".xcstrings", ".md", ".txt", ".json",
              ".png", ".jpg", ".jpeg", ".pdf", ".svg", ".gif", ".csv", ".xml", ".html", ".css", ".geojson",
              ".ttf", ".otf", ".mp3", ".m4a", ".wav", ".mp4", ".mov", ".storekit", ".xcprivacy"}
@@ -179,24 +185,59 @@ class Project:
         return re.fullmatch(r"Pods-.+\.xcconfig", name)
 
     def linked(self, item):
-        """Whether a linked file is a Swift package or the framework that CocoaPods makes of its pods."""
+        """Whether a linked file is Apple's, a Swift package or the framework that CocoaPods makes of its pods."""
         node = self.objects.get(item, {})
         if "productRef" in node:
             return self.objects.get(node["productRef"], {}).get("isa") == "XCSwiftPackageProductDependency"
         file = self.objects.get(node.get("fileRef"), {})
+        if file.get("sourceTree") in ("SDKROOT", "DEVELOPER_DIR") and "/System/Library/Frameworks/" in "/" + file.get("path", ""):
+            return True
         return re.fullmatch(r"Pods_\w+\.framework|libPods-.+\.a", file.get("path", "")) and file.get("sourceTree") == "BUILT_PRODUCTS_DIR"
 
-    def app_target(self):
-        apps = []
+    def runs_on_iphone(self, app):
+        """Whether any configuration builds the app for an iPhone. A project that names no system does."""
+        def settings(owner):
+            refs = self.obj(field(owner, "buildConfigurationList"), "XCConfigurationList")["buildConfigurations"]
+            return {self.obj(ref).get("name"): self.obj(ref).get("buildSettings", {}) for ref in refs}
+
+        project = settings(self.root)
+        for name, own in settings(app).items():
+            merged = {**project.get(name, {}), **own}
+            # Without a list of systems, the SDK is the only one.
+            if "iphoneos" in merged.get("SUPPORTED_PLATFORMS", merged.get("SDKROOT", "iphoneos")) or merged.get("SDKROOT") == "auto":
+                return True
+        return False
+
+    def app_target(self, wanted=None):
+        """Choose the iPhone app. Targets beside it are left out and listed in `beside`."""
+        apps, self.beside = {}, {}
         for ref in field(self.root, "targets", list):
-            product = field(self.obj(ref, "PBXNativeTarget"), "productType")
-            if product == "com.apple.product-type.application":
-                apps.append(ref)
-            elif product not in ("com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"):
+            target = self.obj(ref, "PBXNativeTarget")
+            product = field(target, "productType")
+            if product == APP:
+                apps[ref] = target.get("name", "")
+            elif product in BESIDE:
+                self.beside[ref] = target.get("name", "")
+            elif product not in TESTS:
                 raise ValueError(f"unsupported target type: {product}")
-        if len(apps) != 1:
-            raise ValueError(f"expected exactly one app target, found {len(apps)}")
-        return apps[0]
+        chosen = {ref: name for ref, name in apps.items() if name == wanted} if wanted is not None else apps
+        if wanted is None and len(apps) > 1:
+            chosen = {ref: name for ref, name in apps.items() if self.runs_on_iphone(self.obj(ref))}
+        if len(chosen) != 1:
+            names = ", ".join(sorted(map(repr, apps.values())))
+            if wanted is not None:
+                raise ValueError(f"no single app target {wanted!r}; the project has {names or 'none'}")
+            raise ValueError(f"expected exactly one app target, found {len(chosen) or len(apps)}"
+                             + (f": {names}. Choose one with --target" if apps else ""))
+        self.beside.update((ref, name) for ref, name in apps.items() if ref not in chosen)
+        return next(iter(chosen))
+
+    def dependencies(self, app):
+        """The app may wait for targets that are left out, but not for one whose code it uses."""
+        for ref in optional_refs(app, "dependencies"):
+            node = self.objects.get(ref)
+            if not isinstance(node, dict) or node.get("target") not in self.beside:
+                raise ValueError(f"unsupported dependencies in {app['isa']}")
 
     def check_configs(self, owner):
         configs = self.obj(field(owner, "buildConfigurationList"), "XCConfigurationList")
@@ -229,12 +270,23 @@ class Project:
 
     def language(self, app):
         version = self.setting(app, "SWIFT_VERSION") or "6"
-        if not isinstance(version, str) or version not in SWIFT_VERSIONS:
+        # From 5 on, Xcode takes the language mode from the first number.
+        later = re.fullmatch(r"([56])(\.\d+)*", version) if isinstance(version, str) else None
+        if not later and (not isinstance(version, str) or version not in SWIFT_VERSIONS):
             raise ValueError(f"unsupported SWIFT_VERSION: {version}")
         isolation = self.setting(app, "SWIFT_DEFAULT_ACTOR_ISOLATION") or "nonisolated"
         if isolation not in ("MainActor", "nonisolated"):
             raise ValueError(f"unsupported SWIFT_DEFAULT_ACTOR_ISOLATION: {isolation}")
-        return {"swift_version": SWIFT_VERSIONS[version], "default_isolation": isolation}
+        return {"swift_version": later[1] if later else SWIFT_VERSIONS[version], "default_isolation": isolation}
+
+    def only_lints(self, phase):
+        """Whether a script only looks for SwiftLint, sets PATH and runs it."""
+        text = re.sub(r"\\\n", " ", str(phase.get("shellScript", "")))
+        lines = [line.strip() for line in re.split(r"[\n;]", text)]
+        lines = [line for line in lines if line and not line.startswith("#")]
+        allowed = (r"(if|elif) .*(which|command -v|uname -m).*", r"(then|else|fi)", r"(export )?PATH=[^`$]*(\$\{?PATH\}?)?[^`$]*",
+                   r"(then |else )?swiftlint( lint)?( --(quiet|strict|config [\w./-]+))*", r"(else )?echo [^`$>|&]*")
+        return any("swiftlint" in line for line in lines) and all(any(re.fullmatch(p, line) for p in allowed) for line in lines)
 
     def source_phase(self, app):
         sources = None
@@ -253,6 +305,10 @@ class Project:
                     raise ValueError("linked frameworks or libraries are unsupported")
             elif kind == "PBXShellScriptBuildPhase" and str(phase.get("name", "")).startswith("[CP] "):
                 continue  # CocoaPods checks its lock file and copies its frameworks.
+            elif kind == "PBXShellScriptBuildPhase" and self.only_lints(phase):
+                continue
+            elif kind == "PBXCopyFilesBuildPhase" and phase.get("dstSubfolderSpec") in EMBEDDING:
+                continue
             elif kind != "PBXResourcesBuildPhase":
                 raise ValueError(f"unsupported or duplicate app build phase: {kind}")
         if sources is None:
@@ -318,7 +374,8 @@ class Project:
 
     def sources(self, target):
         app = self.obj(target)
-        reject(app, "dependencies", "buildRules")
+        reject(app, "buildRules")
+        self.dependencies(app)
         self.entries(app, "packageProductDependencies", ("XCSwiftPackageProductDependency",))
         self.check_configs(self.root)
         self.check_configs(app)
@@ -334,14 +391,14 @@ class Project:
         return [self.explicit_file(ref) for ref in sources if ref not in self.models]
 
 
-def resolve(bundle, *, observe=lambda path: None, visit=lambda project, target: None):
+def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda project, target: None):
     """Report paths before inspecting them so a watcher can invalidate the selection."""
     base = bundle.parent.resolve(strict=True)
     file = local_path(base, f"{bundle.name}/project.pbxproj", observe)
     if not file.is_file() or file.stat().st_size > 2_000_000:
         raise ValueError(f"expected a regular project.pbxproj up to 2 MB in {bundle}")
     project = Project(base, parse(file.read_text(encoding="utf-8")), observe)
-    target = project.app_target()
+    target = project.app_target(target)
     paths = project.sources(target)
     visit(project, target)
     if not paths:
@@ -362,4 +419,5 @@ def resolve(bundle, *, observe=lambda path: None, visit=lambda project, target: 
         "target": field(app, "name"),
         "sources": [str(p.relative_to(base)) for p in paths],
         **project.language(app),
+        **({"left_out": sorted(project.beside.values())} if project.beside else {}),
     }
