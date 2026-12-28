@@ -254,7 +254,7 @@ let b = 2
   pod 'Loose'
 end
 """)
-        self.assertEqual(project.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
                                                    {"Loose": "has no version in the Podfile, and there is no Podfile.lock"}))
         (self.work / "Podfile.lock").write_text("""PODS:
   - Lottie (3.4.0)
@@ -270,7 +270,7 @@ DEPENDENCIES:
 
 COCOAPODS: 1.16.2
 """)
-        self.assertEqual(project.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
                                                    {"Own": "comes from outside the CocoaPods list"}))
         (self.work / "Cartfile").write_text("""github "One/Two" ~> 1.2 # why
 github "One/Three" "main"
@@ -278,7 +278,7 @@ git "https://example.com/Four.git" == 4.0
 binary "https://example.com/Five.json" ~> 5.0
 github "One/Six"
 """)
-        found, problems = project.carthage(self.work)
+        found, problems = fetch.carthage(self.work)
         self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": {"version": "1.2"}},
                                  {"url": "https://github.com/One/Three", "requirement": {"branch": "main"}},
                                  {"url": "https://example.com/Four", "requirement": {"version": "4.0"}}])
@@ -318,6 +318,24 @@ github "One/Six"
                 self.assertEqual(found, {})
                 self.assertIn(reason, problems[name])
 
+    def test_implicit_resources_follow_target_exclusions_and_invalidate_bundle_code(self):
+        target = {"name": "Prices", "type": "regular", "exclude": ["Preview.xcassets"]}
+        manifest = {"name": "Shop", "products": [], "targets": [target]}
+        folder = self.work / "Shop"
+        root = folder / "Sources/Prices"
+        root.mkdir(parents=True)
+        (root / "Plan.swift").write_text("import Foundation\n")
+        made = []
+        for name in ("Preview.xcassets", "Pictures.xcassets"):
+            (root / name).mkdir()
+            (root / name / "Contents.json").write_text("{}")
+            builder = packages.Builder({"shop": (folder, manifest)}, {}, self.work, [], [])
+            with mock.patch.object(builder, "swift", lambda out, *rest: made.append(out)):
+                result = builder.build(("shop", "Prices"))
+            path = f"{name}/Contents.json"
+            self.assertEqual(result.bundles, [] if name == "Preview.xcassets" else [(root, [(path, path)], "Shop_Prices.bundle")])
+        self.assertNotEqual(*made)
+
     def test_packages_are_built_again_for_other_modules(self):
         folder, made = self.work / "Small", []
         (folder / "Sources/Small").mkdir(parents=True)
@@ -330,6 +348,17 @@ github "One/Six"
         self.assertEqual((made[0] == made[1], made[1] == made[2]), (True, False))
         copies = builder.copy(self.work / "copy", folder, [folder / "Sources/Small/One.swift"], ["import CoreData\n"], "Small", True)
         self.assertIn("typealias NSPredicate = WebCoreData.NSPredicate", Path(copies[-1]).read_text())
+
+    def test_explicit_or_multiple_subscription_imports_remain_ambiguous(self):
+        error = """App.swift:1:5: error: 'Subscription' is ambiguous for type lookup in this context
+/cache/one/src/Plan.swift:8:4: note: found this candidate
+WebCombine.Subscription:1:17: note: found this candidate
+"""
+        objects = ["/cache/one/Prices.o", "/cache/two/Plans.o"]
+        self.assertEqual(build.package_aliases(error, objects, {"Prices", "Combine"}), "")
+        self.assertEqual(build.package_aliases(error, objects, {"Plans"}), "")
+        third = "/cache/two/src/Subscription.swift:3:8: note: found this candidate\n"
+        self.assertEqual(build.package_aliases(error + third, objects, {"Prices", "Plans"}), "")
 
     def test_only_https_repositories_and_full_commits_are_fetched(self):
         repository, marker = self.work / "Local", self.work / "ran"
@@ -352,7 +381,7 @@ github "One/Six"
             self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
         self.assertFalse(marker.exists())
         (self.work / "Cartfile").write_text(f'git "file://{repository}" "main"\ngit "{repository}" "main"\ngit "http://example.com/Old" == 1.0\n')
-        found, _ = project.carthage(self.work)
+        found, _ = fetch.carthage(self.work)
         self.assertEqual(found[-1]["url"], "https://example.com/Old")
         packages, problems = fetch.resolve({"remote": found[:2], "local": [], "pins": {}, "problems": {}}, self.work / "cache", None)
         self.assertEqual((packages, set(problems.values())), ({}, {"has an address that isn't https"}))
@@ -1064,6 +1093,44 @@ struct Request: View {{
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
 
+    def test_package_discovers_implicit_localizations_and_catalogs(self):
+        project = self.work / "Orders.xcodeproj"
+        project.mkdir()
+        (project / "project.pbxproj").write_bytes((FIXTURE / project.name / "project.pbxproj").read_bytes())
+        package = self.work / "Prices"
+        folder = package / "Sources/Prices"
+        (folder / "Resources/en.lproj").mkdir(parents=True)
+        (folder / "Resources/en.lproj/Localizable.strings").write_text('"item" = "Local price";')
+        (folder / "Resources/en.lproj/Draft.txt").write_text("Not a resource")
+        (folder / "Pictures.xcassets").mkdir()
+        (folder / "Pictures.xcassets/Contents.json").write_text("{}")
+        (package / "Package.swift").write_text("""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Prices", defaultLocalization: "en", targets: [
+    .target(name: "Prices", exclude: ["Resources/en.lproj/Draft.txt"])
+])
+""")
+        (folder / "Prices.swift").write_text("""import Foundation
+public func price() -> String {
+    let bundle = Bundle.module
+    guard bundle.url(forResource: "Pictures", withExtension: "xcassets") != nil else { return "No catalog" }
+    if FileManager.default.fileExists(atPath: bundle.bundleURL.appendingPathComponent("en.lproj/Draft.txt").path) {
+        return "Included draft"
+    }
+    return bundle.localizedString(forKey: "item", value: nil, table: nil)
+}
+""")
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/App.swift").write_text("""import SwiftUI
+import Prices
+@main struct Orders: App { var body: some Scene { WindowGroup { Text(price()) } } }
+""")
+        checks = self.work / "price.json"
+        checks.write_text(json.dumps({"test": [["expect", "Local price"]]}))
+        report = self.report(project, "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("Bundle.module: package asset catalogs are uncompiled", report["reached"])
+
     def test_project_with_a_package_model_and_strings(self):
         report = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
         self.assertEqual(report["stand_ins"], ["HealthKit"])
@@ -1071,6 +1138,35 @@ struct Request: View {{
         checks = self.work / "spanish.json"
         checks.write_text(json.dumps({"a": [["expect", "Pedidos: 0"], ["tap", "About"], ["expect", "Te damos la bienvenida"]]}))
         self.report(FIXTURE / "Orders.xcodeproj", "--language", "es", "--checks", checks)
+
+    def test_package_type_is_not_ambiguous_with_implicit_combine(self):
+        project = self.work / "Orders.xcodeproj"
+        project.mkdir()
+        (project / "project.pbxproj").write_bytes((FIXTURE / project.name / "project.pbxproj").read_bytes())
+        package = self.work / "Prices"
+        folder = package / "Sources/Prices"
+        folder.mkdir(parents=True)
+        (package / "Package.swift").write_text("""// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Prices", targets: [.target(name: "Prices")])
+""")
+        (folder / "Plan.swift").write_text("""public struct Subscription {
+    public init() {}
+    public let label = "Weekly"
+}
+""")
+        (self.work / "Orders").mkdir()
+        (self.work / "Orders/App.swift").write_text("""import SwiftUI
+import Prices
+@main struct Orders: App {
+    let plan: Subscription = .init()
+    var body: some Scene { WindowGroup { Text(plan.label) } }
+}
+""")
+        checks = self.work / "plan.json"
+        checks.write_text(json.dumps({"test": [["expect", "Weekly"]]}))
+        report = self.report(project, "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
 
     def test_image_set_template_and_clipped_fill_beside_a_wide_caption(self):
         catalog = self.work / "Cards.xcassets"
