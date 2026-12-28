@@ -179,6 +179,10 @@ struct Node {
     var isAnchor = false
     var tag: AnyHashable?
     var isTabs = false
+    /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
+    var picker: String?
+    /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
+    var turnPage: ((Int) -> Void)?
     /// Whether the last child is a tool bar at the bottom.
     var isDocked = false
     /// Whether that bar belongs to no navigation stack, which moves it up a little.
@@ -445,7 +449,7 @@ public struct SizedImage: View, Primitive {
     }
 }
 
-private extension Node {
+extension Node {
     func controlLabel(for control: String) -> Node? {
         if kind == "text" { return isSymbol && control != "button" ? nil : self }
         guard control == "button", kind == "row", !isSpaced, let children else { return nil }
@@ -593,8 +597,8 @@ public struct Divider: View, Primitive {
 }
 
 public struct ForEach: View, Primitive {
-    fileprivate let rows: [(AnyHashable, Group)]
-    fileprivate var tagsAreOffsets = false
+    let rows: [(AnyHashable, Group)]
+    private(set) var tagsAreOffsets = false
     var edits: RowMarking?
 
     public var body: Group {
@@ -663,7 +667,7 @@ struct Destination: View {
     var body: Group { content() }
 }
 
-private extension ViewTree {
+extension ViewTree {
     func link(_ label: Group, _ views: LabelMaker?, destination: @escaping () -> Group) -> [Node] {
         guard let selections = screen?.selections else {
             Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
@@ -948,109 +952,6 @@ extension View {
                 if field.active, let value = number?() { field.draft = (input, value) }
             }
             return [node]
-        }
-    }
-}
-
-public enum PickerStyle: Sendable { case automatic, segmented, navigationLink }
-
-public struct Picker<Selection: Hashable>: View {
-    @State private var expanded = false
-    private let title: String
-    private let selection: Binding<Selection>
-    private let content: Group
-    private var style = PickerStyle.automatic
-
-    @_disfavoredOverload public init(_ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
-        self.title = String(title)
-        self.selection = selection
-        self.content = content()
-    }
-    public init(selection: Binding<Selection>, label: Text, @ViewBuilder content: () -> Group) {
-        self.init(label.title, selection: selection, content: content)
-    }
-    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, label: () -> Text) {
-        self.init(label().title, selection: selection, content: content)
-    }
-
-    private func options(in tree: ViewTree) -> [(Selection, Node)] {
-        tree.namesRows = true
-        defer { tree.namesRows = false }
-        return tree.render(content, id: "options").compactMap { node in
-            guard let label = node.controlLabel(for: "picker") else {
-                Host.unsupported = "Picker needs one Text per ForEach option."
-                return nil
-            }
-            guard let tag = node.tag, let id = tag.base as? Selection else {
-                Host.unsupported = node.tag == nil ? "Give each Picker option a tag." : "Picker selection must match the type of its tags or ForEach IDs."
-                return nil
-            }
-            return (id, label)
-        }
-    }
-
-    public func pickerStyle(_ style: PickerStyle) -> Self {
-        var picker = self
-        picker.style = style
-        return picker
-    }
-
-    private func choices(_ options: [(Selection, Node)], _ selected: Selection, dismiss: @escaping () -> Void) -> Group {
-        Group(options.map { id, label in
-            var option = label
-            option.kind = "button"
-            option.style = id == selected ? .borderedProminent : .bordered
-            option.maxWidth = .infinity
-            option.tap = {
-                selection.wrappedValue = id
-                dismiss()
-            }
-            return option
-        })
-    }
-
-    public var body: Group {
-        return Group { tree in
-            let options = options(in: tree)
-            guard tree.environment.menu == nil else { return menuItems(options) }
-            return tree.render(beside: shown(options))
-        }
-    }
-
-    private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
-        let selected = selection.wrappedValue
-        let items = options.map { id, label in
-            var item = label
-            (item.kind, item.isSelected, item.tap) = ("button", id == selected, { selection.wrappedValue = id })
-            return item
-        }
-        return [Node(kind: "divider")] + items + [Node(kind: "divider")]
-    }
-
-    private func shown(_ options: [(Selection, Node)]) -> Group {
-        let selected = selection.wrappedValue
-        let value = options.first { $0.0 == selected }?.1.title
-        let label = Group([Node(kind: "text", title: title, value: value)])
-        switch style {
-        case .automatic:
-            return VStack(alignment: .leading) {
-                Button(body: Button.styled(role: nil, label: label) { expanded.toggle() })
-                if expanded { choices(options, selected) { expanded = false } }
-            }.body
-        case .segmented:
-            return VStack(alignment: .leading) {
-                Text(title).font(.subheadline)
-                HStack(spacing: 4) { choices(options, selected) {} }
-            }.body
-        case .navigationLink:
-            return Group { tree in
-                let path = tree.screen?.selections
-                return tree.link(label, nil) {
-                    VStack {
-                        choices(options, selected) { path?.wrappedValue.removeLast() }
-                    }.padding().navigationTitle(title).group
-                }
-            }
         }
     }
 }
