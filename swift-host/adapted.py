@@ -55,6 +55,9 @@ ADAPTED = {
         r"|(TVMonogramView|NSButton|WKInterfaceImage|CPListItem)\+Kingfisher)\.swift$",
         [
             ("", r"let selector = \w+\(\"sharedApplication\"\)\s*guard .*?as\? UIApplication", "return UIApplication.shared"),
+            # Foundation on Linux marks these unavailable.
+            ("", r"\bNSURLAuthenticationMethodServerTrust\b", "_vphoneServerTrustMethod"),
+            ("", r"\bprotectionSpace\.serverTrust\b", "protectionSpace._vphoneServerTrust"),
             # The browser that draws a picture turns it as its data says.
             ("Image.swift", r"(public var normalized: \w+ \{\n).*?\n    \}", r"\1        return base\n    }"),
             ("Image.swift", r"    func fixOrientation\(in context.*?\n    \}\n", ""),
@@ -63,6 +66,7 @@ ADAPTED = {
             unchanged("adjusted", 'unchanged(base, "color control")'),
             # Nothing is decoded ahead of time here, so the picture is ready as it is.
             unchanged("decoded", "base"),
+            ("ImageDrawing.swift", r"(static func create\(ref: CGImage\) -> CGImage\? \{\n).*?\n    \}\n", r"\1        return ref\n    }\n"),
             ("HasImageComponent+Kingfisher.swift", r"^(?:@available[^\n]*\n)?extension (?:UIAction|UICommand|UIBarItem)\s*:[^\n]*\n", ""),
             ("KFImageOptions.swift", r"    @available[^\n]*\n    public func loadTransition<T: Transition>.*?\n    \}\n", ""),
             ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
