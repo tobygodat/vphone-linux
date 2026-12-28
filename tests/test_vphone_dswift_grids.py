@@ -265,6 +265,10 @@ class Grids(unittest.TestCase):
                       "scrolled across offered nil x 60.0", "in Grid offered 152.0 x 40.0"):
             self.assertIn(offer, log)
 
+    def test_cells_over_several_columns_and_without_a_size(self):
+        # The pages before it repeat names, and hold grids of the lazy kind.
+        self.recorded("GridFrames", [["expect", "Next"], *[["tap", "Next"]] * 4])
+
     def test_views_meet_at_guides_and_corners(self):
         self.recorded("GuideFrames", [["expect", "Next"], ["tap", "Next"]])
         # Its first two pages repeat the IDs of a grid's rows, which is another matter.

@@ -199,6 +199,15 @@ class AppFonts(Case):
         self.assertEqual(set(data["assets"]), {Path(link).name for link in links})
         self.assertTrue(all(value.startswith("data:font/ttf;base64,") for value in data["assets"].values()))
 
+    def test_a_replay_brings_the_serif_font_only_for_serif_text(self):
+        for design, brought in (("serif", {"font", "serif"}), ("monospaced", {"font"})):
+            with self.subTest(design):
+                summary = self.view(f'Text("Menu").fontDesign(.{design})', [["expect", "Menu"]])
+                page = self.work / f"{design}.html"
+                subprocess.run([ROOT / "swift-host/replay", summary["output"], "--output", page], check=True, capture_output=True)
+                data = json.loads(re.search(r'type="application/json"[^>]*>(.*?)</script>', page.read_text(), re.S)[1])
+                self.assertEqual({"font", "serif"} & data.keys(), brought)
+
     def test_a_project_uses_the_fonts_its_info_plist_lists(self):
         folder = self.root / "Bird Log"
         project = self.root / "Bird Log.xcodeproj/project.pbxproj"

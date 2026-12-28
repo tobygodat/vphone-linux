@@ -187,15 +187,17 @@ struct Holding: RowPlacement {
             return (shown[index], spot)
         }
     }
+    /// Whether it is a list whose rows are all as long as the ones not seen yet count.
+    var hasEqualRows: Bool { isList && spots.allSatisfy { abs($0.end - $0.start - ListBox.row) < 0.01 } }
     func shows(_ spot: Spot, from first: Double? = nil) -> Bool {
         let beginning = first ?? spot.start
         return spot.end > beginning && spot.end > start + 0.01 && beginning < end - 0.01
     }
 }
 
-private extension Node {
+extension Node {
     /// All views in this one: its children, those of a label, and those before, behind or masking it.
-    var inside: [[Node]] {
+    var held: [[Node]] {
         var inside = [children, content].compactMap { $0 } + (parts ?? [])
         for step in steps {
             switch step {
@@ -221,6 +223,7 @@ private extension Node {
     /// How often the current screen was placed.
     private var passes = 0
     private(set) var isDue = false
+    private var left: Set<[Identity]> = []
     private(set) var isLazyStack = false
 
     static func of(_ tree: ViewTree) -> Windows {
@@ -249,7 +252,25 @@ private extension Node {
         return rows
     }
 
+    /// Rows that scroll out of view are gone before the new ones are built.
+    func leave(_ tree: ViewTree) {
+        if left.isEmpty { return }
+        let gone = tree.shown.filter { left.contains($0.place) }
+        if gone.isEmpty { return }
+        tree.shown.removeAll { left.contains($0.place) }
+        let isInBody = Host.buildingBody
+        Host.buildingBody = false
+        for view in gone { view.report.disappear?() }
+        Host.buildingBody = isInBody
+    }
+
     var place: Double? { scrolls.max(by: { $0.area < $1.area })?.place }
+
+    #if VPHONE_EVENTUALLY
+    /// Places the screen again in the next build.
+    func look() { isDue = true }
+    func box(_ spot: ScrollSpot) -> ScrollBox? { scrolls.first { $0.spot === spot } }
+    #endif
 
     func scroll(to id: AnyHashable, anchor: UnitPoint?) {
         request = (id, anchor, nil)
@@ -269,6 +290,7 @@ private extension Node {
 
     func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)? {
         isDue = false
+        left = []
         var scenery = Scenery(nodes, finding: request?.id, in: request?.spot)
         if let request {
             guard let target = scenery.target else {
@@ -340,7 +362,15 @@ private extension Node {
             rows.want(wanted, besides: extents, isSlow: passes > 10)
         }
         passes += 1
-        guard !isMissing, !isNested else { return nil }
+        guard !isMissing, !isNested else {
+            // Later passes and rows of other lengths could still bring a row back.
+            if passes == 1, !isNested, hiding.values.allSatisfy(\.hasEqualRows) {
+                var (hidden, kept): (Set<[Identity]>, Set<[Identity]>) = ([], [])
+                _ = Self.prune(nodes, hiding, &hidden, &kept)
+                left = hidden.subtracting(kept)
+            }
+            return nil
+        }
         passes = 0
         finishRequest()
         marks = [:]
@@ -365,7 +395,7 @@ private extension Node {
                 }
             }
             if let presentation = node.presentation { found = wantAll(presentation.backdrop, seen: seen) || found }
-            for nodes in node.inside { found = wantAll(nodes, seen: seen) || found }
+            for nodes in node.held { found = wantAll(nodes, seen: seen) || found }
         }
         return found
     }
@@ -432,7 +462,7 @@ private extension Node {
 
     private static func markAll(_ node: Node, _ places: inout Set<[Identity]>) {
         mark(node, &places)
-        for child in node.inside.joined() { markAll(child, &places) }
+        for child in node.held.joined() { markAll(child, &places) }
     }
 
     private func move(_ scroll: ScrollBox, by points: Double, in tree: ViewTree) {

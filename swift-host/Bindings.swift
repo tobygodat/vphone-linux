@@ -34,7 +34,7 @@ extension Binding {
 extension ForEach {
     /// A row's binding finds its element by position. A removed row keeps its last value until it is gone.
     public init<Data: MutableCollection & RandomAccessCollection, ID: Hashable>(
-        _ data: Binding<Data>, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Binding<Data.Element>) -> Group
+        _ data: Binding<Data>, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Binding<Data.Element>) -> Group
     ) {
         let values = data.wrappedValue
         let rows = values.indices.map { index in
@@ -48,7 +48,7 @@ extension ForEach {
     }
 
     public init<Data: MutableCollection & RandomAccessCollection>(
-        _ data: Binding<Data>, @ViewBuilder content: (Binding<Data.Element>) -> Group
+        _ data: Binding<Data>, @ViewBuilder content: @escaping (Binding<Data.Element>) -> Group
     ) where Data.Element: Identifiable {
         self.init(data, id: \.id, content: content)
     }
@@ -56,13 +56,13 @@ extension ForEach {
 
 extension List {
     public init<Data: MutableCollection & RandomAccessCollection, ID: Hashable>(
-        _ data: Binding<Data>, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: (Binding<Data.Element>) -> Group
+        _ data: Binding<Data>, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: @escaping (Binding<Data.Element>) -> Group
     ) {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
 
     public init<Data: MutableCollection & RandomAccessCollection>(
-        _ data: Binding<Data>, @ViewBuilder rowContent: (Binding<Data.Element>) -> Group
+        _ data: Binding<Data>, @ViewBuilder rowContent: @escaping (Binding<Data.Element>) -> Group
     ) where Data.Element: Identifiable {
         self.init { ForEach(data, content: rowContent) }
     }

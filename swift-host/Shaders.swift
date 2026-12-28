@@ -36,7 +36,10 @@ public struct Shader: Hashable, Sendable {
 
     public init(function: ShaderFunction, arguments: [Argument]) { (self.function, self.arguments) = (function, arguments) }
 
-    @MainActor fileprivate func skip() {
+    fileprivate func skip() {
+        MainActor.assumeIsolated { report() }
+    }
+    @MainActor private func report() {
         SideEffects.reached("ShaderLibrary.\(function.name)", "the view shows without this Metal shader")
     }
 }
@@ -67,6 +70,19 @@ extension View {
         colorEffect(shader, isEnabled: isEnabled)
     }
     public func layerEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View {
+        colorEffect(shader, isEnabled: isEnabled)
+    }
+}
+
+extension VisualEffect {
+    public func colorEffect(_ shader: Shader, isEnabled: Bool = true) -> some VisualEffect {
+        if isEnabled { shader.skip() }
+        return self
+    }
+    public func distortionEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some VisualEffect {
+        colorEffect(shader, isEnabled: isEnabled)
+    }
+    public func layerEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some VisualEffect {
         colorEffect(shader, isEnabled: isEnabled)
     }
 }

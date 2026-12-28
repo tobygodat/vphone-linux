@@ -70,7 +70,7 @@ extension View {
     /// Every row is on the screen, so nothing scrolls. On an iPhone, indicators show only while it does.
     public func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { self }
     public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { self }
-    public func scrollDisabled(_ disabled: Bool) -> some View { self }
+    public func scrollDisabled(_ disabled: Bool) -> some View { environment(\.isScrollEnabled, !disabled) }
     /// Content is always cut off at the edge of its scroll view.
     public func scrollClipDisabled(_ disabled: Bool = true) -> some View { self }
     /// The host lays everything out from left to right.
