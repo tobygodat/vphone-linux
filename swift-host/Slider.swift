@@ -41,8 +41,8 @@ public struct Slider: View, Primitive {
             node.text.set("fraction", "\(share)")
             node.adjust = control
             let (before, after) = (tree.render(least, at: .position(1)), tree.render(most, at: .position(2)))
-            if before.isEmpty && after.isEmpty { return [node] }
-            return [Node(kind: "row", children: before + [node] + after, gap: 8, isSpaced: true, ordered: true)]
+            if !before.isEmpty || !after.isEmpty { node.parts = [before, after] }
+            return [node]
         }
     }
 

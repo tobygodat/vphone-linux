@@ -799,6 +799,11 @@ def leaves(tree, disabled=False, taps=False):
                 yield from leaves(step[2], blocked, own if index < count else taps)
         if "children" in node:
             yield from leaves(node["children"], blocked, own)
+        elif node["kind"] == "slider" and "parts" in node:
+            before, after = node["parts"]
+            yield from leaves(before, blocked, own)
+            yield node, blocked
+            yield from leaves(after, blocked, own)
         elif "title" in node:
             yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
         for index, step in enumerate(steps):

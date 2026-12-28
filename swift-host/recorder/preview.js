@@ -140,9 +140,9 @@ function drawScreen({svg, phone: light, items, failed}) {
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
   const counts = controlCounts(items);
-  let editing = controls.querySelector("input:focus");
+  let editing = controls.querySelector('input[data-kind="field"]:focus');
   let index = 0;
-  items.forEach(({kind, title, target, value, disabled, fraction}, i) => {
+  items.forEach(({kind, title, name, target, value, disabled, fraction}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -180,7 +180,7 @@ function drawScreen({svg, phone: light, items, failed}) {
       editing = null;
     }
     if (control === editing || control?.dataset.kind !== kind || control.dataset.target !== target ||
-        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (title || target))) {
+        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (name || title || target))) {
       const next = document.createElement(tag);
       next.dataset.kind = kind;
       next.dataset.target = target;
@@ -190,7 +190,7 @@ function drawScreen({svg, phone: light, items, failed}) {
       else controls.append(next);
       control = next;
     }
-    control.setAttribute("aria-label", title || target);
+    control.setAttribute("aria-label", name || title || target);
     if (kind === "button" && value !== null) control.setAttribute("aria-description", value);
     else control.removeAttribute("aria-description");
     control.disabled = disabled;

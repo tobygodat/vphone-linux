@@ -1075,7 +1075,11 @@ class Builder:
         if kind == "progress":
             return Mark(self.progress(node, env), node)
         if kind == "slider":
-            return Slide(node, env)
+            track = Slide(node, env)
+            if "parts" not in node:
+                return track
+            before, after = node["parts"]
+            return Stack(0, [*self.views(before, env, 0), track, *self.views(after, env, 0)], 8, 0.5)
         if kind == "spacer":
             return Spacer(axis, node.get("gap", 8))
         if kind == "divider":
@@ -1821,6 +1825,8 @@ def positions(tree):
             node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
             if "children" in node:
                 node["children"] = number(node["children"], blocked)
+            if node["kind"] == "slider" and "parts" in node:
+                node["parts"] = [number(part, blocked) for part in node["parts"]]
             if "background" in node.get("row", {}):
                 node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
             if "children" not in node and ("title" in node or "label" in node):
@@ -1930,7 +1936,7 @@ def valid_node(node):
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
         elif key == "parts":
-            count = {"progress": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            count = {"progress": 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
             good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
                 count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
         elif key == "fraction":

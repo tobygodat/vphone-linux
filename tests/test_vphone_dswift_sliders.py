@@ -110,6 +110,25 @@ class Controls(unittest.TestCase):
         self.near((found["Ideal"][0], found["Ideal, Decrement"][0]), (132, 176.33))
         self.near((found["Hidden, Decrement"][0], found["Hidden, Increment"][0]), (154, 201))
 
+    def test_stepping_at_numeric_limits(self):
+        self.play("""
+            @State private var kids: UInt = 0
+            @State private var bits: UInt8 = 254
+        """, """
+            Stepper("Kids", value: $kids, in: 0...10)
+            Stepper("Bits", value: $bits, in: 0...255, step: 4)
+        """, [
+            ["adjust", "Kids", "down"], ["value", "Kids", "0"], ["adjust", "Bits", "up"], ["value", "Bits", "255"],
+            ["adjust", "Kids", "up"], ["value", "Kids", "1"], ["adjust", "Bits", "down"], ["value", "Bits", "251"],
+        ])
+
+    def test_slider_with_end_labels_keeps_its_names(self):
+        self.play("@State private var speed = 0.0", """
+            Slider(value: $speed) { Text("Speed") } minimumValueLabel: { Text("Min") } maximumValueLabel: { Text("Max") }
+                .accessibilityLabel("Pace")
+                .accessibilityIdentifier("rate")
+        """, [["slide", "rate", "0.6"], ["value", "Pace", "60%"], ["slide", "Speed", "1"], ["value", "rate", "100%"]])
+
     def test_dates_and_colors(self):
         _, trees = self.play("""
             @State private var date = Date(timeIntervalSince1970: 1_790_000_000)

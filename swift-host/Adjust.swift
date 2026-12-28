@@ -25,7 +25,7 @@ import FoundationEssentials
             for node in nodes where !node.isHidden {
                 let isEnabled = isEnabled && node.disabled != true
                 if let control = node.adjust as? Adjustable {
-                    let names = [node.identifier, node.label ?? control.name].compactMap { $0 }
+                    let names = [node.identifier, node.label, control.name].compactMap { $0 }.filter { !$0.isEmpty }
                     found.append((control, isEnabled, names))
                 }
                 look(node.children ?? [], isEnabled)

@@ -55,11 +55,16 @@ def validate(steps):
             arg.encode("utf-8")
 
 
-def item(node, disabled):
+def item(node, disabled, sliders):
+    name = node.get("label") if node.get("isSymbol") or node["kind"] == "slider" else None
+    target = node.get("identifier") or name or node["title"]
+    if node["kind"] == "slider" and not target:
+        target = f"Slider {next(sliders)}"
     return {
         "kind": node["kind"],
         "title": node["title"],
-        "target": node.get("identifier", node["title"] or node.get("label", "Slider")),
+        **({"name": name} if name else {}),
+        "target": target,
         "value": node.get("value"),
         "disabled": disabled,
         **({"fraction": node["fraction"]} if node["kind"] == "slider" else {}),
@@ -108,7 +113,8 @@ def frame(app, steps, timeout):
 
 def screen(trace):
     tree = trace["frames"][-1]["tree"]
-    result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree), "phone": render(tree, phone=True)}
+    sliders = itertools.count(1)
+    result = {"items": [item(*leaf, sliders) for leaf in leaves(tree)], "svg": render(tree), "phone": render(tree, phone=True)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}
     if "failure" in trace:
         failed = trace["completed"] + 1
