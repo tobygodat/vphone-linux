@@ -77,8 +77,8 @@ CHECKS = {
     "again": [["tap", "Go"], ["pump", 500], ["tap", "Go"], ["expect", "count 50"], ["pump", 250], ["expect", "count 56"],
               ["pump", 500], ["expect", "count 25"], ["pump", 250], ["expect", "count 0"]],
     # The numbers of iOS 27.2, from a recording of the animations' own `animate`.
-    "springs": [["tap", "Beat"], ["pump", 100], ["expect", "usual 3708"], ["expect", "bouncy 4387"],
-                ["pump", 100], ["expect", "usual 7213"], ["expect", "bouncy 8805"], ["pump", 200], ["expect", "usual 9574"], ["expect", "bouncy 10360"]],
+    "springs": [["tap", "Beat"], ["pump", 100], ["expect", "usual 3,708"], ["expect", "bouncy 4,387"],
+                ["pump", 100], ["expect", "usual 7,213"], ["expect", "bouncy 8,805"], ["pump", 200], ["expect", "usual 9,574"], ["expect", "bouncy 10,360"]],
     "list": [["tap", "Cut"], ["pump", 500], ["expect", "row 3"]],
 }
 

@@ -22,7 +22,7 @@ struct Root: View {
     private let maybe: Int? = 1_500
     var body: some View {
         NavigationStack {
-            List {
+            VStack {
                 EXTRA
                 Text("\\(slider)")
                 Text("\\(date)")
@@ -87,10 +87,11 @@ class SwiftNumbers(unittest.TestCase):
                         Text("percent \(0.5, format: .percent)")
                         Text("price \(1234.5, format: .currency(code: "EUR"))")
                         Text("fixed \(1234.5, specifier: "%.2f")")
+                        TextField("name \(1234)", text: .constant(""))
                     }
                 }
             ''')
-            labels = ["count 1,234", "percent 50%", "price €1,234.50", "fixed 1,234.50"]
+            labels = ["count 1,234", "percent 50%", "price €1,234.50", "fixed 1,234.50", "name 1,234"]
             (work / "check.json").write_text(json.dumps({"check": [["expect", label] for label in labels]}))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],

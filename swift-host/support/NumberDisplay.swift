@@ -95,8 +95,10 @@ extension Text {
 private let numberLocale: Locale? = {
     for key in ["LC_ALL", "LC_NUMERIC", "LANG"] {
         guard let raw = getenv(key), let name = String(validatingCString: raw), !name.isEmpty else { continue }
-        if ["C", "C.UTF-8", "POSIX", "en_US", "en_US.UTF-8"].contains(name) { return nil }
-        return Locale(identifier: name)
+        switch name {
+        case "C", "C.UTF-8", "POSIX", "en_US", "en_US.UTF-8": return nil
+        default: return Locale(identifier: name)
+        }
     }
     return nil
 }()
@@ -111,19 +113,19 @@ func written(_ format: String, _ value: some CVarArg) -> String {
 }
 
 private func grouped(_ digits: String, locale: Locale?, width: Int) -> String {
-    let prefix = digits.prefix { !$0.isNumber }
-    let whole = digits.dropFirst(prefix.count).prefix(while: \.isNumber)
-    let rest = digits.dropFirst(prefix.count + whole.count)
+    let start = digits.firstIndex(where: \.isNumber) ?? digits.endIndex
+    let whole = digits[start...].prefix(while: \.isNumber)
+    let rest = digits[whole.endIndex...]
     let group = locale.map { $0.numberText($0.groupingSeparator ?? ",") } ?? ","
     let stride = locale?.region?.identifier == "IN" ? 2 : 3
-    var result = String(prefix)
+    var result = String(digits[..<start])
     let count = whole.count
     for (index, digit) in whole.enumerated() {
         let remaining = count - index
         if index > 0, remaining >= 3, (remaining - 3) % stride == 0 { result += group }
         result.append(digit)
     }
-    if rest.first == "." { result += (locale?.decimalSeparator ?? ".") + rest.dropFirst() }
+    if rest.first == "." { result += (locale?.decimalSeparator ?? ".") + rest[digits.index(after: whole.endIndex)...] }
     else { result += rest }
     if width > result.count { return String(repeating: " ", count: width - result.count) + result }
     if -width > result.count { result += String(repeating: " ", count: -width - result.count) }
