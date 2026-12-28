@@ -834,15 +834,15 @@ class Mark(Wrapper):
 class Bar(View):
     """How much of a task is done."""
 
-    def __init__(self, fraction, env):
+    def __init__(self, node, env):
         super().__init__()
-        self.fraction, self.env = fraction, env
+        self.node, self.env = node, env
 
     def measure(self, width, height):
         return 100 if width is None else width, 4
 
     def place(self, x, y, width, height, draw):
-        draw.bar(self.fraction, self.env, Rect(x, y, *self.size(width, height)))
+        draw.bar(self.node, self.env, Rect(x, y, *self.size(width, height)))
 
 
 class Slide(View):
@@ -858,19 +858,19 @@ class Slide(View):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         with draw.control(self.node, self.env, box, False):
-            draw.slide(self.node["fraction"], self.env, box)
+            draw.slide(self.node, self.env, box)
 
 
 class Spinner(View):
-    def __init__(self, env):
+    def __init__(self, node, env):
         super().__init__()
-        self.env, self.side = env, 37 if env.get("controlSize") in ("large", "extraLarge") else 20
+        self.node, self.env, self.side = node, env, 37 if env.get("controlSize") in ("large", "extraLarge") else 20
 
     def measure(self, width, height):
         return self.side, self.side
 
     def place(self, x, y, width, height, draw):
-        draw.spinner(self.env, Rect(x, y, self.side, self.side))
+        draw.spinner(self.node, self.env, Rect(x, y, self.side, self.side))
 
 
 class Screen(View):
@@ -1563,8 +1563,8 @@ class Builder:
         small = {key: value for key, value in pale.items() if not key.startswith("font")} | {"font": "caption"}
         style = env.get("progressStyle", "linear" if "fraction" in node else "circular")
         if style == "circular":
-            return Stack(1, [Spinner(env), *self.views(label, pale, 1), *self.views(current, small, 1)], 6.39, 0.5)
-        return Stack(1, [*self.views(label, env, 1), Bar(node.get("fraction"), env), *self.views(current, small, 1)], 4, 0)
+            return Stack(1, [Spinner(node, env), *self.views(label, pale, 1), *self.views(current, small, 1)], 6.39, 0.5)
+        return Stack(1, [*self.views(label, env, 1), Bar(node, env), *self.views(current, small, 1)], 4, 0)
 
     def bars(self, bar, node, env):
         nodes = bar["children"]
@@ -2234,14 +2234,16 @@ class Canvas:
                        f'stroke-width="{max(0.5, size * 0.06):g}"{dash}/>')
 
     @alone
-    def bar(self, fraction, env, box):
+    def bar(self, node, env, box):
+        fraction = node.get("fraction")
         self.rect(box, self.shade("#78788033"), 2)
         if fraction:
             self.rect(box._replace(w=max(box.h, box.w * fraction)), self.color(env.get("tint", "accentColor")), 2)
 
     @alone
-    def slide(self, fraction, env, box):
+    def slide(self, node, env, box):
         """The knob stays inside the ends. The text without words is there for the preview page."""
+        fraction = node["fraction"]
         track, at = box._replace(y=box.y + box.h / 2 - 3, h=6), box.x + max(0, box.w - 38) * fraction
         self.lines.append("<text />")
         if not box.w:
@@ -2252,7 +2254,7 @@ class Canvas:
         self.rect(Rect(at, box.y + box.h / 2 - 12, 38, 24), "#fff", 12, 4)
 
     @alone
-    def spinner(self, env, box):
+    def spinner(self, node, env, box):
         """Eight spokes, the brightest at the top."""
         color = self.color(env["tint"]) if "tint" in env else "#8e8e93"
         x, y, half = box.x + box.w / 2, box.y + box.h / 2, box.w / 2
