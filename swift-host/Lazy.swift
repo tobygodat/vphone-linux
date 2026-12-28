@@ -298,7 +298,7 @@ final class LazyBox: Sized {
         func close() {
             guard let run = open else { return }
             let first = items[run.items.lowerBound], last = items[run.items.upperBound - 1]
-            spots.append(Spot(content: .run(Run(run.rows, first.offset..<last.offset + 1, starts: starts[run.items])), start: starts[run.items.lowerBound],
+            spots.append(Spot(content: .run(RowRun(run.rows, first.offset..<last.offset + 1, starts: starts[run.items])), start: starts[run.items.lowerBound],
                               end: run.end, edges: (first.edges.0 ?? .box, last.edges.1 ?? .box)))
             open = nil
         }
