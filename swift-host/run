@@ -191,7 +191,7 @@ def toolchain(compiler, clang):
         executables.extend([driver, frontend])
     for path in executables:
         stat = path.stat()
-        identity.append((str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_ctime_ns, stat.st_mtime_ns))
+        identity.append((str(path), stat.st_ino, stat.st_size, stat.st_ctime_ns, stat.st_mtime_ns))
     return identity
 
 
