@@ -798,6 +798,8 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data. A local answer doesn't make a network reachability check report that the device is online.
 
+For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"GET https://gallery.example/photo": {"file": "photo.png"}`. The web engine also draws PNG data passed to `UIImage`. Both paths accept up to 16,777,216 pixels. Without `--responses`, `AsyncImage` stays in its loading phase.
+
 ### More controls
 
 | Control | Steps |
@@ -814,6 +816,8 @@ Before each check, the engine finishes animations, such as a navigation push, an
 ### Differences between the engines
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
+
+SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appearance()` and `UITabBar.appearance()`. A background set by the active tab with `toolbarBackground` takes precedence. Only the standard appearance and explicit colors are read, not a separate scroll-edge appearance, a transparent-background preset or settings limited to a particular container.
 
 | | Default host | `--engine web` |
 |---|---|---|
