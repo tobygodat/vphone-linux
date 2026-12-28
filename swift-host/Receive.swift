@@ -34,8 +34,6 @@ final class Receivers: @unchecked Sendable {
     private var sent: [() -> Void] = []
     fileprivate private(set) var subscribing = false
     typealias Built = (place: [Identity], receiver: any Subscribing)
-    private var shown: String?, screen: String?
-    private var started: [Built] = []
     /// Whether an action ran since the last screen.
     var hasReceived = false
 
@@ -65,16 +63,12 @@ final class Receivers: @unchecked Sendable {
     }
 
     /// The views to subscribe. A publisher that has finished, such as Just, is subscribed again when its view is built
-    /// again for another screen, except inside an `if` or a `ForEach`.
-    @MainActor func waiting(_ built: [Built], showing nodes: [Node]) -> [Built] {
-        guard built.contains(where: { $0.receiver.isNew || $0.receiver.isFinished }) else { return [] }
-        screen = nil
-        if built.contains(where: \.receiver.isFinished) { screen = Node.text(of: nodes) }
-        started = built.filter { place, receiver in
+    /// again, except inside an `if` or a `ForEach`.
+    @MainActor func waiting(_ built: [Built]) -> [Built] {
+        built.filter { place, receiver in
             defer { receiver.isRebuilt = false }
-            return receiver.isNew || receiver.isFinished && receiver.isRebuilt && screen != shown && Reporter.choices(place) == 0
+            return receiver.isNew || receiver.isFinished && receiver.isRebuilt && Reporter.choices(place) == 0
         }
-        return started
     }
 
     /// Subscribes a view. Values that arrive at once run its action now.
@@ -82,11 +76,6 @@ final class Receivers: @unchecked Sendable {
         subscribing = true
         if receiver.subscribe() { hasReceived = true }
         subscribing = false
-    }
-
-    @MainActor func finish(showing nodes: [Node]) {
-        if started.contains(where: \.receiver.isFinished) { shown = screen ?? Node.text(of: nodes) }
-        started = []
     }
 }
 
