@@ -1564,7 +1564,7 @@ class Builder:
             top = content
             while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
                 top = top.children[0]
-            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill, Scheme)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
@@ -1609,8 +1609,8 @@ class Builder:
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if "paint" in bar:
             bars[0] = BarFill(bars[0], bar["paint"])
-            for _, name in bar.get("steps", []):
-                bars[0] = Scheme(bars[0], name)
+        for _, name in bar.get("steps", []):
+            bars[0] = Scheme(bars[0], name)
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))

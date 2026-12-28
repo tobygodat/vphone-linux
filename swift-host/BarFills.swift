@@ -4,22 +4,23 @@ struct BarLook {
     var visibility: Visibility?
     var scheme: ColorScheme?
 
-    /// The settings for one bar. Of two for the same thing, the inner one counts.
+    /// The settings for one bar. Of two colors, the outer one was recorded to win. The others follow the same rule.
     static func of(_ bar: ToolbarPlacement, in items: [BarItem]) -> BarLook {
         var result = BarLook()
         for item in items where item.look?.bar == bar {
             guard let look = item.look?.look else { continue }
-            result.paint = result.paint ?? look.paint
-            result.visibility = result.visibility ?? look.visibility
-            result.scheme = result.scheme ?? look.scheme
+            result.paint = look.paint ?? result.paint
+            result.visibility = look.visibility ?? result.visibility
+            result.scheme = look.scheme ?? result.scheme
         }
         return result
     }
 
     /// As recorded, nothing changes unless the app makes the background visible: a color alone waits for content under the bar.
+    /// Without a color, a color scheme only changes the title and the items.
     func apply(to row: inout Node) {
         guard visibility == .visible, paint != nil || scheme != nil else { return }
-        row.paint = (paint ?? .color(Color(light: .white, dark: .black))).json
+        if let paint { row.paint = paint.json }
         row.ordered = true
         if let scheme { row.order(.effect("[\"scheme\",\"\(scheme == .dark ? "dark" : "light")\"]")) }
     }
