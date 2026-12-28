@@ -6,7 +6,7 @@ struct Box: View {
     var body: some View { Color.gray.frame(height: 30).accessibilityElement().accessibilityLabel(name) }
 }
 
-/// The first pages of the reference case of this name: spacing of rows and sections.
+/// Pages of the reference case of this name: spacing of rows and sections, margins, and minimum heights.
 struct ListSpacing: View {
     @State private var page = 0
 
@@ -17,7 +17,12 @@ struct ListSpacing: View {
             case 0: List { rows }.listRowSpacing(12)
             case 1: List { rows }.listStyle(.plain).listRowSpacing(12)
             case 2: List { rows }.listRowSpacing(0)
-            default: List { rows }.listSectionSpacing(.custom(40))
+            case 3: List { rows }.listSectionSpacing(.custom(40))
+            case 4: List { rows }.contentMargins(.horizontal, 50, for: .scrollContent)
+            case 5: List { rows }.contentMargins(.top, 0, for: .scrollContent)
+            case 6: List { rows }.contentMargins(.top, 70, for: .automatic)
+            case 7: List { rows }.environment(\.defaultMinListRowHeight, 80)
+            default: List { rows }.environment(\.defaultMinListHeaderHeight, 90)
             }
         }
     }
