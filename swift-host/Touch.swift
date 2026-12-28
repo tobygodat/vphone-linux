@@ -563,19 +563,4 @@ extension View {
     public func allowsHitTesting(_ enabled: Bool) -> some View {
         enabled ? group : touch(.blocks) { _Recognizer<Never>(steps: []) { _, _ in _Moments() } }
     }
-
-    /// A step names the view it touches, so the shape only matters for touches beside it, which no step plays.
-    public func contentShape(_ shape: some Shape, eoFill: Bool = false) -> some View { self }
-    public func contentShape(_ kind: ContentShapeKinds, _ shape: some Shape, eoFill: Bool = false) -> some View { self }
-}
-
-public struct ContentShapeKinds: OptionSet, Sendable {
-    public let rawValue: Int
-    public init(rawValue: Int) { self.rawValue = rawValue }
-    public static let interaction = Self(rawValue: 1)
-    public static let dragPreview = Self(rawValue: 2)
-    public static let contextMenuPreview = Self(rawValue: 4)
-    public static let hoverEffect = Self(rawValue: 8)
-    public static let focusEffect = Self(rawValue: 16)
-    public static let accessibility = Self(rawValue: 32)
 }
