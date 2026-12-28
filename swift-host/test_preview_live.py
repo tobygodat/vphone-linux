@@ -428,6 +428,37 @@ runpy.run_path('preview')['main']()
                 self.assertAlmostEqual(len(film["shots"]) - film["loop"], length, delta=2)
                 self.assertTrue(all(film["shots"][-length // 2:]))
 
+    def test_a_timeline_that_shows_the_same_screen_is_not_filmed(self):
+        """As the canvas of a game does while it waits. One that stops after half a second is filmed until then."""
+        for name, width, length in (("still", "50", None), ("stops", "50 + 100 * min(0.5, context.date.timeIntervalSince(start))", 31)):
+            with self.subTest(name):
+                source = self.work / f"{name}.swift"
+                source.write_text("import SwiftUI\n@main struct Moves: App { var body: some Scene { WindowGroup { Root() } } }\n"
+                                  "struct Root: View {\n    @State var start = Date()\n    var body: some View { TimelineView(.animation) { context in Color.red.frame(width: "
+                                  + width + ", height: 20) } }\n}\n")
+                self.serve(source)
+                reply = self.request("/live/start", [], self.request("/initial")["live"], **{"X-Layout": "phone"})
+                if length is None:
+                    self.assertNotIn("film", reply)
+                else:
+                    self.assertAlmostEqual(len(reply["film"]["shots"]), length, delta=2)
+                    self.assertIsNone(reply["film"]["loop"])
+
+    def test_a_timeline_that_shows_whole_seconds_is_filmed(self):
+        """It builds the same screen about 60 times between two changes."""
+        source = self.work / "seconds.swift"
+        source.write_text("import SwiftUI\n@main struct Clock: App { var body: some Scene { WindowGroup { Root() } } }\n"
+                          "struct Root: View {\n    @State var start = Date()\n    var body: some View { TimelineView(.animation) { context in "
+                          "Color.red.frame(width: 50 + 10 * context.date.timeIntervalSince(start).rounded(.down), height: 20) } }\n}\n")
+        self.serve(source)
+        film = self.request("/live/start", [], self.request("/initial")["live"], **{"X-Layout": "phone"})["film"]
+        changes = [index for index, shot in enumerate(film["shots"]) if shot][1:]
+        self.assertGreaterEqual(len(changes), 3)
+        self.assertGreaterEqual(len(film["shots"]), 240)
+        for before, after in zip(changes, changes[1:]):
+            self.assertAlmostEqual(after - before, 60, delta=2)
+        self.assertIsNotNone(film["loop"])
+
     @unittest.skipUnless(sync_playwright, "needs playwright")
     def test_the_page_plays_it_and_ends_on_the_screen(self):
         self.moves()
