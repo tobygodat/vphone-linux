@@ -528,13 +528,13 @@ extension Alignment {
     var parts: (x: Double, y: Double) {
         let x = switch horizontal {
         case .leading: 0.0
-        case .center: 0.5
         case .trailing: 1.0
+        default: 0.5
         }
         let y = switch vertical {
         case .top, .firstTextBaseline: 0.0
-        case .center: 0.5
         case .bottom, .lastTextBaseline: 1.0
+        default: 0.5
         }
         return (x, y)
     }
