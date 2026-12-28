@@ -371,6 +371,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
+| `Gauge`, `gaugeStyle`, `GaugeStyle` | The system styles for iPhone and your own. Frames follow recordings from an iPhone simulator; bar thickness and the text size inside rings are estimates. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. [`preview --live`](PREVIEW.md#watch-animations) plays them. No symbol effects. |
 | [`TimelineView`, `matchedGeometryEffect`, `KeyframeAnimator`, `PhaseAnimator`](#timelines-keyframes-and-phases) | They move with the clock of `pump`, and in `preview --live`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
@@ -429,7 +430,7 @@ These work:
 - **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
 - **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
-- **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
+- **Styles:** linear, radial, elliptical, angular and [mesh](#mesh-gradients) gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
 
 The Phone layout agrees with 153 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
 
@@ -460,6 +461,10 @@ Path { path in
 - `clockwise: false` runs clockwise on the screen, because it is meant for axes that point up.
 
 `strokedPath` looks like Apple's outline, but its elements, text form and current point are those of the line in the middle, and `contains` ignores dashes and pointed corners. Scaling or turning such an outline, stroking it again or adding it to another path fails the scenario. Types of your own that conform to `Shape`, and `Canvas`, do not compile yet.
+
+### Mesh gradients
+
+`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
 
 ### Text and progress
 
@@ -703,11 +708,15 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `Text(date, style: .date)` and `.time` follow the locale. `.relative`, `.offset` and `.timer` count from the moment the view is built and stand still afterwards. Their English words follow Apple's documentation, not a recording.
 
-`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
+`.dynamicTypeSize` takes a size or a range, and `.environment(\.dynamicTypeSize, ...)` sets one too. The size starts as `.large`. Text styles, `Font.custom` with `size:`, `@ScaledMetric`, and list rows and text fields follow it, with the sizes of [Apple's recording](conformance/README.md). `.system(size:)` and `fixedSize:` keep their size. Sheets take the size of the view that opens them, which is not recorded yet. Alerts, dialogs, menus and controls with a fixed height don't grow.
+
+`scenePhase` is `.inactive` until the first screen is there, then `.active`, as on an iPhone. It doesn't change after that.
+
+`.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`.
 
 `.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
 
-`ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. The sizes and spacing of `ContentUnavailableView` are estimated from Apple's look.
+`ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. `ContentUnavailableView` has the sizes and spacing of Apple's recording. Checks see its picture and title as two elements, where Apple makes them one.
 
 `.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
@@ -721,7 +730,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
 
-The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. If several elements have the same ID, iOS shows the first of them in place of each, and only once in a lazy stack, and so does the host. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+The host matches children by view type, builder position and conditional branch. An `AnyView` counts as the view inside it: one that holds another type starts with new state. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. If several elements have the same ID, iOS shows the first of them in place of each, and only once in a lazy stack, and so does the host. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
 `@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does.
 
@@ -874,7 +883,7 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 
 | Style | What it shows | Check |
 |---|---|---|
-| `.automatic`, `.menu` | A button with the chosen value, and the title in a list. A tap lists the options below it, where iOS opens a menu over the screen. | `["value", "Tip", "20%"]` |
+| `.automatic`, `.menu` | A button with the chosen value, and the title in a list. A tap opens the options as a `Menu` over the screen. | `["value", "Tip", "20%"]` |
 | `.navigationLink` | A link that pushes a screen and returns after a choice | `["value", "Tip", "20%"]` |
 | `.segmented`, `.palette` | Every option, without the title, as on iOS | `["value", "20%", "selected"]` |
 | `.inline` in a list | A section with the title and a row for each option. Inside a `Section`, the title is its first row, which is a guess. | `["value", "20%", "selected"]` |
@@ -882,7 +891,7 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 
 Places follow recordings of Apple's simulator. Text sizes, the width of a segmented picker that may choose its own, and wheel rows more than one away from the middle are estimates.
 
-`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
+`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Zero units, padding, signs and rounding follow Apple's recording DurationTexts. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 
@@ -972,7 +981,7 @@ A drag moves in nine steps, and the screen follows each. You see only the last o
 
 ### Preview declarations
 
-Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, or implement preview traits.
+Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 

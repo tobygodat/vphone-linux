@@ -18,6 +18,7 @@ NEEDS = {
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
@@ -25,9 +26,19 @@ NEEDS = {
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
+    "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
+    "Kingfisher": re.compile(r"\bimport\s+(?:\w+\s+)?Kingfisher\b"),
+    "KingfisherSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?KingfisherSwiftUI\b"),
+    "SDWebImageSwiftUI": re.compile(r"\bimport\s+(?:\w+\s+)?SDWebImageSwiftUI\b"),
+    "Lottie": re.compile(r"\bimport\s+(?:\w+\s+)?Lottie\b"),
+    "PhotosUI": re.compile(r"\bimport\s+(?:\w+\s+)?PhotosUI\b"),
 }
+PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
+BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
+            "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"), "Kingfisher": PICTURES,
+            "KingfisherSwiftUI": ("Kingfisher", *PICTURES), "SDWebImageSwiftUI": PICTURES,
+            "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"), "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
@@ -45,6 +56,9 @@ ObjectiveC OSLog PDFKit PassKit PencilKit Photos PhotosUI PushKit QuartzCore Qui
 ScreenCaptureKit Security Social Speech SpriteKit StoreKit SwiftData SystemConfiguration TipKit Translation UIKit
 UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd
 """.split())
+           "Kingfisher": "frameworks/Kingfisher/*.swift", "KingfisherSwiftUI": "frameworks/KingfisherSwiftUI/*.swift",
+           "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift", "Lottie": "frameworks/Lottie/*.swift",
+           "PhotosUI": "frameworks/PhotosUI/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",

@@ -37,6 +37,7 @@ extension String {
             try appendFont(node)
             if node.font?.hasEqualDigits == true { self += ",\"monospacedDigit\":true" }
             if let weight = node.weight { self += ",\"weight\":\(weight.rawValue)" }
+            if let size = node.typeSize { self += ",\"typeSize\":\"\(size)\"" }
             for setting in node.text { self += ",\"\(setting.key)\":\(setting.value)" }
             if let parts = node.parts {
                 self += ",\"parts\":["

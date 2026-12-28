@@ -10,6 +10,7 @@ from collections import namedtuple
 from contextlib import contextmanager, nullcontext
 
 import icons
+import mesh
 import paint
 import shades
 import text as fonts
@@ -19,8 +20,8 @@ from render import (
     typeface, valid_gradient,
 )
 
-INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
-             "progressStyle", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
+INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "fontScale", "typeSize", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
+             "progressStyle", "gaugeTint", "gaugeAlong", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
@@ -263,7 +264,7 @@ class Input(View):
             return w, self.label.size(max(1, w - 10), None)[1] + 16 if height is None else height
         if self.form == "search":
             return w, 44 if height is None else height
-        high = 22
+        high = max(22, math.ceil(self.label.line - 1e-6))
         if self.form == "secure" and not self.pad:
             high = 21 if self.empty else self.label.line
         elif self.form == "tall":
@@ -661,7 +662,7 @@ class Accent(Wrapper):
 
 
 class SafeArea(Wrapper):
-    """Lets its child grow to the screen's edges where it already reaches the safe area."""
+    """Lets its child grow to the screen's edges where it already reaches the safe area. With "kept", a gradient does not grow with it."""
 
     def __init__(self, child, edges):
         super().__init__(child)
@@ -671,7 +672,9 @@ class SafeArea(Wrapper):
         box = Rect(x, y, *self.size(width, height))
         grown = draw.bleed(box, self.edges)
         draw.covers = draw.covers or grown.y < box.y
+        draw.kept = box if "kept" in self.edges else None
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
+        draw.kept = None
 
 
 def default_gap(first, second):
@@ -921,6 +924,20 @@ class TopBar(View):
             w, h = self.middle.size(room, None)
             at = max(ends[0], min(x + (width - w) / 2, ends[1] - w))
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
+
+
+class BarFill(Wrapper):
+    """The row of a bar with a background, which goes on to the top of the screen. As recorded, a large title is not on it."""
+
+    def __init__(self, child, paint):
+        super().__init__(child)
+        self.paint = paint
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        box = Rect(x, draw.roof, w, y + h - draw.roof)
+        draw.rect(box, draw.ink({"paint": self.paint}, box))
+        self.child.place(x, y, width, height, draw)
 
 
 class SearchRow(View):
@@ -1511,7 +1528,7 @@ class Builder:
         if kind == "fill":
             return Fill(node, env)
         if kind == "progress":
-            return Mark(self.progress(node, env), node)
+            return gauges.gauge(node, env, self) if "gauge" in node else Mark(self.progress(node, env), node)
         if kind == "slider":
             track = Slide(node, env)
             if "parts" not in node:
@@ -1559,7 +1576,7 @@ class Builder:
             top = content
             while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
                 top = top.children[0]
-            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill, Scheme)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
@@ -1602,6 +1619,10 @@ class Builder:
         leading = back + [self.glass(n, env) for n in groups["leading"]]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
+        if "paint" in bar:
+            bars[0] = BarFill(bars[0], bar["paint"])
+        for _, name in bar.get("steps", []):
+            bars[0] = Scheme(bars[0], name)
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
@@ -1669,6 +1690,8 @@ class Builder:
         return TabBar(tabs)
 
     def steps(self, view, steps, env):
+        if any(step[0] == "blend" for step in steps):
+            steps = blended(steps)
         for step in steps:
             kind, *values = step
             if kind == "padding":
@@ -1714,6 +1737,19 @@ class Builder:
             else:
                 view = Paint(view, step)
         return view
+
+
+def blended(steps):
+    """Moves blending outside of the effects right after it. Apple fades, clips or shadows a view first, and then mixes the result."""
+    result, held = [], []
+    for step in steps:
+        if step[0] == "blend":
+            held.append(step)
+            continue
+        if step[0] == "group" or step[0] not in EFFECTS:
+            result, held = result + held, []
+        result.append(step)
+    return result + held
 
 
 def alone(draw):
@@ -1768,7 +1804,7 @@ class Canvas:
 
     def open(self):
         self.lists = []
-        self.covers = False
+        self.covers, self.kept = False, None
         self.edge = self.top
         self.texts = []
         self.under = None
@@ -1840,6 +1876,13 @@ class Canvas:
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
         solid = self.solid(style, env)
+        if style["kind"] == "mesh":
+            name = self.name()
+            parts = [paint.channels(paint.fade(self.color(color), style.get("opacity", 1))) for color in (*style["colors"], style["ground"])]
+            made = mesh.pattern(style, parts[:-1], parts[-1], name, box, spill)
+            if made:
+                self.lines.append(f"<defs>{made}</defs>")
+            return f"url(#{name})" if made else "none"
         if "stops" not in style and style["kind"] != "soft":
             return solid
         style, opacity = {"from": [0.5, 0], "to": [0.5, 1], **style}, style.get("opacity", 1)
@@ -1862,7 +1905,7 @@ class Canvas:
         elif style["kind"] == "tint":
             name = env.get("tint", "accentColor")
         else:
-            name = style["color"] if "color" in style else style["stops"][-1][1]
+            name = style["color"] if "color" in style else style["colors"][-1] if "colors" in style else style["stops"][-1][1]
         return paint.fade(self.color(name), style.get("opacity", 1))
 
     def seen(self, box):
@@ -1990,14 +2033,22 @@ class Canvas:
         self.lines.append("</g>")
 
     def typeface(self, env):
-        size = env.get("fontSize") or (PHONE_TYPE[env.get("font", "body")][0] if self.phone else SIZES[env.get("font", "body")])
+        style = env.get("font", "body")
+        size = env.get("fontSize") or (PHONE_TYPE[style][0] if self.phone else SIZES[style])
+        if "typeSize" in env:
+            if "fontName" in env:
+                if (style := env.get("fontScale", "body")) != "fixed":
+                    size = math.floor(size * fonts.scaled(style, env["typeSize"])[1] / fonts.PITCH[style] + 0.5)
+            elif "fontSize" not in env or size == PHONE_TYPE[style][0]:
+                size = size * fonts.scaled(style, env["typeSize"])[0] / PHONE_TYPE[style][0]
         return size, font_weight(env)
 
     def type(self, env):
         size, weight = self.typeface(env)
         style = env.get("font", "body")
+        named = self.phone and "fontName" not in env and env.get("fontSize", PHONE_TYPE[style][0]) == PHONE_TYPE[style][0]
         return fonts.Font(size, weight, env.get("fontDesign", "default"), bool(env.get("italic")),
-                          style if self.phone and size == PHONE_TYPE[style][0] else None,
+                          ((style, env["typeSize"]) if "typeSize" in env else style) if named else None,
                           self.typefaces.find(env["fontName"], weight, bool(env.get("italic"))) if self.typefaces and "fontName" in env else None)
 
     def bleed(self, box, edges=("top", "bottom")):
@@ -2062,6 +2113,10 @@ class Canvas:
         self.lines.append(rect(*box, color, min(radius, box.w / 2, box.h / 2), shadow))
 
     @alone
+    def arc(self, line):
+        self.lines.append(line)
+
+    @alone
     def outline(self, box, color, width, radius=0):
         width = min(width, box.w, box.h)
         if width > 0:
@@ -2082,7 +2137,8 @@ class Canvas:
             stops = [[i / (len(plain["colors"]) - 1), color] for i, color in enumerate(plain["colors"])]
             ends = {"from": POINTS[plain["startPoint"]], "to": POINTS[plain["endPoint"]]}
             env = {**env, "paint": {"kind": "linear", "stops": stops, **ends}}
-        color = self.ink(env, box, spill=node.get("line", 0) + abs(node.get("inset", 0)))
+        kept = self.kept or box
+        color = self.ink(env, kept, spill=node.get("line", 0) + abs(node.get("inset", 0)) + max(kept.y - box.y, box.y + box.h - kept.y - kept.h))
         shadow = (env.get("paint") or {}).get("shadow")
         if shadow:
             self.lines.append(f'<g filter="url(#{self.filter("shadow", [*shadow[1:], shadow[0]])})">')
@@ -2490,7 +2546,7 @@ CHOICES = {
              "slider", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
-    "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
+    "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
     "buttonShape": {"capsule", "circle", "rounded"},
     "shape": paint.SHAPES, "navigationBar": {"inline", "large"}, "textFieldStyle": {"roundedBorder"},
@@ -2567,7 +2623,7 @@ def valid_step(step):
         return len(values) == 1 and valid_color(values[0])
     if kind == "priority":
         return len(values) == 1 and real(values[0], -100_000)
-    return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
+    return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing", "kept"}
 
 
 def valid_node(node):
@@ -2595,9 +2651,15 @@ def valid_node(node):
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
         elif key == "parts":
-            count = {"progress": 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            count = {"progress": 4 if "gauge" in node else 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
             good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
-                count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
+                count != 1 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
+        elif key == "gauge":
+            good = node["kind"] == "progress" and value in gauges.STYLES and "fraction" in node
+        elif key == "gaugeTint":
+            good = paint.valid_paint(value, PHONE_COLORS)
+        elif key == "gaugeAlong":
+            good = type(value) is bool and (not value or "stops" in node.get("gaugeTint", {}))
         elif key == "fraction":
             good = node["kind"] in ("progress", "slider") and real(value, 0, 1)
         elif key == "labelSteps":
@@ -2675,4 +2737,5 @@ def checked(tree):
         yield node
 
 
-import lists  # noqa: E402  (it builds on the views above)
+import gauges  # noqa: E402  (these build on the views above)
+import lists  # noqa: E402

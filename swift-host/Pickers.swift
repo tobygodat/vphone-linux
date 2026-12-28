@@ -23,7 +23,6 @@ extension View {
 }
 
 public struct Picker<Selection: Hashable>: View {
-    @State private var expanded = false
     private var title: String
     /// Other labels than a plain title. Pickers show only the words, as on iOS.
     private var label: Group?
@@ -134,10 +133,7 @@ public struct Picker<Selection: Hashable>: View {
         label.picker = style == "navigationLink" ? "link" : "menu"
         (label.ordered, label.hidesLabel) = (style == "menu", hidesLabel)
         guard style == "navigationLink" else {
-            return VStack(alignment: .leading) {
-                Button(body: Button.styled(role: nil, label: Group([label])) { expanded.toggle() })
-                if expanded { choices(options, selected) { expanded = false } }
-            }.body
+            return Menu { Group { _ in menuItems(options) } } label: { Group([label]) }.group
         }
         return Group { tree in
             let pop = tree.screen?.pop
