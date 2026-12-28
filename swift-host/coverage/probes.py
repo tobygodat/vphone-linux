@@ -120,6 +120,7 @@ SAMPLES = {
     ".accessibilityElement": {"children": ".combine"}, ".accessibilityAddTraits": {"_": ".isButton"},
     ".searchable": {"text": BINDING_TEXT, "prompt": '"b"', "placement": ".automatic"}, ".matchedGeometryEffect": {"id": "1", "in": "Namespace().wrappedValue"},
     ".modifier": {"_": "ProbeModifier()"}, ".fixedSize": {"horizontal": "true", "vertical": "false"}, ".layoutPriority": {"_": "1"},
+    ".symbolEffect": {"_": ".pulse", "options": ".repeating", "value": "1", "isActive": "true"},
     ".symbolRenderingMode": {"_": ".multicolor"}, ".renderingMode": {"_": ".template"}, ".imageScale": {"_": ".large"},
     ".presentationDetents": {"_": "[.medium]", "selection": ".constant(.medium)"}, ".height": {"_": "200"}, ".degrees": {"_": "30"}, ".fraction": {"_": "0.5"},
     ".presentationDragIndicator": {"_": ".visible"}, ".presentationCornerRadius": {"_": NUMBER}, ".presentationBackground": {"_": COLOR},
@@ -279,6 +280,7 @@ NOTES = {
     **{name: "jumps to the final screen, with nothing in between" for name in (
         "Animation", "AnyTransition", "Transaction", "withAnimation", "withTransaction", ".animation", ".transition", ".contentTransition",
         "type Animation", "type AnyTransition", "type Transaction")},
+    ".symbolEffect": "the symbol draws at rest and does not move",
     **{f"Font.custom({labels})": "uses bundled files, not iOS fonts or fonts registered at run time"
        for labels in ("_:, size:", "_:, size:, relativeTo:", "_:, fixedSize:")},
 }
