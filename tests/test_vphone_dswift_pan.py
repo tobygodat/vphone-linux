@@ -122,6 +122,10 @@ class Pan(unittest.TestCase):
         self.assertEqual([inner[1] for _, inner, _ in places], [0, 80, 80, 80, 80])
         self.assertEqual([outer[1] for outer, *_ in places], [0, 0, 0, 0, 0])
 
+    def test_an_exact_diagonal_scrolls_sideways(self):
+        places, _ = self.run_view("Nested", ["pan", "3", "to 30 30"], ["pan", "3", "end"], ["expect", "in 0"])
+        self.assertEqual([[outer[1], side[0]] for outer, _, side in places], [[0, 0], [0, 30], [0, 30]])
+
     def test_a_disabled_scroll_view_has_no_number(self):
         places, _ = self.run_view("Locked", ["tap", "Unlock"], ["pan", "1", "by 0 120"], ["expect", "row 5"])
         self.assertEqual(places[-1], [[0, 120]])
@@ -134,14 +138,14 @@ class Pan(unittest.TestCase):
         self.assertEqual([place[0][1] for place in places], [0, 170, 300, 1200, 600, 570, 300])
 
     def test_pulling_down_at_the_top_refreshes_once(self):
-        self.run_view("Pull", ["pan", "1", "to 0 -90"], ["pan", "1", "end"], ["expect", "fresh 0 last 14"], ["pan", "1", "to 0 -90 0 -140 0 -90 0 -200"], ["pan", "1", "end"],
+        self.run_view("Pull", ["pan", "1", "to 0 -90"], ["pan", "1", "end"], ["expect", "fresh 0 last 14"], ["pan", "1", "to 0 -110"], ["pan", "1", "end"], ["expect", "fresh 0 last 14"], ["pan", "1", "to 0 -90 0 -130 0 -90 0 -200"], ["pan", "1", "end"],
                       ["expect", "fresh 1 last 14"], ["pan", "1", "by 0 300"], ["pan", "1", "end"], ["pan", "1", "by 0 -900"], ["pan", "1", "end"], ["expect", "row 0"])
 
     def test_a_drag_scrolls_unless_a_gesture_takes_it(self):
         def drag(number):
             return [["pointer", number, "begin 20 40 0"], ["pointer", number, "move 20 25 20"], ["pointer", number, "move 20 -20 60"], ["pointer", number, "end 20 -20 400"]]
 
-        for number, scrolled, said in (("1", 50, ["pressing true", "pressing false"]), ("2", 0, ["dragged -60"]), ("3", 50, ["both -60"])):
+        for number, scrolled, said in (("1", 50, ["pressing true", "pressing false"]), ("2", 0, ["dragged -60"]), ("3", 0, ["both -60"])):
             with self.subTest(number):
                 places, log = self.run_view("Rows", *drag(number), ["absent", "nothing"], ["expect", "row 5"])
                 self.assertEqual(places[-1], [[0, scrolled]])
