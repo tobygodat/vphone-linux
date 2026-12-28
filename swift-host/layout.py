@@ -1839,7 +1839,7 @@ class Canvas:
             return paint.fade(self.palette[self.accent], int(name[12:] or "ff", 16) / 255)
         return self.palette[name]
 
-    def note(self, box, color, radius=0):
+    def painted(self, box, color, radius=0):
         """Remembers what is painted where, for the glass and materials over it. A color of None is not known."""
         if self.strength and box.w > 0 and box.h > 0:
             self.fills.append((box if self.matrix == (1, 0, 0, 1, 0, 0) else self.seen(box), color, radius, self.strength))
@@ -2102,7 +2102,7 @@ class Canvas:
         full = self.bleed(box)
         for y, end in ((full.y, box.y), (box.y + box.h, full.y + full.h)):
             if end > y:
-                self.note(Rect(box.x, y, box.w, end - y), color)
+                self.painted(Rect(box.x, y, box.w, end - y), color)
                 piece = f'<path d="M{box.x:g} {y:g}h{box.w:g}V{end:g}h-{box.w:g}z" fill="{color}"/>'
                 (self.lines if self.under is None or y >= box.y else self.under).append(piece)
 
@@ -2152,7 +2152,7 @@ class Canvas:
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
-        self.note(box, color, min(radius, box.w / 2, box.h / 2))
+        self.painted(box, color, min(radius, box.w / 2, box.h / 2))
         self.lines.append(rect(*box, color, min(radius, box.w / 2, box.h / 2), shadow))
 
     def glass(self, box, radius, shadow):
@@ -2215,7 +2215,7 @@ class Canvas:
         shape["inset"] = shape.get("inset", 0) + node.get("innerLine", 0) / 2
         look = f'fill="{color}"' + (' fill-rule="evenodd"' if node.get("even") else "")
         if width is None:
-            self.note(box, color, max([0, *node.get("corners", ()), *node.get("cornerSize", ())]) if node.get("shape") != "path" else 0)
+            self.painted(box, color, max([0, *node.get("corners", ()), *node.get("cornerSize", ())]) if node.get("shape") != "path" else 0)
         else:
             if pen:
                 shape["stroke"] = pen
@@ -2236,7 +2236,7 @@ class Canvas:
         look = {"mode": "monochrome", "leading": True, **node.get("symbol", {}), "width": box.w, "height": box.h}
         if "file" in look:
             look["file"] = look["file"].split("|")[-1 if self.dark else 0]
-            self.note(box, None)
+            self.painted(box, None)
         color = self.solid(env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}, env)
         if "file" not in look and icons.draw(self, node, env, box) or box.w <= 0 or box.h <= 0:
             return
