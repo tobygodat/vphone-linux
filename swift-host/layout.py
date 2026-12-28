@@ -443,7 +443,7 @@ class Control(Wrapper):
             high = max(box.h, self.child.value.size(None, None)[1] + 14) if isinstance(self.child, Choice) else box.h + 14
             draw.cell, box = None, Rect(x, y - (high - box.h) / 2, box.w, high)
         with draw.control(self.node, self.env, box, bool(self.chrome[0])):
-            with draw.untitled() if "content" in self.node else nullcontext():
+            with draw.untitled("holdsOthers" in self.node) if "content" in self.node else nullcontext():
                 inner = self.inner(width, height)
                 w, h = self.child.size(*inner)
                 self.child.place(x + (box.w - w) / 2 if self.chrome[0] else x, y + (box.h - h) / 2 if self.chrome[1] else y, *inner, draw)
@@ -814,6 +814,9 @@ class SafeArea(Wrapper):
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
         grown = draw.bleed(box, self.edges)
+        if {"top", "bottom"} <= set(self.edges) and box.y < draw.edge - 0.5 and box.y + box.h > draw.height - draw.bottom + 0.5:
+            # As recorded, a view that is longer than the safe area is centered on the screen instead.
+            return self.child.place(x, (draw.roof + draw.height - box.h) / 2, width, height, draw)
         draw.covers = draw.covers or grown.y < box.y
         draw.kept = box if "kept" in self.edges else None
         self.child.place(grown.x, grown.y, *((width, height) if grown == box else grown[2:]), draw)
@@ -2107,6 +2110,8 @@ class Canvas:
 
     def start(self):
         self.lines = []
+        # Where the controls drawn so far start and end in `lines`.
+        self.inner = []
         self.faces = set()
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
@@ -2545,8 +2550,10 @@ class Canvas:
             self.rect(box, fill, env.get("buttonRadius", 8) if env.get("buttonShape") == "rounded" else box.h / 2)
         if fainter:
             self.lines.append('<g opacity=".5">')
+        start = len(self.lines)
         yield
         self.lines.append("</g></g>" if fainter else "</g>")
+        self.inner.append((start, len(self.lines)))
 
     @alone
     def rect(self, box, color, radius=0, shadow=0):
@@ -2654,10 +2661,19 @@ class Canvas:
         self.lines[start:] = [unnamed(line) for line in self.lines[start:]]
 
     @contextmanager
-    def untitled(self):
-        """Draws a label of many views as one element. Its first text stands for it, unless an effect holds that text."""
-        start, depth, title = len(self.lines), 0, None
+    def untitled(self, holds_others=False):
+        """Draws a label of many views as one element. Its first text stands for it, unless an effect holds that text.
+        Controls in it are elements of their own, after it."""
+        start, depth, title, known = len(self.lines), 0, None, len(self.inner)
         yield
+        inner = self.inner[known:]
+        del self.inner[known:]
+        if holds_others:
+            for index in range(start, len(self.lines)):
+                if not any(a <= index < b for a, b in inner):
+                    self.lines[index] = unnamed(self.lines[index])
+            self.lines.insert(start, "<text />")
+            return
         for index in range(start, len(self.lines)):
             line = self.lines[index]
             if title is None and depth == 0 and line.startswith("<text ") and 'xml:space="preserve"' in line:
@@ -2674,6 +2690,7 @@ class Canvas:
         with self.aside():
             yield
         self.lines.append(f'<g data-hit="{hit.x:g} {hit.y:g} {hit.w:g} {hit.h:g}"><text /></g>')
+        self.inner.append((len(self.lines) - 1, len(self.lines)))
 
     @contextmanager
     def single(self, titled):
@@ -2981,7 +2998,9 @@ def content(canvas, nodes):
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
-    return max(0, ch - h, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
+    # A view as tall as the screen hangs out of the safe area on both sides, as recorded. Only a taller one makes the picture longer.
+    longer = 0 if (y, h) == (canvas.top, canvas.height - canvas.top - canvas.bottom) and ch <= canvas.screen else ch - h
+    return max(0, longer, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
 
 
 def look(tree, typefaces):
@@ -3041,7 +3060,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
