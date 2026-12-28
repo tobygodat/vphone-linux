@@ -139,7 +139,7 @@ final class ListBox: ScrollBox {
                     }
                     y += length
                 }
-                if !starts.isEmpty { spots.append((Spot(content: .run(Run(rows, run.ids.indices, starts: starts[...])), start: first, end: y), nil, usual, 0)) }
+                if !starts.isEmpty { spots.append((Spot(content: .run(RowRun(rows, run.ids.indices, starts: starts[...])), start: first, end: y), nil, usual, 0)) }
                 return
             }
             var insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }

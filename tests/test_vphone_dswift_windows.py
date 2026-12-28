@@ -485,6 +485,29 @@ struct Root: View {
         self.assertEqual((before.count("row 2"), before.count("screen 2")), (3, 3))
         self.assertLess(len(before), 100)
 
+    def test_a_row_leaves_before_the_one_inserted_above_is_built(self):
+        """As recorded in ListRows. Rows out of view follow in one run, which must not hide that all rows are equally long."""
+        run = self.run_app("""import SwiftUI
+struct Row: View {
+    let number: Int
+    var body: some View {
+        let _ = print("body \\(number)")
+        Text("Row \\(number)").onDisappear { print("out \\(number)") }
+    }
+}
+struct Root: View {
+    @State private var numbers = Array(1...200)
+    var body: some View {
+        VStack(spacing: 0) {
+            Button("Insert") { numbers.insert(0, at: 0) }.frame(height: 40)
+            List(numbers, id: \\.self) { Row(number: $0) }.listStyle(.plain).frame(height: 440)
+        }
+    }
+}
+""", {"all": [["tap", "Insert"], ["expect", "Row 0"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        self.assertLess(run["log"].index("out 9"), run["log"].index("body 0"))
+
     def test_a_lazy_stack_also_builds_a_screenful_on_each_side(self):
         run = self.rows("ScrollView { LazyVStack(spacing: 0) { ForEach(0..<count, id: \\.self) { Row(name: \"r\\($0)\", height: 50) } } }.frame(height: 400)",
                         {"all": [["scroll", "2000"], ["expect", "r40 0"]]})["all"]
