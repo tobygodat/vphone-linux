@@ -192,6 +192,8 @@ class Rows(View):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
         self.sit(x, box.w, draw)
+        if "pan" in self.node:
+            draw.scroller(self.node, box, (box.w, self.layout(box.w)[-1].y))
         if not self.node.get("bare"):
             color = draw.shade("#f2f2f7" if self.style.cards else "#ffffff")
             draw.rect(box, color)

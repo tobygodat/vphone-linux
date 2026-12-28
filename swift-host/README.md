@@ -657,6 +657,23 @@ Use `specifier:` for a fixed number of places, `format:` for a price or percenta
 | `List`, `Form` | those that touch the visible part |
 | `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid` in a `ScrollView` | also those within one more length of the scroll view on each side |
 
+### Scroll as a finger does
+
+A `pan` step moves one scroll view as a finger, wheel or trackpad does. The [preview](PREVIEW.md) and an open [grid](GRID.md) app record these steps when you scroll:
+
+```json
+[["pan", "2", "by 0 40 0 60"], ["pan", "2", "end"],
+ ["pan", "1", "to 0 30 0 90"], ["pan", "1", "end 0 400"]]
+```
+
+- **The number** is that of the innermost scroll view there. The outermost first one on the screen is 1, and those inside it come next. Lists count, and views with scrolling disabled don't.
+- **`by`** adds distances to the right and down, one pair after another, as a wheel does. **`to`** gives the whole distance from where the finger came down, so moving past the end and back works as on a phone. Positive numbers have the same direction as in `scroll`. The screen follows after each pair.
+- **`end`** lets go. Paging and aligned views then come to rest and update `scrollPosition(id:)`. An optional speed in points a second lets a short flick turn a page. A scroll view without such a rule stays where it is.
+
+The first movement decides which view moves until `end`: the innermost that scrolls in that direction and has room, or the one around it. As recorded on iOS 27.2, an exact diagonal goes to the one that scrolls sideways, and a view at its end passes nothing on until the next touch. Pulling a view with `.refreshable` down by 120 points at its top runs the action once, before the finger lifts. A page takes 10 points off what a finger moves, so that is 130 for a finger. On iOS it lies between 120 and 140. This works in every `ScrollView`, also in one that `scroll` can't move.
+
+A drag on a view with a gesture scrolls too, unless the gesture takes the finger within its first 10 points. A `DragGesture` does, also with `.simultaneousGesture`; a tap or a long press doesn't. The scroll view doesn't move by those 10 points.
+
 A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
 
 - A list on iOS runs `onDisappear` for rows that leave before it builds the new ones. Here the new ones are built first.
@@ -805,7 +822,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.redacted(reason: .placeholder)` draws gray bars instead of text and `.unredacted()` undoes it.
 
-`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `GroupBox` puts its views on a gray card, with the places recorded on iOS 27.2. Its corners and color are estimates. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. A check can't pull a list down either, so the action of `.refreshable` runs only when a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
+`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `GroupBox` puts its views on a gray card, with the places recorded on iOS 27.2. Its corners and color are estimates. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. The action of `.refreshable` runs when a [`pan` step](#scroll-as-a-finger-does) pulls a list or scroll view down, or a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -829,7 +846,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. `ContentUnavailableView` has the sizes and spacing of Apple's recording. Checks see its picture and title as two elements, where Apple makes them one.
 
-`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled`, `.environment(\.isScrollEnabled, false)` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either, and `.presentationCompactAdaptation(.popover)` still shows a popover as a sheet. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior` and `.onHover` compile and change nothing, because the drawing has no indicators, nothing bounces and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either, and `.presentationCompactAdaptation(.popover)` still shows a popover as a sheet. `.scrollDisabled` and `.environment(\.isScrollEnabled, false)` stop [`pan` steps](#scroll-as-a-finger-does), but not `scroll` steps. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 

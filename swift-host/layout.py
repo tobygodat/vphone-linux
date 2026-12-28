@@ -1454,7 +1454,7 @@ class Scroll(View):
 
     def __init__(self, node, children, draw):
         super().__init__()
-        self.axes, self.offset = node["axes"], node.get("offset", (0, 0))
+        self.node, self.axes, self.offset = node, node["axes"], node.get("offset", (0, 0))
         self.skips = lists.skips([node])
         self.child = children[0] if len(children) == 1 else Stack(1, children, None, 0.5)
         self.above, self.before, self.below, self.after = (margin or 0 for margin in node.get("margins", (0,) * 4))
@@ -1475,6 +1475,8 @@ class Scroll(View):
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
+        if "pan" in self.node:
+            draw.scroller(self.node, box, [size + spare for size, spare in zip(self.child.size(*self.inner(box.w, box.h)), self.spare)])
         with draw.clip(draw.bleed(box), 0):
             self.child.place(x + self.before - self.offset[0], y + self.above - self.offset[1], *self.inner(width, height), draw)
 
@@ -2153,6 +2155,16 @@ class Canvas:
     @property
     def safe(self):
         return Rect(0, self.top, self.width, self.height - self.top - self.bottom)
+
+    def scroller(self, node, box, content):
+        """Tells the page which scroll view is here, and how far it can go to the left, up, right and down on the phone."""
+        number, pulls = node["pan"]
+        x, y = node.get("offset", (0, 0))
+        across, down = node.get("axes", (False, True))
+        height = box.h - (self.height - self.screen if self.ends(box) else 0)
+        room = x, 1 if pulls and down else y, (content[0] - box.w - x) * across, (content[1] - height - y) * down
+        self.lines.append(f'<rect data-scroll="{number}" data-room="{" ".join(f"{max(0, way):g}" for way in room)}" x="{box.x:g}" y="{box.y:g}" '
+                          f'width="{box.w:g}" height="{box.h:g}" fill="none" pointer-events="all"/>')
 
     def ends(self, box):
         return abs(box.y + box.h - (self.height - self.bottom)) < 1
@@ -3185,6 +3197,8 @@ def valid_node(node):
             good = isinstance(value, list) and len(value) == 2 and all(type(v) is bool for v in value)
         elif key == "length":
             good = node["kind"] == "skip" and real(value, high=1e9)
+        elif key == "pan":
+            good = isinstance(value, list) and len(value) == 2 and type(value[0]) is int and value[0] > 0 and type(value[1]) is bool
         elif key == "offset":
             good = isinstance(value, list) and len(value) == 2 and all(real(v, -100_000 if "axes" in node else 0, 1e9) for v in value)
         elif key == "tracks":

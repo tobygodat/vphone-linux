@@ -34,7 +34,31 @@ function position(control, label, kind, box) {
 }
 
 const moving = step => step?.[0] === "pointer" && step[2].startsWith("move ");
-const following = step => step?.[0] === "pointer" && (moving(step) || step[2].startsWith("begin "));
+const panning = step => step?.[0] === "pan" && !step[2].startsWith("end");
+const following = step => panning(step) || step?.[0] === "pointer" && (moving(step) || step[2].startsWith("begin "));
+
+/**
+ * Adds a movement to the step before it, so that one touch or turn of the wheel is one step. `sent` is what the app has
+ * already got of that step. The movements after it go together, so that the app keeps up. Returns undefined for other steps.
+ */
+function join(last, step, sent) {
+  const kind = step[2]?.slice(0, 3);
+  if (!panning(last) || !panning(step) || last[1] !== step[1] || last[2].slice(0, 3) !== kind) return;
+  const points = last[2].split(" ").slice(1).map(Number);
+  let next = step[2].split(" ").slice(1).map(Number);
+  const done = sent ? sent[2].split(" ").length - 1 : 0;
+  if (points.length > done && next.length === 2) {
+    const [x, y] = points.slice(-2);
+    if (kind === "to ") points.length -= 2;
+    else if (x * next[0] >= 0 && y * next[1] >= 0) {
+      points.length -= 2;
+      next = [x + next[0], y + next[1]].map(rounded);
+    }
+  }
+  return [...last.slice(0, 2), kind + [...points, ...next].join(" ")];
+}
+
+const rounded = value => Math.round(value * 100) / 100 || 0;
 
 function trackPointer(screen, ready, send) {
   let active;
@@ -87,4 +111,104 @@ function trackPointer(screen, ready, send) {
   const cancel = () => sample("cancel");
   window.addEventListener("blur", cancel);
   return {cancel, get active() { return !!active; }};
+}
+
+/** Scrolls what is under the pointer with a wheel, a trackpad, or a finger that no control or gesture needs. */
+function trackScroll(screen, ready, send, pointer) {
+  const slack = 10;
+  let finger;
+  let wheel;
+  // The innermost scroll view comes first.
+  const under = event => document.elementsFromPoint(event.clientX, event.clientY).filter(node => node.dataset.scroll && screen.contains(node));
+  const scale = zone => zone.getScreenCTM().a;
+  function room(zones, x, y) {
+    const side = Math.abs(x) >= Math.abs(y) ? (x < 0 ? 0 : 2) : y < 0 ? 1 : 3;
+    return zones.some(zone => Number(zone.dataset.room.split(" ")[side]) > 0.5);
+  }
+  function rest() {
+    if (!wheel) return;
+    clearTimeout(wheel.timer);
+    const {number} = wheel;
+    wheel = null;
+    send(["pan", number, "end"]);
+  }
+  screen.addEventListener("wheel", event => {
+    if (event.ctrlKey || finger?.moves || pointer.active) return;
+    const zones = under(event);
+    if (!zones.length) return;
+    const unit = (event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 16 : innerHeight) / scale(zones[0]);
+    const [x, y] = [event.deltaX * unit, event.deltaY * unit];
+    const moves = room(zones, x, y);
+    if (!wheel) {
+      if (!moves || !ready()) return;
+      wheel = {number: zones[0].dataset.scroll};
+    }
+    event.preventDefault();
+    clearTimeout(wheel.timer);
+    wheel.timer = setTimeout(rest, 150);
+    if (moves) send(["pan", wheel.number, `by ${rounded(x)} ${rounded(y)}`]);
+  }, {passive: false});
+
+  function release(event) {
+    if (!finger || event && event.pointerId !== finger.id) return;
+    // A button that held the touch until now loses it to the screen.
+    if (event?.type === "lostpointercapture" && event.target !== screen) return;
+    const {id, number, moves, trail, last} = finger;
+    finger = null;
+    if (!moves) return;
+    screen.style.userSelect = "";
+    if (screen.hasPointerCapture(id)) screen.releasePointerCapture(id);
+    let speed = "";
+    if (event?.type === "pointerup") {
+      const from = trail.find(({time}) => event.timeStamp - time <= 100);
+      const time = Math.max(event.timeStamp - from?.time, 16) / 1000;
+      if (from && from !== last) speed = ` ${Math.round((last.x - from.x) / time)} ${Math.round((last.y - from.y) / time)}`;
+      const stop = click => {
+        click.stopPropagation();
+        click.preventDefault();
+      };
+      window.addEventListener("click", stop, {capture: true, once: true});
+      setTimeout(() => window.removeEventListener("click", stop, true));
+    }
+    send(["pan", number, `end${speed}`]);
+  }
+  screen.addEventListener("pointerdown", event => {
+    if (finger || pointer.active || !event.isPrimary || event.button !== 0 || event.target.closest("input") || !ready()) return;
+    const zones = under(event);
+    if (!zones.length) return;
+    rest();
+    finger = {id: event.pointerId, number: zones[0].dataset.scroll, zones, scale: scale(zones[0]), x: event.clientX, y: event.clientY, trail: []};
+  }, true);
+  screen.addEventListener("pointermove", event => {
+    if (event.pointerId !== finger?.id) return;
+    // Content goes with the finger, so the scroll view goes the other way.
+    const [x, y] = [(finger.x - event.clientX) / finger.scale, (finger.y - event.clientY) / finger.scale];
+    if (!finger.moves) {
+      const distance = Math.max(Math.abs(x), Math.abs(y));
+      if (distance < slack) return;
+      if (!room(finger.zones, x, y)) {
+        finger = null;
+        return;
+      }
+      finger.moves = true;
+      finger.from = {x: x * slack / distance, y: y * slack / distance};
+      screen.setPointerCapture(event.pointerId);
+      screen.style.userSelect = "none";
+      getSelection().removeAllRanges();
+    }
+    finger.last = {time: event.timeStamp, x: rounded(x - finger.from.x), y: rounded(y - finger.from.y)};
+    finger.trail = [...finger.trail.filter(({time}) => event.timeStamp - time <= 100), finger.last];
+    send(["pan", finger.number, `to ${finger.last.x} ${finger.last.y}`]);
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) screen.addEventListener(type, release);
+  // Otherwise the browser scrolls the page and takes the touch away.
+  screen.addEventListener("touchmove", event => {
+    if (finger && event.cancelable) event.preventDefault();
+  }, {passive: false});
+  const cancel = () => {
+    release();
+    rest();
+  };
+  window.addEventListener("blur", cancel);
+  return {cancel, get active() { return !!(finger?.moves || wheel); }};
 }
