@@ -41,7 +41,7 @@ NOTES = {
     "clearKeychain": "The host has no keychain, so there was nothing to clear",
     "hideKeyboard": "The host has no keyboard. The field lost its focus",
     "permissions": "Permissions have no effect here",
-    "pressKey Enter": "The field lost its focus. The host has no submit action to run",
+    "pressKey Enter": "Ran the field's submit actions. The field lost its focus unless the app chose another",
     "sideways": "Sideways scrolling is not supported: looked for the element without scrolling",
     "takeScreenshot": "Saved as an SVG drawing, not a PNG of a device",
     "waitForAnimationToEnd": "The host has no animations, so this did not wait",
@@ -379,7 +379,7 @@ class Reader:
         if key == "back":
             return self.do_back(item, f"{name} Back", None)
         if key == "enter":
-            return self.step(item, "hide", f"{name} Enter", options, "pressKey Enter")
+            return self.step(item, "submit", f"{name} Enter", options, "pressKey Enter")
         if key == "backspace":
             return self.step(item, "erase", f"{name} Backspace", options, count=1)
         return self.reject(item, f"{name} {value.value} is not supported")

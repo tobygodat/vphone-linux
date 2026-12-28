@@ -12,6 +12,9 @@ public struct Text: View, Primitive {
         }
 
         public static let single = Self()
+        @_spi(Resources) public let pattern: Pattern
+        @_spi(Resources) public let color: Color?
+        public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }
     }
 
     public enum TruncationMode: String, Sendable { case head, middle, tail }

@@ -33,8 +33,8 @@ class Host:
         self.sources = [path for path in sorted((host / "Combine").glob("*.swift")) if path.name != "Networking.swift"]
         self.library = folder / "library"
 
-    def app(self, args):
-        return self.build(args)[0]
+    def app(self, args, pumped):
+        return self.build(args, eventual=pumped)[0]
 
     def script(self, main, mode, module):
         if not self.library.exists():
@@ -59,7 +59,7 @@ class Web:
         self.engine = build
         self.clock = folder / "Clock.o"
 
-    def app(self, args):
+    def app(self, args, pumped):
         return self.engine.app(args)[0]
 
     def script(self, main, mode, module):
@@ -103,7 +103,7 @@ def main(host, folder, timeout, engine=None):
                 app = builder.script(source, case["swift"], case["module"])
             else:
                 app = builder.app(argparse.Namespace(sources=[source], view=case["view"], swift_version=case["swift"],
-                                                     default_isolation="nonisolated", resources=None, web_project=None))
+                                                     default_isolation="nonisolated", resources=None, web_project=None), case["pumped"])
             error = None
         except ValueError as failure:
             error = str(failure)
