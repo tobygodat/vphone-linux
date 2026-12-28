@@ -1,0 +1,38 @@
+import FoundationEssentials
+import FoundationInternationalization
+
+extension Text {
+    @_spi(Resources) public init(localized make: @escaping (Locale?) -> Text) {
+        self = make(nil)
+        #if VPHONE_VIEW_LOCALE
+        localized = make
+        #endif
+    }
+
+    public init<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
+        self.init(localized: { locale in
+            let locale = locale ?? Locale.autoupdatingCurrent.resolved(for: "LC_NUMERIC")
+            return Text(verbatim: locale.numberText(format.locale(locale).format(value)))
+        })
+    }
+}
+
+extension Locale {
+    @_spi(Resources) public func numberText(_ text: String) -> String {
+        guard region?.identifier == "CH", groupingSeparator == "’", text.contains("’") else { return text }
+        return String(text.map { $0 == "’" ? "'" : $0 })
+    }
+}
+
+#if VPHONE_VIEW_LOCALE
+extension View {
+    func modify(_ title: Text, _ change: @escaping (inout Node, String) -> Void) -> Group {
+        guard title.localized != nil else { return modify { change(&$0, title.title) } }
+        let content = group
+        return Group { tree in
+            let string = title.resolved(in: tree).title
+            return tree.render(content.modify { change(&$0, string) })
+        }
+    }
+}
+#endif

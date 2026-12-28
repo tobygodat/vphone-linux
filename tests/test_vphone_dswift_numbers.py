@@ -79,6 +79,37 @@ class SwiftNumbers(unittest.TestCase):
     def test_the_module_for_translations_writes_the_same(self):
         self.assertEqual(self.shown('Text("**bold**")'), [SHOWN[0], "bold", *SHOWN[1:]])
 
+    def test_number_literals_follow_the_view_locale(self):
+        extra = r'''
+            VStack {
+                Text("price \(1234.50, format: .currency(code: "EUR"))")
+                Text("fixed \(1234.5, specifier: "%.2f")")
+                Text("count \(count) rate \(0.5, format: .percent)")
+                Text("exp \(1234567.891, specifier: "%g") \(1234567.891, specifier: "%e")")
+                Text("wide \(0.5, specifier: "%8.2f") \(1234567.891, specifier: "%012.1f") \(0.5, specifier: "%+.1f")")
+                Text(count, format: .number)
+                Text(1234.5, format: .number.precision(.fractionLength(2)))
+                Text("left \(count)").bold() + Text(" right \(slider)")
+                Button("buy \(count)") {}
+                Text(verbatim: "literal \(count) \(slider)")
+                Text("string \(count) \(slider)" as String)
+            }.environment(\.locale, Locale(identifier: "de_DE"))
+        '''
+        german = ["price 1.234,50\u00a0€", "fixed 1.234,50", "count 1.234.567 rate 50\u00a0%", "exp 1,23457E+06 1,234568E+06",
+                  "wide     0,50  1.234.567,9 +0,5", "1.234.567", "1.234,50",
+                  "left 1.234.567 right 0,250000", "buy 1.234.567", "literal 1234567 0.25", "string 1234567 0.25"]
+        self.assertEqual(self.shown(extra), [SHOWN[0], *german, *SHOWN[1:]])
+        self.assertEqual(self.shown('Text("**bold**")' + extra), [SHOWN[0], "bold", *german, *SHOWN[1:]])
+
+    def test_specifiers_take_one_numeric_value_of_the_right_type(self):
+        extra = r'''
+            Text("\(42, specifier: "%x") \(42, specifier: "%+d")")
+            Text("\(slider, specifier: "%'.2f") \(count, specifier: "%'d")")
+            Text("\(count, specifier: "%s") \(count, specifier: "%d %d")")
+            Text("\(slider, specifier: "%d") \(slider, specifier: "%.999999999f")")
+        '''
+        self.assertEqual(self.shown(extra), [SHOWN[0], "2a +42", "'.2f 'd", "1,234,567 1,234,567", "0.250000 0.250000", *SHOWN[1:]])
+
     def test_only_values_in_literals_need_the_module(self):
         self.assertEqual(needed('Text("plain")'), [])
         self.assertEqual(needed('Text("\\(count)")'), ["VPhoneNumbers"])

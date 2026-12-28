@@ -276,6 +276,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         host_flags.extend(["-D", "VPHONE_COMBINE"])
     if any(map(observes, texts)):
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
+    if support.view_locale:
+        host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"

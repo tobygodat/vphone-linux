@@ -27,7 +27,7 @@ NEEDS = {
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/Title*.swift",
-           "VPhoneNumbers": "support/Numbers.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
+           "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
@@ -89,6 +89,7 @@ class Support:
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
         self.compiled = compiled
         self.modules = needed(text)
+        self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
             for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json"),
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
@@ -143,6 +144,8 @@ class Support:
                 continue
             options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
                        "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+            if name == "VPhoneNumbers" and self.view_locale:
+                options.extend(["-D", "VPHONE_VIEW_LOCALE"])
             if len(files) == 1:
                 run([*options, "-o", work / f"{name}.o"])
                 continue

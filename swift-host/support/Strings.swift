@@ -7,8 +7,15 @@ private func reportResource(_ problem: String) {
 }
 
 public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, Sendable {
+    final class StyledValue: Equatable, Sendable {
+        let render: @Sendable (Locale) -> String
+        init(_ render: @escaping @Sendable (Locale) -> String) { self.render = render }
+        static func == (lhs: StyledValue, rhs: StyledValue) -> Bool { lhs === rhs }
+    }
+
     enum Argument: Equatable, Sendable {
         case text(String)
+        case formatted(StyledValue)
         case integer(Int64)
         case unsigned(UInt64)
         case real(Double)
@@ -59,16 +66,21 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
         public mutating func appendInterpolation<T: BinaryFloatingPoint>(_ value: T, specifier: String = "%lf") {
             append(.real(Double(value)), specifier)
         }
-        public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
+        public mutating func appendInterpolation<F: FormatStyle & Sendable>(_ value: F.FormatInput, format: F)
+            where F.FormatInput: Sendable, F.FormatOutput == String {
+            append(.formatted(StyledValue { format.locale($0).format(value) }), "%@")
+        }
+        @_disfavoredOverload public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
             append(.text(format.locale(StringTables.main.locale).format(value)), "%@")
         }
     }
 
-    func resolved(table: String? = nil, bundle: Bundle? = nil, fallback: LocalizedStringKey? = nil) -> String {
+    func resolved(table: String? = nil, bundle: Bundle? = nil, fallback: LocalizedStringKey? = nil, locale: Locale? = nil) -> String {
         if let bundle, bundle != .main {
             reportResource("String \(key.debugDescription): only strings in Bundle.main are available.")
         }
-        let tables = StringTables.main
+        var tables = StringTables.main
+        if let locale { tables.language = locale.identifier }
         if let entry = tables.tables[table ?? "Localizable"]?[key] {
             return tables.text(entry, (fallback ?? self).arguments)
         }
@@ -208,7 +220,7 @@ private extension LocalizedStringKey.Argument {
         case .integer(let value): Double(value)
         case .unsigned(let value): Double(value)
         case .real(let value): value
-        case .text, .key: nil
+        case .text, .formatted, .key: nil
         }
     }
 
@@ -216,16 +228,17 @@ private extension LocalizedStringKey.Argument {
         let locale = tables.locale
         switch self {
         case .text(let value): return value
-        case .key(let key): return key.resolved()
+        case .formatted(let value): return value.render(locale)
+        case .key(let key): return key.resolved(locale: locale)
         case .integer(let value):
             if flags.isEmpty, "@dDiuU".contains(kind) { return value.formatted(.number.locale(locale)) }
             if "@fFeEgG".contains(kind) { return String(format: "%\(flags)f", locale: locale, Double(value)) }
-            return String(format: "%\(flags)ll\(kind)", locale: locale, value)
+            return String(format: "%\(flags)ll\("diuoxX".contains(kind) ? kind : "d")", locale: locale, value)
         case .unsigned(let value):
             if flags.isEmpty, "@dDiuU".contains(kind) { return value.formatted(.number.locale(locale)) }
             return String(format: "%\(flags)llu", locale: locale, value)
         case .real(let value):
-            if "@fF".contains(kind), let places = flags.isEmpty ? 6 : flags.first == "." ? Int(flags.dropFirst()) : nil {
+            if "@fF".contains(kind), let places = flags.isEmpty ? 6 : flags.first == "." ? Int(flags.dropFirst()) : nil, places <= 128 {
                 return value.formatted(.number.precision(.fractionLength(places)).locale(locale))
             }
             return String(format: "%\(flags)\("fFeEgG".contains(kind) ? kind : "f")", locale: locale, value)
