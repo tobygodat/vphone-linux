@@ -496,6 +496,12 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             raise ValueError("Swift compiler did not emit SwiftUI.swiftmodule")
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
+        # The tables for unwinding C++ exceptions are a ninth of an app. Swift throws no such exceptions, and crash reports
+        # follow the frame pointers.
+        if remover := shutil.which("objcopy") or shutil.which("llvm-objcopy"):
+            for part in (staging / "SwiftUI.a", staging / "Combine.o"):
+                if part.exists():
+                    compile_source([remover, "--remove-section=.eh_frame", part])
         if pooled:
             one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], DEVICE, hot_host)
         if initial != entries():

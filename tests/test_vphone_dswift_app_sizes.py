@@ -149,6 +149,29 @@ Memory map
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "no object files"):
                 read_map(text)
 
+    @unittest.skipUnless(shutil.which("swiftc") and shutil.which("objcopy"), "needs Swift and objcopy on PATH")
+    def test_a_crash_report_names_functions_without_unwind_tables(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text("""import SwiftUI
+struct Broken: View {
+    let place: Int
+    var body: some View { Text(["one"][place]) }
+}
+struct Root: View {
+    @State var place = 0
+    var body: some View { VStack { Button("Next") { place = 5 }; Broken(place: place) } }
+}
+""")
+            (work / "checks.json").write_text('{"check": [["tap", "Next"], ["expect", "never"]]}')
+            result = subprocess.run([ROOT / "vphone", "swift", work / "Root.swift", "--view", "Root", "--checks", work / "checks.json",
+                                     "--output", work / "out"], env=dict(os.environ, SWIFT_BACKTRACE="enable=yes,color=no"),
+                                    capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            log, = (work / "out").rglob("app.log")
+            self.assertIn("Index out of range", log.read_text(errors="replace"))
+            self.assertIn("Broken.body.getter", log.read_text(errors="replace"))
+
     @unittest.skipUnless(shutil.which("swiftc") and shutil.which("strip"), "needs Swift and strip on PATH")
     def test_apps_stay_within_their_limits(self):
         recorded = json.loads(RECORD.read_text())
