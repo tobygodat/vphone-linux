@@ -905,6 +905,10 @@ An app that imports `WidgetKit` can ask for its widgets to be reloaded. Other ap
 
 An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile or link it. `LPMetadataProvider` always fails with `metadataFetchFailed`, as on an iPhone without a network. `LPLinkView` shows a card with the title and site that the app gave it, without a picture. The card's look is a guess. A check that reaches either prints a `Not real:` line.
 
+### CryptoKit
+
+An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
