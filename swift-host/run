@@ -306,7 +306,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     else:
         app_flags.append("-wmo")
     app_flags.extend(["-Xlinker", "--wrap=main", *support.flags])
-    if any(needs_icu(text) for text in [*texts, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
+    packaged = packages.texts() if packages else []
+    if any(needs_icu(text) for text in [*texts, *packaged, *(p.read_bytes() for p in [*support.inputs(), *(combine if len(combine) > 1 else [])])]):
         app_flags.extend(LINK_ICU)
     else:
         for name in ASKS_ICU:
