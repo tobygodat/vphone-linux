@@ -19,6 +19,11 @@ public struct Angle: Hashable, Comparable, Sendable {
     public static prefix func - (a: Angle) -> Angle { Angle(degrees: -a.degrees) }
     public static func * (a: Angle, b: Double) -> Angle { Angle(degrees: a.degrees * b) }
     public static func / (a: Angle, b: Double) -> Angle { Angle(degrees: a.degrees / b) }
+    public static func * (a: Double, b: Angle) -> Angle { b * a }
+    public static func += (a: inout Angle, b: Angle) { a = a + b }
+    public static func -= (a: inout Angle, b: Angle) { a = a - b }
+    public static func *= (a: inout Angle, b: Double) { a = a * b }
+    public static func /= (a: inout Angle, b: Double) { a = a / b }
 }
 
 extension View {

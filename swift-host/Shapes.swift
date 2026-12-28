@@ -16,6 +16,8 @@ public protocol InsettableShape: Shape {
 public struct _Look: Sendable {
     var outline: Outline
     var own: OwnLook?
+    /// Set if this shape is the line along another one.
+    var stroke: StrokeStyle?
     init(_ outline: Outline) { self.outline = outline }
 }
 
@@ -68,11 +70,12 @@ extension Shape {
 
     /// The shape in this style. Without one it takes the style around it.
     private func drawn(_ paint: _Paint?, _ change: @escaping (inout Outline) -> Void = { _ in }) -> Group {
+        let look = _look
         func finish(_ node: inout Node) {
             if let paint { node.style(paint) }
+            if let stroke = look.stroke { node.shape!.draw(stroke) }
             change(&node.shape!)
         }
-        let look = _look
         if let own = look.own { return own.drawn(finish) }
         var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: look.outline)))
         finish(&node)
@@ -80,10 +83,10 @@ extension Shape {
     }
 
     fileprivate func lined(_ paint: _Paint?, _ style: StrokeStyle, inset: Bool = false) -> Group {
-        drawn(paint) {
-            $0.line = max(0, style.lineWidth)
+        refuseSecondStroke()
+        return drawn(paint) {
+            $0.draw(style)
             $0.isInset = inset
-            if let pen = style.pen { $0.detail += ",\"stroke\":\(pen)" }
         }
     }
 
@@ -96,8 +99,15 @@ extension Shape {
         lined(content._paint, StrokeStyle(lineWidth: lineWidth))
     }
     public func stroke(_ content: some ShapeStyle, style: StrokeStyle) -> some View { lined(content._paint, style) }
-    public func stroke(lineWidth: Double = 1) -> some View { lined(nil, StrokeStyle(lineWidth: lineWidth)) }
-    public func stroke(style: StrokeStyle) -> some View { lined(nil, style) }
+    /// The line is a shape too, which can be filled, scaled and moved.
+    public func stroke(lineWidth: Double = 1) -> some Shape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
+    public func stroke(style: StrokeStyle) -> some Shape {
+        refuseSecondStroke()
+        var look = _look
+        look.stroke = style
+        return EditedShape(_look: look)
+    }
+    private func refuseSecondStroke() { if _look.stroke != nil { Host.unsupported = "The stroke of a stroke is not supported." } }
 
     public func trim(from start: Double = 0, to end: Double = 1) -> some Shape {
         var look = _look
@@ -128,8 +138,18 @@ public struct FillStyle: Equatable, Sendable {
     var detail: String { isEOFilled ? ",\"even\":true" : "" }
 }
 
+extension Outline {
+    fileprivate mutating func draw(_ style: StrokeStyle) {
+        line = max(0, style.lineWidth)
+        if let pen = style.pen { detail += ",\"stroke\":\(pen)" }
+    }
+}
+
 extension _Look {
-    func path(in rect: CGRect) -> Path { own?.path(in: rect) ?? outline.later(in: rect) }
+    func path(in rect: CGRect) -> Path {
+        let path = own?.path(in: rect) ?? outline.later(in: rect)
+        return stroke.map { path.strokedPath($0) } ?? path
+    }
     func inset(by amount: CGFloat) -> EditedShape {
         var look = self
         look.outline.detail += ",\"inset\":\(Double(amount))"

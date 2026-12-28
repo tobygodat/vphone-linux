@@ -8,7 +8,7 @@ extension Shape {
 
     /// These change the path, not the view, so the result can still be filled and stroked.
     nonisolated public func transform(_ transform: CGAffineTransform) -> some Shape {
-        edited { path, _ in path.applying(transform) }
+        edited(by: transform) { path, _ in path.applying(transform) }
     }
     nonisolated public func scale(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some Shape {
         turned(anchor, CGAffineTransform(scaleX: x, y: y))
@@ -30,14 +30,26 @@ extension Shape {
     }
 
     nonisolated private func turned(_ anchor: UnitPoint, _ change: CGAffineTransform) -> EditedShape {
-        edited { path, rect in
+        edited(by: change) { path, rect in
             let x = rect.minX + rect.width * CGFloat(anchor.x), y = rect.minY + rect.height * CGFloat(anchor.y)
             return path.applying(CGAffineTransform(translationX: -x, y: -y).concatenating(change)
                 .concatenating(CGAffineTransform(translationX: x, y: y)))
         }
     }
-    nonisolated private func edited(_ change: @escaping PathLook.Edit) -> EditedShape {
-        EditedShape(_look: _Look((_look.own as? PathLook ?? PathLook(self)).then(change)))
+    /// The line of a stroke gets wider with its shape. If only one side does, its width is between the two, where Apple's line varies.
+    nonisolated private func edited(by transform: CGAffineTransform, _ change: @escaping PathLook.Edit) -> EditedShape {
+        let look = _look
+        var inside = look
+        inside.stroke = nil
+        var new = _Look((look.own as? PathLook ?? PathLook(EditedShape(_look: inside))).then(change))
+        if var stroke = look.stroke {
+            let growth = Double(abs(transform.a * transform.d - transform.b * transform.c)).squareRoot()
+            stroke.lineWidth *= growth
+            stroke.dash = stroke.dash.map { $0 * growth }
+            stroke.dashPhase *= growth
+            new.stroke = stroke
+        }
+        return EditedShape(_look: new)
     }
 }
 
