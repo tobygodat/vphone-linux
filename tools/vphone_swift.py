@@ -1,15 +1,13 @@
 """Run trusted Swift views and JSON checks on Linux, not iOS or an IPA."""
 
 import argparse
-import csv
-import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
@@ -225,10 +223,34 @@ def explore_options(worker):
 
 
 def load_runner(host):
-    import runpy
-
     sys.path.insert(0, str(host))
-    return runpy.run_path(str(host / "run"))
+    path = host / "run"
+    names = {"__name__": "<run_path>", "__file__": str(path)}
+    exec(compiled_once(path), names)
+    return names
+
+
+def compiled_once(path):
+    """The bytecode of a script without a .py name, which Python itself never saves. It counts only for the same bytes."""
+    import marshal
+    from importlib.util import MAGIC_NUMBER, cache_from_source, source_hash
+
+    source = path.read_bytes()
+    cached = Path(cache_from_source(path))
+    # The header of a .pyc file that is checked by its source's hash.
+    header = MAGIC_NUMBER + (3).to_bytes(4, "little") + source_hash(source)
+    with suppress(OSError, ValueError, EOFError, TypeError):
+        saved = cached.read_bytes()
+        if saved.startswith(header):
+            return marshal.loads(saved[len(header):])
+    code = compile(source, path, "exec", dont_inherit=True)
+    if not sys.dont_write_bytecode:
+        part = cached.with_name(f"{cached.name}.{os.getpid()}")
+        with suppress(OSError):
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            part.write_bytes(header + marshal.dumps(code))
+            part.replace(cached)
+    return code
 
 
 def explore(worker):
@@ -399,6 +421,9 @@ def explore(worker):
 
 
 def mount(path, *, target=None, readonly=False):
+    import csv
+    import io
+
     spec = io.StringIO()
     fields = ["type=bind", f"src={path}", f"dst={target or path}"]
     if readonly:

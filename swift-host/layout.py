@@ -1298,6 +1298,7 @@ class Segments(View):
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)[0], self.HIGH + 1
+        texts = draw.texts[:]
         draw.rect(Rect(x, y, w, h), draw.shade("#7676801f"), h / 2)
         wide = w / max(1, len(self.options))
         for index, (node, view) in enumerate(self.options):
@@ -1307,6 +1308,7 @@ class Segments(View):
                     draw.rect(Rect(box.x + 2, y + 2, wide - 4, h - 4), draw.shade("#ffffffff"), h / 2, 2)
                 vw, vh = view.size(max(0, wide - 8), None)
                 view.place(box.x + (wide - vw) / 2, y + (h - vh) / 2, max(0, wide - 8), None, draw)
+        draw.texts = texts
 
 
 class Wheel(View):
@@ -1766,7 +1768,7 @@ class Builder:
             else:
                 env = {"foreground": tint, **env}
         if "content" in node:
-            if node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
+            if node["kind"] == "button" and env.get("style") != "plain" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
                 env = {"textAlignment": "center", **env}
             views = self.views(node["content"], env, 0)
             view = views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
