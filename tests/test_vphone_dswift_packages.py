@@ -278,6 +278,40 @@ public func word(_ n: Int) -> String {
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_keeps_to_its_own_side_and_names(self):
+        """swift-system, swift-numerics, Yams and swift-log need this. Greetings asks for the `Logger` of iOS, and Words has its own."""
+        plan = self.package(**{"Sources/Greetings/Two/Text.swift": """import Foundation
+import os
+let log = Logger(subsystem: "greetings", category: "text")
+final class Cache {
+    let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    init() { source.setEventHandler { [weak self] in _ = self }; source.resume() }
+    deinit { source.cancel() }
+}
+""", "Sources/Logs/Logs.swift": "public struct Logger { public init() {}; public func say(_ n: Int) -> String { \"Hello \\(n)\" } }\n",
+                               "Sources/Names/Names.swift": "#if os(iOS)\npublic func half(_ x: Double) -> Double { apple_half(x) }\n#else\npublic func half(_ x: Double) -> Double { x / 2 }\n#endif\n",
+                               "Sources/Shims/shims.c": "#include \"Shims.h\"\n",
+                               "Sources/Shims/include/Shims.h": "#if __APPLE__\nstatic inline double apple_half(double x) { return x / 2; }\n#endif\n",
+                               "Sources/Words/Words.swift": """import Logs
+import Names
+#if ON_DARWIN
+import Darwin.Mach
+#elseif os(Linux)
+import Glibc
+#endif
+public func word(_ n: Int) -> String { Logger().say(Int(half(Double(n * 2)))) }
+"""})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": ["Logs", None]}, {"byName": ["Names", None]}]
+        targets[1]["settings"] = [{"tool": "swift", "kind": {"define": {"_0": "ON_DARWIN"}}, "condition": {"platformNames": ["macos", "ios"]}}]
+        targets += [{"name": "Logs", "type": "regular"}, {"name": "Shims", "type": "regular"},
+                    {"name": "Names", "type": "regular", "dependencies": [{"byName": ["Shims", None]}]}]
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "sides")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_names_what_the_host_has_under_another_name(self):
         """NetworkImage, CustomDump, SwiftyJSON and url-image do this. Lottie is a binary target here, so its names are the host's."""
         plan = self.package(**{"Sources/Words/Words.swift": """import ImageIO

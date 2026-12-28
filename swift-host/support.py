@@ -20,6 +20,7 @@ NEEDS = {
     "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
                               r"|\.value\(\s*forKey\s*:|\bsetValue\(|\bmach_task_basic_info\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
+    "VPhoneMemoryPressure": re.compile(r"\b(?:makeMemoryPressureSource|DispatchSourceMemoryPressure)\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -119,7 +120,7 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift", "VPhoneXML": "support/XML.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift", "VPhoneXML": "support/XML.swift", "VPhoneMemoryPressure": "support/MemoryPressure.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
@@ -289,6 +290,17 @@ def needed(text):
     return names
 
 
+def visible(text):
+    """The modules whose names one package sees. Those of the app or another package could mean something else there, as `Logger` does."""
+    names = needed(text)
+    return names + [name for name in dict.fromkeys(other for module in names for other in BUILT_ON.get(module, ())) if name not in names]
+
+
+def shown(names):
+    """The compiler's options that let a file use these modules without an import."""
+    return [flag for name in names if name not in ("VPhoneResponses", "StoreKit", "CommonCrypto", *C_MODULES) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+
+
 def managed_names(text, module=None):
     """The names that a module with Core Data takes from there in place of Foundation's, and its classes by the names that a model may
     give them. The app finds its own classes unless `@objc` names them otherwise; those of another `module` are all listed."""
@@ -369,7 +381,7 @@ class Support:
 
     @property
     def flags(self):
-        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit", "CommonCrypto", *C_MODULES) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        return shown(self.visible)
 
     def __bool__(self):
         return bool(self.modules or self.compiled or self.rewritten)
