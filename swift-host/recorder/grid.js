@@ -5,10 +5,12 @@ const sessions = new Map();
 const visible = new Set();
 const names = {starting: "Starting…", running: "Running", stopped: "Stopped", failed: "Failed"};
 let current;
+let openRevision = 0;
 let loading = false;
 let comparison;
 let listing = 0;
 let stopFilm = () => {};
+const pointer = trackPointer($("#screen"), () => current?.state === "running" && !busy(), send);
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -170,19 +172,26 @@ function apply({session: number, change, revision, state, error, step}) {
 }
 
 /** Draws what the server sent. Sessions with the same screen share one drawing. */
-function show({sessions: states, drawings, film}) {
+function show({sessions: states, drawings, film}, tracking = false) {
   const pictures = new Map();
   for (const state of states) {
     apply(state);
     const session = sessions.get(state.session);
-    if (!state.drawing) continue;
+    if (!state.drawing || state.revision !== session.revision) continue;
     const drawing = drawings[state.drawing];
     if (!pictures.has(state.drawing)) pictures.set(state.drawing, parsePicture(drawing.svg));
-    const picture = pictures.get(state.drawing).cloneNode(true);
-    picture.style.cssText = "display:block;width:100%;height:auto";
-    session.picture.shadowRoot.replaceChildren(picture);
-    session.drawn = state.revision;
-    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items, film);
+    const drawingNode = pictures.get(state.drawing);
+    const follow = tracking && session === current && state.state === "running";
+    if (!follow) {
+      const picture = drawingNode.cloneNode(true);
+      picture.style.cssText = "display:block;width:100%;height:auto";
+      session.picture.shadowRoot.replaceChildren(picture);
+      session.drawn = state.revision;
+    }
+    if (session === current) {
+      showCurrent(follow ? drawingNode : drawingNode.cloneNode(true), drawing.items, film, follow);
+      openRevision = state.revision;
+    }
   }
   count();
 }
@@ -193,7 +202,8 @@ async function load() {
   loading = true;
   try {
     while (!document.hidden) {
-      const due = [...(current ? [current] : visible)].filter(s => s.revision && s.drawn !== s.revision && !s.busy);
+      const due = [...(current ? [current] : visible)].filter(s =>
+        s.revision && !s.busy && (s === current ? openRevision : s.drawn) !== s.revision);
       if (!due.length) break;
       const response = await fetch(`/screens/${due.map(s => s.number).join(",")}`);
       if (!response.ok) break;
@@ -209,7 +219,8 @@ async function load() {
 function send(step) {
   const {queue} = current;
   const last = queue.at(-1);
-  if (last && last[0] !== "tap" && last[0] === step[0] && last[1] === step[1]) queue.pop();
+  if (last && last[0] !== "tap" && last[0] === step[0] && last[1] === step[1] &&
+      (step[0] !== "pointer" || moving(last) && moving(step))) queue.pop();
   queue.push(step);
   run(current);
 }
@@ -229,7 +240,7 @@ async function run(session) {
         break;
       }
       say(session, "");
-      const film = session === current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const film = !following(step) && session === current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
       const response = await post("/step", {session: session.number, revision: session.revision, step, film});
       const result = await response.json();
       if (!response.ok) {
@@ -237,7 +248,7 @@ async function run(session) {
         say(session, result.error);
         break;
       }
-      show(result);
+      show(result, following(step));
     }
   } catch {
     session.queue.length = 0;
@@ -286,12 +297,18 @@ async function play({number, revision}, picture) {
   else stopFilm();
 }
 
-function showCurrent(picture, items, film) {
+function showCurrent(picture, items, film, tracking) {
+  stopFilm();
+  if (tracking) {
+    const previous = $("#picture").firstElementChild;
+    if (previous) morph(previous, picture);
+    else $("#picture").replaceChildren(picture);
+    return;
+  }
   const labels = picture.querySelectorAll("text:not([data-aside])");
   const old = new Map([...controls.children].map(node => [node.dataset.key, node]));
   current.items = items;
   listSteps(current);
-  stopFilm();
   if (film) play(current, picture);
   else $("#picture").replaceChildren(picture);
   const nodes = [];
@@ -326,6 +343,7 @@ function showCurrent(picture, items, film) {
 function route() {
   const next = sessions.get(Number(location.hash.slice(1)));
   if (next === current) return;
+  pointer.cancel();
   current = next;
   controls.replaceChildren();
   stopFilm();
@@ -335,7 +353,7 @@ function route() {
     dialog.close();
   } else {
     describeCurrent();
-    current.drawn = 0;
+    openRevision = 0;
     $("#steps").replaceChildren();
     listSteps(current);
     if (!dialog.open) dialog.showModal();

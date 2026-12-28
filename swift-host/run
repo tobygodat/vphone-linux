@@ -21,7 +21,7 @@ from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3,
-         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3}
+         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3, "pointer": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
