@@ -8,15 +8,17 @@ jobs:
   full:
     uses: ./.github/workflows/linux-tests.yml
     with:
-      commit: 5b30aa4f1391c270c9256d40be2de3694a091ed5
+      commit: b2e4c2c4077536e7b192a66525e27bc4d3da7e77
       what: full
-  docker:
+  full-arm:
     uses: ./.github/workflows/linux-tests.yml
     with:
-      commit: 5b30aa4f1391c270c9256d40be2de3694a091ed5
-      what: docker
-  arm-guest:
+      commit: b2e4c2c4077536e7b192a66525e27bc4d3da7e77
+      what: full
+      machine: arm64
+  pointer:
     uses: ./.github/workflows/linux-tests.yml
     with:
-      commit: 5b30aa4f1391c270c9256d40be2de3694a091ed5
-      what: arm-guest
+      commit: b2e4c2c4077536e7b192a66525e27bc4d3da7e77
+      what: files
+      files: swift-host/test_pointer.py
