@@ -334,6 +334,39 @@ class SwiftDrawing(unittest.TestCase):
         for wrong in (["multiply"], ["multiply", "no color"], ["saturation"], ["turn", 1]):
             self.assertFalse(layout.valid_step(wrong), wrong)
 
+    def test_blend_modes_mix_with_what_is_behind(self):
+        (tree,) = self.exercise("""
+            ZStack {
+                Color.red.frame(width: 60, height: 60)
+                Color.blue.frame(width: 40, height: 40).blendMode(.screen)
+                VStack { Text("a"); Text("b") }.blendMode(.colorDodge).compositingGroup().opacity(0.5)
+                Text("c").blendMode(.normal)
+            }
+        """, [["expect", "a"]])
+        list(layout.checked(tree))
+        svg = render(tree, phone=True)
+        self.assertEqual(re.findall("mix-blend-mode:([a-z-]+)", svg), ["screen", "color-dodge", "color-dodge"])
+        # The two texts blend inside of one faded picture.
+        self.assertRegex(svg, r'(?s)<g opacity="0.5">\s*<g style="isolation:isolate">(\s*<g style="mix-blend-mode:color-dodge">.*?</g>){2}\s*</g>')
+        self.assertFalse(layout.valid_step(["blend", "none"]))
+        self.assertFalse(layout.valid_step(["blend"]))
+
+    def test_bordered_buttons_take_a_shape(self):
+        (tree,) = self.exercise("""
+            VStack {
+                Button("Wide title") { }
+                Button("Wide title") { }.buttonBorderShape(.roundedRectangle(radius: 5))
+                Button("Go") { }.buttonBorderShape(.circle)
+            }.buttonStyle(.bordered)
+        """, [["expect", "Go"]])
+        list(layout.checked(tree))
+        svg = ET.fromstring(render(tree, phone=True))
+        rects = [[float(r.get(k)) for k in ("width", "height", "rx")] for r in svg.findall(".//{*}g[@data-hit]/{*}rect")]
+        (plain, rounded, circle) = rects
+        self.assertAlmostEqual(plain[2], plain[1] / 2, 3)
+        self.assertEqual((rounded[:2], rounded[2]), (plain[:2], 5))
+        self.assertEqual(circle[0], circle[1])
+
     def test_a_turn_in_space_follows_its_perspective(self):
         box = layout.Rect(100, 200, 120, 80)
         for values in ([50, 0, 1, 0, 0.5, 0.5, 0, 1], [60, 1, 0, 0, 0.5, 1, 0, 1], [40, 1, 1, 0, 0, 0, 10, 0.5]):
