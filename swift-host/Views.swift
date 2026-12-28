@@ -188,6 +188,10 @@ struct Node {
     /// Whether that bar belongs to no navigation stack, which moves it up a little.
     var isFree = false
     var isSelected = false
+    var isLink = false
+    /// A menu's item that shows another menu.
+    var opensMenu = false
+    var fieldForm: FieldForm?
     /// Where a group of items goes in its bar.
     var slot: String?
     var isProminent = false
@@ -563,6 +567,7 @@ public struct Toggle: View, Primitive {
 
 public struct TextField: View, Primitive {
     private let node: () -> Node
+    init(node: @escaping () -> Node) { self.node = node }
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
