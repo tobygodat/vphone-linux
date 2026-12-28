@@ -174,6 +174,8 @@ def write_bundle(app, args, inputs):
             files["swift-host/support.py"] = HERE / "support.py"
         if app.is_symlink():
             contents = app.resolve().parent
+            if (contents / "vphone-assets/vphone-fonts.json").is_file():
+                files["swift-host/appfont.py"] = HERE / "appfont.py"
             files["App.app/app"] = files.pop("app")
             folders.append("vphone-check/App.app")
             for path in sorted(contents.rglob("*")):
