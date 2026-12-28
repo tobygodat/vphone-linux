@@ -139,6 +139,7 @@ def options(worker):
   ./vphone swift --demo --docker
   ./vphone swift explore App.swift --record checks.json  # JSON lines, local Swift
   ./vphone swift explore App.swift --live --record new.json --verify results
+  ./vphone swift grid App.swift --sessions 16  # many live apps in one local page
   ./vphone swift --demo --docker --pack runs/market.tar.xz
   ./vphone swift Store.xcodeproj --checks checkout.json
   ./vphone swift App.swift Cart.swift --checks checkout.json --repeat 8
@@ -161,7 +162,7 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--target", metavar="NAME", help="with --engine web, the app target of an .xcodeproj "
                         "(default: the iOS app with the most Swift files)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
-                        help="build a private x86-64 Linux worker instead of running the suite")
+                        help="build a private Linux worker for this machine's processor instead of running the suite")
     run_options(parser)
     args = parser.parse_args()
     if args.pack and any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout)):
@@ -260,6 +261,7 @@ def explore(worker):
         number = len(history) + 1
         if number > 128:
             raise ValueError("Record up to 128 steps and 32 KiB per line")
+        step, = runner["plain"]([step])
         runner["validate_step"]("Recording", number, step)
         if len(json.dumps([*history, step], separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
             raise ValueError("Recording exceeds 32 KiB")
@@ -428,8 +430,9 @@ def host_command(args, output, resources, project=None):
 
         if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
             raise ValueError("--engine web has no \"did\" step yet")
-        if any(step[:1] == ["appearance"] for steps in json.loads(checks.read_text()).values() for step in steps):
-            raise ValueError("--engine web has no \"appearance\" step yet")
+        for name in ("appearance", "slide", "adjust", "pick"):
+            if any(step[:1] == [name] for steps in json.loads(checks.read_text()).values() for step in steps):
+                raise ValueError(f"--engine web has no \"{name}\" step yet")
         image, root = web.prepare()
         apps = root.with_name(root.name + "-apps")
         apps.mkdir(mode=0o700, exist_ok=True)
@@ -526,11 +529,11 @@ def execute(args, worker, resources=None, report=None):
     return status, summary
 
 
-def build(args, runner):
+def build(args, runner, **options):
     with compiled(args) as (args.resources, report):
         for problem in report["skipped"] if report else ():
             print("Not loaded:", problem, file=sys.stderr)
-        return runner["build"](args, eventual=True)[0]
+        return runner["build"](args, eventual=True, **options)[0]
 
 
 def evidence(results, failure):
@@ -554,7 +557,7 @@ def show(summary):
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
         return
     if "archive" in summary:
-        print(f"Private bundle: {summary['archive']} ({summary['bytes']} bytes, Linux x86-64)")
+        print(f"Private bundle: {summary['archive']} ({summary['bytes']} bytes, Linux {summary['machine']})")
         print("SHA-256:", summary["sha256"])
         print("Checks not run. Extract in an empty directory, then run ./vphone-check/run")
         return
@@ -587,6 +590,11 @@ def show(summary):
 def main(worker=None):
     if sys.argv[1:2] == ["explore"]:
         return explore(worker)
+    if sys.argv[1:2] == ["grid"] and not worker:
+        sys.path.insert(0, str(HOST))
+        from grid import main as grid
+
+        return grid(sys.argv[2:])
     args = options(worker)
     choose_scheme(args)
     args.project = None
