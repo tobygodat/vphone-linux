@@ -66,10 +66,11 @@ extension Animation {
     /// Runs a completion at the end of an animation.
     static func finish(_ animation: Animation?, removed: Bool, _ action: @escaping () -> Void) {
         if animation?.curve.isEndless == true { return }
+        let length = animation.map { removed ? $0.curve.length : $0.curve.logicalLength } ?? 0
         #if VPHONE_EVENTUALLY
-        AnimationEnds.add(due: Motion.clock + (animation.map { removed ? $0.curve.length : $0.curve.logicalLength } ?? 0), action)
+        AnimationEnds.add(due: Motion.clock + length, action)
         #else
-        AnimationEnds.add(action)
+        AnimationEnds.add(due: length, action)
         #endif
     }
 }
