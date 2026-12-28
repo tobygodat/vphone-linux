@@ -207,6 +207,63 @@ class OnlyPairs(unittest.TestCase):
             self.assertIn("@font-face", trace.with_name("002.svg").read_text())
 
 
+LONG = """
+import SwiftUI
+struct Root: View {
+    @State private var short = false
+    @State private var on = false
+    var body: some View {
+        VStack {
+            Button("Cut") { withAnimation(.linear(duration: 1)) { short = true; on = true } }
+            Far(x: on ? 100 : 0)
+            List { ForEach((0..<200).filter { !short || $0 != 9 }, id: \\.self) { Text("row \\($0)") } }.frame(height: 400)
+        }
+    }
+}
+struct Far: View, Animatable {
+    var x: Double
+    nonisolated var animatableData: Double {
+        get { x }
+        set { x = newValue }
+    }
+    var body: some View { Text("far \\(Int(x))") }
+}
+"""
+
+
+class LongList(unittest.TestCase):
+    """The screens before and after a change leave out the rows out of view, as the one that shows does."""
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_rows_in_view_move_and_the_others_keep_their_room(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(LONG)
+            (work / "checks.json").write_text(json.dumps({"a": [["scroll", "300"], ["tap", "Cut"], ["pump", 500], ["expect", "far 50"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            trace, = work.glob("out/swift-host/*/trace.json")
+            moment = json.loads(trace.read_text())["frames"][3]["motion"]
+
+        def rooms(nodes):
+            for node in nodes:
+                if node["kind"] == "skip":
+                    yield node["length"]
+                yield from rooms(node.get("children", ()))
+
+        update, = moment["updates"]
+        before, after = (list(rooms(update[side])) for side in ("before", "after"))
+        self.assertEqual(len(before), 2)
+        self.assertEqual(before[0], after[0])
+        self.assertGreater(before[0], 52)
+        self.assertGreater(after[1], 100 * 52)
+        spots = dict(motion.positions(moment))
+        self.assertAlmostEqual(spots["row 8"][1] - spots["row 7"][1], 52, delta=0.1)
+        self.assertAlmostEqual(spots["row 10"][1] - spots["row 8"][1], 1.5 * 52, delta=0.1)
+
+
 SPOT = """
 import SwiftUI
 struct Root: View {
