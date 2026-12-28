@@ -21,6 +21,7 @@ NEEDS = {
     "VPhoneRareViews": re.compile(r"\bPreview(?:Trait|Modifier)\b|\bCustomizableToolbarContent\b|\bAccessibilityRotorContent\b|\bTable(?:Column|Row)Content\b"),
     "VPhoneSplitViewController": re.compile(r"\bUISplitViewController\b"),
     "VPhoneKeyPaths": re.compile(r"\b_KeyPathObserver\b"),
+    "VPhoneGenericViews": re.compile(r"\bDynamicViewContent\b|\b_(?:ForEach|NavigationLink|NavigationStack)\b"),
     "VPhoneFileEvents": re.compile(r"\bmakeFileSystemObjectSource\b"),
     "VPhoneClockNames": re.compile(r"\b(?:[NU]SEC_PER_M?U?SEC|MSEC_PER_SEC)\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
@@ -117,7 +118,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift", "VPhoneXML": "support/XML.swift",
-           "VPhoneRareViews": "support/RareViews.swift", "VPhoneFileEvents": "support/FileEvents.swift", "VPhoneClockNames": "support/ClockNames.swift",
+           "VPhoneRareViews": "support/RareViews.swift", "VPhoneGenericViews": "support/GenericViews.swift", "VPhoneFileEvents": "support/FileEvents.swift", "VPhoneClockNames": "support/ClockNames.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "SDWebImageSwiftUI": "frameworks/SDWebImageSwiftUI/*.swift",
@@ -206,6 +207,9 @@ REWRITES = [
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
     (re.compile(r"(?<=\bextension Button) where Label == [\w.]+(?:<[^{}\n]*>)?(?=\s*\{)"), ""),
 ]
+# What a package adds to the generic form of a type, an app may only call on that form.
+GENERIC_CALLS = {"NavigationLink": re.compile(r"(?<![\w.])NavigationLink(?=\s*\((?:[^(){}]*,)?\s*state:)"),
+                 "NavigationStack": re.compile(r"(?<![\w.])NavigationStack(?=\s*\(\s*path:)")}
 # The host stands for an iPhone simulator. Packages choose their own way on Linux, so this is only for an app's files.
 CONDITION = re.compile(r"^[ \t]*#(?:if|elseif)\b.*", re.M)
 PLATFORM = re.compile(r"\b(?:os|targetEnvironment)\(\s*(iOS|Linux|simulator)\s*\)")
@@ -312,7 +316,13 @@ class Support:
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old, phone=True)) != old}
         self.compiled = compiled
+        for name, pattern in GENERIC_CALLS.items() if package else ():
+            if name in package.generic:
+                for path, old in texts.items():
+                    if (new := pattern.sub("_" + name, self.rewritten.get(path, old))) != self.rewritten.get(path, old):
+                        self.rewritten[path], text = new, text + "\n" + new
         self.rewritten_digests = {str(path): hashlib.sha256(new.encode()).hexdigest() for path, new in self.rewritten.items()}
+        self.generic = set()  # Types of which a package extends the generic form.
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:

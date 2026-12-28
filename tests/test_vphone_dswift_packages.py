@@ -631,6 +631,68 @@ public func word(_ n: Int) -> String {
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_names_what_a_list_or_link_is_made_of(self):
+        """As ComposableArchitecture does. The app calls what the package added, and has the host's own types for the rest."""
+        plan = self.package(**{"Sources/Words/Rows.swift": """import SwiftUI
+
+public struct Held<Value, Content: View>: View {
+    let value: Value
+    let content: (Value) -> Content
+    init(_ value: Value, @ViewBuilder content: @escaping (Value) -> Content) { (self.value, self.content) = (value, content) }
+    public var body: Content { content(value) }
+}
+extension Held: DynamicViewContent where Value: Collection, Content: DynamicViewContent { public var data: Value { value } }
+
+public struct Rows<Data: RandomAccessCollection, ID: Hashable, Content: View>: DynamicViewContent {
+    public let data: Data
+    let content: Content
+    public init<Row>(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder row: @escaping (Data.Element) -> Row)
+    where Content == Held<Data, ForEach<Data, ID, Row>> {
+        self.data = data
+        content = Held(data) { held in
+            ForEach(held, id: id) { element in
+                let copy = element
+                row(copy)
+            }
+        }
+    }
+    public var body: some View { content }
+}
+
+public struct Page: Hashable { public let name: String; public init(name: String) { self.name = name } }
+public struct Pages: ViewModifier {
+    public func body(content: Content) -> some View { content.navigationDestination(for: Page.self) { Text("Page \\($0.name)") } }
+}
+extension NavigationStack {
+    public init<R: View>(path: Binding<[Page]>, @ViewBuilder pages root: () -> R) where Data == [Page], Root == ModifiedContent<R, Pages> {
+        self.init(path: path) { root().modifier(Pages()) }
+    }
+}
+extension NavigationLink where Destination == Never {
+    public init(state name: String, @ViewBuilder label: () -> Label) { self.init(value: Page(name: name), label: label) }
+}
+"""})
+        self.source.write_text("""import SwiftUI
+import Words
+
+@main struct Hello: App {
+    @State private var path: [Page] = []
+    var body: some Scene {
+        WindowGroup {
+            NavigationStack(path: $path, pages: {
+                VStack {
+                    Rows(["a", "b"], id: \\.self) { name in NavigationLink(state: name) { Text("Open \\(name)") } }
+                    ForEach(0 ..< 1) { Text("Row \\($0)") }
+                }
+            })
+        }
+    }
+}
+""")
+        built = self.run_app(plan, "generic", steps=(["expect", "Open a"], ["expect", "Row 0"], ["tap", "Open b"], ["expect", "Page b"]))
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_uikit_navigation_is_built_empty_and_said(self):
         plan = self.package(**{"Sources/UIKitNavigation/Stack.swift": """#if canImport(UIKit) && !os(watchOS)
 import UIKit
