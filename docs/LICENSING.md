@@ -18,6 +18,7 @@ advice; each project's own license files are authoritative.
 | Phosphor icons | `swift-host/icons/icons.json` has the paths of some of the icons, at a pinned commit | **MIT** (`swift-host/icons/LICENSE.txt`) |
 | Core Data for Linux | `swift-host/CoreData/`, adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) at a pinned commit | **Apache-2.0** (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
 | Locations and maps for Linux | `swift-host/frameworks/CoreLocation/` and `swift-host/frameworks/MapKit/`, adapted in part from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) at the same commit | **Apache-2.0** (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
+| Audio session for Linux | `swift-host/frameworks/AVFAudio/AVAudioSession.swift`, adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) at the same commit | **Apache-2.0** (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
 | vphone-cli | not included: used on the Mac, or linked from a checkout by `linux-create/sync-sources.sh` | MIT |
 | `linux-create/` | this repository (Linux build files, shims, overlays and edits for vphone-cli) | **MIT**; its overlays are modified vphone-cli files, also MIT |
 | OpenAVB, OpenSEP | not included: unzipped from vphone-cli's release by the user | See each one's `LICENSE` (OpenAVB includes APSL-2.0 parts) |
