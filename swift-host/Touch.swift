@@ -408,7 +408,10 @@ final class TouchMark: PlaceMark {
                 return (nil, "drag takes how far to the right and down, such as \"60 20\", or \"60 20 0.5\" to hold half a second first, not \(step[2].debugDescription)")
             }
             let (x, y, wait) = (numbers[0], numbers[1], numbers.count == 3 ? numbers[2] : 0)
-            let moves = (1...9).map { (time: wait + Double($0) * 0.02, x: x * Double($0) / 9, y: y * Double($0) / 9) }
+            let moves = (1...9).map { index in
+                let step = Double(index)
+                return (time: wait + step * 0.02, x: x * step / 9, y: y * step / 9)
+            }
             return (Play(touches: [.init(down: 0, up: wait + 0.25, moves: moves)]), nil)
         }
     }
