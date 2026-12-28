@@ -421,6 +421,7 @@ class Windows(unittest.TestCase):
             yield from self.nodes(node.get("children", ()))
 
     def test_a_scroll_view_starts_and_stays_at_its_anchor(self):
+        """The places before the first scroll and those of short content are those of Apple's recording ScrollAnchors."""
         source = """import SwiftUI
 struct Root: View {
     @State private var count = 40
@@ -438,7 +439,7 @@ struct Root: View {
             for anchor, expected in (
                 ("defaultScrollAnchor(.bottom)", [1200, 1400, 1100, 1100, 1600, 1800, -320]),
                 ("defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)", [1200, 1400, 1100, 1100, 1600, 1800, 0]),
-                ("defaultScrollAnchor(.center, for: .initialOffset)", [600, 600, 300, 300, 1600, 1600, 0]),
+                ("defaultScrollAnchor(.center, for: .initialOffset)", [600, 700, 400, 400, 1600, 1600, 0]),
                 ("defaultScrollAnchor(.bottom, for: .sizeChanges)", [0, 0, 0, 0, 1600, 1800, 0]),
             ):
                 with self.subTest(stack=stack, anchor=anchor):
