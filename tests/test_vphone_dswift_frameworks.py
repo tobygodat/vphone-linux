@@ -124,7 +124,8 @@ struct Root: View {
     var body: some View { Button("Log") {
         logger.info("secret \\(1.5, format: .fixed(precision: 2)) \\("x", privacy: .public)")
         os_log("secret %d", 3)
-        print(lock.withLock { $0 += 1; return $0 })
+        let count: Int = lock.withLock { $0 += 1; return $0 }
+        print(count)
     } }
 }""", [["tap", "Log"], ["expect", "Log"]])
         self.assertEqual(log, ["2"])
