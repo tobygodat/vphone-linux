@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import runpy
 import shutil
 import signal
 import subprocess
@@ -390,6 +391,17 @@ runpy.run_path('preview')['main']()
         source.write_text(MOVES)
         self.serve(source)
 
+    def test_a_screen_that_stays_is_drawn_once(self):
+        drawn = runpy.run_path(str(HERE / "preview"))["Drawn"]()
+        made = []
+        drawn.picture.__globals__["picture"] = lambda frame, **options: made.append(options["phone"]) or f"picture {len(made)}"
+        tree = [{"kind": "text", "title": "Count 1"}]
+        self.assertEqual([drawn.picture({"step": step, "tree": json.loads(json.dumps(tree))}, None) for step in range(3)], ["picture 1"] * 3)
+        self.assertEqual(drawn.picture({"step": 3, "tree": tree}, None, phone=True), "picture 2")
+        self.assertEqual(drawn.picture({"step": 4, "tree": tree, "motion": {}}, None), "picture 3")
+        self.assertEqual(drawn.picture({"step": 5, "tree": []}, None, phone=True), "picture 4")
+        self.assertEqual(made, [False, True, False, True])
+
     def test_a_movement_comes_once_with_what_changes(self):
         self.moves()
         initial = self.request("/initial")
@@ -397,6 +409,13 @@ runpy.run_path('preview')['main']()
         self.assertNotIn("film", start)
         same = self.request("/live/step", [["tap", "Nothing"]], start["revision"], **{"X-Layout": "plain"})
         self.assertNotIn("film", same)
+        self.assertEqual(same["svg"], start["svg"])
+        self.assertNotIn("phone", same)
+        other = self.request("/live/look", [], same["revision"], **{"X-Layout": "phone"})
+        self.assertEqual(set(other), {"phone"})
+        self.assertNotEqual(other["phone"], same["svg"])
+        self.assertEqual(self.request("/live/look", [], same["revision"], **{"X-Layout": "plain"}), {"svg": same["svg"]})
+        self.request("/live/look", [], start["revision"], 409, **{"X-Layout": "phone"})
         moved = self.request("/live/step", [["tap", "Go"]], same["revision"], **{"X-Layout": "plain"})
         first, *later = moved["film"]["shots"]
         self.assertAlmostEqual(len(later), 30, delta=1)
