@@ -203,7 +203,7 @@ function showScreen(before) {
                $("#action").textContent].filter(Boolean).join(": ");
   let svg = usePhone ? layouts.images[variants[current.frames.indexOf(frame)]] : images[frame.image];
   if (assets) {
-    svg = btoa(atob(svg).replace(/href="\.\.\/assets\/([0-9a-f]{24}\.\w+)"/g, (tag, name) => `href="${assets[name]}"`));
+    svg = btoa(atob(svg).replace(/(href=|url\()"\.\.\/assets\/([0-9a-f]{24}\.\w+)"/g, (tag, start, name) => `${start}"${assets[name] ?? ""}"`));
   }
   if (font) {
     const face = `@font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,${font})}`;

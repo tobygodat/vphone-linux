@@ -19,7 +19,7 @@ from render import (
     typeface, valid_gradient,
 )
 
-INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
+INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
              "progressStyle", "controlSize", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
@@ -49,6 +49,21 @@ def joined(inner, outer):
 BOX, TEXT, SYMBOL = (frozenset([kind]) for kind in ("box", "text", "symbol"))
 # The default gaps of a column that iOS 27.2 gives with the body font, by what is above and below. Other pairs with a symbol have none.
 GAPS = {("text", "text"): 2, ("text", "box"): 10.66, ("box", "text"): 6.43, ("symbol", "box"): 3, ("box", "symbol"): 2}
+
+
+def edge_gap(above, below):
+    """FontGaps: the lower text supplies the leading. Beside a box an app font adds 0.13 or 0.40 em to its descent."""
+    if isinstance(below, fonts.Font):
+        if below.face:
+            return below.size * (below.face.descent + 0.13) if above == "box" else 0
+        if isinstance(above, fonts.Font):
+            return fonts.up(max(0, fonts.pitch(below) - fonts.tall(below)))
+        below = "text"
+    if isinstance(above, fonts.Font):
+        if below == "box":
+            return above.size * (above.face.descent + 0.40)
+        above = "text"
+    return GAPS.get((above, below), 0)
 
 
 class View:
@@ -132,7 +147,12 @@ class Label(View):
             self.title = "•" * len(node["value"])
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
-        self.ends = end, end
+        if end == TEXT and self.type.face:
+            self.ends = (frozenset([self.type]),) * 2
+        elif end == TEXT and draw.phone and draw.typefaces:
+            self.ends = frozenset([self.type]), TEXT
+        else:
+            self.ends = end, end
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]
@@ -588,7 +608,7 @@ class Stack(View):
         above, below = first.ends[1], second.ends[0]
         if self.axis == 0:
             return 8
-        gaps = [GAPS.get((a, b), 0) for a in above for b in below if (a, b) != ("box", "box")]
+        gaps = [edge_gap(a, b) for a in above for b in below if (a, b) != ("box", "box")]
         return max(gaps) if gaps else 8 if above and below else 0
 
     def split(self, size):
@@ -1024,10 +1044,13 @@ class Message(View):
         super().__init__()
         self.style = style
         self.width = 320 if style == "alert" else 240
-        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {"font": n.get("font", "subheadline")}, draw) for n in nodes if n["kind"] == "text"]
+        texts = [n for n in nodes if n["kind"] == "text"]
+        self.texts = [Label({**n, "font": n.get("font", "subheadline")}, {
+            "font": n.get("font", "subheadline"), "foreground": "#878787|#6d6d6d" if index and style == "alert" else "primary",
+        }, draw) for index, n in enumerate(texts)]
         self.fields = [(n, Label(n, {}, draw, lines=1)) for n in nodes if n["kind"] == "field"]
-        colors = {"destructive": "red"}
-        self.buttons = [(n, Label(n, {"foreground": colors.get(n.get("role"), "primary"), "fontWeight": 500}, draw, lines=1))
+        self.fill, self.key, red = ("#e9ecee", "#cecece", "#eb2a2d|#ff686b") if style == "alert" else ("#fdfeff", "#dfdfdf", "#f22f32|#ff686b")
+        self.buttons = [(n, Label(n, {"foreground": red if n.get("role") == "destructive" else "primary", "fontWeight": 500}, draw, lines=1))
                         for n in nodes if n["kind"] == "button"]
         room = (self.width - 2 * self.EDGE - 8) / 2
         self.paired = style == "alert" and len(self.buttons) == 2 and all(label.size(None, None)[0] + 24 <= room for _, label in self.buttons)
@@ -1041,7 +1064,10 @@ class Message(View):
             tall = text.size(room, None)[1]
             yield (text.node, text), Rect(self.INSET, y, room, tall)
             y += tall
-        y += (20 if len(self.texts) == 1 else 20.33) if self.texts else 0
+        if len(self.texts) == 1:
+            y += 18 if self.style == "dialog" else 20
+        elif self.texts:
+            y += 20.33
         full = self.width - 2 * self.EDGE
         for index, part in enumerate(self.fields):
             y += 13 if index else 3
@@ -1060,7 +1086,7 @@ class Message(View):
         return box.w, box.h
 
     def place(self, x, y, width, height, draw):
-        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#f7f7f9"), 34, 16)
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade(self.fill), 34, 16)
         for part, box in self.layout():
             if part is None:
                 continue
@@ -1071,7 +1097,7 @@ class Message(View):
                 continue
             with draw.control(node, {"disabled": node.get("disabled")}, box, False):
                 around = Rect(box.x - 14, box.y - 6, box.w + 28, box.h + 12) if node["kind"] == "field" else box
-                draw.rect(around, draw.shade("#76768029"), around.h / 2)
+                draw.rect(around, draw.shade("#76768029" if node["kind"] == "field" else self.key), around.h / 2)
                 high = label.line
                 pad = 0 if node["kind"] == "field" else 12
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
@@ -1436,8 +1462,8 @@ def unnamed(line):
 class Canvas:
     """Turns placed views into SVG."""
 
-    def __init__(self, phone, dark=False):
-        self.phone = phone
+    def __init__(self, phone, dark=False, typefaces=None):
+        self.phone, self.typefaces = phone, typefaces
         self.dark = dark
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
@@ -1452,6 +1478,7 @@ class Canvas:
 
     def start(self):
         self.lines = []
+        self.faces = set()
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
         self.names = 0
@@ -1473,12 +1500,13 @@ class Canvas:
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
         start, scale = len(self.lines), (self.width - 16) / self.width
-        if top > self.screen - full:
+        partial = top > self.screen - full
+        if partial:
             self.shrink = scale, 8, self.height * (1 - scale) - 8
         box = Rect(0, top, self.width, self.height - top)
         radius = node.get("radius", 38)
         with self.clip(Rect(*box[:3], box.h + radius), radius):
-            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#fff"))
+            self.rect(box, self.color(node["background"]) if "background" in node else self.shade("#e6e6e7" if partial else "#fff"))
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
@@ -1652,7 +1680,8 @@ class Canvas:
         size, weight = self.typeface(env)
         style = env.get("font", "body")
         return fonts.Font(size, weight, env.get("fontDesign", "default"), bool(env.get("italic")),
-                          style if self.phone and size == PHONE_TYPE[style][0] else None)
+                          style if self.phone and size == PHONE_TYPE[style][0] else None,
+                          self.typefaces.find(env["fontName"], weight, bool(env.get("italic"))) if self.typefaces and "fontName" in env else None)
 
     def bleed(self, box, edges=("top", "bottom")):
         """The box, continued to the edge of the screen where it touches the safe area."""
@@ -1847,7 +1876,7 @@ class Canvas:
             if node["kind"] == "field" and not node.get("value"):
                 color = self.shade("#3c3c434d")
             digits = ' font-variant-numeric="tabular-nums"' if run.env.get("monospacedDigit") else ""
-            looks.append((color, f'font-size="{run.font.size:g}" font-weight="{run.font.weight}"{typeface(run.env)}{digits}'))
+            looks.append((color, f'font-size="{run.font.size:g}" {self.family(run)}{digits}'))
         spans, marks = [], []
         for index, line in enumerate(lines):
             line = [*line[:-1], (line[-1][0], line[-1][1].rstrip())]
@@ -1866,6 +1895,13 @@ class Canvas:
                 x += width
         self.lines.append(f'<text fill="{looks[0][0]}" {looks[0][1]} xml:space="preserve">{"".join(spans)}</text>')
         self.lines += marks
+
+    def family(self, run):
+        """The font of a run. A file of the app's own is drawn as it is, because iOS makes no bold or italic from it."""
+        if not run.font.face:
+            return f'font-weight="{run.font.weight}"{typeface(run.env)}'
+        self.faces.add(run.font.face.file)
+        return f'font-weight="400" font-family="f{run.font.face.file[:24]}, Inter, sans-serif"'
 
     def decoration(self, run, color, x, y, width):
         size = run.font.size
@@ -1897,7 +1933,7 @@ class Canvas:
     @alone
     def switch(self, node, env, box):
         on = node["value"] == "on"
-        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303840"), 14)
+        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303848"), 14)
         self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
 
     @alone
@@ -1951,6 +1987,7 @@ class Canvas:
         return "\n".join([
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
             f'viewBox="0 0 {self.width} {self.height}" font-family="{family}">',
+            *(f'<style>@font-face{{font-family:"f{file[:24]}";src:url("../assets/{file}")}}</style>' for file in sorted(self.faces)),
             rect(0, 0, self.width, self.height, self.page),
             *self.lines,
             "</svg>",
@@ -1973,7 +2010,7 @@ def scene(canvas, nodes):
         scene(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
-        canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
+        canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
     with canvas.scheme(top.get("dark", canvas.dark)):
         return over(canvas, top, style)
 
@@ -2000,10 +2037,10 @@ def over(canvas, top, style):
     if message.fields and canvas.top:
         y = max(safe.y, 304 - h / 2)
     if style == "dialog" and anchor:
-        x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
-        y = anchor.y - 13 - h
-        if y < safe.y:
-            y = min(anchor.y + anchor.h + 13, safe.y + safe.h - h)
+        above, below = anchor.y - 13 - h, anchor.y + anchor.h + 13
+        if above >= safe.y or below + h <= safe.y + safe.h:
+            x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
+            y = above if above >= safe.y else below
     message.place(x, y, None, None, canvas)
     return 0
 
@@ -2018,9 +2055,9 @@ def content(canvas, nodes):
     return max(0, ch - h, *(view.content(view.shown.w) - view.shown.h for view in canvas.lists if canvas.ends(view.shown)))
 
 
-def draw(tree, *, phone=False):
+def draw(tree, *, phone=False, typefaces=None):
     """Draw the screen, taller than the phone if its content needs it, since nobody can scroll a picture."""
-    canvas = Canvas(phone, bool(tree) and tree[0].get("dark", False) is True)
+    canvas = Canvas(phone, bool(tree) and tree[0].get("dark", False) is True, typefaces)
     for _ in range(3):
         canvas.start()
         extra = scene(canvas, tree)
@@ -2030,7 +2067,7 @@ def draw(tree, *, phone=False):
     return canvas.svg()
 
 
-def positions(tree):
+def positions(tree, typefaces=None):
     """The named elements of an ordered screen in an iPhone 17 Pro's window, each with its `rect`. Nothing scrolls."""
     found = []
 
@@ -2057,7 +2094,7 @@ def positions(tree):
             result.append(node)
         return result
 
-    canvas = Canvas(True)
+    canvas = Canvas(True, typefaces=typefaces)
     scene(canvas, number(tree))
     return [{**found[place], "rect": [round(v, 2) for v in box]} for place, box in sorted(canvas.boxes.items())]
 
@@ -2136,7 +2173,7 @@ def valid_node(node):
     for key, value in node.items():
         if key in CHOICES:
             good = isinstance(value, str) and value in CHOICES[key]
-        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization"):
+        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization", "fontName"):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True

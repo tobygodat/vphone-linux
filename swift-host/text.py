@@ -42,7 +42,8 @@ BREAK = (rf"[ \t]+(?=[^ \t])|(?<![-\w])\w+[-\u2010\u2013](?=[^\W\d]+(?![-\w]))|[
 SLACK = 0.01
 SHORT = 1 / 6
 
-Font = namedtuple("Font", "size weight design italic style", defaults=(400, "default", False, None))
+# `face` is a font of the app's own (appfont.py), and `style` the text style if the font has the size of one.
+Font = namedtuple("Font", "size weight design italic style face", defaults=(400, "default", False, None, None))
 
 
 def between(points, at):
@@ -165,6 +166,8 @@ def kinds(text):
 @lru_cache(maxsize=1024)
 def edges(text, font):
     """Where each character starts, with the kerning before it apart, and where the last one ends, in points."""
+    if font.face:
+        return own_edges(text, font)
     known = corrected(font)
     here, at, kerns, row = 0, [0], [], None
     if all(map(metrics(INTER).place.__contains__, text)):
@@ -187,6 +190,20 @@ def edges(text, font):
         kerns.append(kern)
         at.append(here)
         row = after
+    return at, kerns
+
+
+def own_edges(text, font):
+    """The same in a font of the app's own. The system font stands in for characters that it lacks."""
+    face, plain = font.face, font._replace(face=None)
+    at, kerns, before = [0], [], ""
+    for char in text:
+        wide = face.advance(char)
+        kern = face.kern(before, char) * font.size if before and wide is not None else 0
+        wide = width(char, plain) if wide is None else wide * font.size
+        kerns.append(kern)
+        at.append(at[-1] + kern + wide)
+        before = char
     return at, kerns
 
 
@@ -267,13 +284,20 @@ def up(value):
 
 def pitch(font):
     """The distance from one baseline to the next. Text styles keep lines further apart than other fonts of the same size."""
+    if font.face:
+        return tall(font) + font.size * font.face.gap
     return PITCH.get(font.style, font.size * RATIO)
 
 
+def tall(font):
+    """The height of one line, before it is rounded up to a pixel."""
+    return font.size * (font.face.ascent + font.face.descent if font.face else RATIO)
+
+
 def height(count, font):
-    return up(font.size * RATIO + (count - 1) * pitch(font))
+    return up(tall(font) + (count - 1) * pitch(font))
 
 
 def ascent(font):
     """From the top of a line to its baseline."""
-    return font.size * ASCENT
+    return font.size * (font.face.ascent if font.face else ASCENT)
