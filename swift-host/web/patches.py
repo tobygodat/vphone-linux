@@ -303,6 +303,16 @@ import Foundation
      """\
         _NavigationStackHost(root: _vphoneScreen(AnyView(root)), path: path, values: values).environment(\\.editMode, editMode ?? $ownEditMode)
 """),
+    ("Sources/SwiftUIWebCore/API/DeprecatedAPI.swift", "    public var body: some View { NavigationStack { content } }",
+     """\
+    @Environment(\\.horizontalSizeClass) private var sizeClass
+    public var body: some View {
+        if sizeClass == .compact, let primary = (content as? any _VphoneSeveralViews)?.firstColumn {
+            NavigationStack { primary }
+        } else {
+            NavigationStack { content }
+        }
+    }"""),
     # Widths, line heights and line breaks are those of the default host's text.py, and Inter is drawn at those widths.
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoTextEngine.swift", """\
         let family: String
@@ -773,8 +783,15 @@ toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {
     # The views of a label stand side by side.
     ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
      """\
-@MainActor protocol _VphoneSeveralViews {}
-extension TupleView: _VphoneSeveralViews {}
+@MainActor protocol _VphoneSeveralViews {
+    var firstColumn: AnyView? { get }
+}
+extension TupleView: _VphoneSeveralViews {
+    var firstColumn: AnyView? {
+        guard let first = Mirror(reflecting: value).children.first?.value as? any View else { return nil }
+        return _eraseView(first)
+    }
+}
 
 struct _VphoneLabel<Content: View>: View {
     let content: Content
