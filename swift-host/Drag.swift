@@ -18,8 +18,8 @@ final class TouchSpot: Placing {
         return CGPoint(x: from.x + x - (origin?.x ?? 0), y: from.y + y - (origin?.y ?? 0))
     }
 
-    /// The middle of the view that the step names, as Measure.swift places it.
-    static func find(_ mark: TouchMark, _ target: String?, in tree: ViewTree) -> TouchSpot {
+    /// The middle of the view that the step names, inside the one with the mark if there is one, as Measure.swift places it.
+    static func find(_ mark: TouchMark?, _ target: String?, in tree: ViewTree) -> TouchSpot {
         let spot = TouchSpot(), probe = TouchSpot()
         var isFound = false
         func look(_ nodes: [Node], _ isInside: Bool) -> [Node] {
@@ -42,7 +42,7 @@ final class TouchSpot: Placing {
                 return node
             }
         }
-        _ = Scenery(look(tree.builtNodes, false), finding: nil, tells: true)
+        _ = Scenery(look(tree.builtNodes, mark == nil), finding: nil, tells: true)
         if isFound { spot.finger = (probe.box.x + probe.box.width / 2, probe.box.y + probe.box.height / 2) }
         return spot
     }

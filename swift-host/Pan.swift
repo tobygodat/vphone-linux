@@ -3,7 +3,7 @@ import Foundation
 
 /// Scrolls as a finger, wheel or trackpad does: `["pan", "2", "by 0 40 0 60"]` for a wheel that moved twice,
 /// `["pan", "2", "to 0 90"]` for a finger that is 90 points from where it came down, and `["pan", "2", "end"]` when it lets
-/// go. The number is that of the innermost scroll view there. Only builds for a page or with such a step hold this file.
+/// go, or `"end keyboard"` if that is over the keyboard. The number is that of the innermost scroll view there. Only builds for a page or with such a step hold this file.
 @MainActor final class Panner: Panning {
     /// Whether the drawing tells a page the numbers.
     private static let isShown = getenv("VPHONE_PAGE") != nil
@@ -21,6 +21,8 @@ import Foundation
         var spot: ScrollSpot?
         var start = (x: 0.0, y: 0.0)
         var over = 0.0
+        /// Where on the screen the finger's height counts from. Only a keyboard needs it.
+        var height = 0.0
         var hasRefreshed = false
     }
     private var contact: Contact?
@@ -30,6 +32,7 @@ import Foundation
         if tree.panning == nil { tree.panning = Panner() }
         spot.isFixed = !tree.environment.isScrollEnabled
         spot.refresh = tree.environment[.refreshes, default: nil]
+        spot.dismisses = tree.environment[.dismissesKeyboard, default: ScrollDismissesKeyboardMode.automatic].way
     }
 
     /// Calls `found` for each scroll view of the screen in front, with those around it, the innermost first.
@@ -61,13 +64,16 @@ import Foundation
     }
 
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String? {
-        let words = step[2].split(separator: " ")
+        var words = step[2].split(separator: " ")
+        let isLow = words.first == "end" && words.last == "keyboard"
+        if isLow { words.removeLast() }
         let numbers = words.dropFirst().map { Double($0) ?? .nan }
         guard let kind = words.first, ["by", "to", "end"].contains(kind), numbers.allSatisfy({ abs($0) <= 100_000 }),
               kind == "end" ? [0, 2].contains(numbers.count) : !numbers.isEmpty && numbers.count % 2 == 0 else {
             return "pan takes \"by\" or \"to\" with distances right and down, or \"end\", not \(step[2].debugDescription)"
         }
         if kind == "end" {
+            if isLow { lift(at: .infinity, on: root) }
             end(speed: numbers.isEmpty ? (0, 0) : (numbers[0], numbers[1]), on: root)
             return nil
         }
@@ -94,7 +100,14 @@ import Foundation
                 contact = Contact(number: "", spots: spots)
             }
         }
+        if root.focus != nil, let mark = mark as? TouchMark { contact?.height = TouchSpot.find(mark, nil, in: root).box.y }
         return contact != nil && move(x, y, isTotal: true, on: root)
+    }
+
+    /// Whether touches go through the view with this name.
+    private static func passes(_ name: String, in tree: [Node]) -> Bool {
+        let named = tree.flatMap { $0.leaves() }.filter { $0.identifier == name || $0.shows(name) }
+        return !named.isEmpty && named.allSatisfy { $0.marks.contains { $0.rank == .blocks } }
     }
 
     func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String?? {
@@ -103,7 +116,17 @@ import Foundation
             guard contact == nil, !spots.isEmpty, node.children == nil, node.identifier == step[1] || node.shows(step[1]) else { return }
             contact = Contact(number: "", spots: spots)
         }
+        let isFree = contact == nil && Self.passes(step[1], in: tree)
+        let place = isFree || root.focus != nil ? TouchSpot.find(nil, step[1], in: root).finger : nil
+        if isFree, let place {
+            // The view takes no touches, so the finger lands on what is behind it.
+            let under = Scenery(root.builtNodes, finding: nil).front.filter { scroll in
+                !scroll.spot.isFixed && scroll.box.x...(scroll.box.x + scroll.box.width) ~= place.x && scroll.box.y...(scroll.box.y + scroll.box.height) ~= place.y
+            }
+            if !under.isEmpty { contact = Contact(number: "", spots: under.reversed().map(\.spot)) }
+        }
         guard contact != nil else { return nil }
+        contact?.height = place?.y ?? 0
         let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
         guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
             contact = nil
@@ -124,6 +147,7 @@ import Foundation
             }
             _ = Host.settled(root)
         }
+        lift(at: numbers[1], on: root)
         end(speed: (0, 0), on: root)
         return .some(nil)
     }
@@ -144,6 +168,7 @@ import Foundation
             guard let box = able.first(where: { $0.hasRoom(way, isAcross: isAcross) }) ?? pulled ?? able.first else { return false }
             contact.spot = box.spot
             contact.start = (box.spot.x, box.spot.y)
+            if box.spot.dismisses == .immediately { root.focus = nil }
         }
         guard let spot = contact.spot, let box = windows.box(spot) else { return false }
         if box.axes.contains(.horizontal) { spot.x = (isTotal ? contact.start.x : spot.x) + x }
@@ -160,6 +185,12 @@ import Foundation
         }
         self.contact = contact
         return true
+    }
+
+    func lift(at y: Double, on root: ViewTree) {
+        guard root.focus != nil, let contact, contact.spot?.dismisses == .interactively,
+              let top = Scenery(root.builtNodes, finding: nil).keyboard, contact.height + y >= top else { return }
+        root.focus = nil
     }
 
     /// Comes to rest where the view stops by itself.

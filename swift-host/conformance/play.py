@@ -122,7 +122,8 @@ def main(host, folder, timeout, engine=None):
                 app = builder.script(source, case["swift"], case["module"])
             else:
                 app = builder.app(argparse.Namespace(sources=[source], view=case["view"], swift_version=case["swift"],
-                                                     default_isolation="nonisolated", resources=None, web_project=None), case["pumped"])
+                                                     default_isolation="nonisolated", resources=None, web_project=None),
+                                  case["pumped"] or any(step[0] == "drag" for steps in case["scenarios"].values() for step in steps))
             error = None
         except ValueError as failure:
             error = str(failure)
