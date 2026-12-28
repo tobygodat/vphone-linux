@@ -71,6 +71,7 @@ struct Panel: View {
         ForEach(facts, id: \.self) { Text($0) }
         Text("id \(id)")
         Text("draw \(draw)")
+        Text("order \(Array(Set(0..<40)))")
         Text(waited)
         Button("Visit") {
             UserDefaults.standard.set(7, forKey: "visits")
@@ -176,9 +177,12 @@ class CompactPool(unittest.TestCase):
             self.assertIn("visits 0", last[2])
             for kind in ("id ", "draw "):
                 self.assertEqual(len({t for texts in first.values() for t in texts if t.startswith(kind)}), 2)
-        same = [t for t in alone[0][1] if not t.startswith(("id ", "draw "))]
+        # Sessions of one command may list a Set in the same order. Two commands don't.
+        orders = [next(t for t in screens("--compact")[0][1] if t.startswith("order ")) for _ in range(2)]
+        self.assertEqual(len({*orders, next(t for t in together[0][1] if t.startswith("order "))}), 3)
+        same = [t for t in alone[0][1] if not t.startswith(("id ", "draw ", "order "))]
         for texts in together[0].values():
-            self.assertEqual([t for t in texts if not t.startswith(("id ", "draw "))], same)
+            self.assertEqual([t for t in texts if not t.startswith(("id ", "draw ", "order "))], same)
 
     def test_bad_exit(self):
         p, _ = self.start(FAIL="1")
