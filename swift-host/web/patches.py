@@ -857,6 +857,13 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
         modifier(_OverlayModifier(overlay: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView())
             .ignoresSafeArea(edges: edges), alignment: .center))
 """),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "            let overhang = environment._navigationBarOverhang\n",
+     """\
+            if environment.platformProfile.isIOS, axes.contains(.vertical), safeAreaExtension.bottom <= runtime.safeAreaInsets.bottom {
+                bounds.size.height += safeAreaExtension.bottom
+            }
+            let overhang = environment._navigationBarOverhang
+"""),
     ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
                              into list: inout DisplayList, context: PaintContext) {
         let bounds = absoluteBounds(context)

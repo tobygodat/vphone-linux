@@ -388,6 +388,20 @@ class RealEngine(WebEngine):
         red, blue = ("100%, 21.960784%, 23.529412%", "1"), ("0%, 53.333333%, 100%", "1")
         self.assertEqual([colors.count(red), colors.count(blue)], [5, 3])
 
+    def test_scroll_views_draw_under_the_home_indicator_and_scroll_clear(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "ScrollEdges.swift", "--checks", FIXTURE / "scroll-edges.json")
+        self.assertNotIn("lenient_steps", report)
+        folder = Path(report["output"], "0001")
+        frames = {frame["step"]: frame["tree"] for frame in json.loads((folder / "trace.json").read_text())["frames"]}
+        for step, last in [(0, "Row 39"), (4, "Item 39")]:
+            with self.subTest(last=last):
+                svg = (folder / f"{step:03}.svg").read_text()
+                self.assertTrue(any(840 < float(y) < 874 for y in re.findall(r'<use [^>]* y="([\d.]+)"', svg)))
+                _, top, _, height = next(item["rect"] for item in frames[step + 2] if item["title"] == last)
+                self.assertGreater(top, 778)
+                self.assertLessEqual(top + height, 840)
+
     def test_labels_of_several_views_are_one_row(self):
         checks = self.work / "labels.json"
         checks.write_text(json.dumps({"a": [["expect", "sec"], ["expect", "1,234.5 Hz"]]}))
