@@ -403,6 +403,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
+| `import WeatherKit` | All the values and queries. Every request fails with `WeatherError.unknown`, and a check prints a `Not real:` line. |
+| [`import CoreBluetooth`, `MultipeerConnectivity`, `MessageUI`](#bluetooth-nearby-devices-and-mail) | Bluetooth is unsupported, no device is nearby, and mail and messages can't be sent. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | `import LocalAuthentication` | `LAContext` on a device where no Face ID or passcode is set up, so every request fails. No `evaluateAccessControl`. |
 | `import UniformTypeIdentifiers`, `MobileCoreServices` | `UTType` with its names, tags and parents. [`fileImporter`, `fileExporter` and `fileMover`](#files-and-health-data) open no file browser. |
@@ -902,6 +904,16 @@ Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other a
 - **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
 - Units, quantities, samples and workouts work as values. Predicates take everything. There are no workout sessions, live builders, characteristics or clinical records.
 
+### Bluetooth, nearby devices and mail
+
+These stand-ins are the web engine's own. Apps that don't import one don't compile or link it.
+
+- **`CoreBluetooth`:** the state is `unsupported`, so a scan finds nothing.
+- **`MultipeerConnectivity`:** there are no nearby devices. Advertising fails, and `MCSession.send` throws.
+- **`MessageUI`:** `canSendMail()` and `canSendText()` are false. Making a mail or message controller anyway stops the app.
+
+A check that reaches Bluetooth or nearby devices prints a `Not real:` line.
+
 ### The App Store
 
 An app that imports `StoreKit` gets a store that sells nothing. Other apps don't compile or link it. A check that reaches the store prints a `Not real:` line.
@@ -911,6 +923,23 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 - **No App Store sheet opens.** `manageSubscriptionsSheet`, `offerCodeRedemption` and `refundRequestSheet` close at once. `SKStoreReviewController` shows nothing either: check it with `["did", "review", "request"]`.
 - `SKCloudServiceController` answers as if the person refused access to Apple Music.
 - Without the older `SKProduct`, `SKPaymentQueue` and receipts.
+
+### Widgets
+
+An app that imports `WidgetKit` can ask for its widgets to be reloaded. Other apps don't compile or link it. The home screen has no widgets, so nothing happens and a check prints a `Not real:` line. `["did", "widgets", "all"]` checks a call to `reloadAllTimelines()`, and `["did", "widgets", "steps"]` one to `reloadTimelines(ofKind: "steps")`. There are no timelines, widget families or Live Activities, so a widget's own code doesn't compile here.
+
+### Link previews
+
+An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile or link it. `LPMetadataProvider` always fails with `metadataFetchFailed`, as on an iPhone without a network. `LPLinkView` shows a card with the title and site that the app gave it, without a picture. The card's look is a guess. A check that reaches either prints a `Not real:` line.
+
+### MediaPlayer and Compression
+
+- **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
+- **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
+
+### CryptoKit
+
+An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
 
 ### Sheets, alerts and dialogs
 

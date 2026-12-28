@@ -921,8 +921,9 @@ class Screen(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         start, bars = y, []
-        if self.bars and isinstance(self.bars[0], (TopBar, SearchRow)) and abs(y - draw.edge) >= 0.5:
-            self.bars[0].drop = max(self.bars[0].drop, LOW)
+        first = self.bars[0].child if self.bars and isinstance(self.bars[0], BarFill) else self.bars[0] if self.bars else None
+        if isinstance(first, (TopBar, SearchRow)) and abs(y - draw.edge) >= 0.5:
+            first.drop = max(first.drop, LOW)
         for bar in self.bars:
             bars.append((bar, y))
             tall = bar.size(w, None)[1]
@@ -957,6 +958,20 @@ class TopBar(View):
             w, h = self.middle.size(room, None)
             at = max(ends[0], min(x + (width - w) / 2, ends[1] - w))
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
+
+
+class BarFill(Wrapper):
+    """The row of a bar with a background, which goes on to the top of the screen, and below it over the rows that it covers."""
+
+    def __init__(self, child, paint, covered=()):
+        super().__init__(child)
+        self.paint, self.covered = paint, covered
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        box = Rect(x, draw.roof, w, y + h + sum(row.size(w, None)[1] for row in self.covered) - draw.roof)
+        draw.rect(box, draw.ink({"paint": self.paint}, box))
+        self.child.place(x, y, width, height, draw)
 
 
 class SearchRow(View):
@@ -1031,7 +1046,11 @@ class Dock(View):
         self.content.place(x + (w - cw) / 2, y + (h - room - ch) / 2, w, h - room, draw)
         draw.bottom -= room
         bw, bh = self.bar.size(w - 32, None)
-        self.bar.place(x + (w - bw) / 2, y + h - room + (0 if self.tabs else 2 if close else 12), w - 32, None, draw)
+        top = y + h - room + (0 if self.tabs else 2 if close else 12)
+        if self.tabs and self.bar.paint:
+            strip = Rect(x, top, w, draw.height - top)
+            draw.rect(strip, draw.ink({"paint": self.bar.paint}, strip))
+        self.bar.place(x + (w - bw) / 2, top, w - 32, None, draw)
 
 
 class Choice(View):
@@ -1211,9 +1230,9 @@ class TabBar(View):
 
     TAB, STEP, HIGH = 94, 86, 54
 
-    def __init__(self, tabs, tint):
+    def __init__(self, tabs, tint, paint=None):
         super().__init__()
-        self.tabs, self.tint = tabs, tint
+        self.tabs, self.tint, self.paint = tabs, tint, paint
 
     def step(self, width):
         return min(self.STEP, (width - 8 - self.TAB) / max(1, len(self.tabs) - 1))
@@ -1606,7 +1625,7 @@ class Builder:
             top = content
             while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
                 top = top.children[0]
-            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
@@ -1645,14 +1664,28 @@ class Builder:
             views = self.views(shown, {**env, "fontWeight": 500}, 0)
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
-            middle = Label(title[0], {**env, "font": "headline"}, self.draw, lines=1)
+            middle = Label(title[0], {**env, "font": "headline", **self.titled(title[0])}, self.draw, lines=1)
         leading = back + [self.glass(n, env) for n in groups["leading"]]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
         if title and not inline:
-            name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
-            bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
-        return bars + search
+            usual = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
+            own = self.titled(title[0])
+            name = Label(title[0], {**env, "font": "largeTitle", **({} if "fontSize" in own else {"weight": 700}), **own}, self.draw, lines=1)
+            # As recorded, a title of another size stands on the same line and leaves the bar as high as it was.
+            (_, tall), (_, high) = usual.size(None, None), name.size(None, None)
+            drop = usual.baseline(None, None, False) - name.baseline(None, None, False)
+            bars.append(Limits(Padding(name, 11 / 3 + drop, 16, 23 / 3 + tall - high - drop, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
+        bars += search
+        if "paint" in bar:
+            bars[0] = BarFill(bars[0], bar["paint"], bars[1:] if bar.get("coversTitle") else ())
+        return bars
+
+    def titled(self, node):
+        """The color and font that the app chose for the titles of its bars."""
+        keys = ("foreground", *(("fontSize", "fontWeight", "fontDesign", "fontName", "italic") if "fontSize" in node else ()))
+        own = {key: node[key] for key in keys if key in node}
+        return {**own, "paint": None} if "foreground" in own else own
 
     def search_part(self, item, env):
         if item["kind"] == "field":
@@ -1702,9 +1735,9 @@ class Builder:
         return Stack(0, parts, 8, 0.5)
 
     def tab_bar(self, bar, env):
-        tabs = []
+        tabs, tint = [], env.get("tint", bar.get("tint", "accentColor"))
         for node in bar["children"]:
-            color = env.get("tint", "accentColor") if node.get("selected") else "primary"
+            color = tint if node.get("selected") else "primary"
             # A tab bar shows the solid form of a symbol that has one.
             own = {"foreground": color, "disabled": node.get("disabled"), "symbolVariant": "fill"}
             icon = Label({**node, "kind": "text", "title": node.get("value", node.get("title", "")), "isSymbol": True}, own, self.draw) \
@@ -1713,7 +1746,7 @@ class Builder:
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
             badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
             tabs.append((node, icon, name, badge))
-        return TabBar(tabs, env.get("tint", "accentColor"))
+        return TabBar(tabs, tint, bar.get("paint"))
 
     def steps(self, view, steps, env):
         for step in steps:
@@ -2643,7 +2676,7 @@ def positions(tree, typefaces=None):
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
