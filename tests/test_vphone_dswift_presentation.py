@@ -336,7 +336,7 @@ class Presentation(unittest.TestCase):
                     self.assertAlmostEqual(one, other, delta=1.5)
         for adaptation, style in (("automatic", "sheet"), ("sheet", "sheet"), ("fullScreenCover", "cover")):
             with self.subTest(adaptation):
-                _, trees = self.exercise(source.replace("ADAPTATION", adaptation).replace("SPACER", ""), [["tap", "Open"], ["tap", "Close"]])
+                _, trees = self.exercise(source.replace("ADAPTATION", adaptation).replace("SPACER", ""), [["tap", "Open"], ["expect", "inside"]])
                 self.assertEqual(trees[1][0]["presentation"], style)
 
     def test_unsafe_presentation_is_refused(self):
