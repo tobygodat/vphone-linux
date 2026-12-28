@@ -46,6 +46,7 @@ private struct Outcome {
 }
 
 @_silgen_name("vphone_reports") private func reports() -> [String]
+@_silgen_name("vphone_report") private func report(_ call: String, _ note: String)
 @_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
 
 private let hasAnswers = Bundle.main.url(forResource: "vphone-responses", withExtension: "json") != nil
@@ -494,17 +495,38 @@ private final class AppFont: VphoneFont {
     }
 
     static func install() {
-        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets"),
-              let data = try? Data(contentsOf: folder.appendingPathComponent("web-fonts.json")),
-              let index = try? JSONDecoder().decode(Index.self, from: data) else { return }
+        let folder = Bundle.main.bundleURL.appendingPathComponent("vphone-assets")
+        let data = try? Data(contentsOf: folder.appendingPathComponent("web-fonts.json"))
+        let index = data.flatMap { try? JSONDecoder().decode(Index.self, from: $0) }
         var fonts: [String: AppFont] = [:]
-        for (file, metrics) in index.metrics {
+        for (file, metrics) in index?.metrics ?? [:] {
             fonts[file] = AppFont(folder.appendingPathComponent(file), metrics)
         }
+        let lock = NSLock()
+        var replacements: [String: AppFont] = [:]
+        let substitutes = [
+            "futura": ("Jost", "Jost.ttf", Metrics(ascent: 1.07, descent: 0.375, gap: 0)),
+            "futura-condensedextrabold": ("Barlow Condensed ExtraBold", "BarlowCondensed-ExtraBold.ttf", Metrics(ascent: 1, descent: 0.2, gap: 0)),
+        ]
         VphoneText.appFont = { name, weight, italic in
-            guard name != "system", let files = index.choices[name.lowercased()], files.count == 18 else { return nil }
-            let cut = (min(900, max(100, weight)) + 50) / 100 - 1
-            return fonts[files[cut + (italic ? 9 : 0)]]
+            guard !["system", "system-serif", "system-rounded", "system-monospaced"].contains(name) else { return nil }
+            let key = name.lowercased()
+            if let files = index?.choices[key], files.count == 18 {
+                let cut = (min(900, max(100, weight)) + 50) / 100 - 1
+                if let face = fonts[files[cut + (italic ? 9 : 0)]] { return face }
+            }
+            return lock.withLock {
+                if let face = replacements[key] { return face }
+                if let (family, file, metrics) = substitutes[key],
+                   let face = AppFont(URL(fileURLWithPath: "/web/additions/fonts/\(file)"), metrics) {
+                    report("Font.custom", "\(family) in place of \(name)")
+                    replacements[key] = face
+                    return face
+                }
+                let label = name.count <= 64 && name.allSatisfy { $0.isLetter || $0.isNumber || " -_.".contains($0) }
+                report("Font.custom", "Inter in place of \(label ? name : "an unknown font")")
+                return nil
+            }
         }
     }
 }
