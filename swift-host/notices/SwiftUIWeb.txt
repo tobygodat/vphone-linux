@@ -26,6 +26,10 @@ NWBrowser and NWTXTRecord are new.
 swift-host/frameworks/CoreImage/QRCode.swift is adapted from Packages/WebGraphics/Sources/WebCoreImage of commit cf16e9001b56. It only
 writes codes; reading them is left out.
 
+swift-host/frameworks/WatchConnectivity, swift-host/frameworks/CoreMotion and NaturalLanguage/Languages.swift are adapted from
+Sources/WatchConnectivity, Sources/CoreMotion and Sources/NaturalLanguage of commit cf16e9001b56. The session starts as on an iPhone
+without a watch, no sensor is read, and a text without a clue is taken for English.
+
 swift-host/frameworks/WeatherKit is adapted from Sources/WeatherKit of commit cf16e9001b56. It builds on this host's SwiftUI and
 Foundation for Linux.
 

@@ -445,6 +445,10 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
 | `import Accelerate` | vDSP, vForce, and the BLAS and LAPACK calls that Swift packages make, with real results. No eigenvalues, vImage, BNNS or sparse matrices. |
+| `import NaturalLanguage` | Words, sentences and a guess at the language, by simple rules. Chinese is split into single characters. No names, word classes, base forms or embeddings. |
+| `import WatchConnectivity` | An iPhone without a paired watch: the session starts, and nothing can be sent. |
+| `import CoreMotion` | Every sensor is unavailable, as in Apple's simulator. No headphone motion or fall detection. |
+| `import MetricKit` | All reports as types. None ever comes. |
 | `import CoreImage`, `CoreVideo` | QR codes, color filters, blends, masks, gradients, blur and pixel buffers, with real results. [What stays unchanged](#filters-and-pixels). |
 | `import Vision` | Requests run and find nothing: no text, rectangles, faces or barcodes. |
 | `import VisionKit` | No camera scans. `isSupported` is `false`, and a document camera names itself and has a Cancel button. |
