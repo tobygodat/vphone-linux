@@ -32,7 +32,7 @@ import Foundation
         if tree.panning == nil { tree.panning = Panner() }
         spot.isFixed = !tree.environment.isScrollEnabled
         spot.refresh = tree.environment[.refreshes, default: nil]
-        spot.dismisses = tree.environment[.dismissesKeyboard, default: .automatic].way
+        spot.dismisses = tree.environment[.dismissesKeyboard, default: ScrollDismissesKeyboardMode.automatic].way
     }
 
     /// Calls `found` for each scroll view of the screen in front, with those around it, the innermost first.
