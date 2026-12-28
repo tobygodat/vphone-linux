@@ -1,0 +1,3 @@
+{
+  "delegate": [["tap", "Inspect"], ["eventually", "No camera", "2000"]]
+}
