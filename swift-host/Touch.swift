@@ -345,12 +345,6 @@ final class TouchMark: PlaceMark {
     }
 }
 
-/// Whether the text inside can be selected.
-final class SelectMark: PlaceMark {
-    let isOn: Bool
-    init(_ isOn: Bool) { self.isOn = isOn }
-}
-
 @MainActor final class Toucher: Touching {
     var pointer: Pointer?
     typealias Listener = (rank: TouchMark.Rank, hears: (Play, Double) -> TouchMark.Outcome)

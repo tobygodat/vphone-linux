@@ -244,6 +244,9 @@ final class AppearMark {
     init(_ place: [Identity], _ next: AppearMark?) { (self.place, self.next) = (place, next) }
 }
 
+/// When scrolling puts the keyboard away. Here because every app links it.
+enum KeyboardLeave { case never, immediately, interactively }
+
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
@@ -254,7 +257,7 @@ final class ScrollSpot {
     var number = 0
     var isFixed = false
     var refresh: Refreshing?
-    var dismisses = ScrollDismissesKeyboardMode.Way.never
+    var dismisses = KeyboardLeave.never
     #endif
 }
 
