@@ -81,6 +81,46 @@ extension View {
             for ours, theirs in zip(found[name], apple, strict=True):
                 self.assertAlmostEqual(ours, theirs, delta=1, msg=f"{name}: {found[name]}")
 
+    def test_automatic_axes_mark_what_ios_marks(self):
+        """From ChartNumbers, ChartDates and ChartNotes in tobygodat/swiftui-reference, recorded on iOS 27.2."""
+        numbers = [([1, 3, 2], "0 1 2 3"), ([4, 7, 5], "0 2 4 6 8"), ([12, 23], "0 10 20 30"), ([60, 97], "0 25 50 75 100"), ([90, 140], "0 50 100 150"),
+                   ([800, 1234], "0 500 1000 1500"), ([0.1, 0.42], "0 0.2 0.4 0.6"), ([-50, 80], "-50 0 50 100"), ([-3, -8], "-8 -6 -4 -2 0")]
+        hours = [(1, "0 0.25 0.5 0.75 1"), (6, "0 3 6"), (24, "0 6 12 18 24"), (72, "0 24 48 72"), (168, "0 48 96 144"), (336, "144 312"),
+                 (720, "144 312 480 648"), (2160, "312 648 984 1320 1656 1992"), (8760, "2184 4392 6576 8736"), (43800, "7320 16080 24864 33624 42384")]
+        log = self.run_view("""
+    var body: some View {
+        ScrollView {
+            Text("ready")
+            ForEach([%s], id: \\.self) { list in
+                Chart(list, id: \\.self) { BarMark(x: .value("X", "\\($0)"), y: .value("Y", $0)) }
+                    .chartYAxis { AxisMarks { v in mark("n", list, v.index, v.count, v.as(Double.self)!) } }.frame(width: 340, height: 200)
+            }
+            ForEach([%s], id: \\.self) { (hours: Double) in
+                Chart([0.0, 1], id: \\.self) { LineMark(x: .value("X", start.addingTimeInterval($0 * hours * 3600)), y: .value("Y", $0)) }
+                    .chartXAxis { AxisMarks { v in mark("h", [hours], v.index, v.count, v.as(Date.self)!.timeIntervalSince(start) / 3600) } }.frame(width: 340, height: 200)
+            }
+            Chart([40.0, 90], id: \\.self) { value in
+                BarMark(x: .value("X", "\\(value)"), y: .value("Y", value)).annotation(position: .top) { Text("note") }
+            }.chartOverlay { let _ = print("noted", $0.yDomain(dataType: Double.self)); Color.clear }.frame(width: 340, height: 220)
+        }
+    }""" % (", ".join(map(str, (list(map(float, values)) for values, _ in numbers))), ", ".join(str(float(count)) for count, _ in hours)), [["expect", "ready"]], """
+let start = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 2))!
+@MainActor func mark(_ kind: String, _ list: [Double], _ index: Int, _ count: Int, _ value: Double) -> AxisGridLine {
+    print(kind, list, index, value)
+    return AxisGridLine()
+}""")
+        found = {}
+        for line in log:
+            if line[:3] in ("n [", "h ["):
+                key, _, rest = line.partition("] ")
+                index, value = rest.split()
+                found.setdefault(key + "]", {})[int(index)] = f"{float(value):g}"
+        for kind, cases in (("n", [(values, marks) for values, marks in numbers]), ("h", [([count], marks) for count, marks in hours])):
+            for values, marks in cases:
+                key = f"{kind} {list(map(float, values))}"
+                self.assertEqual(" ".join(value for _, value in sorted(found[key].items())), marks, key)
+        self.assertIn("noted [0.0, 150.0]", log)
+
     def test_a_selection_lasts_as_long_as_the_touch(self):
         log = self.run_view("""
     @State private var name: String?

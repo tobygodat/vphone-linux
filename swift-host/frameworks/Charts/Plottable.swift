@@ -138,7 +138,7 @@ public struct DateBins: Collection, Equatable {
         thresholds = DateStep(unit, stride).marks(around: range.lowerBound, range.upperBound, calendar)
     }
     public init(range: ClosedRange<Date>, desiredCount: Int = 10, calendar: Calendar = .current) {
-        thresholds = DateStep.best(range.lowerBound, range.upperBound, desiredCount).marks(around: range.lowerBound, range.upperBound, calendar)
+        thresholds = DateStep.best(range.lowerBound, range.upperBound, Double(desiredCount)).marks(around: range.lowerBound, range.upperBound, calendar)
     }
     public init(data: [Date], desiredCount: Int? = nil, calendar: Calendar = .current) {
         let low = data.min() ?? .distantPast, high = data.max() ?? .distantPast

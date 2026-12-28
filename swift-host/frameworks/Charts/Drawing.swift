@@ -124,7 +124,7 @@ struct PlacedMark {
     var styles: LookScale<AnyShapeStyle>, symbols: LookScale<AnyChartSymbolShape>, lines: LookScale<StrokeStyle>, sizes: LookScale<CGFloat>
     let masks: ([_ChartItem]) -> Group
 
-    static let colors: [Color] = [.blue, .green, .orange, .purple, .red, .cyan, .yellow, .pink, .brown, .indigo, .mint, .teal]
+    static let colors: [Color] = [.blue, .green, .orange, .purple, .red, .cyan, .yellow]
 
     init(_ items: [_ChartItem], _ options: ChartOptions, masks: @escaping ([_ChartItem]) -> Group) {
         self.masks = masks

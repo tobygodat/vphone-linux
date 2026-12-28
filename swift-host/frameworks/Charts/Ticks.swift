@@ -1,11 +1,11 @@
 import Foundation
 
-/// The smallest round step that splits a range into no more than so many parts.
+/// The smallest round step that splits a range into no more than so many parts. Recorded: 0 to 100 goes by 25, but 0 to 1 goes by 0.5.
 func niceStep(_ low: Double, _ high: Double, _ count: Int, least: Double = 0) -> Double {
     let raw = max((high - low) / Double(max(count, 1)), least)
     guard raw > 0, raw.isFinite else { return 1 }
     let power = pow(10, log10(raw).rounded(.down))
-    return ([1, 2, 2.5, 5].first { $0 * power >= raw * (1 - 1e-9) } ?? 10) * power
+    return ((power < 10 ? [1, 2, 5] : [1, 2, 2.5, 5]).first { $0 * power >= raw * (1 - 1e-9) } ?? 10) * power
 }
 
 /// The multiples of a step that lie in a range, which may be rounded to one at either end.
@@ -26,8 +26,8 @@ struct DateStep {
 
     static let steps: [(Calendar.Component, Int)] = [
         (.second, 1), (.second, 5), (.second, 15), (.second, 30), (.minute, 1), (.minute, 5), (.minute, 15), (.minute, 30),
-        (.hour, 1), (.hour, 3), (.hour, 6), (.hour, 12), (.day, 1), (.day, 2), (.weekOfYear, 1), (.weekOfYear, 2), (.month, 1), (.month, 3), (.month, 6),
-        (.year, 1), (.year, 2), (.year, 5), (.year, 10), (.year, 20), (.year, 50), (.year, 100),
+        (.hour, 1), (.hour, 3), (.hour, 6), (.hour, 12), (.day, 1), (.day, 2), (.weekOfYear, 1), (.weekOfYear, 2), (.month, 3), (.month, 6),
+        (.year, 1), (.year, 5), (.year, 10), (.year, 20), (.year, 50), (.year, 100),
     ]
     var seconds: Double {
         let one: Double = switch unit {
@@ -44,29 +44,17 @@ struct DateStep {
     }
 
     /// The step that comes closest to the wanted number of steps.
-    static func best(_ low: Date, _ high: Date, _ count: Int) -> DateStep {
+    static func best(_ low: Date, _ high: Date, _ count: Double) -> DateStep {
         let range = max(high.timeIntervalSince(low), 1), all = steps.map { DateStep($0.0, $0.1) }
-        func miss(_ step: DateStep) -> Double { abs(log(range / step.seconds / Double(max(count, 1)))) }
+        func miss(_ step: DateStep) -> Double { abs(log(range / step.seconds / max(count, 1))) }
         return all.min { miss($0) < miss($1) }!
     }
 
-    /// The last mark at or before a date. Marks count from the start of the next larger unit.
+    /// Marks count from the start of the unit that the first date is in. Many years count from the year 0.
     private func mark(before date: Date, _ calendar: Calendar) -> Date {
         guard let start = calendar.dateInterval(of: unit, for: date)?.start else { return date }
-        let larger: Calendar.Component? = switch unit {
-        case .second: .minute
-        case .minute: .hour
-        case .hour: .day
-        case .month, .quarter: .year
-        default: nil
-        }
-        if unit == .year {
-            let year = calendar.component(.year, from: start)
-            return calendar.date(byAdding: .year, value: -(year % count), to: start) ?? start
-        }
-        guard count > 1, let larger, let base = calendar.dateInterval(of: larger, for: date)?.start,
-              let past = calendar.dateComponents([unit], from: base, to: start).value(for: unit) else { return start }
-        return calendar.date(byAdding: unit, value: past / count * count, to: base) ?? start
+        guard unit == .year else { return start }
+        return calendar.date(byAdding: .year, value: -(calendar.component(.year, from: start) % count), to: start) ?? start
     }
 
     /// From the mark at or before the first date to the one at or after the last.

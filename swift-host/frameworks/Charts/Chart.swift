@@ -22,6 +22,8 @@ public struct Chart: View {
     public var body: some View {
         var calendar = calendar
         (calendar.timeZone, calendar.locale) = (timeZone, locale)
+        // Weeks start on Sunday unless the locale names a country, as in the date picker.
+        if [nil, "001"].contains(locale.region?.identifier) { calendar.firstWeekday = 1 }
         let words = Words(calendar: calendar, locale: locale)
         return GeometryReader { geometry in
             Measured { sizes in ChartBoard(items: items, options: options, words: words, geometry: geometry, sizes: sizes).view }
@@ -63,7 +65,8 @@ struct Words {
 /// The numbers behind Apple's layout. Recordings in tobygodat/swiftui-reference show them.
 enum Usual {
     static let labelFont = Font.caption2, labelGap = (x: 4.0, y: 4.0), legendFont = Font.caption2, legendGap = 4.0
-    static let barPart = 0.7, barTip = 2.0, behind = 4.0, noteGap = 4.0, tick = 4.0, steps = 5
+    static let barPart = 0.7, barTip = 2.0, behind = 4.0, noteGap = 4.0, tick = 4.0
+    static let titleGap = 7.67, besideGap = 8.0, numbers = 4, dates = 3.3
     static let gridColor = Color.primary.opacity(0.13)
 }
 
@@ -81,6 +84,7 @@ enum Usual {
             var labels: [(value: _Plotted, part: _AxisPart, options: _AxisPart.LabelOptions, piece: Sizes.Piece, size: CGSize)] = []
             var lines: [(value: _Plotted, part: _AxisPart)] = []
             var isAfter: Bool
+            var ticks = 0.0
         }
         var rows: [Row] = []
         /// Before the plot (leading or top) and after it.
@@ -96,7 +100,12 @@ enum Usual {
         extras += titles(options.y.titles, isX: false, &room) + titles(options.x.titles, isX: true, &room)
 
         let isPie = items.contains { $0.kind == .sector }
-        var (x, y) = (scale(items, isX: true, length: room.width), scale(items, isX: false, length: room.height))
+        var x = scale(items, isX: true, length: room.width), height = room.height
+        if !isPie, items.contains(where: { !$0.notes.isEmpty }) {
+            let below = side(x, isX: true)
+            height -= below.before + below.after
+        }
+        let y = scale(items, isX: false, length: height)
         let vertical = isPie ? Side() : side(y, isX: false)
         var plot = CGRect(x: room.minX + vertical.before, y: room.minY, width: max(1, room.width - vertical.before - vertical.after), height: room.height)
         x.scale = stretched(x.scale, isX: true, plot.width)
@@ -218,15 +227,43 @@ enum Usual {
         if isAutomatic, !scale.isDate, includesZero ?? true { amounts.append(0) }
         (scale.low, scale.high) = (amounts.min() ?? 0, amounts.max() ?? 1)
         if scale.low == scale.high { scale.high = scale.low + 1 }
+        if isAutomatic, !scale.isDate { widen(&scale, for: items, isX: isX, length) }
         let ends = (scale.low, scale.high)
         var lists: [[_Plotted]] = []
         for mark in marks {
-            let found = ticks(mark.values, scale, length, isX, low: ends.0, high: ends.1, rounds: isAutomatic)
+            let found = ticks(mark.values, scale, length, isX, low: ends.0, high: ends.1, rounds: isAutomatic && own.visibility != .hidden)
             lists.append(found.values)
             guard isAutomatic, let round = found.round else { continue }
             (scale.low, scale.high) = (min(scale.low, round.0), max(scale.high, round.1))
         }
         return (scale, lists)
+    }
+
+    /// Annotations at the ends of bars get room inside the plot.
+    private func widen(_ scale: inout Scale, for items: [_ChartItem], isX: Bool, _ length: Double) {
+        let part = (scale.high - scale.low) / max(length, 1)
+        var (low, high) = (scale.low, scale.high)
+        for item in items where item.kind != .sector {
+            let amounts = (isX ? item.x : item.y).values.compactMap(\.amount)
+            guard let least = amounts.min(), let most = amounts.max() else { continue }
+            for note in item.notes {
+                let overflow = isX ? note.overflow.x : note.overflow.y
+                guard overflow.kind == .automatic || overflow.kind == .padScale else { continue }
+                let isBefore, isAfter: Bool
+                switch note.position.kind {
+                case .automatic, .top, .topLeading, .topTrailing: (isBefore, isAfter) = (false, !isX)
+                case .bottom, .bottomLeading, .bottomTrailing: (isBefore, isAfter) = (!isX, false)
+                case .leading: (isBefore, isAfter) = (isX, false)
+                case .trailing: (isBefore, isAfter) = (false, isX)
+                default: continue
+                }
+                guard isBefore || isAfter else { continue }
+                let size = sizes.piece(note.content(AnnotationContext(targetSize: .zero))).size()
+                let room = ((isX ? size.width : size.height) + (note.spacing ?? Usual.noteGap)) * part
+                if isAfter { high = max(high, most + room) } else { low = min(low, least - room) }
+            }
+        }
+        (scale.low, scale.high) = (low, high)
     }
 
     private func ticks(
@@ -236,16 +273,16 @@ enum Usual {
             return (own.filter { value in value.amount.map { $0 >= low && $0 <= high } ?? (scale.place(value) != nil) }, nil)
         }
         if let names = scale.names { return (names.map { .name($0) }, nil) }
-        var wanted = min(max(Int(length / 60), Usual.steps), 10), least = 0.0
-        if case .automatic(let own, let count) = values.kind { (least, wanted) = (own, count.map { max($0 - 1, 1) } ?? wanted) }
+        var wanted: Int?, least = 0.0
+        if case .automatic(let own, let count) = values.kind { (least, wanted) = (own, count.map { max($0 - 1, 1) }) }
         if scale.isDate {
-            var (step, calendar) = (DateStep.best(Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high), wanted), words.calendar)
+            var (step, calendar) = (DateStep.best(Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high), wanted.map(Double.init) ?? Usual.dates), words.calendar)
             if case .dates(let unit, let count, let own) = values.kind { (step, calendar) = (DateStep(unit, count), own ?? calendar) }
             let around = step.marks(around: Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high), calendar).map(\.timeIntervalSince1970)
             let ends = (rounds && values.roundsLow == true ? around.first! : low, rounds && values.roundsHigh == true ? around.last! : high)
             return (around.filter { $0 >= ends.0 - 0.001 && $0 <= ends.1 + 0.001 }.map { .date($0) }, ends)
         }
-        var step = niceStep(low, high, wanted, least: least)
+        var step = niceStep(low, high, wanted ?? Usual.numbers, least: least)
         if case .step(let own) = values.kind, own > 0 { step = own }
         let (roundLow, roundHigh) = (rounds && values.roundsLow != false, rounds && values.roundsHigh != false)
         let found = multiples(of: step, low, high, roundLow: roundLow, roundHigh: roundHigh)
@@ -260,7 +297,7 @@ enum Usual {
         var side = Side()
         for (marks, values) in zip(own.marks ?? [AxisMarks()], lists) {
             let isAfter = isX ? marks.position.kind != .top : marks.position.kind != .leading
-            var row = Side.Row(marks: marks, values: values, isAfter: isAfter), room = 0.0
+            var row = Side.Row(marks: marks, values: values, isAfter: isAfter), room = 0.0, ticks = 0.0
             let amounts = values.compactMap(\.amount), step = zip(amounts.dropFirst(), amounts).map { $0 - $1 }.min() ?? 86_400
             for (index, value) in values.enumerated() {
                 let label = _AxisParts(_parts: [_AxisPart(kind: .label(.init(text: marks.text)))])
@@ -269,7 +306,7 @@ enum Usual {
                 for part in parts {
                     guard case .label(let options) = part.kind else {
                         row.lines.append((value, part))
-                        if case .tick(let length) = part.kind { room = max(room, tick(length, row, isX)) }
+                        if case .tick(let length) = part.kind { ticks = max(ticks, tick(length, row, isX)) }
                         continue
                     }
                     let view = options.content?() ?? Group(any: Text(verbatim: options.text?(value) ?? words.text(value, step: step)))
@@ -280,6 +317,9 @@ enum Usual {
                     room = max(room, isX ? size.height + (options.gaps.y ?? Usual.labelGap.y) : size.width + (options.gaps.x ?? Usual.labelGap.x))
                 }
             }
+            // Recorded: names on the y axis take no room beside the plot.
+            room = !isX && scale.isNames ? 0 : isX ? max(room, ticks) : room + ticks
+            row.ticks = ticks
             side.rows.append(row)
             if isAfter { side.after = max(side.after, room) } else { side.before = max(side.before, room) }
         }
@@ -340,7 +380,8 @@ enum Usual {
                     if isBehind, options.collision.kind != .disabled, place > plot.width - 1 { return nil }
                     frame.origin.y = row.isAfter ? plot.maxY + gap.y : plot.minY - gap.y - size.height
                 } else {
-                    frame.origin.x = row.isAfter ? plot.maxX + gap.x : plot.minX - gap.x - size.width
+                    let gap = scale.isNames ? -gap.x - size.width : gap.x + row.ticks
+                    frame.origin.x = row.isAfter ? plot.maxX + gap : plot.minX - gap - size.width
                     frame.origin.y = plot.minY + place - size.height * (options.anchor?.y ?? 0.5)
                 }
                 frame = frame.offsetBy(dx: part.moved.width, dy: part.moved.height)
@@ -355,7 +396,7 @@ enum Usual {
         titles.map { title in
             let piece = sizes.piece(Group(any: title.view.font(.caption).foregroundStyle(Color.secondary)))
             let size = piece.size(), position = title.position == .automatic ? (isX ? .bottom : .topTrailing) : title.position
-            return piece.placed(beside(position, title.alignment, size, title.spacing ?? 4, &room))
+            return piece.placed(beside(position, title.alignment, size, title.spacing ?? Usual.titleGap, &room))
         }
     }
 
@@ -419,7 +460,7 @@ enum Usual {
         let piece = sizes.piece(view), size = piece.size(width: room.width)
         let position = own.position == .automatic ? .bottom : own.position
         let alignment = own.alignment ?? (isBeside ? .top : .leading)
-        return (piece.view, beside(position, alignment, size, own.spacing ?? Usual.legendGap, &room))
+        return (piece.view, beside(position, alignment, size, own.spacing ?? (isBeside ? Usual.besideGap : Usual.legendGap), &room))
     }
 
     // MARK: Beside the marks

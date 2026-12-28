@@ -870,7 +870,9 @@ An app that imports `Charts` gets a module of its own that draws with the host's
 - **Checks find a mark** that has an `accessibilityIdentifier`, `accessibilityLabel` or `accessibilityValue` of its own. As on iOS, the texts of axes and legends are not part of the screen's elements. Unlike iOS, a mark without a name isn't one either.
 - **Selection** (`chartXSelection`, `chartAngleSelection`, `chartGesture`) lasts as long as the touch. Give the chart an `accessibilityLabel` and use `["press", "Sales", "1"]` for its middle or `["drag", "Sales", "60 0"]`.
 - Every value of `foregroundStyle(by:)`, `symbol(by:)` and `lineStyle(by:)` gets its own look, numbers too. iOS blends colors between numbers.
-- **Sizes** follow Apple's iPhone recordings where there are any. The others, such as bar widths and grid colors, are numbers that [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) measured on macOS.
+- **Axis numbers, dates, plot sizes and default colors** follow recordings of iOS. The others, such as bar widths and grid colors, are numbers that [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) measured on macOS.
+- Names on the y axis take no room beside the plot, as on iOS. Where iOS then draws them is a guess: here they stand inside the plot.
+- A short tap selects nothing on iOS. Here it does.
 - `chartScrollableAxes` and the other scrolling modifiers, `Chart3D`, `LinePlot` and the other plots of functions or whole collections don't compile.
 
 ### Web pages
