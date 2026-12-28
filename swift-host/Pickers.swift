@@ -27,11 +27,12 @@ public struct Picker<Selection: Hashable>: View {
     private let selection: Binding<Selection>
     private let content: Group
     /// Any views in place of the title, and of the chosen option.
-    private var label: (views: Group, maker: LabelMaker)?
+    private var label: Group?
+    private var maker = LabelMaker.anyViews
     private var current: Group?
 
     init(_ label: Group, _ maker: LabelMaker, _ selection: Binding<Selection>, _ content: Group, current: Group? = nil) {
-        (title, self.selection, self.content, self.label, self.current) = ("", selection, content, (label, maker), current)
+        (title, self.selection, self.content, self.label, self.maker, self.current) = ("", selection, content, label, maker, current)
     }
     @_disfavoredOverload public init(
         _ title: some StringProtocol, selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder currentValueLabel: () -> Group
@@ -119,17 +120,8 @@ public struct Picker<Selection: Hashable>: View {
         }
     }
 
-    /// The label as one text. Texts after the first are smaller and paler.
     private func named(in tree: ViewTree) -> Node {
-        guard let label else { return Node(kind: "text", title: title) }
-        var nodes = tree.render(label.views, id: "label")
-        if nodes.count > 1, nodes.allSatisfy({ $0.kind == "text" && !$0.isSymbol }) {
-            let first = Group([nodes[0]]), rest = Group(Array(nodes[1...])).font(.subheadline).foregroundStyle(.secondary)
-            nodes = tree.render(VStack(alignment: .leading, spacing: 4) { first; rest }.group, id: "titles")
-        }
-        guard var text = label.maker.make("text", nodes) else { return Node(kind: "text", title: "") }
-        if nodes.count == 1, nodes[0].kind == "text", !nodes[0].isSymbol, nodes[0].steps.isEmpty { text.content = nil }
-        return text
+        label.map { tree.pickerLabel($0, maker) } ?? Node(kind: "text", title: title)
     }
 
     private func menuItems(_ options: [(Selection, Node)]) -> [Node] {
@@ -157,5 +149,20 @@ public struct Picker<Selection: Hashable>: View {
                 }.padding().navigationTitle(label.title ?? "").group
             })
         }
+    }
+}
+
+private extension ViewTree {
+    /// The label as one text. Texts after the first are smaller and paler.
+    func pickerLabel(_ label: Group, _ maker: LabelMaker) -> Node {
+        var nodes = render(label, id: "label")
+        if nodes.count > 1, nodes.allSatisfy({ $0.kind == "text" && !$0.isSymbol }) {
+            let first = Group([nodes[0]])
+            let rest: Group = Group(Array(nodes.dropFirst())).font(.subheadline).foregroundStyle(.secondary).group
+            nodes = render(VStack(alignment: .leading, spacing: 4) { first; rest }.group, id: "titles")
+        }
+        guard var text = maker.make("text", nodes) else { return Node(kind: "text", title: "") }
+        if nodes.count == 1, nodes[0].kind == "text", !nodes[0].isSymbol, nodes[0].steps.isEmpty { text.content = nil }
+        return text
     }
 }
