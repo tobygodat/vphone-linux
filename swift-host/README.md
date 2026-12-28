@@ -373,6 +373,8 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 
 ## Compatibility
 
+For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
+
 | Supported | Limits |
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
@@ -400,6 +402,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
+| [`import Charts`](#charts) | Bars, lines, areas, points, rules, rectangles and pies with axes, legends, annotations and selection. No 3D, scrolling or function plots. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
@@ -867,6 +870,22 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 - There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Charts
+
+An app that imports `Charts` gets a module of its own that draws with the host's shapes. Other apps don't compile or link any of it. Try it with the [Orchard example](examples/Orchard.swift):
+
+```sh
+./vphone swift swift-host/examples/Orchard.swift --checks swift-host/examples/orchard.json
+```
+
+- **Checks find a mark** that has an `accessibilityIdentifier`, `accessibilityLabel` or `accessibilityValue` of its own. As on iOS, the texts of axes and legends are not part of the screen's elements. Unlike iOS, a mark without a name isn't one either.
+- **Selection** (`chartXSelection`, `chartAngleSelection`, `chartGesture`) lasts as long as the touch. Give the chart an `accessibilityLabel` and use `["press", "Sales", "1"]` for its middle or `["drag", "Sales", "60 0"]`.
+- Every value of `foregroundStyle(by:)`, `symbol(by:)` and `lineStyle(by:)` gets its own look, numbers too. iOS blends colors between numbers.
+- **Axis numbers, dates, plot sizes and default colors** follow recordings of iOS. The others, such as bar widths and grid colors, are numbers that [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) measured on macOS.
+- Names on the y axis take no room beside the plot. As on iOS, they stand inside it at the left, on the line above their band. `AxisValueLabel(centered: true)` puts them in the middle of the band.
+- A short tap selects nothing on iOS. Here it does.
+- `chartScrollableAxes` and the other scrolling modifiers, `Chart3D`, `LinePlot` and the other plots of functions or whole collections don't compile.
 
 ### Web pages
 

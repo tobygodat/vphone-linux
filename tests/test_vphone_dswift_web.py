@@ -254,7 +254,7 @@ let b = 2
   pod 'Loose'
 end
 """)
-        self.assertEqual(project.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
                                                    {"Loose": "has no version in the Podfile, and there is no Podfile.lock"}))
         (self.work / "Podfile.lock").write_text("""PODS:
   - Lottie (3.4.0)
@@ -270,7 +270,7 @@ DEPENDENCIES:
 
 COCOAPODS: 1.16.2
 """)
-        self.assertEqual(project.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
                                                    {"Own": "comes from outside the CocoaPods list"}))
         (self.work / "Cartfile").write_text("""github "One/Two" ~> 1.2 # why
 github "One/Three" "main"
@@ -278,7 +278,7 @@ git "https://example.com/Four.git" == 4.0
 binary "https://example.com/Five.json" ~> 5.0
 github "One/Six"
 """)
-        found, problems = project.carthage(self.work)
+        found, problems = fetch.carthage(self.work)
         self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": {"version": "1.2"}},
                                  {"url": "https://github.com/One/Three", "requirement": {"branch": "main"}},
                                  {"url": "https://example.com/Four", "requirement": {"version": "4.0"}}])
@@ -352,7 +352,7 @@ github "One/Six"
             self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
         self.assertFalse(marker.exists())
         (self.work / "Cartfile").write_text(f'git "file://{repository}" "main"\ngit "{repository}" "main"\ngit "http://example.com/Old" == 1.0\n')
-        found, _ = project.carthage(self.work)
+        found, _ = fetch.carthage(self.work)
         self.assertEqual(found[-1]["url"], "https://example.com/Old")
         packages, problems = fetch.resolve({"remote": found[:2], "local": [], "pins": {}, "problems": {}}, self.work / "cache", None)
         self.assertEqual((packages, set(problems.values())), ({}, {"has an address that isn't https"}))
