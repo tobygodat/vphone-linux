@@ -25,10 +25,15 @@ extension Path {
 }
 
 extension DisplayList {
-    public mutating func _vphoneCutout(_ path: Path, style: StrokeStyle, in bounds: CGRect) {
-        append(.beginBlend(.destinationOut, bounds: bounds))
-        append(.strokePath(path, style: style, .black))
-        append(.endGroup)
+    public mutating func _vphoneExclude(_ path: Path, style: StrokeStyle, in bounds: CGRect) {
+        for line in path._flattened() {
+            var mark = Path()
+            mark.addLines(line.points)
+            if line.closed { mark.closeSubpath() }
+            var mask = Path(bounds.insetBy(dx: -style.lineWidth, dy: -style.lineWidth))
+            mask.addPath(mark.strokedPath(style))
+            append(.clipPath(mask, eoFill: true))
+        }
     }
 }
 

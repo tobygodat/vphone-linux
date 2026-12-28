@@ -106,15 +106,17 @@ values.count >= 36 else {
     ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "            let first = paths(containerOps)\n",
      """\
             let first = paths(containerOps)
-            if layers?.rest == nil && !restOps.isEmpty { list.append(.beginGroup(opacity: 1)) }
+            if layers?.rest == nil && !restOps.isEmpty {
+                list.append(.save)
+                list._vphoneExclude(paths(restOps), style: style, in: bounds)
+            }
 """),
     ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "                list.append(.strokePath(paths(restOps), style: style, layers?.rest ?? knockout))\n",
      """\
                 if let rest = layers?.rest {
                     list.append(.strokePath(paths(restOps), style: style, rest))
                 } else {
-                    list._vphoneCutout(paths(restOps), style: style, in: bounds)
-                    list.append(.endGroup)
+                    list.append(.restore)
                 }
 """),
     ("@/UIKitWebCore/Controls/SymbolPainter.swift", """\
@@ -128,9 +130,9 @@ values.count >= 36 else {
             list.append(.strokePath(first, style: stroke, color))
             list.append(.fillPath(path._vphoneClosedParts, color))"""),
     ("@/UIKitWebCore/Controls/SymbolPainter.swift", "        case 2:\n            list.append(.fillPath(first, color))",
-     "        case 2:\n            list.append(.beginGroup(opacity: 1))\n            list.append(.fillPath(first, color))"),
+     "        case 2:\n            list.append(.save)\n            list._vphoneExclude(path, style: stroke, in: rect)\n            list.append(.fillPath(first, color))"),
     ("@/UIKitWebCore/Controls/SymbolPainter.swift", "            list.append(.strokePath(path, style: stroke, RGBA.white))",
-     "            list._vphoneCutout(path, style: stroke, in: rect)\n            list.append(.endGroup)"),
+     "            list.append(.restore)"),
     ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "        guard mode != .monochrome else { return nil }\n",
      """\
         guard mode != .monochrome else { return nil }
