@@ -6,7 +6,7 @@ DECLARE = '\n@_silgen_name("vphone_report") private func _vphoneReport(_ call: S
 HEALTH = "there is no health data"
 LOCATION = "there is no location"
 KEYCHAIN = "keychain items are kept only until the app exits"
-OFFLINE = "the network always reads as offline"
+NETWORK = r"\(_WebNetworkStatus.note)"
 TRUST = "certificates are never checked, and none is trusted"
 MOTION = "there are no motion sensors"
 # {file: [(pattern of a declaration up to its brace, what the app reached, what it gets)]}. Each pattern must match.
@@ -117,9 +117,9 @@ MODULES = {
     ("MessageUI", "MessageUI.swift"): [(r"open class func canSend\w+\(\) -> Bool ", "Mail and messages", "they can't be sent")],
     ("Metal", "Metal.swift"): [(r"public func MTLCreateSystemDefaultDevice\(\) -> [^{]*", "MTLCreateSystemDefaultDevice", "there is no GPU")],
     ("Network", "Network.swift"): [
-        (r"public var currentPath: NWPath ", "NWPathMonitor", OFFLINE),
-        (r"public func start\(queue: DispatchQueue\) ", "NWPathMonitor", OFFLINE),
-        (r"public func makeAsyncIterator\(\) -> AsyncIterator ", "NWPathMonitor", OFFLINE),
+        (r"public var currentPath: NWPath ", "NWPathMonitor", NETWORK),
+        (r"public func start\(queue: DispatchQueue\) ", "NWPathMonitor", NETWORK),
+        (r"public func makeAsyncIterator\(\) -> AsyncIterator ", "NWPathMonitor", NETWORK),
     ],
     ("Network", "Connections.swift"): [
         (r"public func start\(queue: DispatchQueue\) ", "NWConnection or NWListener", "it never connects"),
@@ -130,7 +130,7 @@ MODULES = {
         (r"public func Sec(?:Add|Request)SharedWebCredential\([^{]*", "Shared web credentials", "there are none"),
     ],
     ("SystemConfiguration", "SystemConfiguration.swift"): [
-        (r"public func SCNetworkReachability(?:GetFlags|SetCallback)\([^{]*", "SCNetworkReachability", OFFLINE),
+        (r"public func SCNetworkReachability(?:GetFlags|SetCallback)\([^{]*", "SCNetworkReachability", NETWORK),
         (r"public func CNCopy\w+\([^{]*", "CNCopyCurrentNetworkInfo", "there is no Wi-Fi network"),
     ],
     ("SystemConfiguration", "Errors.swift"): [(r"public func SCError\(\) -> Int32 ", "SCError", "it always says that nothing failed")],

@@ -31,7 +31,7 @@ def container(*mounts, network=False):
     command = [
         "docker", "run", "--rm", "--init", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
         "--tmpfs", "/tmp:exec", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
-        "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "VPHONE_WINDOW", "-v", f"{HERE}:/web:ro",
+        "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "VPHONE_WINDOW", "-e", "VPHONE_WEB_REACHABILITY", "-v", f"{HERE}:/web:ro",
     ]
     for folder, place, *mode in mounts:
         command += ["-v", f"{folder}:{place}:{mode[0] if mode else 'ro'}"]
