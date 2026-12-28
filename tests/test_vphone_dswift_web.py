@@ -48,6 +48,13 @@ class WebEngine(unittest.TestCase):
         self.assertIn("Docker", json.loads(failure.stdout)["error"])
         self.assertFalse(output.exists())
 
+    def test_linux_archive_includes_the_web_build_inputs(self):
+        archive = self.work / "runner.tar.gz"
+        subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
+        subprocess.run(["tar", "xf", archive], cwd=self.work, check=True)
+        subprocess.run([sys.executable, "-c", "import engine, symbols; engine.digest(*engine.patches.inputs())"],
+                       cwd=self.work / "swift-host/web", check=True)
+
     def test_open_icons_supplement_the_engines_own_table(self):
         names = symbols.names("star|star|0\nstar.fill|star|1\n")
         self.assertNotIn("star", names)
