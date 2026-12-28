@@ -172,7 +172,7 @@ class Pages(unittest.TestCase):
         return {item.get("title", item.get("label")): item["rect"] for item in bars.layout.positions(tree)}
 
     def test_a_drag_turns_a_page_unless_a_gesture_takes_it(self):
-        _, log = self.exercise("""
+        log, _ = self.exercise("""
             struct Root: View {
                 @State private var page = 1
                 var body: some View {
