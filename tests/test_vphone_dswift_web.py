@@ -437,6 +437,17 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_material_tints_the_backdrop_once_in_each_appearance(self):
+        report = self.report(FIXTURE / "MaterialPanel.swift", "--checks", FIXTURE / "material-panel.json")
+        self.assertNotIn("lenient_steps", report)
+        light, dark = sorted(Path(report["output"], "0001").glob("*.svg"))
+        for frame, tint in [(light, "100%"), (dark, "12%")]:
+            with self.subTest(frame.name):
+                svg = frame.read_text()
+                self.assertIn('fill="rgb(0%, 20%, 40%)"', svg)
+                self.assertEqual(svg.count(f'fill="rgb({tint}, {tint}, {tint})" fill-opacity="0.55"'), 1)
+                self.assertNotIn('fill="rgb(100%, 100%, 100%)" fill-opacity="0.6"', svg)
+
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
         self.assertNotIn("lenient_steps", report)
