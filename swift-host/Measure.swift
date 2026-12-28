@@ -304,6 +304,10 @@ protocol RowPlacement {}
     /// The length of the scroll view around, by which a lazy stack builds more on each side.
     fileprivate(set) var length = (width: screen.width, height: screen.height)
     var scrolls: [ScrollBox] = []
+    /// The view beside a bar of `safeAreaInset`, and the same with what a scroll view shows under the bar.
+    fileprivate var under: (view: Box, all: Box)?
+    /// What the bars of the screen or the margins of the scroll view around leave.
+    var container = (width: screen.width, height: 778.0)
     var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
     /// The only scroll view to look for it in.
@@ -1085,8 +1089,13 @@ private final class InsetBox: Around {
         }
         cut(&scene.safe)
         cut(&scene.room)
+        let before = scene.under, view = Box(x: x, y: y, width: 0, height: end - y)
+        // One bar can stand inside another.
+        let all = before.map { $0.view.y == y - (isTop ? taken : 0) || $0.view.y + $0.view.height == end + (isTop ? 0 : taken) ? $0.all : view } ?? view
+        let top = isTop ? min(all.y, y - taken) : all.y, bottom = isTop ? all.y + all.height : max(all.y + all.height, end + taken)
+        scene.under = (view, Box(x: x, y: top, width: 0, height: bottom - top))
         child.put(x, y, width, height, in: scene)
-        (scene.safe, scene.room) = outer
+        (scene.safe, scene.room, scene.under) = (outer.0, outer.1, before)
     }
 }
 
@@ -1112,6 +1121,8 @@ private final class DockBox: Sized {
     var isBelowTitle = false
     private(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     private(set) var isPlacing = false
+    /// How far it shows its content under bars above and below it.
+    private(set) var bars = (top: 0.0, bottom: 0.0)
 
     init(_ spot: ScrollSpot) { self.spot = spot }
 
@@ -1126,15 +1137,24 @@ private final class DockBox: Sized {
         let own = size(width, height)
         box = Box(x: x, y: y, width: own.width, height: own.height)
         scene.scrolls.append(self)
-        let outer = (scene.clip, scene.length)
+        let shown = scene.bleed(box)
+        bars = (max(0, box.y - shown.y), max(0, shown.y + shown.height - box.y - box.height))
+        if let under = scene.under {
+            if abs(under.view.y - box.y) < 0.5 { bars.top = max(bars.top, box.y - under.all.y) }
+            if abs(under.view.y + under.view.height - box.y - box.height) < 0.5 {
+                bars.bottom = max(bars.bottom, under.all.y + under.all.height - box.y - box.height)
+            }
+        }
+        let outer = (scene.clip, scene.length, scene.container), edges = margins
         scene.clip = scene.clip.intersection(scene.bleed(box))
         scene.length = (own.width, own.height)
+        scene.container = (max(0, own.width - edges[1] - edges[3]), max(0, own.height - edges[0] - edges[2]))
         isPlacing = true
         scene.spaces.append((AnyHashable(ScrollSpace(axis: isVertical ? .vertical : .horizontal)), box))
         defer { scene.spaces.removeLast() }
         placeContent(x - spot.x, y - spot.y, in: scene)
         isPlacing = false
-        (scene.clip, scene.length) = outer
+        (scene.clip, scene.length, scene.container) = outer
     }
 
     var isVertical: Bool { axes.contains(.vertical) }

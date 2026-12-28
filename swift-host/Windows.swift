@@ -214,8 +214,13 @@ extension Node {
     private var container: ScrollSpot?
     /// The scroll views of the screen in front.
     private var scrolls: [ScrollBox] = []
-    private var request: (id: AnyHashable, anchor: UnitPoint?, spot: ScrollSpot?)?
-    private var later: [(id: AnyHashable, anchor: UnitPoint?, spot: ScrollSpot?)] = []
+    private struct Request {
+        var id: AnyHashable?, anchor: UnitPoint?, spot: ScrollSpot?
+        /// Where the content should start, instead of a view to show.
+        var place: (x: Double?, y: Double?) = (nil, nil)
+    }
+    private var request: Request?
+    private var later: [Request] = []
     /// The first row in view of each list or lazy stack, and its place. It stays in view when rows before it turn out longer.
     private var marks: [ObjectIdentifier: (row: Mark, start: Double)] = [:]
     /// How often the current screen was placed.
@@ -254,17 +259,22 @@ extension Node {
     #if VPHONE_EVENTUALLY
     /// Places the screen again in the next build.
     func look() { isDue = true }
-    func box(_ spot: ScrollSpot) -> ScrollBox? { scrolls.first { $0.spot === spot } }
     #endif
+    func box(_ spot: ScrollSpot) -> ScrollBox? { scrolls.first { $0.spot === spot } }
 
     func scroll(to id: AnyHashable, anchor: UnitPoint?) {
-        request = (id, anchor, nil)
+        request = Request(id: id, anchor: anchor)
         isDue = true
     }
 
     /// Several scroll views can ask in one build.
     func scroll(_ spot: ScrollSpot, to id: AnyHashable, anchor: UnitPoint?) {
-        if request == nil { request = (id, anchor, spot) } else { later.append((id, anchor, spot)) }
+        ask(Request(id: id, anchor: anchor, spot: spot))
+    }
+    /// A place beyond the end stands for the end.
+    func scroll(_ spot: ScrollSpot, to place: (x: Double?, y: Double?)) { ask(Request(spot: spot, place: place)) }
+    private func ask(_ new: Request) {
+        if request == nil { request = new } else { later.append(new) }
         isDue = true
     }
 
@@ -276,7 +286,13 @@ extension Node {
     func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)? {
         isDue = false
         var scenery = Scenery(nodes, finding: request?.id, in: request?.spot)
-        if let request {
+        if let request, request.id == nil {
+            if let scroll = scenery.scrolls.first(where: { $0.spot === request.spot }) {
+                (scroll.spot.x, scroll.spot.y) = (request.place.x ?? scroll.spot.x, request.place.y ?? scroll.spot.y)
+                _ = scroll.clampSpot(byHand: true)
+                scenery = Scenery(nodes, finding: nil)
+            }
+        } else if let request {
             guard let target = scenery.target else {
                 finishRequest()
                 return settle(nodes)
