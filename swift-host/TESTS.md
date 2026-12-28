@@ -17,7 +17,7 @@ SKIP CartTests/testSkipped (Tea ShopTests/CartTests.swift:47) 0 ms: needs a kett
 12/14 passed · 1 failed · 1 skipped · built · 1498 ms in Swift host
 ```
 
-Exit `0` means that every test passed or was skipped. Exit `1` means that a test failed, a test target didn't compile, the app didn't start, or there were no tests. Exit `2` is an input, build or host error, such as an app that doesn't compile.
+Exit `0` means that every test passed or was skipped. Exit `1` means that a test failed, one of several test targets didn't compile, the app didn't start, or there were no tests. Exit `2` is an input, build or host error, such as an app that doesn't compile, or tests of which no target does.
 
 The results directory holds `summary.json`, which `--json` also prints, `swift-host/report.json` with every test, and `swift-host/app.log` with what the app and the tests printed.
 
