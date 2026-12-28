@@ -43,6 +43,7 @@ NEEDS = {
     "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
     "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
     "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
+    "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
@@ -52,6 +53,7 @@ BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
@@ -69,6 +71,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "HealthKit": "frameworks/HealthKit/*.swift",
            "UniformTypeIdentifiers": "frameworks/UniformTypeIdentifiers/*.swift",
            "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
+           "StoreKit": "frameworks/StoreKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
@@ -131,9 +134,16 @@ def decimal(match):
     return match[1] + "NSDecimalNumber?" + body.replace("newValue", "newValue?.decimalValue")
 
 
+def bought(text):
+    """SwiftUI is visible in every file here and has a Transaction, too. On Apple, a file without it gets StoreKit's."""
+    if "Transaction" not in text or re.search(r"^\s*(?:@\w+\s+)?import SwiftUI\b", text, re.M):
+        return text
+    return re.sub(r"^(\s*(?:@\w+\s+)?import StoreKit)\b(?!\.)", r"\1; import struct StoreKit.Transaction", text, count=1, flags=re.M)
+
+
 def rewrite(text):
     """The source as Linux can compile it, or the same text if nothing in it needs that."""
-    text = managed(text)
+    text = bought(managed(text))
     if not any(pattern.search(text) for pattern, _ in REWRITES):
         return text
     masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)
@@ -172,7 +182,7 @@ class Support:
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
-        self.flags = [flag for name in sorted(self.modules) if name != "VPhoneResponses" for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        self.flags = [flag for name in sorted(self.modules) if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = "import CoreData\n" + "".join(
             f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS

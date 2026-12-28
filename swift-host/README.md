@@ -879,6 +879,16 @@ Apps that import `UniformTypeIdentifiers` or `HealthKit` get a stand-in. Other a
 - **`HKHealthStore` has no data and allows nothing.** As on iOS, asking for permission gives no error, queries find nothing, and only saving fails with `errorAuthorizationDenied`. The answers come after the call, away from the main thread, so wait with [`eventually`](#check-your-own-code).
 - Units, quantities, samples and workouts work as values. Predicates take everything. There are no workout sessions, live builders, characteristics or clinical records.
 
+### The App Store
+
+An app that imports `StoreKit` gets a store that sells nothing. Other apps don't compile or link it. A check that reaches the store prints a `Not real:` line.
+
+- **No product loads.** `Product.products(for:)` returns an empty list, and `StoreView`, `ProductView` and `SubscriptionStoreView` say that nothing is available. Their texts are guesses, not Apple's.
+- **Nothing was bought.** `Transaction.currentEntitlements` and `all` end without an element. `updates` waits forever, as on an iPhone where nothing happens. `AppTransaction.shared` throws.
+- **No App Store sheet opens.** `manageSubscriptionsSheet`, `offerCodeRedemption` and `refundRequestSheet` close at once. `SKStoreReviewController` shows nothing either: check it with `["did", "review", "request"]`.
+- `SKCloudServiceController` answers as if the person refused access to Apple Music.
+- Without the older `SKProduct`, `SKPaymentQueue` and receipts.
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
