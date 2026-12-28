@@ -130,3 +130,13 @@ open class SKCloudServiceController: NSObject {
         DispatchQueue.global().async { completionHandler(nil, SKError(.cloudServicePermissionDenied)) }
     }
 }
+
+/// Where a payment stands. No payment is ever made here.
+public enum SKPaymentTransactionState: Int, Sendable {
+    case purchasing = 0, purchased, failed, restored, deferred
+}
+
+/// Only its names. The host's store sells through `Product`.
+open class SKProduct: NSObject {
+    public enum PeriodUnit: UInt, Sendable { case day = 0, week, month, year }
+}

@@ -32,6 +32,11 @@ struct Pictures: View {
         Text("other \(CGImageSourceGetCount(CGImageSourceCreateWithData(Data([1, 2]), nil)!))")
         let part = picture.cgImage!.cropping(to: CGRect(x: 60, y: 10, width: 40, height: 20))!
         Text("part \(part.width)x\(part.height) drawn \(Int(UIImage(cgImage: part).size.width)) outside \(picture.cgImage!.cropping(to: CGRect(x: 90, y: 0, width: 5, height: 5)) == nil)")
+        let later = CGImageSourceCreateIncremental(nil)
+        Text("before \(CGImageSourceGetCount(later)) \(CGImageSourceGetStatus(later) == .statusReadingHeader)")
+        let _ = CGImageSourceUpdateDataProvider(later, CGDataProvider(data: data)!, true)
+        Text("after \(CGImageSourceGetCount(later)) turned \((CGImageSourceCopyPropertiesAtIndex(later, 0, nil)![kCGImagePropertyOrientation] as! UInt32))")
+        Image(decorative: picture.cgImage!, scale: 1, orientation: .up).resizable().frame(width: 30, height: 30)
         Image(uiImage: copy).resizable(capInsets: EdgeInsets()).frame(width: 30, height: 30)
     }
 }
@@ -91,7 +96,8 @@ class PictureTests(unittest.TestCase):
     def test_pictures_have_sizes_and_keep_their_bytes(self):
         (self.work / "App.swift").write_text(PICTURES)
         (self.work / "checks.json").write_text(json.dumps({"sizes": [["expect", text] for text in (
-            "pixels 80x40", "small 20x10 same true", "copy 80x40 of 1", "other 0", "part 20x20 drawn 20 outside true")]}))
+            "pixels 80x40", "small 20x10 same true", "copy 80x40 of 1", "other 0", "part 20x20 drawn 20 outside true",
+            "before 0 true", "after 1 turned 1")]}))
         result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Pictures", "--resources", "a.png", "--checks", "checks.json",
                                  "--json", "--output", "out"], cwd=self.work, capture_output=True, text=True, check=False)
         self.assertTrue(json.loads(result.stdout)["ok"], result.stdout + result.stderr[-2000:])

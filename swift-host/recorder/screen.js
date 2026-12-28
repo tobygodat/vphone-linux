@@ -172,6 +172,7 @@ function trackScroll(screen, ready, send, pointer) {
       };
       window.addEventListener("click", stop, {capture: true, once: true});
       setTimeout(() => window.removeEventListener("click", stop, true));
+      if (event.clientY >= screen.querySelector("[data-keyboard]")?.getBoundingClientRect().top) speed += " keyboard";
     }
     send(["pan", number, `end${speed}`]);
   }

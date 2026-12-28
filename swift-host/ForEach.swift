@@ -17,10 +17,9 @@ public struct ForEach: View, Primitive {
             #if VPHONE_HOT
             if tree.isRedrawing { window.wantKnown() }
             #endif
-            let inView = window.shown(of: ids)
+            let offsets = window.shown(of: ids) ?? Array(ids.indices)
             tree.skips(window)
             var (nodes, start): ([Node], Int) = ([], 0)
-            let offsets = ids.indices.filter { inView?.contains(ids[$0]) != false }
             for (offset, view) in zip(offsets, views.at(offsets)) {
                 if start < offset { nodes.append(window.skip(ids[start..<offset])) }
                 start = offset + 1

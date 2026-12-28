@@ -64,6 +64,7 @@ public struct Text: View, Primitive {
             (node.font, node.bold, node.weight, node.foreground) = (style.font, style.bold, style.weight, style.color)
             (node.paint, node.text) = (style.paint, style.settings)
             node.ordered = style.needsOrder
+            if let label = style.label { node.label = label }
         }
         if !runs.isEmpty {
             node.parts = [runs.map(\.node)]
@@ -83,7 +84,10 @@ extension Text {
         return text
     }
 
-    public func font(_ font: Font?) -> Text { styled { $0.font = $0.font ?? font } }
+    public func font(_ font: Font?) -> Text {
+        if let font { font.checkSize() }
+        return styled { $0.font = $0.font ?? font }
+    }
     public func fontWeight(_ weight: Font.Weight?) -> Text {
         styled {
             guard $0.bold == nil else { return }
@@ -127,6 +131,8 @@ struct TextStyle: Equatable {
     var weight: Font.Weight?
     var color: Color?
     var paint: String?
+    /// What VoiceOver reads instead.
+    var label: String?
     var settings: [TextSetting] = []
     var needsOrder = false
 }

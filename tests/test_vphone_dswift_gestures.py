@@ -107,7 +107,7 @@ class Gestures(unittest.TestCase):
         lines, _ = self.printed(state := r'func two(_ value: Double) -> String { "\((value * 100).rounded() / 100)" }', body, [
             ["pinch", "Both", "1.9 45"], ["rotate", "Both", "-90"], ["pinch", "Both", "1.005"], ["pinch", "Old", "0.5"], ["pinch", "Old", "1.3"],
             ["rotate", "Turn", "9"], ["tap", "Turn"], ["drag", "Both", "50 0"]])
-        self.assertEqual(lines[0], [f"size {1 + i / 10} at 0.5,0.5 100,50" for i in range(1, 10)] + ["sized 1.9", "turned 45.0"])
+        self.assertEqual(lines[0], [f"size {1 + i / 10} at 0.5,0.5 100,50" for i in range(1, 10)] + ["turned 45.0", "sized 1.9"])
         self.assertEqual(lines[1:5], [["turned -90.0"], [], ["old 0.5"], []])
         self.assertEqual(lines[5:8], [[f"turn {i}.0" for i in range(1, 10)], ["tap"], []])
         out = self.run_host(state, body, {"check": [
@@ -115,6 +115,37 @@ class Gestures(unittest.TestCase):
             ["spread", "1", "begin 50 25 0"], ["spread", "1", "move 1.5 0 20"], ["spread", "1", "cancel 1.5 0 30"],
             ["spread", "1", "begin 50 25 0"], ["tap", "Turn"], ["expect", "Turn"]]}) / "0001"
         self.assertEqual((out / "app.log").read_text().splitlines(), ["old 1.7", "size 1.5 at 0.25,0.25 50,25", "tap"])
+
+    def test_a_pinch_and_a_turn_at_once(self):
+        """Apple's PinchTurns: both come in one change and one end, and the turn's own actions run before the pinch's."""
+        body = r"""
+            Color.red.frame(width: 200, height: 100).accessibilityLabel("Whole")
+                .gesture(MagnifyGesture().simultaneously(with: RotateGesture())
+                    .onChanged { print("changed", $0.first != nil, $0.second != nil) }
+                    .onEnded { print("ended", $0.first.map { two($0.magnification) } ?? "-", $0.second.map { two($0.rotation.degrees) } ?? "-") })
+            Color.blue.frame(width: 200, height: 100).accessibilityLabel("Halves")
+                .gesture(MagnifyGesture().onChanged { _ in print("size") }.onEnded { _ in print("size ended") }
+                    .simultaneously(with: RotateGesture().onChanged { _ in print("turn") }.onEnded { _ in print("turn ended") }))
+        """
+        state = r'func two(_ value: Double) -> String { "\((value * 100).rounded() / 100)" }'
+        lines, _ = self.printed(state, body, [["pinch", "Whole", "1.9 45"], ["rotate", "Whole", "45"], ["pinch", "Whole", "1.9"],
+                                              ["pinch", "Halves", "1.9 45"], ["pinch", "Halves", "1.9"]])
+        self.assertEqual(lines, [["changed true true"] * 9 + ["ended 1.9 45.0"], ["changed false true"] * 9 + ["ended - 45.0"],
+                                 ["changed true false"] * 9 + ["ended 1.9 -"], ["turn", "size"] * 9 + ["turn ended", "size ended"],
+                                 ["size"] * 9 + ["size ended"]])
+        out = self.run_host(state, body, {"check": [
+            ["spread", "1", "begin 60 40 0"], ["spread", "1", "move 1.005 5 20 1.2 6 40"], ["spread", "1", "end 1.4 9 60"], ["expect", "Whole"]]}) / "0001"
+        self.assertEqual((out / "app.log").read_text().splitlines(), ["changed false true", "changed true true", "changed true true", "ended 1.4 9.0"])
+
+    def test_two_fingers_have_a_speed_while_they_move(self):
+        """iOS gives none in the first change, then the change per second."""
+        lines, _ = self.printed("", r"""
+            Text("Size").frame(width: 100, height: 100)
+                .gesture(MagnifyGesture().onChanged { print(Int(($0.velocity * 100).rounded())) }.onEnded { print("end \(Int($0.velocity))") })
+            Text("Turn").frame(width: 100, height: 100)
+                .gesture(RotateGesture().onChanged { print(Int($0.velocity.degrees.rounded())) }.onEnded { print("end \(Int($0.velocity.degrees))") })
+        """, [["pinch", "Size", "1.9"], ["rotate", "Turn", "-45"]])
+        self.assertEqual(lines, [["0"] + ["500"] * 8 + ["end 0"], ["0"] + ["-250"] * 8 + ["end 0"]])
 
     def test_rejects_invalid_two_finger_steps(self):
         begin = ["spread", "1", "begin 5 5 0"]

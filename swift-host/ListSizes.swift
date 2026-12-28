@@ -99,13 +99,17 @@ final class ListBox: ScrollBox {
     override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
         setSides()
         let rows = spots(box.width)
-        let clip = scene.clip
-        let holding = Holding(key: ObjectIdentifier(spot), spots: rows.map(\.spot), start: clip.y - y, end: clip.y + clip.height - y,
-                              scroll: self, top: spot.y, isList: true)
+        let clip = scene.clip, window = (start: clip.y - y, end: clip.y + clip.height - y)
+        let placed = rows.flatMap { row in
+            if case .run(let run) = row.spot.content { run.split(in: window, isExact: scene.tells) } else { [row.spot] }
+        }
+        let holding = Holding(key: ObjectIdentifier(spot), spots: placed, start: window.start, end: window.end, scroll: self, top: spot.y, isList: true)
         scene.holdings.append(holding)
         for (row, view, insets, width) in rows {
             if let id = scene.sought, scene.target == nil, row.has(id) {
-                scene.target = (self, Box(x: x, y: y + row.start, width: box.width, height: row.end - row.start), view != nil)
+                var (start, end) = (row.start, row.end)
+                if case .run(let run) = row.content, let own = run.start(of: id) { (start, end) = (own, own + run.rows.length(at: run.rows.offset(of: id)!)) }
+                scene.target = (self, Box(x: x, y: y + start, width: box.width, height: end - start), view != nil)
             }
             if let view, holding.shows(row) {
                 let room = row.end - row.start - insets[0] - insets[2]
@@ -125,12 +129,17 @@ final class ListBox: ScrollBox {
 
         func add(_ node: Node, _ face: Typeface, _ usual: [Double], least: Double, depth: Int = 0) {
             if let run = node.list as? SkipNote, let rows = run.rows {
-                for (index, id) in run.ids.enumerated() {
-                    if index > 0 { y += traits.rowSpacing ?? 0 }
-                    let length = rows.length(of: id)
-                    spots.append((Spot(content: .skipped(rows, id), start: y, end: y + length, outer: node.cell), nil, usual, 0))
+                var starts: [Double] = []
+                let first = y
+                for offset in run.ids.indices {
+                    if offset > run.ids.startIndex { y += traits.rowSpacing ?? 0 }
+                    let length = rows.length(at: offset)
+                    if node.cell == nil { starts.append(y) } else {
+                        spots.append((Spot(content: .skipped(rows, offset), start: y, end: y + length, outer: node.cell), nil, usual, 0))
+                    }
                     y += length
                 }
+                if !starts.isEmpty { spots.append((Spot(content: .run(RowRun(rows, run.ids.indices, starts: starts[...])), start: first, end: y), nil, usual, 0)) }
                 return
             }
             var insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }

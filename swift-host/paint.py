@@ -7,7 +7,7 @@ from render import fade
 CURVE = 0.5522847498
 FADE = {1: 1, 2: 0.5, 3: 0.25, 4: 0.18, 5: 0.18}
 LABELS = {1: "primary", 2: "secondary", 3: "#3c3c434d", 4: "#3c3c432e", 5: "#3c3c4316"}
-SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven", "path"}
+SHAPES = {"rectangle", "rounded", "circle", "capsule", "ellipse", "uneven", "path", "container"}
 KINDS = {
     "material": {"material", "color"},
     "color": {"color"}, "soft": {"color"}, "level": {"level"}, "tint": set(),
@@ -382,12 +382,14 @@ def valid_shape(shape):
 
 
 
-RECOLORS = {"multiply", "saturation", "brightness", "contrast", "hue"}
+RECOLORS = {"luminance", "multiply", "saturation", "brightness", "contrast", "hue"}
 LIGHT = 0.213, 0.715, 0.072
 
 
 def recolor(kind, values):
     """The SVG filter that changes the colors of a picture."""
+    if kind == "luminance":
+        return '<feColorMatrix type="luminanceToAlpha"/>'
     scale, add, alpha = [[float(i == j) for j in range(3)] for i in range(3)], 0, 1
     if kind == "multiply":
         *scales, alpha = (value / 255 for value in values)
