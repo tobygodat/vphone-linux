@@ -76,6 +76,10 @@ def needed(text):
     return names
 
 
+def module_files(name):
+    return sorted(path for part in SOURCES[name].split() for path in HERE.glob(part))
+
+
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
@@ -106,7 +110,7 @@ class Support:
 
     def built(self):
         """The modules to compile and their files, each after what it is built on."""
-        return [(name, sorted(path for part in pattern.split() for path in HERE.glob(part))) for name, pattern in SOURCES.items() if name in self.modules]
+        return [(name, module_files(name)) for name in SOURCES if name in self.modules]
 
     def inputs(self):
         return [path for _, files in self.built() for path in files]
