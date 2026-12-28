@@ -28,6 +28,7 @@ NEEDS = {
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
+    "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Security": re.compile(r"\bimport\s+(?:\w+\s+)?Security\b|\bkSec[A-Z]\w+|\bSec(?:Item|Random)[A-Z]\w+"),
     "Kingfisher": re.compile(r"\bimport\s+(?:\w+\s+)?Kingfisher\b"),
@@ -39,7 +40,7 @@ NEEDS = {
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
     "Charts": re.compile(r"\bimport\s+(?:\w+\s+)?Charts\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
-    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
+    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b|\bos_unfair_lock"),
     "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
     "AVFAudio": re.compile(r"\bimport\s+(?:\w+\s+)?AVFAudio\b"),
     "AudioToolbox": re.compile(r"\bimport\s+(?:\w+\s+)?AudioToolbox\b"),
@@ -83,6 +84,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
+           "SystemConfiguration": "frameworks/SystemConfiguration/*.swift",
            "Security": "frameworks/Security/*.swift",
            "Speech": "frameworks/Speech/*.swift",
            "WebKit": "frameworks/WebKit/*.swift",
@@ -131,6 +133,7 @@ REWRITES = [
     (re.compile(r"#selector\(self\.(?=\w+(?:\([\w:]*\))?\s*\))"), "       _S(Self."),
     (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
+    (re.compile(r"(?<=import )Darwin\b(?:\.\w+)*"), "Glibc"),
     (re.compile(r"(?<=import )os\.(?:log|signpost|lock)\b"), "os"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
