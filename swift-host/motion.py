@@ -613,7 +613,8 @@ class Between(Still):
         if roll:
             self.roll(view, placed, box, *roll)
             return
-        fade = min(1, max(0, old[2])) if old else 0
+        # Digits that have rolled are in place, even if the animation of the change goes on.
+        fade = min(1, max(0, old[2])) if old and roll is None else 0
         if fade:
             before, lines, _ = old
             start = len(self.lines)
@@ -628,14 +629,17 @@ class Between(Still):
                 Canvas.label(self, view, placed, box)
 
     def rolling(self, place, node):
-        """The text that this one takes the place of, the seconds since then and which way it goes. None if its digits stand."""
+        """The text that this one takes the place of, the seconds since then and which way it goes. None if its digits don't
+        roll, and nothing if they are done."""
         for update in reversed(self.updates):
             before, after = (screen.seen_values.get((*place, "text")) for screen in (update.before, update.after))
             if not before or not after or before[0].title == after[0].title:
                 continue
             start, end = before[0].node.get("roll"), after[0].node.get("roll")
-            if end is None or "parts" in node or update.time >= 0.9 or update.left(place) is None:
+            if end is None or "parts" in node or update.left(place) is None:
                 return None
+            if update.time >= 0.9:
+                return ()
             both = type(start) in (int, float) and type(end) in (int, float)
             return before[0], update.time, -1 if end == "down" or both and end < start else 1
         return None

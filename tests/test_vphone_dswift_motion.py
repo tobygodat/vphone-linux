@@ -468,6 +468,7 @@ struct Root: View {
         VStack {
             Button("Go") { withAnimation(.linear(duration: 0.1)) { count = 7 } }
             Button("Jump") { count = 7 }
+            Button("Slow") { withAnimation(.linear(duration: 2)) { count = 7 } }
             Text("\\(count)").contentTransition(.numericText()).font(.system(size: 60, weight: .bold))
             Text("a\\(count)").contentTransition(.numericText(countsDown: true))
             Text("b\\(120 + count)").contentTransition(.numericText(value: Double(-count)))
@@ -497,7 +498,8 @@ class Digits(unittest.TestCase):
             (base / "Root.swift").write_text(ROLL)
             (base / "checks.json").write_text(json.dumps({
                 "roll": [["tap", "Go"], ["pump", 125], ["expect", "7"], ["pump", 800]], "jump": [["tap", "Jump"], ["pump", 125], ["expect", "7"]],
-                "rest": [["tap", "Go"], ["expect", "7"]]}))
+                "rest": [["tap", "Go"], ["expect", "7"]],
+                "slow": [["tap", "Slow"], ["pump", 1000], ["expect", "7"]]}))
             result = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
                                     cwd=base, env=dict(os.environ, XDG_CACHE_HOME=temp), capture_output=True, text=True, timeout=300)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -530,6 +532,11 @@ class Digits(unittest.TestCase):
         self.assertIn("feGaussianBlur", motion.draw(moment))
         self.assertNotIn("motion", frames["roll"][4])
         self.assertNotIn("motion", frames["jump"][2])
+        # After a second, the digits are in place, and only the text that fades with the animation still shows both.
+        slow = motion.draw(frames["slow"][2]["motion"])
+        self.assertNotIn(">1</tspan>", slow)
+        self.assertIn(">7</tspan>", slow)
+        self.assertIn(">c1</tspan>", slow)
 
 
 class PumpStep(unittest.TestCase):
