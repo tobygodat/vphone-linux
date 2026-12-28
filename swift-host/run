@@ -252,7 +252,12 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     from support import Support
 
     support = Support(sources, getattr(args, "resources", None))
-    app_flags = ["-swift-version", args.swift_version, "-O"]
+    hot_host = getattr(args, "hot_host", False)
+    app_flags = ["-swift-version", args.swift_version]
+    if portable or hot_host or getattr(args, "prepare", None):
+        app_flags.append("-O")
+    else:
+        app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release"])
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
@@ -271,9 +276,9 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         app_flags.extend(hot.flags)
     elif parallel:
         app_flags.extend(["-Xlinker", "--gc-sections"])
-        if not portable and not getattr(args, "hot_host", False) and shutil.which("ld.lld"):
+        if not portable and not hot_host and shutil.which("ld.lld"):
             app_flags.append("-use-ld=lld")
-    if getattr(args, "hot_host", False):
+    if hot_host:
         host_flags.extend(["-D", "VPHONE_HOT"])
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
