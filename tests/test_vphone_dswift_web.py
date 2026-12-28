@@ -607,6 +607,21 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_horizontal_grid_fits_its_buttons_in_an_unbounded_row(self):
+        checks = self.work / "topics.json"
+        checks.write_text(json.dumps({"tap": [["tap", "Topic 1"], ["expect", "Selected 1"]]}))
+        report = self.report(FIXTURE / "GridChips.swift", "--view", "GridChips", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        trace = json.loads(Path(report["output"], "0001/trace.json").read_text())
+        items = {i["title"]: i["rect"] for i in trace["frames"][0]["tree"]}
+        _, top, _, height = items["Topic 1"]
+        self.assertGreaterEqual(height, 17)
+        self.assertLess(top + height + 8, items["Archive"][1])
+        svg = Path(report["output"], "0001/000.svg").read_text()
+        viewport, = re.findall(r'fill="rgb\(80%, 100%, 100%\)"[^>]* d="([^"]+)"', svg)
+        ys = [float(y) for y in re.findall(r'[ML] [\d.]+ ([\d.]+)', viewport)]
+        self.assertGreaterEqual(max(ys) - min(ys), height + 23)
+
     def test_unbounded_stack_ribbons_fill_their_tiles(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
             report = self.report(FIXTURE / "Ribbon.swift", "--checks", FIXTURE / "ribbon.json")

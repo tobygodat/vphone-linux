@@ -774,6 +774,23 @@ options: Any?) -> CGColor? {
 """),
     # A navigation bar takes the space above the first section only, headers and footers wrap,
     # and a field's text follows the alignment set on it.
+    ("Sources/SwiftUIWebCore/API/LazyGrids.swift", "        let tracks = resolvedTracks(in: available)",
+     """\
+        var tracks = resolvedTracks(in: available)
+        if axis == .horizontal, available == nil, !tracks.isEmpty {
+            var row = 0
+            for subview in subviews {
+                if _lazySectionRole(of: subview.node, in: subview.container) != nil {
+                    row = 0
+                    continue
+                }
+                if case let .flexible(_, maximum) = self.tracks[row].size {
+                    let ideal = subview.sizeThatFits(.unspecified).height
+                    tracks[row].size = min(maximum, max(tracks[row].size, ideal))
+                }
+                row = (row + 1) % tracks.count
+            }
+        }"""),
     ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", "                        default: y += profile.topInset\n",
      "                        default: y += profile.cards ? PlatformMetrics.listGroupedTopInset : 0\n"),
     ("Sources/SwiftUIWebCore/Runtime/ListNodes.swift", """\
