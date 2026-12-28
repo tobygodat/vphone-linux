@@ -254,6 +254,7 @@ final class ScrollSpot {
     var number = 0
     var isFixed = false
     var refresh: Refreshing?
+    var dismisses = ScrollDismissesKeyboardMode.Way.never
     #endif
 }
 
@@ -269,6 +270,8 @@ final class ScrollSpot {
     /// Plays a `drag` step on a view that has no drag gesture. Returns nil if nothing around it scrolls that way.
     func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool
+    /// The finger is about to lift, this far below the top of the view with the mark.
+    func lift(at y: Double, on root: ViewTree)
     func end(speed: (x: Double, y: Double), on root: ViewTree)
 }
 #endif

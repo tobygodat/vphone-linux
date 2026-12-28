@@ -470,9 +470,12 @@ final class TouchMark: PlaceMark {
                 return TouchMark.Outcome(moments: [(touch.up, [tap])], success: (touch.up, touch.up))
             }))
         }
+        var selects: Bool?
         for (index, step) in target.node.steps.enumerated() {
             if index == control { press() }
-            guard case .place(let mark) = step, let mark = mark as? TouchMark else { continue }
+            guard case .place(let mark) = step else { continue }
+            selects = selects ?? mark.selects
+            guard let mark = mark as? TouchMark, selects != true || mark.touches != ["press"] || target.node.kind != "text" || target.node.isSymbol else { continue }
             if mark.coversInside { listeners = [] }
             if mark.isEnabled { listeners.append((mark.rank, mark.ready(play, target.name, in: root))) }
         }
