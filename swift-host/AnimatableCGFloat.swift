@@ -19,3 +19,9 @@ extension CGPoint: Animatable {
         set { (x, y) = (newValue.first, newValue.second) }
     }
 }
+extension UnitPoint: Animatable {
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(CGFloat(x), CGFloat(y)) }
+        set { (x, y) = (Double(newValue.first), Double(newValue.second)) }
+    }
+}
