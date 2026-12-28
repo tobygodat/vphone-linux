@@ -377,16 +377,20 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             raise ValueError("Host changed during compilation; rerun")
         return staging
 
+    if host_only == "locate":
+        return entries()[0]
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         initial = entries()
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
             raise ValueError("Source changed before compilation; rerun")
-        if host_only == "locate":
-            return library
         if not host_only and (target / "app").is_file():
             return target / "app", "hit"
+        if not host_only and not library.exists() and not os.getenv("VPHONE_HOST_STORE"):
+            import runpy
+
+            runpy.run_path(str(HERE / "cache"))["prebuilt"](library)
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
             library = make_once(library, lambda: compile_host(tmp / "module"))

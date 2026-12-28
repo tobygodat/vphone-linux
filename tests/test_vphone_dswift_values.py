@@ -266,6 +266,17 @@ struct Root: View {
         for name in (b"RoundedRectangle", b"SubmitTriggers"):
             self.assertNotIn(name, app.read_bytes())
 
+    def test_apps_without_navigation_do_not_carry_it(self):
+        self.exercise("""
+struct Root: View {
+    @State private var count = 0
+    var body: some View { Button("a button and no screens \\(count)") { count += 1 } }
+}
+""", [["tap", "a button and no screens 0"], ["expect", "a button and no screens 1"]])
+        app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"a button and no screens" in app.read_bytes())
+        for name in (b"NavigationMemory", b"NavigationPath"):
+            self.assertNotIn(name, app.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

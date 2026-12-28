@@ -269,6 +269,26 @@ After an edit to an app with two or more files, Swift recompiles the changed fil
 
 Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
 
+### Download a verified Linux host
+
+On a fresh Linux cache, `./vphone swift` and `./swift-host/run` can download the compiled host from [this fork’s GitHub releases](https://github.com/tobygodat/vphone-linux/releases). Your app still compiles locally. No app file or name goes into the request. To skip the network and compile everything locally:
+
+```sh
+VPHONE_HOST_DOWNLOAD=0 ./vphone swift --demo
+```
+
+The runner looks for an exact match in [prebuilt.json](prebuilt.json): host sources and build script, compiler version and executable hashes, Linux target and CPU mode. An empty file list means no release is pinned. Each release covers the pinned Swift 6.4.4 Linux toolchain on x86-64 and Arm64 with two or more CPUs. A single CPU or another build variant still works from source. Docker keeps its network disabled. The web engine uses its own build.
+
+Before opening the archive, the runner checks its SHA-256 against the checkout. The cache importer checks the module set, identity and individual files before installing either host. A missing match, failed download or failed check prints one line on standard error and the runner builds locally. A cached host needs no connection.
+
+#### Refresh the release
+
+Use a clean Linux checkout of a commit already on the fork. Docker needs two CPUs and support for both `linux/amd64` and `linux/arm64` (native or emulated). Run `./tools/release-swift-host --check /tmp/host-check` with a new directory to build and test both archives locally without publishing.
+
+For a release, sign in to GitHub CLI and run `./tools/release-swift-host --publish`. It builds from the committed files with the pinned Docker image, imports into an empty cache, checks an app against both hosts, creates a release tagged `swift-host-<commit>` on `tobygodat/vphone-linux` and writes the checksums to `swift-host/prebuilt.json`. Review and commit that file. A change to the host or compiler disables the old match automatically.
+
+Each zip has a manifest, the project and dependency notices, and two copies (ordinary and waiting) of `SwiftUI.a`, `Batch.o`, `Combine.o`, `include/SwiftUI.swiftmodule` and `include/Combine.swiftmodule`. The Swift toolchain, app, static runtime and Apple SDKs are not included. Keep the two previous releases (four older zip files) for rollbacks. Older checkouts compile locally if their release is gone.
+
 ### Start a fresh Linux worker with a compiled host
 
 On the build machine, run `./swift-host/cache export hosts.zip`. This builds any missing modules for ordinary checks and for preview or `eventually`. Keep the archive private. It contains native code, not your app, app sources, Swift toolchain or a complete build cache.
@@ -943,7 +963,9 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 ./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. Allow at least 4 GiB of memory for Docker. The build runs one compiler job per 4 GiB, up to the available CPU count. If the compiler runs out of memory, increase Docker’s memory limit and retry.
+
+After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
