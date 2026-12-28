@@ -126,16 +126,16 @@ extension SymbolEffect where Self == VariableColorSymbolEffect { public static v
 extension SymbolEffect where Self == WiggleSymbolEffect { public static var wiggle: Self { Self() } }
 
 extension AnyTransition {
-    public static let symbolEffect = AnyTransition()
+    public static let symbolEffect = AnyTransition.identity
     public static func symbolEffect(_ effect: some SymbolEffect & TransitionSymbolEffect, options: SymbolEffectOptions = .default) -> AnyTransition {
-        AnyTransition()
+        .identity
     }
 }
 
 extension ContentTransition {
-    public static let symbolEffect = Self()
+    public static let symbolEffect = Self(name: "symbolEffect")
     public static func symbolEffect(_ effect: some SymbolEffect & ContentTransitionSymbolEffect, options: SymbolEffectOptions = .default) -> Self {
-        Self()
+        symbolEffect
     }
 }
 

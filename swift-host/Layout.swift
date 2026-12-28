@@ -109,6 +109,15 @@ extension View {
     public func frame(width: CGFloat?, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
         frame(width: width.map { Double($0) }, height: height.map { Double($0) }, alignment: alignment)
     }
+    @_disfavoredOverload @_alwaysEmitIntoClient
+    public func frame(
+        minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil,
+        minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil, alignment: Alignment = .center
+    ) -> some View {
+        frame(minWidth: minWidth.map { Double($0) }, idealWidth: idealWidth.map { Double($0) }, maxWidth: maxWidth.map { Double($0) },
+              minHeight: minHeight.map { Double($0) }, idealHeight: idealHeight.map { Double($0) }, maxHeight: maxHeight.map { Double($0) },
+              alignment: alignment)
+    }
 
     public func frame(
         minWidth: Double? = nil, idealWidth: Double? = nil, maxWidth: Double? = nil,

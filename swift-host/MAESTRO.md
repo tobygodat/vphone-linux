@@ -41,7 +41,8 @@ A step that behaves differently or does nothing has an entry under `notes` in th
 | `scrollUntilVisible` | Scrolls down, or up for `direction: UP`, 400 points at a time. At the end it waits for the element, up to 20 seconds in all. `LEFT` and `RIGHT` only wait |
 | `tapOn` text or a disabled control | Passes and does nothing. The note says so |
 | `inputText` | Arrives as one edit, not one per character |
-| `hideKeyboard`, `pressKey: Enter` | Take the focus from the field. No submit action runs |
+| `hideKeyboard` | Takes the focus from the field |
+| `pressKey: Enter` | Runs the `onSubmit` actions around the field and takes its focus, unless an action moved it. In a text editor or a vertical field it adds a line |
 | `launchApp` | The first one uses the app that is already open. Later ones restart it and keep its files, unless `clearState` is set. Permissions do nothing |
 | `takeScreenshot` | Each step already has an SVG. No PNG is written |
 | `waitForAnimationToEnd` | Does not wait |

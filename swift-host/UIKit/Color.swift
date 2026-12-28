@@ -5,8 +5,11 @@
 @_spi(Resources) import SwiftUI
 @_spi(Resources) import VPhoneAssets
 
+/// What `#colorLiteral` makes where nothing asks for another type.
+public typealias _ColorLiteralType = UIColor
+
 /// A color with a light and a dark value.
-open class UIColor: NSObject, @unchecked Sendable {
+open class UIColor: NSObject, _ExpressibleByColorLiteral, @unchecked Sendable {
     enum Value: Equatable {
         case rgb(red: Double, green: Double, blue: Double, alpha: Double)
         case white(Double, alpha: Double)
@@ -87,6 +90,10 @@ open class UIColor: NSObject, @unchecked Sendable {
     }
 
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { source = .dynamic(dynamicProvider) }
+
+    public required convenience init(_colorLiteralRed red: Float, green: Float, blue: Float, alpha: Float) {
+        self.init(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(alpha))
+    }
 
     /// A color from the asset catalog, or nil if there is none with this name.
     public init?(named name: String, in bundle: Bundle? = nil, compatibleWith traits: UITraitCollection? = nil) {
@@ -266,7 +273,7 @@ extension Color {
     public init(uiColor color: UIColor) { self = color.drawn }
     public init(_ color: UIColor) { self = color.drawn }
     public init(cgColor: CGColor) { self = UIColor(cgColor: cgColor).drawn }
-    public init(_ cgColor: CGColor) { self = UIColor(cgColor: cgColor).drawn }
+    @_disfavoredOverload public init(_ cgColor: CGColor) { self = UIColor(cgColor: cgColor).drawn }
 
     /// Nil for the colors that differ between light and dark, as on Apple.
     public var cgColor: CGColor? { hex.hasPrefix("#") || hex.hasPrefix("white") || hex.hasPrefix("black") || hex == "clear" ? UIColor(self).cgColor : nil }
