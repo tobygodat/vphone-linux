@@ -404,6 +404,30 @@ class SwiftLayout(unittest.TestCase):
             for value, other in zip(boxes[name], apple):
                 self.assertAlmostEqual(value, other, delta=1, msg=f"{name}: {boxes[name]} on Apple {apple}")
 
+    def test_layers_do_not_take_the_color_of_the_view_they_are_on(self):
+        tree = self.exercise("""
+            VStack {
+                Color.yellow.frame(height: 20).overlay { part("on a color") }
+                Rectangle().fill(.yellow).frame(height: 20).overlay { part("on a shape") }
+                Text("Red words").foregroundStyle(.red).background { part("behind a text") }
+                Text("Words").overlay { part("styled later") }.foregroundStyle(.red)
+                Text("Words").overlay { part("faint later") }.foregroundStyle(.secondary)
+                Text("Words").background { part("colored later") }.foregroundColor(.red)
+                HStack { Color.yellow.overlay { part("in a red row") } }.foregroundStyle(.red)
+                Color.yellow.border(.quaternary, width: 4).frame(height: 20)
+            } }
+            func part(_ name: String) -> some View {
+                Rectangle().frame(width: 9, height: 9).accessibilityElement().accessibilityLabel(name)
+            """, [["expect", "on a color"]])[0]
+        list(layout.checked(tree))
+        seen = {}
+        with patch.object(layout.Canvas, "fill", lambda draw, node, env, box: seen.setdefault(node.get("label", node.get("innerLine")), env)):
+            layout.draw(tree, phone=True)
+        looks = {name: env.get("paint") or env.get("foreground", "primary") for name, env in seen.items()}
+        self.assertEqual(looks, {
+            "on a color": "primary", "on a shape": "primary", "behind a text": "primary", "styled later": "red", "colored later": "red",
+            "in a red row": "red", "faint later": {"kind": "level", "level": 2}, 4: {"kind": "level", "level": 4}, None: "yellow"})
+
     def test_labels_name_controls_and_shapes(self):
         tree = self.exercise("""
             HStack {
