@@ -19,12 +19,26 @@ static int (*app_settle)(int);
 static const char *(*app_note)(int);
 
 /* Batch.c calls the app's main by this name. */
-int __real_main(int argc, char **argv) { return app_main(argc, argv); }
+int __real_main(int argc, char **argv) {
+    if (!app_main) app_main = (int (*)(int, char **))dlsym(RTLD_DEFAULT, "main");
+    return app_main(argc, argv);
+}
 
 /* An app with --responses brings its own versions of these. */
 void swift_host_start(void) { if (app_start) app_start(); }
 int swift_host_settle(int elapsed) { return app_settle ? app_settle(elapsed) : 0; }
 const char *swift_host_note(int kind) { return app_note ? app_note(kind) : NULL; }
+
+static void find(void *app) {
+    void (*start)(void) = (void (*)(void))dlsym(app, "swift_host_start");
+    if (!start || start == swift_host_start) return;
+    app_start = start;
+    app_settle = (int (*)(int))dlsym(app, "swift_host_settle");
+    app_note = (const char *(*)(int))dlsym(app, "swift_host_note");
+}
+
+/* An app that is a program of its own is there before this library starts. */
+__attribute__((constructor)) static void find_program(void) { find(RTLD_DEFAULT); }
 
 /* Batch.c says why Swift's id changes and Dispatch's stays. */
 void swift_host_forked(pid_t parent) {
@@ -43,11 +57,6 @@ int swift_host_session(const char *path, int argc, char **argv) {
         fprintf(stderr, "%s\n", dlerror());
         return 3;
     }
-    void (*start)(void) = (void (*)(void))dlsym(app, "swift_host_start");
-    if (start && start != swift_host_start) {
-        app_start = start;
-        app_settle = (int (*)(int))dlsym(app, "swift_host_settle");
-        app_note = (const char *(*)(int))dlsym(app, "swift_host_note");
-    }
+    find(app);
     return __wrap_main(argc, argv);
 }
