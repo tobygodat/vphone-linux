@@ -1,8 +1,39 @@
 @_spi(Resources) import SwiftUI
 
 /// The views below exist for what an app sets through `appearance()`. An app can't make one, because the host has no such
-/// view to show.
-@MainActor private func ignore(_ setting: String) { SideEffects.ignore(setting) }
+/// view to show. What iOS was recorded to do with a setting in SwiftUI's bars happens here too, and the rest is listed as ignored.
+@MainActor private func ignore(_ setting: String, asOnApple: Bool = false) {
+    SideEffects.ignore(setting + (asOnApple ? " (iOS ignores it in SwiftUI too)" : ""))
+}
+
+@MainActor private func restyle() {
+    let bar = UINavigationBar.appearance(), tabs = UITabBar.appearance()
+    // The bar without content scrolled under it is the one that a check mostly sees.
+    let edge = bar.scrollEdgeAppearance ?? bar.standardAppearance
+    let tab = (tabs.scrollEdgeAppearance ?? tabs.standardAppearance).stackedLayoutAppearance.selected
+    func title(_ own: [NSAttributedString.Key: Any], _ old: [NSAttributedString.Key: Any]?) -> BarStyles.Title {
+        let own = own.isEmpty ? old ?? [:] : own
+        return BarStyles.Title(color: (own[.foregroundColor] as? UIColor)?.drawn, font: (own[.font] as? UIFont).map { .system(size: $0.look.size, weight: $0.look.weight.swiftUI, design: $0.look.design) })
+    }
+    var styles = BarStyles()
+    styles.background = (bar.scrollEdgeAppearance?.backgroundColor ?? bar.backgroundColor)?.drawn
+    styles.title = title(edge.titleTextAttributes, bar.titleTextAttributes)
+    styles.largeTitle = title(edge.largeTitleTextAttributes, bar.largeTitleTextAttributes)
+    styles.tabBackground = tabs.backgroundColor?.drawn
+    styles.tabTint = (tab.iconColor ?? tab.titleTextAttributes[.foregroundColor] as? UIColor)?.drawn
+    styles.use()
+}
+
+extension UIBarAppearance {
+    /// The settings that the host doesn't show.
+    fileprivate func unseen() -> [String] {
+        [("backgroundEffect", backgroundEffect != nil), ("backgroundImage", backgroundImage != nil),
+         ("shadowColor", shadowColor != nil), ("shadowImage", shadowImage != nil)].filter(\.1).map(\.0)
+    }
+}
+private func unseen(_ attributes: [NSAttributedString.Key: Any], in name: String) -> [String] {
+    attributes.keys.filter { $0 != .font && $0 != .foregroundColor }.map { "\(name)[\($0.rawValue)]" }.sorted()
+}
 
 open class UINavigationBar: UIView {
     private static let proxy = UINavigationBar(())
@@ -10,25 +41,48 @@ open class UINavigationBar: UIView {
     init(_: Void) { super.init(frame: .zero) }
     public required init?(coder: NSCoder) { nil }
 
-    open var standardAppearance = UINavigationBarAppearance() { didSet { standardAppearance = standardAppearance.copied(); said("standardAppearance") } }
+    open var standardAppearance = UINavigationBarAppearance() {
+        didSet {
+            standardAppearance = standardAppearance.copied()
+            took(standardAppearance, "standardAppearance")
+            if standardAppearance.backgroundColor != nil, scrollEdgeAppearance == nil {
+                said("standardAppearance.backgroundColor (iOS shows it only while content is scrolled under the bar)")
+            }
+        }
+    }
+    open var scrollEdgeAppearance: UINavigationBarAppearance? {
+        didSet {
+            scrollEdgeAppearance = scrollEdgeAppearance?.copied()
+            took(scrollEdgeAppearance, "scrollEdgeAppearance")
+        }
+    }
     open var compactAppearance: UINavigationBarAppearance? { didSet { compactAppearance = compactAppearance?.copied(); said("compactAppearance") } }
-    open var scrollEdgeAppearance: UINavigationBarAppearance? { didSet { scrollEdgeAppearance = scrollEdgeAppearance?.copied(); said("scrollEdgeAppearance") } }
     open var compactScrollEdgeAppearance: UINavigationBarAppearance? {
         didSet { compactScrollEdgeAppearance = compactScrollEdgeAppearance?.copied(); said("compactScrollEdgeAppearance") }
     }
-    open var titleTextAttributes: [NSAttributedString.Key: Any]? { didSet { said("titleTextAttributes") } }
-    open var largeTitleTextAttributes: [NSAttributedString.Key: Any]? { didSet { said("largeTitleTextAttributes") } }
-    open var barTintColor: UIColor? { didSet { said("barTintColor") } }
+    open var titleTextAttributes: [NSAttributedString.Key: Any]? { didSet { took(titleTextAttributes, "titleTextAttributes") } }
+    open var largeTitleTextAttributes: [NSAttributedString.Key: Any]? { didSet { took(largeTitleTextAttributes, "largeTitleTextAttributes") } }
+    open override var backgroundColor: UIColor? { didSet { restyle() } }
+    open var barTintColor: UIColor? { didSet { said("barTintColor", asOnApple: true) } }
+    open override var tintColor: UIColor! { didSet { said("tintColor", asOnApple: true) } }
     open var isTranslucent = true { didSet { said("isTranslucent") } }
     open var prefersLargeTitles = false { didSet { said("prefersLargeTitles") } }
     open var shadowImage: UIImage? { didSet { said("shadowImage") } }
     open var backIndicatorImage: UIImage? { didSet { said("backIndicatorImage") } }
     open var backIndicatorTransitionMaskImage: UIImage? { didSet { said("backIndicatorTransitionMaskImage") } }
-    open override var tintColor: UIColor! { didSet { said("tintColor") } }
-    open override var backgroundColor: UIColor? { didSet { said("backgroundColor") } }
     open func setBackgroundImage(_ image: UIImage?, for metrics: UIBarMetrics) { said("setBackgroundImage") }
 
-    private func said(_ setting: String) { ignore("UINavigationBar.appearance().\(setting)") }
+    private func said(_ setting: String, asOnApple: Bool = false) { ignore("UINavigationBar.appearance().\(setting)", asOnApple: asOnApple) }
+    private func took(_ attributes: [NSAttributedString.Key: Any]?, _ name: String) {
+        for setting in unseen(attributes ?? [:], in: name) { said(setting) }
+        restyle()
+    }
+    private func took(_ look: UINavigationBarAppearance?, _ name: String) {
+        guard let look else { return restyle() }
+        let titles = unseen(look.titleTextAttributes, in: "titleTextAttributes") + unseen(look.largeTitleTextAttributes, in: "largeTitleTextAttributes")
+        for setting in look.unseen() + titles { said("\(name).\(setting)") }
+        restyle()
+    }
 }
 public enum UIBarMetrics: Int, Sendable { case `default`, compact, defaultPrompt = 101, compactPrompt }
 
@@ -38,18 +92,36 @@ open class UITabBar: UIView {
     init(_: Void) { super.init(frame: .zero) }
     public required init?(coder: NSCoder) { nil }
 
-    open var standardAppearance = UITabBarAppearance() { didSet { standardAppearance = standardAppearance.copied(); said("standardAppearance") } }
-    open var scrollEdgeAppearance: UITabBarAppearance? { didSet { scrollEdgeAppearance = scrollEdgeAppearance?.copied(); said("scrollEdgeAppearance") } }
+    open var standardAppearance = UITabBarAppearance() {
+        didSet {
+            standardAppearance = standardAppearance.copied()
+            took(standardAppearance, "standardAppearance")
+        }
+    }
+    open var scrollEdgeAppearance: UITabBarAppearance? {
+        didSet {
+            scrollEdgeAppearance = scrollEdgeAppearance?.copied()
+            took(scrollEdgeAppearance, "scrollEdgeAppearance")
+        }
+    }
+    open override var backgroundColor: UIColor? { didSet { restyle() } }
     open var barTintColor: UIColor? { didSet { said("barTintColor") } }
-    open var unselectedItemTintColor: UIColor? { didSet { said("unselectedItemTintColor") } }
+    open var unselectedItemTintColor: UIColor? { didSet { said("unselectedItemTintColor", asOnApple: true) } }
     open var isTranslucent = true { didSet { said("isTranslucent") } }
     open var shadowImage: UIImage? { didSet { said("shadowImage") } }
     open var backgroundImage: UIImage? { didSet { said("backgroundImage") } }
     open override var tintColor: UIColor! { didSet { said("tintColor") } }
-    open override var backgroundColor: UIColor? { didSet { said("backgroundColor") } }
     open override var isHidden: Bool { didSet { said("isHidden") } }
 
-    private func said(_ setting: String) { ignore("UITabBar.appearance().\(setting)") }
+    private func said(_ setting: String, asOnApple: Bool = false) { ignore("UITabBar.appearance().\(setting)", asOnApple: asOnApple) }
+    private func took(_ look: UITabBarAppearance?, _ name: String) {
+        guard let look else { return restyle() }
+        let normal = look.stackedLayoutAppearance.normal
+        if look.backgroundColor != nil { said("\(name).backgroundColor", asOnApple: true) }
+        if normal.iconColor != nil || !normal.titleTextAttributes.isEmpty { said("\(name).stackedLayoutAppearance.normal", asOnApple: true) }
+        for setting in look.unseen() { said("\(name).\(setting)") }
+        restyle()
+    }
 }
 
 open class UITableView: UIScrollView {
@@ -74,7 +146,7 @@ open class UITableView: UIScrollView {
     open override var keyboardDismissMode: KeyboardDismissMode { didSet { said("keyboardDismissMode") } }
     open override var showsVerticalScrollIndicator: Bool { didSet { said("showsVerticalScrollIndicator") } }
 
-    private func said(_ setting: String) { ignore("UITableView.appearance().\(setting)") }
+    private func said(_ setting: String) { ignore("UITableView.appearance().\(setting)", asOnApple: true) }
 }
 
 open class UITableViewCell: UIView {
@@ -90,7 +162,7 @@ open class UITableViewCell: UIView {
     open override var tintColor: UIColor! { didSet { said("tintColor") } }
     open override var backgroundColor: UIColor? { didSet { said("backgroundColor") } }
 
-    private func said(_ setting: String) { ignore("UITableViewCell.appearance().\(setting)") }
+    private func said(_ setting: String) { ignore("UITableViewCell.appearance().\(setting)", asOnApple: true) }
 }
 
 open class UISwitch: UIControl {
