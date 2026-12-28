@@ -20,7 +20,7 @@ from render import (
 )
 
 INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
-             "progressStyle", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
+             "progressStyle", "gaugeTint", "gaugeAlong", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
@@ -1506,7 +1506,7 @@ class Builder:
         if kind == "fill":
             return Fill(node, env)
         if kind == "progress":
-            return Mark(self.progress(node, env), node)
+            return gauges.gauge(node, env, self) if "gauge" in node else Mark(self.progress(node, env), node)
         if kind == "slider":
             track = Slide(node, env)
             if "parts" not in node:
@@ -2053,6 +2053,10 @@ class Canvas:
         self.lines.append(rect(*box, color, min(radius, box.w / 2, box.h / 2), shadow))
 
     @alone
+    def arc(self, line):
+        self.lines.append(line)
+
+    @alone
     def outline(self, box, color, width, radius=0):
         width = min(width, box.w, box.h)
         if width > 0:
@@ -2558,9 +2562,15 @@ def valid_node(node):
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
         elif key == "parts":
-            count = {"progress": 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            count = {"progress": 4 if "gauge" in node else 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
             good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
-                count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
+                count != 1 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
+        elif key == "gauge":
+            good = node["kind"] == "progress" and value in gauges.STYLES and "fraction" in node
+        elif key == "gaugeTint":
+            good = paint.valid_paint(value, PHONE_COLORS)
+        elif key == "gaugeAlong":
+            good = type(value) is bool and (not value or "stops" in node.get("gaugeTint", {}))
         elif key == "fraction":
             good = node["kind"] in ("progress", "slider") and real(value, 0, 1)
         elif key == "labelSteps":
@@ -2630,4 +2640,5 @@ def checked(tree):
         yield node
 
 
-import lists  # noqa: E402  (it builds on the views above)
+import gauges  # noqa: E402  (these build on the views above)
+import lists  # noqa: E402

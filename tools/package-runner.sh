@@ -36,6 +36,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/font/metrics.json
         swift-host/font/serif.json
         swift-host/frameworks
+        swift-host/gauges.py
         swift-host/grid.py
         swift-host/icons.py
         swift-host/icons/LICENSE.txt
