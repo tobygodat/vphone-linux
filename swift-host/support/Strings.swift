@@ -7,8 +7,15 @@ private func reportResource(_ problem: String) {
 }
 
 public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, Sendable {
+    final class StyledValue: Equatable, Sendable {
+        let render: @Sendable (Locale) -> String
+        init(_ render: @escaping @Sendable (Locale) -> String) { self.render = render }
+        static func == (lhs: StyledValue, rhs: StyledValue) -> Bool { lhs === rhs }
+    }
+
     enum Argument: Equatable, Sendable {
         case text(String)
+        case formatted(StyledValue)
         case integer(Int64)
         case unsigned(UInt64)
         case real(Double)
@@ -47,27 +54,42 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
             arguments.append(argument)
         }
 
+        private mutating func appendNumber(_ argument: Argument, _ specifier: String?, or fallback: String) {
+            guard let specifier else { return append(argument, fallback) }
+            if specifier.hasPrefix("%'") { return appendLiteral(String(specifier.dropFirst())) }
+            let integer = if case .real = argument { false } else { true }
+            append(argument, NumberSpecifier(specifier, integer: integer) == nil ? fallback : specifier)
+        }
+
         public mutating func appendInterpolation(_ value: String) { append(.text(value), "%@") }
         public mutating func appendInterpolation(_ value: LocalizedStringKey) { append(.key(value), "%@") }
         @_disfavoredOverload public mutating func appendInterpolation<T>(_ value: T) { append(.text(String(describing: value)), "%@") }
         public mutating func appendInterpolation<T: SignedInteger & FixedWidthInteger>(_ value: T, specifier: String? = nil) {
-            append(.integer(Int64(value)), specifier ?? (T.bitWidth > 32 ? "%lld" : "%d"))
+            guard let number = Int64(exactly: value) else { return appendLiteral(String(value)) }
+            appendNumber(.integer(number), specifier, or: T.bitWidth > 32 ? "%lld" : "%d")
         }
         public mutating func appendInterpolation<T: UnsignedInteger & FixedWidthInteger>(_ value: T, specifier: String? = nil) {
-            append(.unsigned(UInt64(value)), specifier ?? (T.bitWidth > 32 ? "%llu" : "%u"))
+            guard let number = UInt64(exactly: value) else { return appendLiteral(String(value)) }
+            appendNumber(.unsigned(number), specifier, or: T.bitWidth > 32 ? "%llu" : "%u")
         }
-        public mutating func appendInterpolation(_ value: Double, specifier: String = "%lf") { append(.real(value), specifier) }
-        public mutating func appendInterpolation(_ value: Float, specifier: String = "%f") { append(.real(Double(value)), specifier) }
-        public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
+        public mutating func appendInterpolation<T: BinaryFloatingPoint>(_ value: T, specifier: String = "%lf") {
+            appendNumber(.real(Double(value)), specifier, or: "%lf")
+        }
+        public mutating func appendInterpolation<F: FormatStyle & Sendable>(_ value: F.FormatInput, format: F)
+            where F.FormatInput: Sendable, F.FormatOutput == String {
+            append(.formatted(StyledValue { format.locale($0).format(value) }), "%@")
+        }
+        @_disfavoredOverload public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F) where F.FormatOutput == String {
             append(.text(format.locale(StringTables.main.locale).format(value)), "%@")
         }
     }
 
-    func resolved(table: String? = nil, bundle: Bundle? = nil, fallback: LocalizedStringKey? = nil) -> String {
+    func resolved(table: String? = nil, bundle: Bundle? = nil, fallback: LocalizedStringKey? = nil, locale: Locale? = nil) -> String {
         if let bundle, bundle != .main {
             reportResource("String \(key.debugDescription): only strings in Bundle.main are available.")
         }
-        let tables = StringTables.main
+        var tables = StringTables.main
+        if let locale { tables.language = locale.identifier }
         if let entry = tables.tables[table ?? "Localizable"]?[key] {
             return tables.text(entry, (fallback ?? self).arguments)
         }
@@ -169,7 +191,7 @@ struct StringTables: Decodable, Sendable {
     }
 
     func format(_ text: String, _ arguments: [LocalizedStringKey.Argument], _ counts: [String: Variation.Count] = [:]) -> String {
-        let specifier = #/%(?:(?<percent>%)|(?:(?<index>[1-9])\$)?(?:\#@(?<count>\w+)@|(?<flags>[-+ 0#]*[0-9]*(?:\.[0-9]+)?)(?:hh|h|ll|l|q|z|t|j)?(?<kind>[@dDiuUxXofFeEgGs])))/#
+        let specifier = #/%(?:(?<percent>%)|(?:(?<index>[1-9])\$)?(?:\#@(?<count>\w+)@|(?<flags>[-+ 0#]{0,8}[0-9]{0,3}(?:\.[0-9]{1,3})?)(?:hh|h|ll|l|q|z|t|j)?(?<kind>[@dDiuUxXofFeEgGs])))/#
         var result = ""
         var rest = text[...]
         var next = 0
@@ -207,7 +229,7 @@ private extension LocalizedStringKey.Argument {
         case .integer(let value): Double(value)
         case .unsigned(let value): Double(value)
         case .real(let value): value
-        case .text, .key: nil
+        case .text, .formatted, .key: nil
         }
     }
 
@@ -215,15 +237,19 @@ private extension LocalizedStringKey.Argument {
         let locale = tables.locale
         switch self {
         case .text(let value): return value
-        case .key(let key): return key.resolved()
+        case .formatted(let value): return value.render(locale)
+        case .key(let key): return key.resolved(locale: locale)
         case .integer(let value):
             if flags.isEmpty, "@dDiuU".contains(kind) { return value.formatted(.number.locale(locale)) }
             if "@fFeEgG".contains(kind) { return String(format: "%\(flags)f", locale: locale, Double(value)) }
-            return String(format: "%\(flags)ll\(kind)", locale: locale, value)
+            return String(format: "%\(flags)ll\("diuoxX".contains(kind) ? kind : "d")", locale: locale, value)
         case .unsigned(let value):
             if flags.isEmpty, "@dDiuU".contains(kind) { return value.formatted(.number.locale(locale)) }
             return String(format: "%\(flags)llu", locale: locale, value)
         case .real(let value):
+            if "@fF".contains(kind), let places = flags.isEmpty ? 6 : flags.first == "." ? Int(flags.dropFirst()) : nil, places <= 128 {
+                return value.formatted(.number.precision(.fractionLength(places)).locale(locale))
+            }
             return String(format: "%\(flags)\("fFeEgG".contains(kind) ? kind : "f")", locale: locale, value)
         }
     }
@@ -261,131 +287,4 @@ extension Text {
         self = key.text(table: tableName, bundle: bundle)
     }
     public init(_ resource: LocalizedStringResource) { self = resource.shown }
-}
-
-extension Button {
-    public init(_ key: LocalizedStringKey, action: @escaping () -> Void) { self.init(action: action) { key.text() } }
-}
-
-extension Label {
-    public init(_ key: LocalizedStringKey, systemImage: String) { self.init { key.text() } icon: { Image(systemName: systemImage) } }
-}
-
-extension Toggle {
-    public init(_ key: LocalizedStringKey, isOn: Binding<Bool>) { self.init(isOn: isOn) { key.text() } }
-}
-
-extension TextField {
-    public init(_ key: LocalizedStringKey, text: Binding<String>) { self.init(text: text) { key.text() } }
-    public init(_ key: LocalizedStringKey, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
-        self.init(key.text().plain, value: value, format: format)
-    }
-    public init(
-        _ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
-    ) {
-        self.init(key.text().plain, text: text, onEditingChanged: onEditingChanged, onCommit: onCommit)
-    }
-    public init(_ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
-        self.init(key.text().plain, text: text, onEditingChanged: onEditingChanged)
-    }
-    public init(_ key: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) {
-        self.init(key.text().plain, text: text, onCommit: onCommit)
-    }
-    public init<Value>(
-        _ key: LocalizedStringKey, value: Binding<Value>, formatter: Formatter,
-        onEditingChanged: @escaping (Bool) -> Void = { _ in }, onCommit: @escaping () -> Void = {}
-    ) {
-        self.init(key.text().plain, value: value, formatter: formatter, onEditingChanged: onEditingChanged, onCommit: onCommit)
-    }
-}
-
-extension NavigationLink {
-    public init(_ key: LocalizedStringKey, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(destination: destination) { key.text() }
-    }
-    public init(_ key: LocalizedStringKey, destination: some View) { self.init(destination: destination) { key.text() } }
-}
-
-extension Section {
-    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(key.text(), content: content) }
-}
-
-extension Picker {
-    public init(_ key: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
-        self.init(key.text().plain, selection: selection, content: content)
-    }
-    public init(
-        _ key: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder currentValueLabel: () -> Group
-    ) {
-        self.init(key.text().plain, selection: selection, content: content, currentValueLabel: currentValueLabel)
-    }
-}
-
-extension View {
-    public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.text()) }
-    public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.text()) }
-    public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
-        navigationBarTitle(key.text(), displayMode: displayMode)
-    }
-    public func badge(_ key: LocalizedStringKey?) -> some View { badge(key.map { $0.text() }) }
-    public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
-    public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
-    public func accessibilityValue(_ key: LocalizedStringKey) -> some View { accessibilityValue(key.text()) }
-    public func accessibilityAction(named key: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { self }
-    public func help(_ key: LocalizedStringKey) -> some View { self }
-}
-
-extension ProgressView {
-    public init(_ key: LocalizedStringKey) { self.init { key.text() } }
-    public init<V: BinaryFloatingPoint>(_ key: LocalizedStringKey, value: V?, total: V = 1.0) {
-        self.init(value: value, total: total) { key.text() }
-    }
-}
-
-extension Stepper {
-    public init(
-        _ key: LocalizedStringKey, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: @escaping (Bool) -> Void = { _ in }
-    ) { self.init(label: { key.text() }, onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) }
-    public init<V: Strideable>(
-        _ key: LocalizedStringKey, value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
-    ) { self.init(value: value, step: step, label: { key.text() }, onEditingChanged: onEditingChanged) }
-    public init<V: Strideable>(
-        _ key: LocalizedStringKey, value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }
-    ) { self.init(value: value, in: bounds, step: step, label: { key.text() }, onEditingChanged: onEditingChanged) }
-}
-
-extension DatePicker {
-    public init(_ key: LocalizedStringKey, selection: Binding<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(selection: selection, displayedComponents: displayedComponents) { key.text() }
-    }
-    public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { key.text() }
-    }
-    public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { key.text() }
-    }
-    public init(_ key: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) {
-        self.init(selection: selection, in: range, displayedComponents: displayedComponents) { key.text() }
-    }
-}
-
-extension ColorPicker {
-    public init(_ key: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) {
-        self.init(selection: selection, supportsOpacity: supportsOpacity) { key.text() }
-    }
-}
-
-extension Link {
-    public init(_ key: LocalizedStringKey, destination: URL) { self.init(destination: destination) { key.text() } }
-}
-
-extension SecureField {
-    public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(key.text().plain, text: text, prompt: prompt) }
-}
-
-extension TextField {
-    public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text?) { self.init(key.text().plain, text: text, prompt: prompt) }
-    public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis) {
-        self.init(key.text().plain, text: text, prompt: prompt, axis: axis)
-    }
 }

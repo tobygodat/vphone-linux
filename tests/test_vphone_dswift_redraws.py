@@ -137,6 +137,18 @@ struct Objects: View {
 }
 """
 
+# iOS and the host can miss a change that another thread makes while a body runs. See GAP. So the last change comes at
+# a time when the main thread runs no body.
+BETWEEN_BODIES = """
+func betweenBodies(_ change: @escaping @Sendable () -> Void) {
+    DispatchQueue.main.async {
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { change(); done.signal() }
+        done.wait()
+    }
+}
+"""
+
 THREADS = """import Combine
 import Foundation
 import Observation
@@ -153,12 +165,15 @@ struct Threads: View {
         Text("Store \\(store.count)")
         Button("Start") {
             let (model, store) = (model, store)
-            Thread.detachNewThread { for _ in 0..<3000 { model.count += 1; usleep(3) } }
+            Thread.detachNewThread {
+                for _ in 0..<2999 { model.count += 1; usleep(3) }
+                betweenBodies { model.count += 1 }
+            }
             Thread.detachNewThread { for _ in 0..<3000 { store.count += 1; usleep(3) } }
         }
     }
 }
-"""
+""" + BETWEEN_BODIES
 
 BUSY = """import Foundation
 import Observation
@@ -176,10 +191,37 @@ struct Busy: View {
             Thread.detachNewThread {
                 let end = Date().addingTimeInterval(0.5)
                 while Date() < end { model.count += 1 }
-                model.isOver = true
+                betweenBodies { model.isOver = true }
             }
         }
         Button("Other") {}
+    }
+}
+""" + BETWEEN_BODIES
+
+GAP = """import Foundation
+import Observation
+import SwiftUI
+
+@Observable final class Model: @unchecked Sendable { var count = 0; var isOver = false }
+@MainActor enum Gate { static var isArmed = false }
+
+struct Gap: View {
+    @State private var model = Model()
+    var body: some View {
+        let count = model.count, isOver = model.isOver
+        let _ = change()
+        Text("Count \\(count)")
+        Text(isOver ? "Over" : "Running")
+        Button("Start") { Gate.isArmed = true; model.count += 1 }
+    }
+    /// Another thread sets isOver after this body has read it and before the body returns.
+    func change() {
+        guard Gate.isArmed else { return }
+        Gate.isArmed = false
+        let model = model, done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { model.isOver = true; done.signal() }
+        done.wait()
     }
 }
 """
@@ -319,12 +361,18 @@ class Redraws(unittest.TestCase):
                 self.assertEqual(log, first + bodies)
 
     def test_changes_on_other_threads_reach_the_screen(self):
-        check = [["tap", "Start"], ["eventually", "Model 3000", "20000"], ["eventually", "Store 3000", "20000"]]
+        check = [["tap", "Start"], ["eventually", "Model 3,000", "20000"], ["eventually", "Store 3,000", "20000"]]
         self.run_app(THREADS, "Threads", {str(i): check for i in range(10)})
 
     def test_another_thread_that_never_pauses_is_no_endless_loop(self):
         check = [["tap", "Start"], ["tap", "Other"], ["expect", "Running"], ["eventually", "Over", "20000"]]
         self.run_app(BUSY, "Busy", {str(i): check for i in range(5)})
+
+    def test_a_body_misses_a_change_made_while_it_runs(self):
+        # iOS 27.2 did the same in all 10 recorded runs of ObservedGap.
+        self.run_app(GAP, "Gap", {"main": [
+            ["tap", "Start"], ["expect", "Count 1"], ["expect", "Running"], ["tap", "Start"], ["expect", "Count 2"], ["expect", "Over"],
+        ]})
 
 
 if __name__ == "__main__":

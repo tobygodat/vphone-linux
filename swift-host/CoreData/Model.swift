@@ -213,6 +213,11 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
 
     // The class that represents the entity's objects, as the model names it.
     var _class: NSManagedObject.Type?
+
+    /// The attributes that have to be unique together, the superentity's included.
+    var _uniqueNames: [[String]] {
+        (superentity?._uniqueNames ?? []) + uniquenessConstraints.map { $0.compactMap(_cdPropertyName) }.filter { !$0.isEmpty }
+    }
     var _module: String?
     var _superentityName: String?
     /// Swift key paths into the generated class, by property name.
@@ -228,7 +233,12 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
         if let className = managedObjectClassName, className != "NSManagedObject" {
             let parts = className.split(separator: ".").map(String.init)
             let bare = parts.last ?? className
-            let modules = [parts.count > 1 && !parts[0].isEmpty ? parts[0] : nil, _module].compactMap { $0 }
+            // An `@objc` name is not the class's own name.
+            if let names = _cdType(named: "_VPhoneClassNames", in: _cdAppModule, kind: "O") as? _ObjCClassNames.Type, let type = names.classes[className] {
+                _class = type
+                return type
+            }
+            let modules = [parts.count > 1 && !parts[0].isEmpty ? parts[0] : nil, _module, _cdAppModule].compactMap { $0 }
             for module in modules {
                 if let type = _cdType(named: bare, in: module, kind: "C") as? NSManagedObject.Type { _class = type; return type }
             }
@@ -253,8 +263,9 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
     public static func _generated(_ name: String, className: String, class managedClass: NSManagedObject.Type?, module: String,
                                   parent: String? = nil, isAbstract: Bool = false, properties: [NSPropertyDescription],
                                   keyPaths: [AnyKeyPath: String] = [:], hashModifier: String? = nil,
-                                  renamingIdentifier: String? = nil) -> NSEntityDescription {
+                                  renamingIdentifier: String? = nil, unique: [[String]] = []) -> NSEntityDescription {
         let entity = NSEntityDescription()
+        entity.uniquenessConstraints = unique
         entity.name = name
         entity.versionHashModifier = hashModifier
         entity.renamingIdentifier = renamingIdentifier
@@ -447,6 +458,14 @@ open class NSManagedObjectModel: CustomStringConvertible, @unchecked Sendable {
 /// once.
 public protocol _GeneratedCoreDataModel {
     static var model: NSManagedObjectModel { get }
+}
+
+/// The host builds every program as `app`, which gives its module that name.
+let _cdAppModule = "app"
+
+/// The managed object classes of an app that have another name in `@objc`.
+public protocol _ObjCClassNames {
+    static var classes: [String: NSManagedObject.Type] { get }
 }
 
 /// A top-level type of a module by name: its mangled name first (`4Main4ItemC` for a class,
