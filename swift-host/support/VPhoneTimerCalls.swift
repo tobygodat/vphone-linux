@@ -2,8 +2,23 @@
 import Foundation
 
 extension Task where Success == Never, Failure == Never {
-    nonisolated static func sleep(for duration: Duration, tolerance: Duration? = nil, clock: ContinuousClock = .continuous) async throws {
-        try await CheckClock.sleep(for: duration, tolerance: tolerance)
+    nonisolated static func sleep<C: Clock>(for duration: C.Duration, tolerance: C.Duration? = nil, clock: C = .continuous) async throws {
+        if CheckClock.enabled, clock is ContinuousClock || clock is SuspendingClock, let span = duration as? Duration {
+            return try await CheckClock.sleep(for: span)
+        }
+        try await clock.sleep(for: duration, tolerance: tolerance)
+    }
+
+    nonisolated static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Duration? = nil, clock: C = .continuous) async throws {
+        if CheckClock.enabled {
+            if clock is ContinuousClock, let end = deadline as? ContinuousClock.Instant {
+                return try await CheckClock.sleep(for: CheckClock.continuous.duration(to: end))
+            }
+            if clock is SuspendingClock, let end = deadline as? SuspendingClock.Instant {
+                return try await CheckClock.sleep(for: CheckClock.suspending.duration(to: end))
+            }
+        }
+        try await clock.sleep(until: deadline, tolerance: tolerance)
     }
 
     nonisolated static func sleep(nanoseconds: UInt64) async throws {
@@ -19,6 +34,15 @@ extension DispatchQueue {
 
     nonisolated func asyncAfter(deadline: DispatchTime, execute work: DispatchWorkItem) {
         CheckClock.after(deadline, on: self, item: work)
+    }
+
+    nonisolated func asyncAfter(wallDeadline: DispatchWallTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [],
+                                execute work: @escaping @Sendable @convention(block) () -> Void) {
+        CheckClock.after(wallDeadline, on: self, item: DispatchWorkItem(qos: qos, flags: flags, block: work))
+    }
+
+    nonisolated func asyncAfter(wallDeadline: DispatchWallTime, execute work: DispatchWorkItem) {
+        CheckClock.after(wallDeadline, on: self, item: work)
     }
 }
 
@@ -47,6 +71,10 @@ extension DispatchTime {
     nonisolated static func now() -> Self { CheckClock.dispatch }
 }
 
+extension DispatchWallTime {
+    nonisolated static func now() -> Self { CheckClock.wall }
+}
+
 extension ContinuousClock {
     nonisolated static var now: Instant { CheckClock.continuous }
     nonisolated var now: Instant { CheckClock.continuous }
@@ -54,4 +82,13 @@ extension ContinuousClock {
 
 extension ContinuousClock.Instant {
     nonisolated static var now: Self { CheckClock.continuous }
+}
+
+extension SuspendingClock {
+    nonisolated static var now: Instant { CheckClock.suspending }
+    nonisolated var now: Instant { CheckClock.suspending }
+}
+
+extension SuspendingClock.Instant {
+    nonisolated static var now: Self { CheckClock.suspending }
 }
