@@ -1575,6 +1575,20 @@ class MenuPanel(View):
                             draw.symbol(icon.node, icon.env, Rect(at + (20 - w) / 2, box.y + (box.h - h) / 2, w, h))
 
 
+class Pointer(Wrapper):
+    def __init__(self, child, number, space, waits):
+        super().__init__(child)
+        self.number = number
+        self.space = space
+        self.waits = " ".join(map(str, waits))
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        draw.lines.append(f'<rect data-pointer="{self.number}" data-space="{self.space}" data-waits="{self.waits}" x="{x:g}" y="{y:g}" '
+                          f'width="{w:g}" height="{h:g}" fill="none" pointer-events="none"/>')
+        super().place(x, y, width, height, draw)
+
+
 class Tapped(Wrapper):
     """A text in a view with a tap gesture."""
 
@@ -1900,6 +1914,8 @@ class Builder:
                 view = Aspect(view, *values)
             elif kind == "fixed":
                 view = Fixed(view, *values)
+            elif kind == "pointer":
+                view = Pointer(view, *values)
             elif kind == "guide":
                 view = Guide(view, *values)
             elif kind == "own":
@@ -2932,6 +2948,9 @@ def valid_color(value):
 
 def valid_step(step):
     kind, *values = step
+    if kind == "pointer":
+        return (len(values) == 3 and all(type(v) is int and v > 0 for v in values[:2]) and isinstance(values[2], list)
+                and all(type(ms) is int and 0 < ms <= 3_600_000 for ms in values[2]))
     if kind == "padding":
         return len(values) == 4 and all(real(v, -100_000) for v in values)
     if kind == "frame":
