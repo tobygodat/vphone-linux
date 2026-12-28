@@ -118,12 +118,14 @@ class Rows(View):
 
         gap, footed = 0, False
         for number, section in enumerate(self.sections):
+            own = section.traits.get("spacing", self.node.get("sectionSpacing", style.gap))
             if not style.cards:
                 y += gap + 22 * bool(section.header)
             elif number == 0:
                 y += self.above if self.above is not None else 0 if section.header else self.top
             else:
-                y += gap * (2 - bool(section.header) - footed) / 2
+                # Each section brings half of its own spacing, and a header or footer takes the place of that half.
+                y += (0 if footed else gap / 2) + (0 if section.header else own / 2)
             for row in map(self.title, section.header):
                 high = tall(row, self.title_least or 0)
                 yield Spot(row, y, high, None)
@@ -136,11 +138,11 @@ class Rows(View):
                 # A footer that looks like a row keeps its distance like one.
                 y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1 or bool(section.footer) and not style.notes)
             for row in [self.title(node, False) for node in section.footer]:
-                high = tall(row, self.title_least if self.title_least is not None else 0 if style.notes else ROW)
+                high = tall(row, self.title_least if self.title_least is not None else 0 if style.notes else self.least)
                 yield Spot(row, y, high, None)
                 y += high
             footed = bool(section.footer)
-            gap = section.traits.get("spacing", self.node.get("sectionSpacing", style.gap))
+            gap = own
         end = END if self.sections and style.cards else 0
         yield Spot(None, y + (end if self.below is None else self.below), 0, None)
 
