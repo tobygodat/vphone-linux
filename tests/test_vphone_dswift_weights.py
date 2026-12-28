@@ -56,7 +56,7 @@ class SwiftWeights(unittest.TestCase):
         self.assertEqual(self.weights([
             "HStack { text }.font(nil)", f"HStack {{ text }}.font(nil){black}", f"HStack {{ text{black} }}.font(nil)",
             "HStack { text }.font(Bool(false) ? .body : nil)", "HStack { text }.font(Bool(false) ? nil : .headline)",
-        ]), [400, 900, 900, 400, 600])
+        ]), [400, 400, 900, 400, 600])
 
     def test_a_thin_text_alone_is_thin(self):
         self.assertEqual(self.weights(["text.fontWeight(.thin)"]), [200])

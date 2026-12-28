@@ -371,8 +371,10 @@ extension View {
     public func disabled(_ flag: Bool) -> some View {
         group.environment { $0.isEnabled = $0.isEnabled && !flag }.modify { $0.disabled = flag || $0.disabled == true }
     }
-    public func font(_ font: Font) -> some View {
-        modify {
+    /// `nil` is the standard font, also inside a view with another one.
+    public func font(_ font: Font?) -> some View {
+        let font = font ?? .body
+        return modify {
             if let size = font.exact?.size, !(1...1024).contains(size) {
                 Host.unsupported = "Use a system font size from 1 to 1024."
                 return
