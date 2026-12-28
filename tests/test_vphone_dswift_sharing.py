@@ -83,7 +83,7 @@ struct Screen: View {
         ContentUnavailableView("Nothing for \(name)", systemImage: "tray")
     }
 }
-""", [["expect", "Seen 1000, limit 7"], ["tap", "Add"], ["expect", "Seen 2021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
+""", [["expect", "Seen 1,000, limit 7"], ["tap", "Add"], ["expect", "Seen 2,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
 
     def test_values_that_apple_converts(self):
