@@ -16,12 +16,29 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
     #externalMacro(module: "VPhonePreviews", type: "Preview")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
-    public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
+    @inline(__always) public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
     public static func buildExpression(_ image: Image?) -> Group { image?.body ?? Group([]) }
 
     public static func buildBlock<Content: View>(_ view: _BuiltView<Content>) -> _BuiltView<Content> { view }
-    public static func buildBlock(_ parts: any _BuiltPart...) -> Group {
-        let groups = parts.map(\._group)
+    // A box for every view would make each app larger, so only long blocks use one.
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart) -> Group {
+        joined(a._group, b._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart, _ d: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group, d._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart, _ d: some _BuiltPart, _ e: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group, d._group, e._group)
+    }
+    @inline(__always) public static func buildBlock(_ a: some _BuiltPart, _ b: some _BuiltPart, _ c: some _BuiltPart, _ d: some _BuiltPart, _ e: some _BuiltPart, _ f: some _BuiltPart) -> Group {
+        joined(a._group, b._group, c._group, d._group, e._group, f._group)
+    }
+    public static func buildBlock(_ parts: any _BuiltPart...) -> Group { joined(parts.map(\._group)) }
+    private static func joined(_ groups: Group...) -> Group { joined(groups) }
+    private static func joined(_ groups: [Group]) -> Group {
         if groups.count == 1 { return groups[0] }
         var nodes: [Node] = []
         for group in groups {
@@ -56,7 +73,7 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
 @preconcurrency @MainActor public protocol _BuiltPart { var _group: Group { get } }
 public struct _BuiltView<Content: View>: _BuiltPart {
     let view: Content
-    public var _group: Group { view.group }
+    @inline(__always) public var _group: Group { view.group }
 }
 extension Group: _BuiltPart { public var _group: Group { self } }
 
