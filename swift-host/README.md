@@ -419,6 +419,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
 | `import Accelerate` | vDSP, vForce, and the BLAS and LAPACK calls that Swift packages make, with real results. No eigenvalues, vImage, BNNS or sparse matrices. |
+| `import QuickLook` | `QLPreviewController` and `quickLookPreview` name the file and don't open it. Done closes them. |
 | `import ActivityKit` | Live Activities start, update and end, and `["did", "activity", "start OrderAttributes"]` finds one. Nothing is shown and no push token comes. No alerts for updates. |
 | `import BackgroundTasks`, `backgroundTask` | Requests are taken and can be listed. No task starts, because the app is always in front. |
 | `import EventKit`, `EventKitUI` | Events, reminders, alarms and repeat rules as values. Access is always refused, so nothing is found and saving fails. The event editor is a placeholder with Cancel. |
@@ -963,6 +964,7 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMe
 - There are no audio units: no `AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ` or `AVAudioSourceNode`.
 - **Speech recognition is refused.** `SFSpeechRecognizer` answers `denied`, isn't available, and its tasks fail. There is no `SpeechAnalyzer` or `SpeechTranscriber`.
 - **There is no camera.** `AVCaptureDevice` refuses permission and has no device. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
+- `AVMutableComposition` adds up the lengths of the films put into it. It has no tracks.
 - There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
