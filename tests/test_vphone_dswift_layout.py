@@ -109,7 +109,7 @@ class SwiftLayout(unittest.TestCase):
         self.compare("ScrollLayout", rough=1)
 
     def test_views_appear_in_apples_order(self):
-        """The first appearances match Apple's order. After Back the same views appear, in the host's own order."""
+        """The order is Apple's, also when a screen is covered and comes back after its views changed."""
         printed = json.loads((CASES / "apple.json").read_text())["AppearOrder printed"]
         self.compare("AppearOrder", rough=1, steps=[command for command, _ in printed[1:]])
         lines = (self.work / "out/swift-host/0001/app.log").read_text().splitlines()
@@ -118,9 +118,7 @@ class SwiftLayout(unittest.TestCase):
         self.assertEqual(len(lines), len(order))
         for command, apple in printed:
             ours, lines = lines[: len(apple)], lines[len(apple) :]
-            # iOS opens and closes screens in an order of its own.
-            same = sorted if command in (["tap", "Open"], ["tap", "Back"]) else list
-            self.assertEqual(same(ours), same(apple), command)
+            self.assertEqual(ours, apple, command)
 
     def test_appear_runs_once_and_may_change_the_screen(self):
         trees = self.exercise("""
