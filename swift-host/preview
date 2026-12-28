@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
 ASSETS = {
     "/": ("index.html", "text/html"),
+    "/screen.js": ("screen.js", "text/javascript"),
     "/preview.js": ("preview.js", "text/javascript"),
     "/preview.css": ("preview.css", "text/css"),
     "/Inter.woff2": ("../font/Inter.woff2", "font/woff2"),
@@ -544,16 +545,15 @@ class Preview(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "Not found."})
         self.reply(200, *self.server.assets[self.path])
 
-    def do_POST(self):
+    def posted(self, paths):
+        """The JSON of a request that a page of this server sent, or None once refused."""
         if (
             not self.local()
             or not self.same_origin()
             or self.headers.get_all("Content-Type") != ["application/json"]
         ):
             return self.reply(403, {"error": "Only same-origin JSON requests are allowed."})
-        live = self.server.live
-        paths = ("/live/start", "/live/step", "/live/stop") if live else ("/frame",)
-        if self.path not in paths and not (self.server.hot and self.path == "/live/reload"):
+        if self.path not in paths:
             return self.reply(404, {"error": "Not found."})
         lengths = self.headers.get_all("Content-Length", [])
         if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
@@ -565,7 +565,20 @@ class Preview(BaseHTTPRequestHandler):
             data = self.rfile.read(size)
             if len(data) != size:
                 raise ValueError("Incomplete recording.")
-            steps = json.loads(data.decode())
+            body = json.loads(data.decode())
+            if body is None:
+                raise ValueError("Expected JSON other than null.")
+            return body
+        except (ValueError, RecursionError) as error:
+            return self.reply(400, {"error": str(error)})
+
+    def do_POST(self):
+        live = self.server.live
+        paths = ("/live/start", "/live/step", "/live/stop") if live else ("/frame",)
+        steps = self.posted((*paths, "/live/reload") if self.server.hot else paths)
+        if steps is None:
+            return
+        try:
             validate(steps)
         except (ValueError, RecursionError) as error:
             return self.reply(400, {"error": str(error)})
