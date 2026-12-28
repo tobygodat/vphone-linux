@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Build and check both Swift host assets. Only --publish creates a GitHub release."""
+
+import argparse
+import hashlib
+import json
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+from vphone_swift import IMAGE
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = ROOT / "swift-host"
+REPO = "tobygodat/vphone-linux"
+TARGETS = {"amd64": "x86_64-unknown-linux-gnu", "arm64": "aarch64-unknown-linux-gnu"}
+
+
+def build(target):
+    sys.path.insert(0, str(HOST))
+    cache = runpy.run_path(str(HOST / "cache"))
+    manifest = cache["identity"]()
+    if manifest["target"] != target or not manifest["parallel"]:
+        raise SystemExit("Expected the requested Linux toolchain and at least two CPUs")
+    path = Path("/out") / f"{target}.zip"
+    cache["export"](path, release=True)
+    os.environ["XDG_CACHE_HOME"] = "/tmp/consumer"
+    folders = cache["libraries"]("locate")
+    cache["restore"](path, release=True)
+    before = [f.joinpath("Batch.o").stat().st_ino for f in folders.values()]
+    for name, step in (("plain", ["expect", "$24"]), ("waits", ["eventually", "$24", "1000"])):
+        checks = Path("/tmp") / f"{name}.json"
+        checks.write_text(json.dumps({name: [step]}))
+        subprocess.run([HOST / "run", HOST / "examples/Market.swift", "--checks", checks,
+                        "--output", Path("/tmp") / name], check=True)
+    if before != [f.joinpath("Batch.o").stat().st_ino for f in folders.values()]:
+        raise SystemExit("The app rebuilt the host")
+    path.with_suffix(".identity").write_text(cache["fingerprint"](manifest))
+
+
+def inspect(path):
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            data = archive.read(name)
+            if not data or b"/Users/" in data or b"/home/" in data:
+                raise SystemExit(f"Empty file or home path in {name}")
+            print(f"{name}: {len(data)} bytes")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def prepare(source, output, revision):
+    files = subprocess.check_output(["git", "archive", revision, "LICENSE", "swift-host",
+                                     "tools/release-swift-host", "tools/vphone_swift.py"], cwd=ROOT)
+    subprocess.run(["tar", "xf", "-"], cwd=source, input=files, check=True)
+    cores = sorted(os.sched_getaffinity(0))[:2]
+    if len(cores) < 2:
+        raise SystemExit("Use at least two CPUs")
+    pins = {}
+    for arch, target in TARGETS.items():
+        subprocess.run([
+            "docker", "run", "--rm", "--network=none", "--platform", f"linux/{arch}",
+            "--cpuset-cpus", ",".join(map(str, cores)), "--cpus=2", "--memory=2500m", "--memory-swap=2500m",
+            "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", "VPHONE_HOST_DOWNLOAD=0",
+            "-v", f"{source}:/src:ro", "-v", f"{output}:/out", "-w", "/src", IMAGE,
+            "tools/release-swift-host", "--build", target,
+        ], check=True)
+        path = output / f"{target}.zip"
+        pins[target] = dict(identity=path.with_suffix(".identity").read_text(), revision=revision, sha256=inspect(path))
+        path.with_suffix(".identity").unlink()
+    return json.dumps(pins, indent=2, sort_keys=True) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--check", type=Path, metavar="NEW_DIRECTORY", help="keep local assets and candidate pins")
+    action.add_argument("--publish", action="store_true", help=f"publish to {REPO} and update swift-host/prebuilt.json")
+    action.add_argument("--build", choices=TARGETS.values(), help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.build:
+        build(args.build)
+        return
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        raise SystemExit("Run from a clean checkout")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work) / "src"
+        source.mkdir()
+        output = args.check.resolve() if args.check else Path(work) / "output"
+        output.mkdir()
+        pins = prepare(source, output, revision)
+        print(pins)
+        if args.check:
+            (output / "prebuilt.json").write_text(pins)
+            return
+        subprocess.run([
+            "gh", "release", "create", f"swift-host-{revision}", "--repo", REPO, "--target", revision,
+            "--latest=false", "--title", f"Linux Swift host {revision[:12]}",
+            "--notes", "Compiled host modules and license notices only. Use the checksums in swift-host/prebuilt.json.",
+            *(output / f"{target}.zip" for target in TARGETS.values()),
+        ], check=True)
+        (HOST / "prebuilt.json").write_text(pins)
+
+
+if __name__ == "__main__":
+    main()

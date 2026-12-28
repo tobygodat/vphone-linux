@@ -5,19 +5,26 @@ import argparse
 import fcntl
 import functools
 import hashlib
+import http.client
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BUILD = runpy.run_path(str(HERE / "run"))["build"]
 VARIANTS = {"plain": False, "waits": True}
+NOTICES = ("LICENSE", "notices/Swift.txt", "notices/Foundation.txt", "notices/ICU.txt")
+RELEASES = "https://github.com/tobygodat/vphone-linux/releases/download"
 
 
 def digest(path):
@@ -64,7 +71,7 @@ def libraries(mode):
     return {name: BUILD(args, eventual=waits, host_only=mode) for name, waits in VARIANTS.items()}
 
 
-def export(path):
+def export(path, *, release=False):
     if path.exists() or path.is_symlink():
         raise ValueError(f"choose a new file: {path}")
     manifest = identity()
@@ -78,6 +85,11 @@ def export(path):
                     member = f"{variant}/{name}"
                     checksums[member] = digest(folder / name)
                     z.write(folder / name, member)
+            if release:
+                z.write(HERE.parent / "LICENSE", "LICENSE")
+                z.write("/usr/share/swift/LICENSE.txt", "notices/Swift.txt")
+                for name in NOTICES[2:]:
+                    z.write(HERE / name, name)
             z.writestr("manifest.json", json.dumps(dict(manifest, files=checksums)))
         if manifest != identity():
             raise ValueError("host or compiler changed during export")
@@ -85,10 +97,13 @@ def export(path):
         os.link(pending, path)
 
 
-def restore(path):
+def restore(path, *, release=False):
     manifest = identity()
     files = products(manifest)
-    names = {"manifest.json", *(f"{v}/{name}" for v in VARIANTS for name in files)}
+    modules = {f"{v}/{name}" for v in VARIANTS for name in files}
+    names = {"manifest.json", *modules}
+    if release:
+        names.update(NOTICES)
     with zipfile.ZipFile(path) as z:
         if len(z.namelist()) != len(names) or set(z.namelist()) != names:
             raise ValueError("unexpected or missing host files")
@@ -96,7 +111,7 @@ def restore(path):
             raise ValueError("host archive too large")
         details = json.loads(z.read("manifest.json"))
         checksums = details.pop("files", None) if isinstance(details, dict) else None
-        if details != manifest or not isinstance(checksums, dict) or set(checksums) != names - {"manifest.json"}:
+        if details != manifest or not isinstance(checksums, dict) or set(checksums) != modules:
             raise ValueError("host sources, target, core mode or compiler do not match")
         folders = libraries("locate")
         cache = folders["plain"].parent
@@ -111,12 +126,59 @@ def restore(path):
                     if digest(work / name) != checksums[member]:
                         raise ValueError(f"damaged host file: {member}")
             with (cache / "lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not release:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
                 if manifest != identity():
                     raise ValueError("host or compiler changed during import")
                 for variant, folder in folders.items():
                     if not folder.exists():
                         (Path(temp) / variant).rename(folder)
+
+
+def fingerprint(manifest):
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+
+
+def fetch(url, path):
+    deadline = time.monotonic() + 10
+    with urllib.request.urlopen(url, timeout=5) as response, path.open("xb") as file:
+        while chunk := response.read1(1024 * 1024):
+            if time.monotonic() > deadline or file.tell() + len(chunk) > 16 * 1024 * 1024:
+                raise ValueError("download limit exceeded")
+            file.write(chunk)
+
+
+def prebuilt(library):
+    """Install both variants while the caller holds the build lock. Never trust a network-supplied digest."""
+    reason = "no match"
+    try:
+        if os.getenv("VPHONE_HOST_DOWNLOAD") == "0":
+            reason = "disabled"
+            raise ValueError
+        pins = json.loads((HERE / "prebuilt.json").read_bytes())
+        if not pins or library not in libraries("locate").values():
+            raise ValueError
+        manifest = identity()
+        target = manifest["target"]
+        pin = pins[target]
+        if (pin["identity"] != fingerprint(manifest)
+                or not re.fullmatch(r"[a-f0-9]{40}", pin["revision"])
+                or not re.fullmatch(r"[a-f0-9]{64}", pin["sha256"])
+                or target not in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")):
+            raise ValueError
+        url = f"{RELEASES}/swift-host-{pin['revision']}/{target}.zip"
+        with tempfile.TemporaryDirectory(dir=library.parent) as temp:
+            path = Path(temp) / "host.zip"
+            reason = "download failed"
+            fetch(url, path)
+            reason = "SHA-256 mismatch"
+            if digest(path) != pin["sha256"]:
+                raise ValueError
+            reason = "import failed"
+            restore(path, release=True)
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, EOFError, subprocess.SubprocessError,
+            http.client.HTTPException, zipfile.BadZipFile, zlib.error):
+        print(f"Swift host: {reason}; compiling locally", file=sys.stderr)
 
 
 def main():
