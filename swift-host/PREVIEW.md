@@ -20,6 +20,8 @@ Use the wheel, a trackpad or a finger over a list or scroll view to scroll it, a
 
 Hold the mouse button on a view with a long press, or drag a view with a `DragGesture`. The screen follows your pointer, even outside the view. Changing windows cancels the gesture. In `--live` the same app takes each movement once. The default preview keeps an app open while you drag and replays the whole recording when you release. With `--watch` or a recorded wait, each movement replays the whole recording.
 
+To pinch or rotate, hold Alt (Option on a Mac) and drag on a view with a `MagnifyGesture` or `RotateGesture`. Two dots show the fingers. A pinch on a trackpad, or Ctrl and the wheel, works too, but browsers report no rotation from a trackpad.
+
 The recorder writes [`pointer` steps](README.md#gestures) for the press, moves and release. While Swift draws, the recorder keeps the newest waiting position. These steps count toward the 128-step limit. Use **Inspect** to check text covered by a gesture.
 
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.

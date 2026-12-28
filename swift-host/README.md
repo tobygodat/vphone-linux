@@ -420,7 +420,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | A currency field takes a `Double`. `Text(_:format:)` takes any `FormatStyle`; numbers follow [the locale of the environment](#forms). `Bool` focus. |
-| [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations compile, but no step plays them. |
+| [`onTapGesture`, `onLongPressGesture`, `DragGesture`, `MagnifyGesture`, `RotateGesture`, `TapGesture`, `LongPressGesture`, `@GestureState`, `gesture`, `highPriorityGesture`, `simultaneousGesture`, `allowsHitTesting`](#gestures) | Touches go to the middle of a named view. Pinches and rotations have no velocity. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
@@ -1238,7 +1238,8 @@ These controls follow [Apple's recordings](conformance/README.md) in values, ord
 ### Gestures
 
 ```json
-[["tap", "Card"], ["taps", "Photo", "2"], ["press", "Photo", "0.8"], ["drag", "Card", "60 20"]]
+[["tap", "Card"], ["taps", "Photo", "2"], ["press", "Photo", "0.8"], ["drag", "Card", "60 20"],
+ ["pinch", "Photo", "1.5"], ["pinch", "Photo", "1.5 45"], ["rotate", "Photo", "45"]]
 ```
 
 Name any text, symbol or control inside the view with the gesture, or give the view an accessibility label or identifier. A gesture without a name inside, such as one on a `Circle`, goes by its number: `Gesture 1`. The finger touches the middle of what you name.
@@ -1253,7 +1254,9 @@ Who hears a touch follows [Apple's recordings](conformance/README.md):
 - `Text("A").disabled(true).onTapGesture { }` hears a tap, since only what is inside is disabled. In a list or lazy stack the host keeps a disabled row button disabled, even with a tap handler outside it.
 - A tap on a disabled gesture or control, or on a view with `.allowsHitTesting(false)`, fails the scenario. A touch that no gesture recognizes, such as a drag of 4 points, does nothing.
 
-A written `drag` moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
+A `pinch` moves two fingers around the middle of the view until they are 1.5 times as far apart, and with a second number turns them clockwise by that many degrees. A `rotate` only turns them. Gestures of one finger don't hear either, and gestures of two fingers hear nothing else.
+
+A written `drag`, `pinch` or `rotate` moves in nine steps, and the screen follows each. You see only the last one. The finger rests before it lifts, so `velocity` is zero and `predictedEndLocation` is where the finger is. A tap next to a view does not reach it, although iOS gives near misses to a close neighbor. `press` does not let time pass for tasks and timers. Use `eventually` for those.
 
 In the [preview](PREVIEW.md) and an open [grid](GRID.md) app you can hold and drag with the mouse. The browser sends one `pointer` step at a time. For example:
 
@@ -1261,7 +1264,15 @@ In the [preview](PREVIEW.md) and an open [grid](GRID.md) app you can hold and dr
 [["pointer", "1", "begin 12 7 0"], ["pointer", "1", "move 65 19 45"], ["pointer", "1", "end 65 19 80"]]
 ```
 
-The number identifies the gesture area in the starting picture, not a label that might change as you move. The last argument gives the phase, x and y in points from that area's original top left, and milliseconds since the press. A move at the same position lets Swift recognize a hold. `cancel` ends the contact without a drop, as does starting another action. Use named `press` and `drag` steps for checks that should survive changes to the order of views.
+The number identifies the gesture area in the starting picture, not a label that might change as you move. The last argument gives the phase, x and y in points from that area's original top left, and milliseconds since the press. A move at the same position lets Swift recognize a hold. `cancel` ends the contact without a drop, as does starting another action. Two fingers are a `spread` step. Hold Alt (Option on a Mac) and drag to move them around the middle of the view, or pinch on a trackpad:
+
+```json
+[["spread", "1", "begin 100 100 0"], ["spread", "1", "move 1.2 0 20 1.4 15 40"], ["spread", "1", "end 1.4 15 60"]]
+```
+
+`begin` takes the point between the fingers in the view. The later phases take the scale, the degrees and the milliseconds, and a `move` holds as many of these as the pinch had movements. Views with these gestures have numbers of their own.
+
+Use named `press`, `drag`, `pinch` and `rotate` steps for checks that should survive changes to the order of views.
 
 ### Preview declarations
 

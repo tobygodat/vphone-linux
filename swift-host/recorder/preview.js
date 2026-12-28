@@ -22,7 +22,8 @@ let sent = 0;
 let known = [];
 const pointer = trackPointer($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record);
 const scroll = trackScroll($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record, pointer);
-const touched = () => pointer.active || scroll.active;
+const pinch = trackPinch($("#screen"), () => lastFrame && !lastFrame.failed && (!live || revision) && pending.length < 127, record);
+const touched = () => pointer.active || scroll.active || pinch.active;
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -48,7 +49,7 @@ function started(step) {
 }
 
 function record(step) {
-  if (moving(step) && pending.length > sent && moving(pending.at(-1))) pending = pending.slice(0, -1);
+  if (step[0] === "pointer" && moving(step) && pending.length > sent && moving(pending.at(-1))) pending = pending.slice(0, -1);
   const joined = (!live || pending.length > sent) && join(pending.at(-1), step, live ? undefined : started(pending.at(-1)));
   if (!joined && following(step) && pending.length >= 127) {
     setStatus("Recording full", "Leave room for release. Start a new recording.");
@@ -378,7 +379,7 @@ function idle() {
 }
 
 function stillAvailable(before, after, [op, target]) {
-  if (isCheck(op) || op === "scroll" || op === "pointer" || op === "pan") return true;
+  if (isCheck(op) || op === "scroll" || op === "pointer" || op === "spread" || op === "pan") return true;
   const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
   const previous = matches(before);
   const current = matches(after);
@@ -440,6 +441,7 @@ async function advance() {
 async function reload() {
   pointer.cancel();
   scroll.cancel();
+  pinch.cancel();
   changed = true;
   if (running || !revision) return;
   changed = false;

@@ -13,11 +13,11 @@ extension Toucher {
     }
 
     func picture(_ nodes: [Node]) -> [Node] {
-        zones(nodes) { _, _ in }
+        zones(nodes) { _, _, _ in }
     }
 
-    private func zones(_ nodes: [Node], found: (Target, TouchMark) -> Void) -> [Node] {
-        var number = 0
+    private func zones(_ nodes: [Node], found: (Target, TouchMark, _ isPair: Bool) -> Void) -> [Node] {
+        var (number, pairs) = (0, 0)
         func draw(_ nodes: [Node], inside outer: [LayoutStep], parent: (Int, TouchMark)?) -> [Node] {
             nodes.map { raw in
                 var node = raw
@@ -29,11 +29,20 @@ extension Toucher {
                 var space = parent
                 func zone(_ mark: TouchMark, relativeTo ancestor: Int? = nil) -> LayoutStep {
                     number += 1
-                    found(Target(node: target, name: nil), mark)
+                    found(Target(node: target, name: nil), mark, false)
                     let waits = target.marks.flatMap(\.waits).filter { $0 > 0 && $0 <= 3600 }.map { Int(($0 * 1000).rounded(.up)) }
                     return .effect("[\"pointer\",\(number),\(ancestor ?? number),\(waits)]")
                 }
+                let isLocked = node.isControl && !node.isGesture && node.disabled == true
+                let twist = isLocked ? nil : raw.steps.firstIndex {
+                    if case .place(let mark) = $0, let kinds = (mark as? TouchMark)?.touches { kinds.contains("pinch") || kinds.contains("rotate") } else { false }
+                }
                 for index in raw.steps.indices.reversed() {
+                    if index == twist, case .place(let mark) = raw.steps[index] {
+                        pairs += 1
+                        found(Target(node: target, name: nil), mark as! TouchMark, true)
+                        node.steps.insert(.effect("[\"pinch\",\(pairs)]"), at: index + 1)
+                    }
                     switch raw.steps[index] {
                     case .front(let children, let alignment), .behind(let children, let alignment):
                         let inside = raw.steps[(index + 1)...].filter(\.isPlace) + outer
@@ -43,7 +52,7 @@ extension Toucher {
                     case .place(let mark):
                         guard space?.0 == parent?.0, let mark = mark as? TouchMark,
                               let kinds = mark.touches, kinds.contains("press") || kinds.contains("drag"),
-                              !(node.isControl && !node.isGesture && node.disabled == true) else { continue }
+                              !isLocked else { continue }
                         node.steps.insert(zone(mark), at: index + 1)
                         space = (number, mark)
                     default: break
@@ -99,6 +108,53 @@ extension Toucher {
     }
     #endif
 
+    static func isPair(_ scale: Double, _ degrees: Double) -> Bool { 0.001...1000 ~= scale && abs(degrees) <= 36_000 }
+
+    /// Two fingers on a page: `"begin 60 40 0"` around a point, then `"move 1.2 5 30"` with the scale, degrees and milliseconds,
+    /// also several of them, and `"end 1.4 9 60"`.
+    func spread(_ step: [String], in tree: [Node], on root: ViewTree) -> String? {
+        let words = step[2].split(separator: " "), phase = words.first ?? "", numbers = words.dropFirst().map { Double($0) ?? .nan }
+        guard ["begin", "move", "end", "cancel"].contains(phase) else { return "Unknown spread phase \(phase)" }
+        guard !numbers.isEmpty, numbers.count % 3 == 0, phase == "move" || numbers.count == 3,
+              stride(from: 0, to: numbers.count, by: 3).allSatisfy({ index in
+                  0...3_600_000 ~= numbers[index + 2] && (phase == "begin" ? abs(numbers[index]) <= 100_000 && abs(numbers[index + 1]) <= 100_000
+                      : Self.isPair(numbers[index], numbers[index + 1]))
+              }) else { return "spread takes a phase, then a place for begin or a scale and degrees, and elapsed milliseconds" }
+        if phase == "begin" {
+            var (index, start) = (0, Pointer?.none)
+            _ = zones(tree) { target, mark, isPair in
+                guard isPair else { return }
+                index += 1
+                if step[1] == "\(index)" {
+                    let play = Play(touches: [.init(down: 0, up: .infinity)], origin: (mark, numbers[0], numbers[1]), pair: [])
+                    start = Pointer(target: step[1], listeners: listeners(play, target, on: root), play: play)
+                }
+            }
+            guard var start else { return "No pinch or rotation at target \(step[1])" }
+            _ = cancel(on: root)
+            start.time = 0
+            pointer = start
+            return nil
+        }
+        guard var active = pointer, active.play.pair != nil, active.target == step[1] else { return "No fingers down on this view" }
+        if phase == "cancel" {
+            _ = cancel(on: root)
+            return nil
+        }
+        for index in stride(from: 0, to: numbers.count, by: 3) {
+            guard numbers[index + 2] >= active.elapsed else { return "Pointer time went backwards" }
+            if index > 0 { _ = Host.settled(root) }
+            guard Host.unsupported == nil else { return nil }
+            let now = max(numbers[index + 2] / 1000, active.time.nextUp)
+            active.play.pair!.append((now, numbers[index], numbers[index + 1]))
+            if phase == "end" { active.play.touches[0].up = now.nextUp }
+            playRound(active.play, from: 0, listeners: active.listeners, on: root, after: active.time, through: phase == "end" ? .infinity : now)
+            (active.time, active.elapsed) = (now, numbers[index + 2])
+        }
+        pointer = phase == "end" ? nil : active
+        return nil
+    }
+
     func update(_ step: [String], in tree: [Node], on root: ViewTree) -> String? {
         let event = step[2].split(separator: " ")
         guard event.count == 4, let x = Double(event[1]), let y = Double(event[2]), abs(x) <= 100_000, abs(y) <= 100_000,
@@ -108,7 +164,8 @@ extension Toucher {
             guard ms == 0, let number = Int(step[1]), number > 0 else { return "pointer must start on a numbered view at time zero" }
             var index = 0
             var start: Pointer?
-            _ = zones(tree) { target, mark in
+            _ = zones(tree) { target, mark, isPair in
+                guard !isPair else { return }
                 index += 1
                 if index == number {
                     let play = Play(touches: [.init(down: 0, up: .infinity)], origin: (mark, x, y))
@@ -119,7 +176,7 @@ extension Toucher {
             _ = cancel(on: root)
             pointer = start
         }
-        guard var active = pointer, active.target == step[1], let origin = active.play.origin else { return "No pointer down on this view" }
+        guard var active = pointer, active.play.pair == nil, active.target == step[1], let origin = active.play.origin else { return "No pointer down on this view" }
         guard ["begin", "move", "end", "cancel"].contains(phase) else { return "Unknown pointer phase \(phase)" }
         if phase == "cancel" {
             _ = cancel(on: root)
