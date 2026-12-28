@@ -78,6 +78,10 @@ public class XCUIElement: XCUIElementTypeQueryProvider, CustomStringConvertible,
         return screen.all[place].attributes
     }
 
+    public func snapshot() throws -> any XCUIElementSnapshot {
+        guard let (screen, place) = resolve("get a snapshot of", file: "", line: 0) else { throw CocoaError(.fileReadUnknown) }
+        return Snapshot(screen: screen, place: place)
+    }
     public var description: String { named }
     public var debugDescription: String {
         guard let screen = app.look(), let place = search(screen).first else { return "\(named): No matches found" }

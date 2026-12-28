@@ -161,6 +161,38 @@ struct Screen {
     func descendants(of place: Int) -> Range<Int> { place + 1..<all[place].end }
 }
 
+public protocol XCUIElementAttributes {
+    var identifier: String { get }
+    var frame: CGRect { get }
+    var value: Any? { get }
+    var title: String { get }
+    var label: String { get }
+    var elementType: XCUIElement.ElementType { get }
+    var isEnabled: Bool { get }
+    var placeholderValue: String? { get }
+    var isSelected: Bool { get }
+    var hasFocus: Bool { get }
+}
+public protocol XCUIElementSnapshot: XCUIElementAttributes {
+    var children: [any XCUIElementSnapshot] { get }
+}
+
+struct Snapshot: XCUIElementSnapshot {
+    let screen: Screen, place: Int
+    private var one: Found { screen.all[place] }
+    var identifier: String { one.identifier }
+    var frame: CGRect { one.frame }
+    var value: Any? { one.value }
+    var title: String { one.title }
+    var label: String { one.label }
+    var elementType: XCUIElement.ElementType { one.type }
+    var isEnabled: Bool { one.isEnabled }
+    var placeholderValue: String? { one.placeholder }
+    var isSelected: Bool { one.isSelected }
+    var hasFocus: Bool { one.hasFocus }
+    var children: [any XCUIElementSnapshot] { screen.descendants(of: place).filter { screen.all[$0].parent == place }.map { Snapshot(screen: screen, place: $0) } }
+}
+
 /// The places of what matches, in the order of the screen.
 typealias Search = (Screen) -> [Int]
 
