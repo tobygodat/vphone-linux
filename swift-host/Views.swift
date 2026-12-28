@@ -384,7 +384,7 @@ extension View {
     public func bold() -> some View { modify { $0.bold = $0.bold ?? true } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
-            modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
+            modify { $0.style(.color(color)) }
         } else { self }
     }
     public func background(_ color: Color) -> some View {
