@@ -1,6 +1,4 @@
 @_exported import Foundation
-import FoundationInternationalization
-import func Glibc.getenv
 @_exported import Observation
 
 @preconcurrency @MainActor public protocol View {
@@ -135,64 +133,31 @@ struct Node {
     var isNavigationLink = false
     var foreground: Color?
     var background: Color?
-    /// A gradient as JSON, in the form that the drawing of older screens reads.
-    var gradient: String?
-    /// Any other style as JSON, for `layout.py`.
-    var paint: String?
     var padding: Double?
-    var labelBackground: Color?
-    var radius: Double?
-    var border: (color: Color, width: Double)?
     var style: ButtonLook?
     var tint: Color?
-    var shadowRadius: Double = 0
-    var navigationTitle: String?
-    var titleDisplayMode: NavigationBarItem.TitleDisplayMode?
-    var navigationBar: NavigationBarItem.TitleDisplayMode?
-    var keyboardType: UIKeyboardType?
-    var textFieldStyle: RoundedBorderTextFieldStyle?
-    var autocapitalization: UITextAutocapitalizationType?
-    var maxWidth: Double?
-    var maxHeight: Double?
-    var frameWidth: Double?
-    var frameHeight: Double?
-    var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
-    /// Runs what the app does when Return is pressed in this field.
-    var submit: (() -> Void)?
-    var number: (() -> Double)?
     var focus: FieldFocus?
-    var shape: Outline?
     var layerAlignment: Alignment?
-    var scrollAxes: Axis.Set?
     var rowAlignment: VerticalAlignment?
     /// The app gave this stack a spacing. Otherwise `gap` is the host's default and Apple's depends on the children.
     var isSpaced = false
-    /// The natural size of a resizable image that has no frame of its own.
-    var stretch: (width: Double, height: Double)?
     /// Steps up to this index style a control's label. Later ones apply to the control.
     var labelSteps: Int?
     var steps: [LayoutStep] = []
     var ordered = false
     /// A button only for checks: it looks like the views that the gesture is on.
     var isGesture = false
-    var role: ButtonRole?
     /// A dialog points at this view.
     var isAnchor = false
-    var tag: AnyHashable?
     /// `AnyHashable` drops the optional around a tag, but a list doesn't.
     var hasOptionalTag = false
     /// The Done of an `EditButton`. In a bar, iOS shows it as a checkmark.
     var isDone = false
-    var badge: Badge?
     var isTabs = false
     /// A tab draws its symbol, but checks don't read it as the value, as they do for other buttons.
     var isTab = false
-    /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
-    var picker: String?
-    /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
-    var turnPage: ((Int) -> Void)?
     /// Whether the last child is a tool bar at the bottom.
     var isDocked = false
     /// Whether that bar belongs to no navigation stack, which moves it up a little.
@@ -201,42 +166,23 @@ struct Node {
     var isLink = false
     /// A menu's item that shows another menu.
     var opensMenu = false
-    var fieldForm: FieldForm?
     var hidesLabel = false
     var isDisclosure = false
-    /// Where a group of items goes in its bar.
-    var slot: String?
     var isProminent = false
-    var hiddenBars: Set<ToolbarPlacement> = []
-    var sheetOptions: SheetOptions?
-    var presentation: Presentation?
     var isHidden = false
     var isRedacted: Bool?
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
     var weight: Font.Weight?
     var hasCase = false
-    /// The label and the value label of a progress view, or one list with the parts of a joined text.
-    var parts: [[Node]]?
     /// The views in a control's label, unless its title and symbol say it all.
     var content: [Node]?
-    /// What Lists.swift knows about a list and its rows.
-    var row: Note?
-    var list: Note?
-    /// How far this list or scroll view is scrolled.
-    var spot: ScrollSpot?
     /// The IDs that name this view, for `scrollTo` and for building only the rows in view.
     var cell: Cell?
     /// The `onAppear` and similar modifiers around this view.
     var appears: AppearMark?
-    #if VPHONE_EVENTUALLY
-    /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
-    var place: [Int]?
-    var transit: Transit?
-    var scopes: [Scope] = []
-    #endif
-    /// How a check changes the value of a slider, stepper or picker.
-    var adjust: Note?
+    /// What few views have. See NodeExtras.swift.
+    var extras: NodeExtrasBox?
 }
 
 /// A row of a `ForEach`, or a view with an `.id`.
@@ -291,6 +237,14 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Touching: AnyObject {
+    /// Runs one step. Returns why it can't, or nil if no view with that name has a gesture.
+    func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
+    /// Whether the text or control had a gesture and took the tap.
+    func tap(_ leaf: Node, on root: ViewTree) -> Bool
+    /// The name of the only symbol beside a text with the same gesture.
+    func value(of target: String, in tree: [Node]) -> String?
+}
 @MainActor protocol Adjusting: AnyObject {
     func perform(_ step: [String], in tree: [Node]) -> String?
     /// The value of a control, or nil if there isn't exactly one with that name.
@@ -318,7 +272,13 @@ extension View {
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
-    public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    public func accessibilityLabel(_ label: Text) -> some View {
+        #if VPHONE_VIEW_LOCALE
+        return modify(label) { $0.label = $1 }
+        #else
+        return accessibilityLabel(label.title)
+        #endif
+    }
     /// Only an accessibility service reads hints, so nothing shows them.
     @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
     public func accessibilityHint(_ hint: Text) -> some View { self }
@@ -398,7 +358,13 @@ extension View {
         modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = $0.navigationTitle ?? title } }
-    public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
+    public func navigationTitle(_ title: Text) -> some View {
+        #if VPHONE_VIEW_LOCALE
+        return modify(title) { $0.navigationTitle = $0.navigationTitle ?? $1 }
+        #else
+        return navigationTitle(title.title)
+        #endif
+    }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
     public func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
@@ -448,7 +414,7 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
-        if name.isEmpty { return Group([]) }
+        if name.isEmpty { return Group([Node.noImage([.frame(0, 0, .center)])]) }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
     }
 }
@@ -480,6 +446,7 @@ public struct ResizableImage: View, Primitive {
         guard var box = image.picture else {
             var symbol = SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
             symbol.steps = (fit.map { [.aspect(nil, $0)] } ?? []) + [.frame(width, height, .center)]
+            if image.name.isEmpty { symbol.steps = [.limits([nil, 0, nil, nil, 0, nil], .center), .frame(width, height, .center)] }
             symbol.look = image.look
             return symbol
         }
@@ -493,10 +460,10 @@ public struct ResizableImage: View, Primitive {
     }
 
     public var body: Group {
+        if image.name.isEmpty { return Group([Node.noImage([.limits([nil, 0, nil, nil, 0, nil], .center)])]) }
         let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
-        if image.name.isEmpty { return Group([Node.noImage(steps)]) }
         guard let box = image.picture else {
-            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, stretch: (0, 0), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, steps: steps, ordered: true, extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
         return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
             nodes.map { node in
@@ -521,16 +488,17 @@ public struct SizedImage: View, Primitive {
     fileprivate var look: SymbolLook?
 
     public var body: Group {
+        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
             Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
             return Group([])
         }
-        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
         if let steps {
-            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, stretch: (0, 0), steps: steps, ordered: true)])
+            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, steps: steps, ordered: true,
+                               extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
         }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
-                           frameWidth: box.width, frameHeight: box.height)])
+                           extras: NodeExtrasBox(NodeExtras(frameWidth: box.width, frameHeight: box.height)))])
     }
 }
 
@@ -647,7 +615,7 @@ public struct TextField: View, Primitive {
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
     init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter, submit: submit) }
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter, extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -767,6 +735,15 @@ public struct ForEach: View, Primitive {
         self.init(data, id: \.id, content: content)
     }
 
+    /// A closure with a `return` is no `ViewBuilder`, so it gives the view itself.
+    @_disfavoredOverload public init(_ data: Range<Int>, content: (Int) -> some View) { self.init(data) { content($0).group } }
+    @_disfavoredOverload public init<Data: RandomAccessCollection>(
+        _ data: Data, content: (Data.Element) -> some View
+    ) where Data.Element: Identifiable { self.init(data, id: \.id) { content($0).group } }
+    @_disfavoredOverload public init<Data: RandomAccessCollection, ID: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, content: (Data.Element) -> some View
+    ) { self.init(data, id: id) { content($0).group } }
+
     public init<Data: RandomAccessCollection, ID: Hashable>(
         _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
     ) {
@@ -880,40 +857,5 @@ extension ViewTree {
             column.ordered = true
         }
         return column
-    }
-}
-
-extension Locale {
-    func resolved(for category: String) -> Locale {
-        guard self == .autoupdatingCurrent else { return self }
-        for key in ["LC_ALL", category, "LANG"] {
-            if let bytes = getenv(key), let name = String(validatingCString: bytes), !name.isEmpty {
-                return Locale(identifier: name)
-            }
-        }
-        return .current
-    }
-}
-
-extension Text {
-    public init(_ value: Double, format: FloatingPointFormatStyle<Double>.Currency) {
-        self.init(format.locale(format.locale.resolved(for: "LC_MONETARY")).format(value))
-    }
-
-    public init(_ value: Int, format: IntegerFormatStyle<Int>.Percent) {
-        self.init(format.locale(format.locale.resolved(for: "LC_NUMERIC")).format(value))
-    }
-}
-
-extension TextField {
-    @_disfavoredOverload public init(_ title: some StringProtocol, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
-        let title = String(title)
-        let locale = format.locale.resolved(for: "LC_MONETARY")
-        let currency = format.locale(locale)
-        node = { Node(kind: "field", title: title, value: currency.format(value.wrappedValue), enter: { input in
-            let number = input.wholeMatch(of: FloatingPointFormatStyle<Double>(locale: locale))?.output
-                ?? input.wholeMatch(of: currency)?.output
-            if let number, number.isFinite { value.wrappedValue = number }
-        }, number: { value.wrappedValue }) }
     }
 }
