@@ -140,6 +140,32 @@ struct Root: View {
         self.check({name: [["tap", name], ["expect", "Error"], ["expect", "First"], ["absent", "Second"]] for name in messages},
                    f"import SwiftUI\nstruct Root: View {{\n{states}\n    var body: some View {{\n        VStack {{{views}\n        }}\n    }}\n}}\n")
 
+    def test_a_prominent_button_keeps_the_color_of_its_label(self):
+        """The colors are those of the ProminentLabels recording in swiftui-reference."""
+        tree = self.check({"look": [["expect", "end"]]}, """
+import SwiftUI
+struct Root: View {
+    var body: some View {
+        VStack {
+            Button("a") {}.foregroundColor(.black).tint(.white)
+            Button("b") {}.foregroundColor(.accentColor).tint(.white)
+            Button("c") {}.foregroundStyle(.black)
+            VStack { Button("d") {} }.foregroundColor(.black)
+            Button {} label: { Text("e").foregroundColor(.black) }
+            Button("f") {}.tint(.white)
+            Button("g") {}
+            Button("h") {}.tint(.yellow)
+            Text("end")
+        }
+        .buttonStyle(.borderedProminent)
+    }
+}
+""")["look"]
+        svg = render(tree, phone=True)
+        labels = dict((name, color[:7]) for color, name in re.findall(r'<text fill="(#\w+)"[^>]*><tspan[^>]*>([a-h])<', svg))
+        black, blue, white = "#000000", "#0088ff", "#ffffff"
+        self.assertEqual(labels, {"a": black, "b": blue, "c": black, "d": black, "e": black, "f": white, "g": white, "h": white}, svg)
+
     def test_picker_sections_and_darker_blending(self):
         self.check({
             "pick": [["expect", "chose none"], ["tap", "Glaze"], ["tap", "Blue"], ["expect", "chose Blue"]],

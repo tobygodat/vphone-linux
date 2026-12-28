@@ -238,8 +238,6 @@
 }
 
 @preconcurrency @MainActor open class UIViewController: UIResponder {
-    /// Kept, but the host lays a controller out in the room that SwiftUI gives it.
-    open var additionalSafeAreaInsets = UIEdgeInsets.zero
     public var title: String? { didSet { viewIfLoaded?.changed() } }
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
         didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }

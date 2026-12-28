@@ -1805,7 +1805,8 @@ class Builder:
             if off:
                 tint = DISABLED_CHROME if chrome else DISABLED_ROW if env.get("row") else DISABLED
             if env.get("style") == "borderedProminent":
-                env = {**env, "foreground": tint if off else "white", "paint": None}
+                # As recorded, only a label without a color of the app's own is white. The tint colors just the fill.
+                env = {"foreground": tint if off else "white", **env, **({"paint": None} if level else {})}
             elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
                 env = {"foreground": "primary", **env}
             elif level and not off:
