@@ -398,6 +398,8 @@ class Between(Still):
 
     def values(self, step):
         kind, *now = step
+        if kind == "blend":
+            return step
         changes = [change for change in self.changes(step.place, "seen_values") if change[0][0] == kind == change[1][0]]
         for index, value in enumerate(now if changes else ()):
             ends = [(a[index + 1], b[index + 1], *more) for a, b, *more in changes if index + 1 < min(len(a), len(b))]
