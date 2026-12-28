@@ -39,6 +39,8 @@ def source_options(parser):
     parser.add_argument("sources", nargs="*", type=Path, metavar="SOURCE",
                         help="Swift files or one local .xcodeproj (app sources only, not an Xcode build)")
     parser.add_argument("--view", help="root View type for sources without an @main App")
+    parser.add_argument("--target", metavar="NAME", help="the app target of an .xcodeproj with several "
+                        "(default: the only iPhone app; with --engine web, the iOS app with the most Swift files)")
     parser.add_argument("--resources", dest="resource_paths", action="append", type=Path, default=[], metavar="PATH",
                         help="asset catalog, strings, data file or folder for plain Swift files (repeatable)")
     parser.add_argument("--responses", type=Path, metavar="FILE.json",
@@ -98,7 +100,10 @@ def select_sources(args):
     args.swift_version, args.default_isolation = "6", "nonisolated"
     if not args.sources:
         raise ValueError("Pass Swift files, one .xcodeproj or --demo")
+    target = getattr(args, "target", None)
     if all(path.suffix == ".swift" for path in args.sources):
+        if target:
+            raise ValueError("--target names an app target of an .xcodeproj, not of Swift files")
         return None
     if len(args.sources) != 1 or args.sources[0].suffix != ".xcodeproj" or args.view is not None:
         raise ValueError("pass only Swift files or one .xcodeproj without --view")
@@ -109,13 +114,13 @@ def select_sources(args):
         sys.path.insert(0, str(HOST / "web"))
         import project
 
-        args.reader, info, args.project = project.read(bundle, args.target)
+        args.reader, info, args.project = project.read(bundle, target)
         args.sources = [args.reader.root / name for name in args.reader.sources]
         args.selection.adopt(args.reader, info)
     else:
         from xcode_sources import resolve
 
-        args.sources, args.project = resolve(bundle, visit=args.selection.visit)
+        args.sources, args.project = resolve(bundle, target=target, visit=args.selection.visit)
     args.swift_version = args.project["swift_version"]
     args.default_isolation = args.project["default_isolation"]
     return bundle
@@ -160,8 +165,6 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--docker", action="store_true", help="use pinned Swift 6.4.4 (pulls 1.35 GB if missing)")
     parser.add_argument("--engine", choices=("host", "web"), default="host",
                         help="web: draw with pinned swiftui-web in Docker, for apps the default host can't compile")
-    parser.add_argument("--target", metavar="NAME", help="with --engine web, the app target of an .xcodeproj "
-                        "(default: the iOS app with the most Swift files)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
                         help="build a private Linux worker for this machine's processor instead of running the suite")
     run_options(parser)
@@ -172,8 +175,6 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         parser.error("pass --dark to the extracted worker, not --pack")
     if args.engine == "web" and (args.pack or args.docker):
         parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
-    if args.target and args.engine != "web":
-        parser.error("--target needs --engine web; the default host accepts projects with one app target")
     if args.demo:
         if args.sources or args.checks or args.view:
             parser.error("--demo supplies the sources, app entry point and checks")
@@ -241,7 +242,7 @@ def explore(worker):
         if bundle:
             from xcode_sources import resolve
 
-            if resolve(bundle)[0] != inputs:
+            if resolve(bundle, target=getattr(args, "target", None))[0] != inputs:
                 raise ValueError("Stale input: app sources changed. Restart exploration.")
             paths = [*paths, bundle / "project.pbxproj"]
         return [(s.st_dev, s.st_ino, s.st_ctime_ns) for s in map(Path.stat, paths)]
@@ -568,6 +569,8 @@ def evidence(results, failure):
 def show(summary):
     if project := summary.get("project"):
         print(f"Target {project['target']!r}: {len(project['sources'])} Swift files only (not an Xcode build)")
+        for item in project.get("left_out", ()):
+            print("Left out:", item)
     if resources := summary.get("resources"):
         from app_resources import summary as describe
 
