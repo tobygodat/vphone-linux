@@ -102,16 +102,19 @@ extension View {
             let (label, name, chosen) = (label, name, chosen)
             let showsLabel = inList && !tree.environment.hidesLabels
             let items = Group(options.map(\.node))
+            let value = HStack(spacing: 5) {
+                Text(chosen)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium))
+            }
             return Menu { items } label: {
                 HStack(spacing: 5) {
                     if showsLabel {
                         label.foregroundStyle(.primary)
                         Spacer()
                     }
-                    Text(chosen)
-                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium))
+                    if inList { value.foregroundStyle(.secondary) } else { value }
                 }.padding(.vertical, 7).padding(.horizontal, showsLabel ? 0 : 12)
-            }.group.modify { node in
+            }.padding(.vertical, inList ? -6.2 : 0).group.modify { node in
                 guard node.kind == "button" else { return }
                 (node.title, node.label, node.value, node.choice) = (name, name.isEmpty ? chosen : name + ", " + chosen, nil, chosen)
                 if inList { node.style = .plain }
