@@ -1773,8 +1773,8 @@ class Builder:
             return cells.Grid(node, env, self)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
         views = self.views(nodes, env, 0 if kind == "row" else 1)
-        if node.get("inset") in ("top", "bottom") and len(views) == 2:
-            top = node["inset"] == "top"
+        if node.get("barEdge") in ("top", "bottom") and len(views) == 2:
+            top = node["barEdge"] == "top"
             views[top] = Inset(views[top], views[not top], node.get("gap", 0), top)
         return Stack(0 if kind == "row" else 1, views, node.get("gap"), across)
 
@@ -2999,7 +2999,7 @@ def valid_node(node):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
-        elif key == "inset":
+        elif key == "barEdge":
             good = value in ("top", "leading", "bottom", "trailing") and len(node.get("children", [])) == 2
         elif key in cells.KEYS:
             good = cells.valid(key, value, node)
