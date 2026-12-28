@@ -281,7 +281,7 @@ protocol RowPlacement {}
     private(set) var roof = 0.0
 
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
-    fileprivate let tells: Bool
+    let tells: Bool
 
     init(_ nodes: [Node], finding id: AnyHashable?, tells: Bool = false) {
         (sought, self.tells) = (id, tells)

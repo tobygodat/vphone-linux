@@ -1562,6 +1562,8 @@ class Builder:
             if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
+        if "grid" in node:
+            return cells.Grid(node, env, self)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
         return Stack(0 if kind == "row" else 1, self.views(nodes, env, 0 if kind == "row" else 1), node.get("gap"), PLACES.get(across, across))
 
@@ -2580,6 +2582,8 @@ def valid_node(node):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)
+        elif key in cells.KEYS:
+            good = cells.valid(key, value, node)
         elif key == "buttonRadius":
             good = real(value)
         elif key == "fontSize":
@@ -2669,4 +2673,5 @@ def checked(tree):
         yield node
 
 
-import lists  # noqa: E402  (it builds on the views above)
+import cells  # noqa: E402  (these build on the views above)
+import lists  # noqa: E402
