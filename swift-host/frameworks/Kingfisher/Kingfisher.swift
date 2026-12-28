@@ -92,16 +92,16 @@ public final class ImageCache: Sendable {
 
 @preconcurrency @MainActor
 public struct KFImage: View {
-    private var image: _RemoteImage
-    public var body: some View { image }
+    private var options: _RemoteOptions
+    public var body: some View { _RemoteImage(options) }
 
     public init(_ url: URL?) { self.init(url, cacheKey: nil) }
-    private init(_ url: URL?, cacheKey: String?) { image = _RemoteImage(url, key: cacheKey) }
+    private init(_ url: URL?, cacheKey: String?) { options = _RemoteOptions(url, key: cacheKey) }
     public static func url(_ url: URL?, cacheKey: String? = nil) -> KFImage { KFImage(url, cacheKey: cacheKey) }
 
-    private func with(_ change: (inout _RemoteImage) -> Void) -> KFImage {
+    private func with(_ change: (inout _RemoteOptions) -> Void) -> KFImage {
         var copy = self
-        change(&copy.image)
+        change(&copy.options)
         return copy
     }
 

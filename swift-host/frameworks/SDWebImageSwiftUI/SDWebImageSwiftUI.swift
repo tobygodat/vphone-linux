@@ -14,28 +14,22 @@ public struct Indicator: Sendable {
 
 @preconcurrency @MainActor
 public struct WebImage: View {
-    private var image: _RemoteImage
-    public var body: some View { image }
+    private var options: _RemoteOptions
+    public var body: some View { _RemoteImage(options) }
 
-    public init(url: URL?) { image = _RemoteImage(url) }
+    public init(url: URL?) { options = _RemoteOptions(url) }
 
-    private func with(_ change: (inout _RemoteImage) -> Void) -> WebImage {
+    private func with(_ change: (inout _RemoteOptions) -> Void) -> WebImage {
         var copy = self
-        change(&copy.image)
+        change(&copy.options)
         return copy
     }
 
     public func resizable() -> WebImage { with { $0.isResizable = true } }
     public func renderingMode(_ mode: Image.TemplateRenderingMode?) -> WebImage { with { $0.changes.append { $0.renderingMode(mode) } } }
 
-    public func placeholder(@ViewBuilder content: () -> Group) -> WebImage {
-        let content = content()
-        return with { $0.placeholder = { content } }
-    }
-    @_disfavoredOverload public func placeholder(content: () -> some View) -> WebImage {
-        let content = Group(any: content())
-        return with { $0.placeholder = { content } }
-    }
+    public func placeholder(@ViewBuilder content: @escaping () -> Group) -> WebImage { with { $0.placeholder = content } }
+    @_disfavoredOverload public func placeholder(content: @escaping () -> some View) -> WebImage { with { $0.placeholder = { Group(any: content()) } } }
     public func placeholder(_ image: Image) -> WebImage {
         with { view in
             let changed = view.changes.reduce(image) { $1($0) }
