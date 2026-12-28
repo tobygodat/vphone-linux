@@ -77,6 +77,9 @@ public macro Previewable() = #externalMacro(module: "VPhonePreviews", type: "Pre
 }
 
 /// What a `ViewBuilder` has made of one or more views.
+/// What an `if` with an `else` makes. A package may name it, but here it is a Group like any other.
+public typealias _ConditionalContent<First: View, Second: View> = Group
+
 @preconcurrency @MainActor public protocol _BuiltPart { var _group: Group { get } }
 public struct _BuiltView<Content: View>: _BuiltPart {
     let view: Content
@@ -479,7 +482,11 @@ public enum ContentMode: Sendable { case fit, fill }
 
 public enum AccessibilityChildBehavior: Hashable, Sendable { case ignore, contain, combine }
 
-public struct Image: View, Primitive {
+public struct Image: View, Primitive, Equatable {
+    public nonisolated static func == (a: Image, b: Image) -> Bool {
+        a.name == b.name && a.picture?.file == b.picture?.file && a.isResizable == b.isResizable
+    }
+
     public enum TemplateRenderingMode: Sendable { case template, original }
 
     fileprivate let name: String

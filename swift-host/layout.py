@@ -621,7 +621,7 @@ EFFECTS = {
     "opacity": (1, 0, 1), "shadow": (3, -1e6, 1e6), "blur": (1, 0, 1e6), "solidBlur": (1, 0, 1e6), "offset": (2, -1e6, 1e6), "position": (2, -1e6, 1e6),
     "scale": (4, -1e6, 1e6), "rotate": (3, -1e6, 1e6), "z": (1, -1e6, 1e6), "clip": (0, 0, 0),
     "multiply": (0, 0, 0), "saturation": (1, -1e6, 1e6), "brightness": (1, -1e6, 1e6), "contrast": (1, -1e6, 1e6), "hue": (1, -1e6, 1e6),
-    "turn": (8, -1e6, 1e6), "map": (9, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0), "draw": (0, 0, 0),
+    "luminance": (0, 0, 0), "turn": (8, -1e6, 1e6), "map": (9, -1e6, 1e6), "blend": (0, 0, 0), "group": (0, 0, 0), "draw": (0, 0, 0),
 }
 
 

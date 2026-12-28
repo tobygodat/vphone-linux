@@ -15,6 +15,7 @@ UNUSED_SETTINGS = {
 }
 SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2"}
 APP = "com.apple.product-type.application"
+FRAMEWORKS = {"com.apple.product-type.framework", "com.apple.product-type.framework.static", "com.apple.product-type.library.static"}
 UNIT_TESTS, UI_TESTS = "com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"
 TESTS = {UNIT_TESTS, UI_TESTS}
 RESOURCES = {".plist", ".entitlements", ".strings", ".stringsdict", ".xcstrings", ".md", ".txt", ".json",
@@ -302,6 +303,36 @@ class Project:
             if not isinstance(node, dict) or node.get("target") == target:
                 raise ValueError("unsupported dependencies in PBXNativeTarget")
 
+    def frameworks(self, target, found=None):
+        """The project's own frameworks that a target needs, each after those that it needs itself."""
+        found = {} if found is None else found
+        owner = self.obj(target)
+        needed = [self.objects[ref].get("target") for ref in optional_refs(owner, "dependencies")]
+        files = {self.objects.get(item, {}).get("fileRef") for ref in optional_refs(owner, "buildPhases")
+                 if self.obj(ref)["isa"] == "PBXFrameworksBuildPhase" for item in optional_refs(self.obj(ref), "files")}
+        products = {self.obj(ref).get("productReference"): ref for ref in field(self.root, "targets", list)}
+        for ref in dict.fromkeys([*needed, *(products[file] for file in files if file in products)]):
+            node = self.objects.get(ref, {})
+            if node.get("productType") not in FRAMEWORKS or "buildPhases" not in node or ref in found:
+                continue
+            found[ref] = None  # Two frameworks that need each other don't build in Xcode either.
+            self.frameworks(ref, found)
+            models, name = self.models, field(node, "name")
+            try:
+                paths = self.sources(ref)
+                made = {"name": re.sub(r"\W", "_", name), "sources": paths, "models": self.models, **self.language(node)}
+            except ValueError as error:
+                self.left_out = [f"target {name}: {error}" if item == f"target {name}" else item for item in self.left_out]
+                continue
+            finally:
+                self.models = models
+            file = self.objects.get(node.get("productReference"), {}).get("path", "")
+            self.left_out = [item for item in self.left_out if item not in (f"target {name}", f"linked {file}")]
+            if paths:
+                del found[ref]  # After those it needs.
+                found[ref] = made
+        return {ref: made for ref, made in found.items() if made}
+
     def check_configs(self, owner):
         configs = self.obj(field(owner, "buildConfigurationList"), "XCConfigurationList")
         refs = field(configs, "buildConfigurations", list)
@@ -503,6 +534,7 @@ def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda proj
     project = Project(base, parse(file.read_text(encoding="utf-8")), observe)
     target = project.app_target(target, bundle.stem)
     paths = project.sources(target)
+    project.own = project.frameworks(target)
     visit(project, target)
     if not paths:
         raise ValueError(": ".join(["no Swift sources in app target", *([", ".join(project.left_out)] if project.left_out else [])]))
@@ -513,5 +545,6 @@ def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda proj
         "target": field(app, "name"),
         "sources": [str(p.relative_to(base)) for p in paths],
         **language,
+        **({"frameworks": [made["name"] for made in project.own.values()]} if project.own else {}),
         **({"left_out": project.left_out} if project.left_out else {}),
     }

@@ -41,6 +41,7 @@ public enum LottieBackgroundBehavior: Sendable {
     case stop, pause, pauseAndRestore, forceFinish, continuePlaying
 }
 public typealias LottieCompletionBlock = (Bool) -> Void
+public typealias AnimationProgressTime = CGFloat
 public typealias AnimationView = LottieAnimationView
 
 open class LottieAnimationView: UIView {
@@ -54,7 +55,7 @@ open class LottieAnimationView: UIView {
     open var animationSpeed: CGFloat = 1
     open var backgroundBehavior = LottieBackgroundBehavior.pause
     open private(set) var isAnimationPlaying = false
-    open var currentProgress: CGFloat = 0
+    open var currentProgress: AnimationProgressTime = 0
 
     public init(animation: LottieAnimation?) {
         self.animation = animation
@@ -62,6 +63,14 @@ open class LottieAnimationView: UIView {
     }
     public override init(frame: CGRect) { super.init(frame: frame) }
     public convenience init(name: String, bundle: Bundle = .main) { self.init(animation: .named(name, bundle: bundle)) }
+    public convenience init(filePath: String) { self.init(animation: .filepath(filePath)) }
+    /// Reads a file. An animation from the network is never loaded, and `closure` gets the error.
+    public convenience init(url: URL, closure: @escaping (Error?) -> Void) {
+        self.init(animation: url.isFileURL ? .filepath(url.path) : nil)
+        if !url.isFileURL { SideEffects.reached("LottieAnimationView(url:)", "the host does not download Lottie animations") }
+        let error = animation == nil ? URLError(url.isFileURL ? .cannotDecodeContentData : .notConnectedToInternet) : nil
+        DispatchQueue.main.async { closure(error) }
+    }
     public required init?(coder: NSCoder) { nil }
 
     open override var intrinsicContentSize: CGSize {
@@ -78,6 +87,12 @@ open class LottieAnimationView: UIView {
             currentProgress = 1
             if let completion { DispatchQueue.main.async { completion(true) } }
         }
+    }
+    open func play(fromProgress: AnimationProgressTime? = nil, toProgress: AnimationProgressTime, loopMode: LottieLoopMode? = nil,
+                   completion: LottieCompletionBlock? = nil) {
+        if let loopMode { self.loopMode = loopMode }
+        play(completion: completion)
+        if animation != nil { currentProgress = isAnimationPlaying ? fromProgress ?? currentProgress : toProgress }
     }
     open func pause() { isAnimationPlaying = false }
     open func stop() { (isAnimationPlaying, currentProgress) = (false, 0) }
