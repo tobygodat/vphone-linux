@@ -112,6 +112,11 @@ struct BarItem {
     var isLost = false
 }
 
+/// What changes the look of every bar. BarStyles.swift sets it, so that only apps with such a setting link that file.
+@MainActor enum BarStyling {
+    static var navigation: ((inout Node) -> Void)?, tabs: ((inout Node) -> Void)?
+}
+
 extension Node {
     /// Whether this view or one inside it hides the bar.
     func hides(_ bar: ToolbarPlacement) -> Bool {

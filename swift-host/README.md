@@ -264,11 +264,11 @@ The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` me
 
 Each scenario gets a fresh process, working directory, `HOME`, `TMPDIR`, and `XDG_CACHE_HOME`. **This is not a sandbox.** Code can access the network, environment, and host files. Keep outputs private. The build cache lives in `$XDG_CACHE_HOME/vphone-swift-host` (default `~/.cache/vphone-swift-host`). Delete it when no runs or prepared wrappers need it.
 
-When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. Your app always uses optimized Swift (`-O`).
+When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows the process to use multiple CPUs. This can use more memory during compilation. With one CPU in the affinity mask, the host uses one compiler job. Each mode has its own cache entry. The host stays optimized.
 
 After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
 
-Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
+Ordinary checks use `-Onone` for your app with release assertions, so `assert` stays off. Swift uses the same flags from the first check so that it can reuse unchanged files on an edit. The Clang importer keeps `-Os` so the app can reuse the host's C modules. CPU-heavy app code may run slower. Prepared apps, [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) and the grid use `-O`.
 
 ### Download a verified Linux host
 
@@ -380,7 +380,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
-| [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
+| [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
 | [`import Combine`](#combine), `.onReceive` | Subjects, operators, `Timer`, `NotificationCenter` and `URLSession` publishers. Timing operators run only during `eventually`. |
@@ -664,6 +664,17 @@ NavigationStack(path: $path) {
 
 The screens, titles and most of the order of `onAppear`, `onChange` and `onDisappear` match recordings from iOS 27.2. When several values open at once, the screens between appear too, but iOS runs them in another order.
 
+A `NavigationSplitView` shows its columns as one stack, as an iPhone in portrait does:
+
+- It starts with the sidebar. Selecting a row of a `List(selection:)` in a column opens the next column, also when your code sets the selection. Back empties it.
+- A value link in such a list selects its value if it has the type of the selection. Other links open their own screen.
+- `preferredCompactColumn` opens that column. Back changes it, but opening a column by a selection does not.
+- A column can hold a `NavigationStack` with a path of its own.
+- The last column is built and appears while it is still behind the others, as on iOS.
+- `columnVisibility`, `.navigationSplitViewStyle` and `.navigationSplitViewColumnWidth` change nothing here.
+
+Two of three recordings from iOS 27.2 match. In the third, your code sets the selection while the list shows. iOS then runs `onAppear`, `onDisappear` and `onAppear` of the last column, and this host runs `onAppear` once.
+
 ### Lists and forms
 
 ```swift
@@ -698,7 +709,11 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 
 **Tapping a row of a `List(selection:)` selects it** by its `.tag`, or by its ID in the `ForEach`. The type must be exactly that of the selection. A tap on the only selected row leaves it selected. With a `Set`, a tap selects one row, and in edit mode it adds or removes one. **Edit** and **Done** empty the `Set`. A row that holds a button or link runs that instead. In a bar, **Done** is drawn as a checkmark. All this and the frames follow recordings from iOS 27.2. The round signs, the place of the text beside them and the gray of a selected row are estimates.
 
-Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
+Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing`, `headerProminence`, `contentMargins`, `defaultMinListRowHeight` and `defaultMinListHeaderHeight`, which sets footers too. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
+
+`List(_:children:)` and `OutlineGroup` show an element with children as a button that opens them, and one whose children are nil as a plain row. Groups inside a closed one are still open when it opens again. The rows of a `Section(isExpanded:)` leave the list while it is closed. Its header is a button in the `sidebar` style, and in other styles only your code can close it. Nothing inside a closed group or section is built. Apple's three recordings of these agree. iOS also indents the rows inside a group, which this host doesn't.
+
+`contentMargins` puts space around the content of a scroll view, or takes the place of a list's own margins and the space above its first section. A row that is scrolled to stops short of it. The margin nearest to the scroll view counts, and one around several views reaches the first scroll view in each, not those inside that one. Apple's recordings cover the side and top margins of a list and those above and below a scroll view; the rest follows its documentation. The host draws no scroll indicators, so margins for them change nothing.
 
 Modifiers on rows and lists count [in the order you wrote them](#layers-frames-and-shapes).
 
@@ -724,7 +739,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `.redacted(reason: .placeholder)` draws gray bars instead of text and `.unredacted()` undoes it.
 
-`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't pull a list down, open a URL in the app, continue an activity or press a key: `.refreshable`, `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. `.statusBarHidden` changes nothing, because the drawing has no status bar.
+`LabeledContent` is one element, such as `Version, 1.2`, unless a part of it holds a control. `DisclosureGroup` is a button with its views below it while it is open; in a list they are rows. `.labelsHidden()` leaves a toggle its switch and a picker its value, and checks still find them by the label. `.navigationViewStyle` accepts every style and shows a stack, as an iPhone does. These compile and never do anything, because a check can't open a URL in the app, continue an activity or press a key: `.onOpenURL`, `.onContinueUserActivity`, `.userActivity` and `.keyboardShortcut`. A check can't pull a list down either, so the action of `.refreshable` runs only when a view inside calls `refresh` from its environment. `.statusBarHidden` changes nothing, because the drawing has no status bar.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -904,6 +919,15 @@ An app that imports `WidgetKit` can ask for its widgets to be reloaded. Other ap
 ### Link previews
 
 An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile or link it. `LPMetadataProvider` always fails with `metadataFetchFailed`, as on an iPhone without a network. `LPLinkView` shows a card with the title and site that the app gave it, without a picture. The card's look is a guess. A check that reaches either prints a `Not real:` line.
+
+### MediaPlayer and Compression
+
+- **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
+- **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
+
+### CryptoKit
+
+An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
 
 ### Sheets, alerts and dialogs
 
@@ -1105,7 +1129,7 @@ After that, a changed app of a few files takes about two seconds. You get the sa
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
-For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. An unknown name or a missing character falls back to the system font.
+For `Font.custom`, list the app’s TrueType or OpenType files in `UIAppFonts` in the target’s `Info.plist`. For plain Swift files, pass them with `--resources`. Both engines choose a file by its PostScript name, full name or family, and use the nearest available weight and style. The web engine draws the glyphs as outlines. It reports missing named fonts under `reached`. When the app doesn't supply Futura or Futura-CondensedExtraBold, it measures and draws with the open fonts Jost or Barlow Condensed ExtraBold respectively. Other unknown names and missing characters fall back to the system font.
 
 ### Xcode projects
 
@@ -1123,7 +1147,9 @@ With this engine an `.xcodeproj` may have several targets, linked frameworks, Sw
 
 **Check `stand_ins` in the report.** It lists the modules your app imports that compile but have no device, account or service behind them, such as `HealthKit`, `StoreKit` or `Network`. A pass says nothing about those features. `reached` lists the calls a check actually made to them and what the app got instead, such as `NWPathMonitor: the network always reads as offline`. If the app stops, the same lines are in its `app.log`. Mail and message composers report that they can't send, and stop the app if it opens one anyway.
 
-Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data. A local answer doesn't make a network reachability check report that the device is online.
+Requests stay offline. Pass [`--responses FILE.json`](RESOURCES.md#answer-requests-from-a-file) to give `URLSession` local answers, just as on the default host. `eventually` advances delayed answers. The report lists requests without answers under `unanswered`. The web engine masks common credential fields and long URL components in those messages, not in the match. Use made-up credentials and data.
+
+By default, reachability checks still report offline. If the app checks for a connection before requesting data, set `VPHONE_WEB_REACHABILITY=local` alongside `--responses`. `NWPathMonitor` and `SCNetworkReachability` then report a simulated path for all targets. This opens no network connections. Only matching requests get answers, and the report marks the simulated path under `reached`.
 
 For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"GET https://gallery.example/photo": {"file": "photo.png"}`. The web engine also draws PNG data passed to `UIImage`. Both paths accept up to 16,777,216 pixels. Without `--responses`, `AsyncImage` stays in its loading phase.
 
@@ -1146,6 +1172,8 @@ If the app changes `@State` on a background thread, the web engine stores the va
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
 
+`CLLocationManager` normally reports no location. To test a screen with a fixed position, set `VPHONE_WEB_LOCATION=48.5,-2.25` (latitude,longitude in decimal degrees). The web engine simulates when-in-use authorization, caches that position and sends it once per request or watch. The report marks the simulated location. Use test coordinates: the app can read them. There is no device location, route or geocoding service.
+
 SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appearance()` and `UITabBar.appearance()`. A background set by the active tab with `toolbarBackground` takes precedence. Only the standard appearance and explicit colors are read, not a separate scroll-edge appearance, a transparent-background preset or settings limited to a particular container.
 
 | | Default host | `--engine web` |
@@ -1157,7 +1185,7 @@ SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appe
 | Trace | Nested tree | Flat list with a `rect` for each element |
 | An asset that is missing or damaged | Fails the scenario | Draws nothing |
 | Fonts | SVG text in Inter, at [widths close to an iPhone's](font/README.md) | Outlines of Inter at the same widths and line breaks. Serif and monospaced text, and scripts that Inter lacks, use DejaVu, Droid Sans Fallback and Noto Color Emoji outlines |
-| Optimization | `-O` | `-Onone` for the app, for faster builds |
+| Optimization | `-Onone` with release assertions for ordinary checks; `-O` for prepared apps | `-Onone` for the app, for faster builds |
 
 `--pack`, `--docker`, `explore` and the recorder use the default host only.
 

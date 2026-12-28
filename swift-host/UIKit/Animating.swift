@@ -1,4 +1,4 @@
-import SwiftUI
+@_spi(Resources) import SwiftUI
 
 extension UIView {
     public struct AnimationOptions: OptionSet, Sendable {
@@ -26,7 +26,13 @@ extension UIView {
     /// Moves what the views show by themselves, such as their alpha and frame, as `withAnimation` does.
     private static func animate(_ animation: Animation, after delay: TimeInterval, for duration: TimeInterval, _ animations: () -> Void,
                                 _ completion: ((Bool) -> Void)?) {
-        withAnimation(duration + delay > 0 ? animation.delay(delay) : nil, animations)
+        withAnimation(duration + delay > 0 ? animation.delay(delay) : nil) {
+            Hosted.willChange()
+            let outer = isAnimating
+            isAnimating = true
+            animations()
+            isAnimating = outer
+        }
         guard let completion else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay + duration)) { completion(true) }
     }
