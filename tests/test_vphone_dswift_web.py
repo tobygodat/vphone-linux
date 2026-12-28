@@ -361,6 +361,21 @@ class RealEngine(WebEngine):
         self.assertAlmostEqual(middle, 178, delta=2)
         self.assertAlmostEqual(leading, 36, delta=1)
 
+    def test_the_safe_area_reaches_delegate_apps_and_backgrounds_pass_it(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            orders = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
+            edges = self.report(FIXTURE / "Edges.swift", "--checks", FIXTURE / "edges.json")
+        frame = json.loads(Path(orders["output"], "0001/trace.json").read_text())["frames"][0]
+        rects = {item["title"]: item["rect"] for item in frame["tree"]}
+        self.assertEqual(rects["Orders, About"], [0, 62, 402, 778])
+        self.assertEqual(rects["Edit"][1], 76)
+        whole = '<rect x="-40.2" y="-87.4" width="482.4" height="1048.8" fill="rgb({})" fill-opacity="1"/>'
+        listed, colored, kept = (Path(edges["output"], "0001", name).read_text() for name in ("000.svg", "002.svg", "004.svg"))
+        self.assertIn(whole.format("94.901961%, 94.901961%, 96.862745%"), listed)
+        self.assertIn(whole.format("100%, 0%, 0%"), colored)
+        self.assertNotIn(whole.format("0%, 0%, 100%"), kept)
+        self.assertIn('fill="rgb(0%, 0%, 100%)" fill-opacity="1" d="M 0 62 L 402 62 ', kept)
+
     def test_buttons_take_the_font_and_color_set_on_them(self):
         checks = self.work / "buttons.json"
         checks.write_text(json.dumps({"a": [["expect", "Unset"]]}))
