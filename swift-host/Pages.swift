@@ -18,7 +18,7 @@
     /// Turns the column of pages into the page on show with its dots. Returns what continues a change of page.
     func finish(_ column: inout Node, in tree: ViewTree) -> [Node] {
         let count = state.tabs.count, shown = state.shown
-        column.turnPage = { [unowned self] step in
+        column.turnPage = Self.turner { [unowned self] step in
             guard state.tabs.indices.contains(state.shown + step) else { return }
             next = state.shown + step
             appear(state.shown + step)
@@ -34,6 +34,23 @@
         return tree.render(beside: Group { tree in
             tree.report { [] } as: { Report(appear: action, update: { _ in action }) }
         })
+    }
+
+    /// Turns a page by a step. iOS stays when a finger moves 30 points and turns after 190. What it does between is a guess.
+    static func turner(_ turn: @escaping (Int) -> Void) -> ([String]) -> String?? {
+        { step in
+            if step[0] == "swipe" {
+                turn(step[2] == "left" ? 1 : -1)
+                return .some(nil)
+            }
+            guard step[0] == "drag" else { return nil }
+            let numbers = step[2].split(separator: " ", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
+            guard 2...3 ~= numbers.count, numbers.allSatisfy({ abs($0) <= 100_000 }), numbers.count == 2 || numbers[2] >= 0 else {
+                return "drag takes how far to the right and down, such as \"60 20\", not \(step[2].debugDescription)"
+            }
+            if abs(numbers[0]) >= 100, abs(numbers[0]) > abs(numbers[1]) { turn(numbers[0] < 0 ? 1 : -1) }
+            return .some(nil)
+        }
     }
 
     private func action(_ shown: Int) -> (() -> Void)? {
@@ -129,7 +146,7 @@ extension View {
     /// The pages of a `TabView`, turned by UIKit instead.
     @_spi(Resources) public func turned(dots: (count: Int, index: Int)?, by turn: @escaping (Int) -> Void) -> some View {
         tabViewStyle(.page(indexDisplayMode: .never)).modify { node in
-            node.turnPage = turn
+            node.turnPage = Pages.turner(turn)
             guard let dots else { return }
             node.children?.append(Node(kind: "dots", value: "\(dots.index + 1) of \(dots.count)", label: "page dots"))
         }
