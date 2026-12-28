@@ -52,7 +52,7 @@ struct Panel: View {
 """
 
 
-@unittest.skipUnless(shutil.which("swiftc") and platform.machine() == "x86_64", "needs Linux x86-64 Swift")
+@unittest.skipUnless(shutil.which("swiftc") and platform.machine() in ("x86_64", "aarch64"), "needs Linux x86-64 or Arm64 Swift")
 class GridTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

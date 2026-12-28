@@ -647,6 +647,19 @@ class Scheme(Wrapper):
             self.child.place(x, y, width, height, draw)
 
 
+class Accent(Wrapper):
+    """Draws its child with another accent color."""
+
+    def __init__(self, child, color):
+        super().__init__(child)
+        self.accent = color
+
+    def place(self, x, y, width, height, draw):
+        before, draw.accent = draw.accent, self.accent
+        self.child.place(x, y, width, height, draw)
+        draw.accent = before
+
+
 class SafeArea(Wrapper):
     """Lets its child grow to the screen's edges where it already reaches the safe area."""
 
@@ -830,6 +843,22 @@ class Bar(View):
 
     def place(self, x, y, width, height, draw):
         draw.bar(self.fraction, self.env, Rect(x, y, *self.size(width, height)))
+
+
+class Slide(View):
+    """The track and knob of a slider."""
+
+    def __init__(self, node, env):
+        super().__init__()
+        self.node, self.env = node, env
+
+    def measure(self, width, height):
+        return width or 0, 31
+
+    def place(self, x, y, width, height, draw):
+        box = Rect(x, y, *self.size(width, height))
+        with draw.control(self.node, self.env, box, False):
+            draw.slide(self.node["fraction"], self.env, box)
 
 
 class Spinner(View):
@@ -1478,6 +1507,12 @@ class Builder:
             return Fill(node, env)
         if kind == "progress":
             return Mark(self.progress(node, env), node)
+        if kind == "slider":
+            track = Slide(node, env)
+            if "parts" not in node:
+                return track
+            before, after = node["parts"]
+            return Stack(0, [*self.views(before, env, 0), track, *self.views(after, env, 0)], 8, 0.5)
         if kind == "spacer":
             return Spacer(axis, node.get("gap", 8))
         if kind == "divider":
@@ -1652,6 +1687,8 @@ class Builder:
                 view = (Front if kind == "front" else Mask)(view, over, values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "accent":
+                view = Accent(view, *values)
             elif kind == "scheme":
                 view = Scheme(view, *values)
             elif kind == "priority":
@@ -1698,7 +1735,7 @@ class Canvas:
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
         self.builder = lambda: Builder(self)
-        self.dark = dark
+        self.dark, self.accent = dark, "accentColor"
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -1775,6 +1812,8 @@ class Canvas:
         return f"o{self.names}"
 
     def color(self, name):
+        if name.partition("@")[0] == "accentColor" and self.accent != "accentColor":
+            return paint.fade(self.palette[self.accent], int(name[12:] or "ff", 16) / 255)
         return self.palette[name]
 
     def shade(self, light):
@@ -2201,6 +2240,18 @@ class Canvas:
             self.rect(box._replace(w=max(box.h, box.w * fraction)), self.color(env.get("tint", "accentColor")), 2)
 
     @alone
+    def slide(self, fraction, env, box):
+        """The knob stays inside the ends. The text without words is there for the preview page."""
+        track, at = box._replace(y=box.y + box.h / 2 - 3, h=6), box.x + max(0, box.w - 38) * fraction
+        self.lines.append("<text />")
+        if not box.w:
+            return
+        self.rect(track, self.shade("#78788033"), 3)
+        if fraction:
+            self.rect(track._replace(w=at - box.x + 19), self.color(env.get("tint", "accentColor")), 3)
+        self.rect(Rect(at, box.y + box.h / 2 - 12, 38, 24), "#fff", 12, 4)
+
+    @alone
     def spinner(self, env, box):
         """Eight spokes, the brightest at the top."""
         color = self.color(env["tint"]) if "tint" in env else "#8e8e93"
@@ -2381,6 +2432,8 @@ def positions(tree, typefaces=None):
                 if node.get("picker") == "wheel":
                     for child in node["children"]:
                         found[child["place"]]["kind"] = "text"
+            if node["kind"] == "slider" and "parts" in node:
+                node["parts"] = [number(part, blocked) for part in node["parts"]]
             if "background" in node.get("row", {}):
                 node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
             if "children" not in node and ("title" in node or "label" in node):
@@ -2401,7 +2454,7 @@ FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", 
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
-    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "presentation"},
+    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "slider", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
@@ -2471,6 +2524,10 @@ def valid_step(step):
         return paint.reals(values[:-1] if colored else values, count, low, high) and (kind != "shadow" or values[0] >= 0)
     if kind in ("behind", "front", "mask"):
         return len(values) == 2 and valid_places(values[0]) and isinstance(values[1], list)
+    if kind == "scheme":
+        return values in (["dark"], ["light"])
+    if kind == "accent":
+        return len(values) == 1 and valid_color(values[0])
     if kind == "priority":
         return len(values) == 1 and real(values[0], -100_000)
     return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
@@ -2499,11 +2556,11 @@ def valid_node(node):
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
         elif key == "parts":
-            count = {"progress": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            count = {"progress": 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
             good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
                 count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
         elif key == "fraction":
-            good = node["kind"] == "progress" and real(value, 0, 1)
+            good = node["kind"] in ("progress", "slider") and real(value, 0, 1)
         elif key == "labelSteps":
             good = type(value) is int and 0 <= value <= len(node.get("steps", []))
         elif key == "alignment":
@@ -2547,6 +2604,8 @@ def valid_node(node):
         return "children" in node and (not barred or bool(node["children"]))
     if node["kind"] == "progress":
         return "parts" in node
+    if node["kind"] == "slider":
+        return "fraction" in node and "title" in node
     if node.get("shape") == "path":
         return "path" in node
     if node["kind"] == "dots":

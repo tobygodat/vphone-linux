@@ -23,8 +23,8 @@ ASSET_LINK = re.compile(r'href="\.\./assets/([0-9a-f]{24}\.\w+)"')
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "otf": "font/otf"}
 TOO_LARGE = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#bbb" d="M0 0h8v8H0z"/></svg>'
 ARITY = {"tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "expect": 2, "absent": 2, "eventually": 3, "did": 3,
-         "swipe": 3, "move": 3, "appearance": 2, "pump": 2, "maestro": 3}
-CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "appearance", "eventually", "pump", "maestro"}
+         "swipe": 3, "move": 3, "appearance": 2, "pump": 2, "slide": 3, "adjust": 3, "pick": 3, "maestro": 3}
+CAPTURES = {"tap", "submit", "enter", "enterEnabled", "swipe", "move", "appearance", "slide", "adjust", "pick", "eventually", "pump", "maestro"}
 TRACE_ERRORS = (ValueError, TypeError, KeyError, IndexError, RecursionError, ArithmeticError)
 DRAWING_HINTS = {"fontSize", "fontWeight", "fontDesign", "italic", "frameWidth", "frameHeight", "symbol", "gradient"}
 NODE_KEYS = {

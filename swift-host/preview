@@ -57,13 +57,19 @@ def validate(steps):
             arg.encode("utf-8")
 
 
-def item(node, disabled):
+def item(node, disabled, sliders):
+    name = node.get("label") if node.get("isSymbol") or node["kind"] == "slider" else None
+    target = node.get("identifier") or name or node["title"]
+    if node["kind"] == "slider" and not target:
+        target = f"Slider {next(sliders)}"
     return {
         "kind": node["kind"],
         "title": node["title"],
-        "target": node.get("identifier", node["title"] or node.get("label", "")),
+        **({"name": name} if name else {}),
+        "target": target,
         "value": node.get("value"),
         "disabled": disabled,
+        **({"fraction": node["fraction"]} if node["kind"] == "slider" else {}),
     }
 
 
@@ -109,7 +115,8 @@ def frame(app, steps, timeout):
 
 def screen(trace, app, layout=None):
     last, typefaces = trace["frames"][-1], app_fonts(app.resolve().parent / "vphone-assets")
-    result = {"items": [item(*leaf) for leaf in leaves(last["tree"])], "svg": picture(last, typefaces=typefaces),
+    sliders = itertools.count(1)
+    result = {"items": [item(*leaf, sliders) for leaf in leaves(last["tree"])], "svg": picture(last, typefaces=typefaces),
               "phone": picture(last, phone=True, typefaces=typefaces)}
     if layout and "film" in last:
         import motion

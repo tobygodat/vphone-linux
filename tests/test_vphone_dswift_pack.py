@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 DOCKER = ["--docker"] if os.getenv("VPHONE_TEST_SWIFT_DOCKER") == "1" else []
-HAS_TOOLCHAIN = platform.machine() == "x86_64" and (DOCKER or shutil.which("swiftc"))
+HAS_TOOLCHAIN = platform.machine() in ("x86_64", "aarch64") and (DOCKER or shutil.which("swiftc"))
 
 
 class SwiftBundle(unittest.TestCase):
@@ -73,7 +73,7 @@ class SwiftBundle(unittest.TestCase):
         self.assertEqual(manifest["inputs_sha256"]["host"][plugin.name], hashlib.sha256(plugin.read_bytes()).hexdigest())
         return bundle
 
-    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 or Arm64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_private_viewers(self):
         archive = self.work / "runner.tar.gz"
         subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
@@ -163,7 +163,7 @@ class SwiftBundle(unittest.TestCase):
             for name in ["trace.json", "app.log", *case["frames"]]:
                 self.assertEqual(*[(p / case["directory"] / name).read_bytes() for p in dirs])
 
-    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
+    @unittest.skipUnless(HAS_TOOLCHAIN, "needs Linux x86-64 or Arm64 Swift or VPHONE_TEST_SWIFT_DOCKER=1")
     def test_relocate_and_rebuild(self):
         src = self.work / "Shop copy.swift"
         src.write_text((EXAMPLES / "Market.swift").read_text() + "\n#Preview { Market() }\n")

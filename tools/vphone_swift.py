@@ -162,7 +162,7 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
     parser.add_argument("--target", metavar="NAME", help="with --engine web, the app target of an .xcodeproj "
                         "(default: the iOS app with the most Swift files)")
     parser.add_argument("--pack", type=Path, metavar="FILE.tar.xz",
-                        help="build a private x86-64 Linux worker instead of running the suite")
+                        help="build a private Linux worker for this machine's processor instead of running the suite")
     run_options(parser)
     args = parser.parse_args()
     if args.pack and any(x is not None for x in (args.output, args.parallel, args.repeat, args.timeout)):
@@ -430,8 +430,9 @@ def host_command(args, output, resources, project=None):
 
         if any(step[:1] == ["did"] for steps in json.loads(checks.read_text()).values() for step in steps):
             raise ValueError("--engine web has no \"did\" step yet")
-        if any(step[:1] == ["appearance"] for steps in json.loads(checks.read_text()).values() for step in steps):
-            raise ValueError("--engine web has no \"appearance\" step yet")
+        for name in ("appearance", "slide", "adjust", "pick"):
+            if any(step[:1] == [name] for steps in json.loads(checks.read_text()).values() for step in steps):
+                raise ValueError(f"--engine web has no \"{name}\" step yet")
         image, root = web.prepare()
         apps = root.with_name(root.name + "-apps")
         apps.mkdir(mode=0o700, exist_ok=True)
@@ -556,7 +557,7 @@ def show(summary):
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
         return
     if "archive" in summary:
-        print(f"Private bundle: {summary['archive']} ({summary['bytes']} bytes, Linux x86-64)")
+        print(f"Private bundle: {summary['archive']} ({summary['bytes']} bytes, Linux {summary['machine']})")
         print("SHA-256:", summary["sha256"])
         print("Checks not run. Extract in an empty directory, then run ./vphone-check/run")
         return
