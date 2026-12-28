@@ -3008,28 +3008,29 @@ def positions(tree, typefaces=None):
     """The named elements of an ordered screen in an iPhone 17 Pro's window, each with its `rect`. Nothing scrolls."""
     found = []
 
-    def number(nodes, disabled=False):
+    def number(nodes, disabled=False, unspoken=False):
         result = []
         for node in nodes:
             blocked = disabled or node.get("disabled", False)
+            quiet = unspoken or node.get("unspoken", False)
             node = dict(node)
             if node.get("hidden") or node.get("redacted"):
                 result.append(node)
                 continue
-            node["steps"] = [[*s[:2], number(s[2], blocked)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
+            node["steps"] = [[*s[:2], number(s[2], blocked, quiet)] if s[0] in ("behind", "front") else s for s in node.get("steps", [])]
             if "children" in node:
-                node["children"] = number(node["children"], blocked)
+                node["children"] = number(node["children"], blocked, quiet)
                 if node.get("picker") == "wheel":
                     for child in node["children"]:
                         found[child["place"]]["kind"] = "text"
             if node["kind"] == "slider" and "parts" in node:
-                node["parts"] = [number(part, blocked) for part in node["parts"]]
+                node["parts"] = [number(part, blocked, quiet) for part in node["parts"]]
             if "background" in node.get("row", {}):
-                node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
+                node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked, quiet)}
             if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
-                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm", "picker", "selected") if key in node},
-                              "disabled": blocked, **({"kind": "text"} if node.get("gesture") else {})})
+                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm", "picker", "selected", "unlabeled") if key in node},
+                              "disabled": blocked, **({"unspoken": True} if quiet else {}), **({"kind": "text"} if node.get("gesture") else {})})
             result.append(node)
         return result
 
@@ -3042,7 +3043,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 # A line of the app's own: its number, then widths and heights of views with its place in them.
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
-FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
+FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
          "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}

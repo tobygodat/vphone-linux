@@ -65,7 +65,7 @@ extension String {
             if let mode = node.navigationBar { self += ",\"navigationBar\":\"\(mode == .inline ? "inline" : "large")\"" }
             for (key, flag) in [
                 ("list", node.isList), ("section", node.isSection),
-                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden),
+                ("navigationLink", node.isNavigationLink), ("isSymbol", node.isSymbol), ("hidden", node.isHidden), ("unspoken", node.isUnspoken),
                 ("tabs", node.isTabs), ("docked", node.isDocked), ("free", node.isFree), ("selected", node.isSelected), ("prominent", node.isProminent), ("gesture", node.isGesture),
                 ("link", node.isLink), ("submenu", node.opensMenu), ("redacted", node.isRedacted == true), ("unlabeled", node.hidesLabel), ("disclosure", node.isDisclosure),
             ] where flag { self += ",\"\(key)\":true" }

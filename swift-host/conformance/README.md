@@ -39,9 +39,12 @@ Each run that includes Studio also plays a step that is wrong on purpose. If the
 ## What it does to a case
 
 - The Swift language mode is the one Apple's compiler needed, given in the recording. Time zone and locale are UTC and US English, as in the recordings.
-- Programs without a view run by themselves. Our Combine moves its timers only while a check waits, so `Clock.swift` keeps them moving in these programs.
+- Programs without a view run by themselves. Our Combine moves its timers only while a check waits, so `Clock.swift` keeps them moving in these programs. A program that needs more than Foundation and Combine is built with our other modules, such as UIKit or SwiftData.
 - On screens with positions, elements are put in the recorder's order, top to bottom and then left to right. Text that is drawn but missing from the accessibility tree is left out, because Apple's recordings come from that tree. Without positions, elements stay in source order. In a stack whose children overlap or differ in height, that order can differ from Apple's without a real difference.
 - A case with no app at all, such as ColorValues, gets the web engine's default profile instead of iOS. Its primary, secondary, accent and dark gray colours differ for that reason only.
+- The host has no pixels, so a step that records a color is skipped. The result says how many colors a matching recording leaves uncompared.
+- `["tap", "Add", "2"]` taps the second control with that name. Checks of your own can't do that: they need one control with the name.
+- Apple's recordings hold what VoiceOver reads. So symbols without a label, views with `accessibilityHidden(true)` and the label of a stepper are left out, a switch without its label counts as a button and a toggle, and the buttons of a disabled stepper count as enabled.
 - A recording that doesn't belong to its source and steps files is refused.
 
 `--keep DIR` saves every trace and printed line. `--reference DIR` uses your own copy of the recordings.

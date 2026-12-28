@@ -211,6 +211,8 @@ struct Node {
     var isDisclosure = false
     var isProminent = false
     var isHidden = false
+    /// Hidden from VoiceOver, but drawn.
+    var isUnspoken = false
     var isRedacted: Bool?
     /// Settings that the texts inside inherit.
     var text: [TextSetting] = []
