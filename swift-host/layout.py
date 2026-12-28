@@ -2953,23 +2953,33 @@ def over(canvas, top, style, covered):
 
 
 def pop(canvas, top, anchor):
-    """Draws a popover by the view it points at, above it if there is room. `pop` in Measure.swift places it the same way."""
+    """Draws a popover above the view it points at, or else below or beside it, as recorded in PopoverPlaces. It is at
+    least 68 high. How far its arrow stays from a corner is a guess. `pop` in Measure.swift places it the same way."""
     builder, safe = canvas.builder(), canvas.safe
     views = builder.views(top["children"], {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
     anchor = anchor or Rect(safe.w / 2, safe.y, 0, 0)
     above, below = anchor.y - 13 - safe.y, safe.y + safe.h - anchor.y - anchor.h - 13
     w, h = root.size(None, None)
-    if w > safe.w - 16:
-        w, h = root.size(safe.w - 16, None)
-    up = above >= h or above >= below
-    h = min(h, max(above if up else below, 0))
-    x = max(8, min(anchor.x + (anchor.w - w) / 2, safe.w - w - 8))
-    box = Rect(x, anchor.y - 13 - h if up else anchor.y + anchor.h + 13, w, h)
+    if w > safe.w - 20:
+        w, h = root.size(safe.w - 20, None)
+    own, h = h, max(h, 68)
+    middle = anchor.x + anchor.w / 2
+    x = max(10, min(middle - w / 2, safe.w - w - 10))
+    right, left = anchor.x + anchor.w + 13, anchor.x - 13 - w
+    points = min(middle - x, x + w - middle) >= min(34, w / 2) - 0.01
+    if not (points and max(above, below) >= h) and h <= safe.h and (right + w <= safe.w - 10 or left >= 10):
+        y = max(safe.y, min(anchor.y + (anchor.h - h) / 2, safe.y + safe.h - h))
+        box = Rect(right if right + w <= safe.w - 10 else left, y, w, h)
+    else:
+        up = above >= h or above >= below
+        h = min(h, max(above if up else below, 0))
+        box = Rect(x, anchor.y - 13 - h if up else anchor.y + anchor.h + 13, w, h)
     radius = min(top.get("radius", 34), h / 2)
     canvas.rect(box, canvas.color(top["background"]) if "background" in top else canvas.shade("#fdfeff"), radius, 16)
     with canvas.clip(box, radius):
-        root.place(*box, canvas)
+        high = min(own, h)
+        root.place(box.x, box.y + (h - high) / 2, box.w, high, canvas)
 
 
 def content(canvas, nodes):
