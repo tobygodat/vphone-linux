@@ -409,6 +409,25 @@ runpy.run_path('preview')['main']()
         beating = self.request("/live/step", [["tap", "Beat"]], moved["revision"], **{"X-Layout": "phone"})
         self.assertAlmostEqual(len(beating["film"]["shots"]) - beating["film"]["loop"], 25, delta=1)
 
+    def test_what_moves_by_itself_plays_from_the_start_and_repeats(self):
+        """Three phases of 0.4 seconds, a keyframe round of a second, and a clock, of which the preview gets four seconds."""
+        views = {
+            "phases": ('Color.red.frame(height: 20).phaseAnimator([50.0, 100, 150]) { view, width in view.frame(width: width) } '
+                       'animation: { _ in .linear(duration: 0.4) }', 72),
+            "keyframes": ('Color.red.frame(height: 20).keyframeAnimator(initialValue: 50.0) { view, width in view.frame(width: width) } '
+                          'keyframes: { _ in LinearKeyframe(150.0, duration: 1) }', 60),
+            "timeline": ('TimelineView(.animation) { context in Color.red.frame(width: 50 + context.date.timeIntervalSince(start) * 10, height: 20) }', 240),
+        }
+        for name, (view, length) in views.items():
+            with self.subTest(name):
+                source = self.work / f"{name}.swift"
+                source.write_text("import SwiftUI\n@main struct Moves: App { var body: some Scene { WindowGroup { Root() } } }\n"
+                                  "struct Root: View {\n    @State var start = Date()\n    var body: some View { VStack { " + view + ' }; Text("on") }\n}\n')
+                self.serve(source)
+                film = self.request("/live/start", [], self.request("/initial")["live"], **{"X-Layout": "phone"})["film"]
+                self.assertAlmostEqual(len(film["shots"]) - film["loop"], length, delta=2)
+                self.assertTrue(all(film["shots"][-length // 2:]))
+
     @unittest.skipUnless(sync_playwright, "needs playwright")
     def test_the_page_plays_it_and_ends_on_the_screen(self):
         self.moves()
