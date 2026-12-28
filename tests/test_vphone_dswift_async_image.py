@@ -96,6 +96,33 @@ class AsyncImages(unittest.TestCase):
         """, [["expect", "None empty"], ["expect", "Good shown"], ["expect", "Slow late true"], ["expect", "Words failed true"]],
             {"wide": {"file": "wide.png"}, "slow": {"error": "timedOut"}, "words": {"text": "no picture"}})
 
+    def test_an_app_can_pass_its_own_closures(self):
+        self.exercise("""
+            struct Cached<Content: View>: View {
+                let url: URL?
+                @ViewBuilder let content: (AsyncImagePhase) -> Content
+                var body: some View { AsyncImage(url: url, scale: 1, transaction: Transaction(), content: show) }
+                private func show(phase: AsyncImagePhase) -> some View { content(phase) }
+            }
+            struct Pair<Picture: View, Waiting: View>: View {
+                let url: URL?
+                let picture: (Image) -> Picture
+                let waiting: () -> Waiting
+                var body: some View { AsyncImage(url: url, content: picture, placeholder: waiting) }
+            }
+            struct Root: View {
+                let url = URL(string: "https://a.example/wide")
+                var body: some View {
+                    VStack {
+                        Cached(url: url) { phase in
+                            if let image = phase.image { image.accessibilityLabel("Cached") } else { Text("Loading") }
+                        }
+                        Pair(url: url, picture: { $0.accessibilityLabel("Pair") }, waiting: { Text("Waiting") })
+                    }
+                }
+            }
+        """, [["expect", "Cached"], ["expect", "Pair"], ["absent", "Loading"], ["absent", "Waiting"]], {"wide": {"file": "wide.png"}})
+
 
 if __name__ == "__main__":
     unittest.main()

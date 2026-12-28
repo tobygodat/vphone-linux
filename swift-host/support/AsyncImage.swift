@@ -30,6 +30,19 @@ public struct AsyncImage: View {
             if let image = phase.image { content(image) } else { placeholder() }
         }
     }
+    /// For closures that an app passes on, which already return a view of their own type.
+    @_disfavoredOverload public init(
+        url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), content: @escaping (AsyncImagePhase) -> some View
+    ) {
+        self.init(url: url, scale: scale, transaction: transaction) { (phase: AsyncImagePhase) -> Group in content(phase).group }
+    }
+    @_disfavoredOverload public init(
+        url: URL?, scale: CGFloat = 1, content: @escaping (Image) -> some View, placeholder: @escaping () -> some View
+    ) {
+        self.init(url: url, scale: scale, transaction: Transaction()) { (phase: AsyncImagePhase) -> Group in
+            if let image = phase.image { content(image).group } else { placeholder().group }
+        }
+    }
     public init(url: URL?, scale: CGFloat = 1) {
         self.init(url: url, scale: scale) { $0 } placeholder: { Color(white: 0.5, opacity: 0.18) }
     }
