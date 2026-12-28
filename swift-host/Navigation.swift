@@ -77,8 +77,11 @@ extension ViewTree {
         _ label: Group, _ views: LabelMaker? = nil, opens destination: (() -> Group)? = nil, _ isOpen: Binding<Bool>? = nil, value: AnyHashable? = nil
     ) -> [Node] {
         guard let screen else {
-            Host.unsupported = "NavigationLink needs a NavigationStack or NavigationView."
-            return []
+            // Without a stack around it, iOS draws the link and doesn't let it open.
+            if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
+            var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: {}))
+            for index in nodes.indices { nodes[index].disabled = true }
+            return nodes
         }
         let tap: () -> Void
         if let destination, let isOpen {
@@ -125,7 +128,10 @@ extension ViewTree {
         })
         (hasBars, screen!.isLegacy) = (true, legacy)
         // A new stack appears before its root, and later after it.
-        if memory.tree == nil { choices += 1 }
+        if memory.tree == nil {
+            choices += 1
+            _ = ScreenOrder.of(self)
+        }
         memory.tree = self
         let values = memory.shown(of: path.values()), keys = pushed.wrappedValue
         // How many columns of a split view are on top of the first one.
@@ -227,7 +233,10 @@ extension ViewTree {
                 if isDue { _ = render(Group([]), onAppear: again) }
                 let back = depth == 0 ? outer?.column?.back : { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }
                 keeps(self.path + [.screen(depth)], isShown: true)
-                if depth < memory.top { for gone in (depth + 1)...memory.top { forgets(self.path + [.screen(gone)]) } }
+                if depth < memory.top { for gone in (depth + 1)...memory.top {
+                    forgets(self.path + [.screen(gone)])
+                    ScreenOrder.of(self).closes(self.path + [.screen(gone)])
+                } }
                 memory.top = depth
                 if column?.holdsStack == true { return nodes }
                 let bar = navigationColumn(for: nodes, items, inherited: inherited, back: back)
@@ -395,6 +404,19 @@ public struct NavigationLink: View, Primitive {
 
     /// Only matters where a split view shows two columns.
     public func isDetailLink(_ isDetailLink: Bool) -> some View { self }
+}
+
+/// For a destination given as a function. The builder below can't take one, because it asks for its own type of view.
+extension View {
+    @_disfavoredOverload public func navigationDestination<D: Hashable>(for data: D.Type, destination: @escaping (D) -> some View) -> some View {
+        navigationDestination(for: data) { (value: D) -> Group in destination(value).group }
+    }
+    @_disfavoredOverload public func navigationDestination(isPresented: Binding<Bool>, destination: @escaping () -> some View) -> some View {
+        navigationDestination(isPresented: isPresented) { () -> Group in destination().group }
+    }
+    @_disfavoredOverload public func navigationDestination<D: Hashable>(item: Binding<D?>, destination: @escaping (D) -> some View) -> some View {
+        navigationDestination(item: item) { (value: D) -> Group in destination(value).group }
+    }
 }
 
 extension View {

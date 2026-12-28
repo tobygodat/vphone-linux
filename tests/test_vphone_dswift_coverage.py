@@ -146,7 +146,7 @@ class Ranking(unittest.TestCase):
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Measured(unittest.TestCase):
     FORMS = [
-        ".bold()", ".fontWeight(_:)", ".frame(maxWidth: .infinity)", ".resizable()", ".menuStyle(_:)", "Button(_:) {}",
+        ".bold()", ".fontWeight(_:)", ".frame(maxWidth: .infinity)", ".resizable()", ".inspectorColumnWidth(_:)", "Button(_:) {}",
         "Image(systemName:)", "Text(_:)", "Foundation names through SwiftUI", "ZStack {}",
     ]
 
@@ -191,28 +191,24 @@ class Measured(unittest.TestCase):
             self.assertFalse(same([text, fill], [text], True))
 
     def test_status_ranking_and_a_new_api(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        # A host from before it had menuStyle.
-        host = Path(temp.name) / "swift-host"
-        shutil.copytree(ROOT / "swift-host", host, ignore=shutil.ignore_patterns("__pycache__"))
-        (host / "MenuStyles.swift").unlink()
-        before, saved = self.measure(host)
+        before, saved = self.measure(ROOT / "swift-host")
         status = {form: verdict[0] for form, verdict in before["status"].items()}
         self.assertEqual({form for form, verdict in status.items() if verdict == "works"},
                          {".bold()", ".fontWeight(_:)", "Button(_:) {}", "Text(_:)", "Foundation names through SwiftUI", "ZStack {}",
                           ".resizable()"})
         self.assertEqual(status[".frame(maxWidth: .infinity)"], "partial")
-        self.assertEqual(before["status"][".menuStyle(_:)"], ["missing", "not declared"])
+        self.assertEqual(before["status"][".inspectorColumnWidth(_:)"], ["missing", "not declared"])
         self.assertEqual(before["groups"]["held out"]["works"]["projects covered"], 1)
-        self.assertIn(".menuStyle", [row["api"] for row in before["ranking"]])
+        self.assertIn(".inspectorColumnWidth", [row["api"] for row in before["ranking"]])
         self.assertEqual(before["outside"]["frameworks"]["Combine"]["apps"], 1)
-        views = host / "Views.swift"
-        views.write_text(views.read_text() + "\npublic enum MenuStyle { case automatic }\n"
-                         "extension View { public func menuStyle(_ mode: MenuStyle) -> some View { self } }\n")
-        after, _ = self.measure(host)
-        self.assertEqual(after["status"][".menuStyle(_:)"], ["partial", "compiles with no effect"])
-        self.assertNotIn(".menuStyle", [row["api"] for row in after["ranking"]])
+        with tempfile.TemporaryDirectory() as temp:
+            host = Path(temp) / "swift-host"
+            shutil.copytree(ROOT / "swift-host", host, ignore=shutil.ignore_patterns("__pycache__"))
+            views = host / "Views.swift"
+            views.write_text(views.read_text() + "\nextension View { public func inspectorColumnWidth(_ width: Double) -> some View { self } }\n")
+            after, _ = self.measure(host)
+        self.assertEqual(after["status"][".inspectorColumnWidth(_:)"], ["partial", "compiles with no effect"])
+        self.assertNotIn(".inspectorColumnWidth", [row["api"] for row in after["ranking"]])
 
     def test_probes_use_the_app_around_them(self):
         """Tool bars need a navigation stack, named colors and images an asset catalog."""

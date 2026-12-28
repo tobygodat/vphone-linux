@@ -2,12 +2,14 @@
 
 extension Node {
     /// A control whose label shows any views. Checks find it by the joined texts, or by a symbol's name without any.
+    /// A button's label may hold other controls, which take the touches on them, as recorded in ButtonInside.
     @MainActor static func control(_ kind: String, holding nodes: [Node], isWhole: Bool = false) -> Node? {
-        guard isWhole || !nodes.contains(where: { $0.holdsControl }) else {
+        let holdsOthers = !isWhole && nodes.contains { $0.holdsControl }
+        guard kind == "button" || !holdsOthers else {
             Host.unsupported = "A \(kind) label can't hold another control. Put the two next to each other."
             return nil
         }
-        let shown = nodes.flatMap { $0.leaves() }
+        let shown = nodes.flatMap { $0.leaves() }.filter { !holdsOthers || !$0.isControl || $0.isGesture }
         let texts = shown.filter { !$0.isSymbol && ($0.title ?? $0.label) != nil }
         let symbols = shown.filter(\.isSymbol)
         var control = Node(kind: kind, title: symbols.first?.title ?? "", ordered: true)
@@ -23,6 +25,7 @@ extension Node {
         if names.count == 1 { control.identifier = names[0] }
         control.isSymbol = false
         control.content = nodes
+        if holdsOthers { control.setText("holdsOthers", "true") }
         return control
     }
 

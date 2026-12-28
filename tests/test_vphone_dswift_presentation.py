@@ -339,6 +339,39 @@ class Presentation(unittest.TestCase):
                 _, trees = self.exercise(source.replace("ADAPTATION", adaptation).replace("SPACER", ""), [["tap", "Open"], ["expect", "inside"]])
                 self.assertEqual(trees[1][0]["presentation"], style)
 
+    def test_a_popover_finds_room_beside_its_view(self):
+        """Places from the PopoverPlaces recording: above, else below, else beside. A sheet can become a cover."""
+        source = """
+            struct Root: View {
+                @State private var isOpen = false
+                func told(_ view: some View) -> some View {
+                    view.background(Color.clear.onGeometryChange(for: String.self) { proxy in
+                        let box = proxy.frame(in: .global)
+                        return "at \\(box.minX) \\(box.minY) \\(box.width) \\(box.height)"
+                    } action: { print($0) })
+                }
+                var body: some View { SCREEN }
+            }
+        """
+        opener = 'Button("Open") { isOpen = true }.STYLE(isPresented: $isOpen) { told(CONTENT).presentationCompactAdaptation(.KIND) }'
+        for name, screen, content, kind, place in (
+            ("below", "VStack { OPENER; Spacer() }", 'Text("content").padding()', "popover", (155.33, 103.17, 90.33, 52.33)),
+            ("left", "HStack { OPENER; Spacer() }", "Color.yellow.frame(width: 200, height: 60)", "popover", (54.67, 421, 200, 60)),
+            ("long", "OPENER", 'Text("This is a long text that is much wider than the screen of any phone, so it has to break somewhere")', "popover", (27, 361.83, 348, 64.33)),
+            ("tall", "OPENER", "Color.yellow.frame(width: 100, height: 700)", "popover", (235, 101, 100, 700)),
+            ("sheet", "OPENER", 'Text("content").frame(maxWidth: .infinity, maxHeight: .infinity)', "fullScreenCover", (0, 62, 402, 778)),
+        ):
+            with self.subTest(name):
+                shown = opener.replace("STYLE", "sheet" if name == "sheet" else "popover").replace("CONTENT", content).replace("KIND", kind)
+                log, trees = self.exercise(source.replace("SCREEN", screen.replace("OPENER", shown)), [["expect", "Open"], ["tap", "Open"], ["absent", "Open"]])
+                self.assertEqual(trees[2][0]["presentation"], "cover" if name == "sheet" else "popover")
+                told = [line for line in log if line.startswith("at ")]
+                for one, other in zip(told[-1].split()[1:], place, strict=True):
+                    self.assertAlmostEqual(float(one), other, delta=1.1)
+                if "content" in content:
+                    text = self.places(trees[2])["content"]
+                    self.assertAlmostEqual(text[1] + text[3] / 2, place[1] + place[3] / 2, delta=1)
+
     def test_unsafe_presentation_is_refused(self):
         good = {"kind": "presentation", "presentation": "sheet", "backdrop": [], "children": []}
         list(layout.checked([good]))

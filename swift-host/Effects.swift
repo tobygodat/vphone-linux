@@ -71,7 +71,7 @@ extension View {
 
     public func clipShape(_ shape: some Shape, style: FillStyle = FillStyle()) -> some View {
         let look = shape._look
-        if look.own != nil { return mask { shape.fill(Color.black, style: style) }.group }
+        if look.own != nil || look.stroke != nil { return mask { shape.fill(Color.black, style: style) }.group }
         return effect("clip", [], look.outline.json(style.detail)).group
     }
     public func clipped(antialiased: Bool = false) -> some View { effect("clip", [], ",{\"shape\":\"rectangle\"}") }

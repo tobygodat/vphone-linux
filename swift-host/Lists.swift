@@ -348,6 +348,9 @@ public struct List: View, Primitive {
     fileprivate static func make(_ content: Group, isForm: Bool = false, picks: Picks? = nil) -> Group {
         Group { tree in
             let spot = tree.scrollSpot()
+            #if VPHONE_EVENTUALLY
+            Panner.watch(spot, in: tree)
+            #endif
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title

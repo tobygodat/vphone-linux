@@ -8,7 +8,7 @@ extension Shape {
 
     /// These change the path, not the view, so the result can still be filled and stroked.
     nonisolated public func transform(_ transform: CGAffineTransform) -> some Shape {
-        edited(by: transform) { path, _ in path.applying(transform) }
+        edited { path, _ in path.applying(transform) }
     }
     nonisolated public func scale(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some Shape {
         turned(anchor, CGAffineTransform(scaleX: x, y: y))
@@ -30,31 +30,24 @@ extension Shape {
     }
 
     nonisolated private func turned(_ anchor: UnitPoint, _ change: CGAffineTransform) -> EditedShape {
-        edited(by: change) { path, rect in
+        edited { path, rect in
             let x = rect.minX + rect.width * CGFloat(anchor.x), y = rect.minY + rect.height * CGFloat(anchor.y)
             return path.applying(CGAffineTransform(translationX: -x, y: -y).concatenating(change)
                 .concatenating(CGAffineTransform(translationX: x, y: y)))
         }
     }
-    /// The line of a stroke gets wider with its shape. If only one side does, its width is between the two, where Apple's line varies.
-    nonisolated private func edited(by transform: CGAffineTransform, _ change: @escaping PathLook.Edit) -> EditedShape {
-        let look = _look
-        var inside = look
+    nonisolated private func edited(_ change: @escaping PathLook.Edit) -> EditedShape {
+        var inside = _look
+        let stroke = inside.stroke
         inside.stroke = nil
-        var new = _Look((look.own as? PathLook ?? PathLook(EditedShape(_look: inside))).then(change))
-        if var stroke = look.stroke {
-            let growth = Double(abs(transform.a * transform.d - transform.b * transform.c)).squareRoot()
-            stroke.lineWidth *= growth
-            stroke.dash = stroke.dash.map { $0 * growth }
-            stroke.dashPhase *= growth
-            new.stroke = stroke
-        }
-        return EditedShape(_look: new)
+        var own = inside.own as? PathLook ?? PathLook(EditedShape(_look: inside))
+        if let stroke { own = own.then { path, _ in path.strokedPath(stroke) } }
+        return EditedShape(_look: _Look(own.then(change)))
     }
 }
 
 extension _Look {
-    fileprivate init(_ own: PathLook) {
+    init(_ own: PathLook) {
         self.init(Outline(kind: .path))
         self.own = own
     }
@@ -94,12 +87,17 @@ private struct DrawnShape<Content: Shape>: View, Animatable {
         let look = PathLook(shape, edits)
         return Group { tree in
             tree.placed { place in
-                var outline = look.path(in: CGRect(origin: .zero, size: place.size)).outline
-                // While the size of the view moves, motion.py stretches the path from this one.
-                outline.detail += ",\"made\":[\(Double(place.size.width)),\(Double(place.size.height))]"
-                var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: outline)))
-                change(&node)
-                return Group([node])
+                let path = look.path(in: CGRect(origin: .zero, size: place.size))
+                func drawn(_ path: Path) -> Node {
+                    var outline = path.outline
+                    // While the size of the view moves, motion.py stretches the path from this one.
+                    outline.detail += ",\"made\":[\(Double(place.size.width)),\(Double(place.size.height))]"
+                    var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: outline)))
+                    change(&node)
+                    return node
+                }
+                let node = drawn(path)
+                return Group([path.stroke != nil && node.shape?.line != nil ? drawn(path.outlined) : node])
             } in: { inside in
                 var node = Node(kind: "layers", children: inside, layerAlignment: .topLeading)
                 node.order(.limits([0, 10, .infinity, 0, 10, .infinity], .topLeading))

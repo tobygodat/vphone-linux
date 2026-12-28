@@ -109,7 +109,7 @@ class SwiftLayout(unittest.TestCase):
         self.compare("ScrollLayout", rough=1)
 
     def test_views_appear_in_apples_order(self):
-        """The first appearances match Apple's order. After Back the same views appear, in the host's own order."""
+        """The order is Apple's, also when a screen is covered and comes back after its views changed."""
         printed = json.loads((CASES / "apple.json").read_text())["AppearOrder printed"]
         self.compare("AppearOrder", rough=1, steps=[command for command, _ in printed[1:]])
         lines = (self.work / "out/swift-host/0001/app.log").read_text().splitlines()
@@ -118,9 +118,7 @@ class SwiftLayout(unittest.TestCase):
         self.assertEqual(len(lines), len(order))
         for command, apple in printed:
             ours, lines = lines[: len(apple)], lines[len(apple) :]
-            # iOS opens and closes screens in an order of its own.
-            same = sorted if command in (["tap", "Open"], ["tap", "Back"]) else list
-            self.assertEqual(same(ours), same(apple), command)
+            self.assertEqual(ours, apple, command)
 
     def test_appear_runs_once_and_may_change_the_screen(self):
         trees = self.exercise("""
@@ -149,6 +147,23 @@ class SwiftLayout(unittest.TestCase):
         rows = {"".join(t.itertext()): float(t[0].get("y")) for t in svg.findall(".//{*}text")}
         self.assertLess(rows["Row 99"], float(svg.get("height")))
         self.assertEqual(len(svg.findall(".//{*}clipPath")), 2)
+
+    def test_a_view_as_tall_as_the_screen_hangs_out_of_the_safe_area(self):
+        """The numbers are those of Apple's ScreenSized recording."""
+        for ignores, y in ((".ignoresSafeArea()", 0), ("", 14)):
+            with self.subTest(ignores):
+                frames = self.exercise("""
+                    ZStack {
+                        Rectangle().fill(.blue).frame(width: 402, height: 874)IGNORES
+                            .accessibilityElement().accessibilityLabel("back")
+                        Text("Hi")
+                    }
+                """.replace("IGNORES", ignores), [["expect", "Hi"]])
+                tree = frames[0]
+                found = {item.get("label") or item.get("title"): item["rect"] for item in layout.positions(tree)}
+                self.assertEqual(found["back"], [0, y, 402, 874])
+                self.assertAlmostEqual(found["Hi"][1], 440.83, delta=0.5)
+                self.assertIn('viewBox="0 0 402 874"', render(tree, phone=True))
 
     def test_layers_and_backgrounds_draw_from_the_back_and_their_controls_work(self):
         trees = self.exercise("""
