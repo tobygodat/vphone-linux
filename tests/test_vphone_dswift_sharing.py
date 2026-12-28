@@ -124,7 +124,7 @@ struct Screen: View {
         ContentUnavailableView("Nothing for \(name)", systemImage: "tray")
     }
 }
-""", [["expect", "Seen 11000, limit 7"], ["tap", "Add"], ["expect", "Seen 12021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
+""", [["expect", "Seen 11,000, limit 7"], ["tap", "Add"], ["expect", "Seen 12,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
 
     def test_values_that_apple_converts(self):

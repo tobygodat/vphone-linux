@@ -1834,11 +1834,15 @@ class Canvas:
         self.anchor = None
 
     @contextmanager
-    def sheet(self, node):
-        """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges."""
+    def sheet(self, node, covered=False):
+        """What is drawn inside goes on a sheet. iOS shrinks one below its full height, away from the screen's edges.
+        One over a full sheet starts lower, and a sheet that another one covers is darker."""
         before = self.roof, self.top, self.raised, self.palette
         self.raised, self.palette = True, shades.palette(self.phone, self.dark, True)
         full = self.screen - (self.top or 40)
+        below = node["backdrop"][0] if node["backdrop"] else {}
+        if below.get("presentation") == "sheet" and below.get("detent", full) >= full:
+            full -= 10
         top = self.screen - min(full, node.get("detent", full))
         self.roof = self.top = top
         start, scale = len(self.lines), (self.width - 16) / self.width
@@ -1852,6 +1856,8 @@ class Canvas:
             yield
             if node.get("indicator"):
                 self.rect(Rect(self.width / 2 - 18, top + 5, 36, 5), self.shade("#3c3c434d"), 2.5)
+            if covered:
+                self.rect(box, self.shade("#0000001f"))
         if self.shrink:
             scale, x, y = self.shrink
             hits = [re.sub(r'data-hit="([^"]*)"', lambda m: 'data-hit="{:g} {:g} {:g} {:g}"'.format(*self.shrunk(Rect(*map(float, m[1].split())))), line)
@@ -2537,30 +2543,32 @@ def scene(canvas, nodes):
     return extra
 
 
-def layers(canvas, nodes):
+def layers(canvas, nodes, covered=False):
     """Draws a screen over those behind it. Returns how much taller the picture must be to show all of it."""
     top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
     if top is None:
         return content(canvas, nodes)
     style = top["presentation"]
+    dark = top["scheme"] == "dark" if "scheme" in top else canvas.dark
     if style == "cover":
-        if "dark" in top:
-            canvas.page = "#000" if top["dark"] else "#fff"
-        with canvas.scheme(top.get("dark", canvas.dark)):
+        if "scheme" in top:
+            canvas.page = "#000" if dark else "#fff"
+        with canvas.scheme(dark):
             return content(canvas, top["children"])
     start = len(canvas.lines)
+    stacked = style == "sheet" and bool(top["backdrop"]) and top["backdrop"][0].get("presentation") == "sheet"
     with canvas.aside():
-        layers(canvas, top["backdrop"])
+        layers(canvas, top["backdrop"], stacked)
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
-    if style not in ("dialog", "menu"):
+    if style not in ("dialog", "menu") and not stacked:
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
-    with canvas.scheme(top.get("dark", canvas.dark)):
-        return over(canvas, top, style)
+    with canvas.scheme(dark):
+        return over(canvas, top, style, covered)
 
 
-def over(canvas, top, style):
+def over(canvas, top, style, covered):
     if style == "sheet":
-        with canvas.sheet(top):
+        with canvas.sheet(top, covered):
             return content(canvas, top["children"])
     anchor = canvas.anchor
     canvas.open()
@@ -2654,7 +2662,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
