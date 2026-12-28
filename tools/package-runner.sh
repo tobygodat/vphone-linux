@@ -47,6 +47,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/live_pool.py
         swift-host/maestro/Flow.swift
         swift-host/maestro/flow.py
+        swift-host/mesh.py
         swift-host/motion.py
         swift-host/notices/Foundation.txt
         swift-host/notices/ICU.txt

@@ -10,6 +10,7 @@ from collections import namedtuple
 from contextlib import contextmanager, nullcontext
 
 import icons
+import mesh
 import paint
 import shades
 import text as fonts
@@ -1864,6 +1865,13 @@ class Canvas:
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
         solid = self.solid(style, env)
+        if style["kind"] == "mesh":
+            name = self.name()
+            parts = [paint.channels(paint.fade(self.color(color), style.get("opacity", 1))) for color in (*style["colors"], style["ground"])]
+            made = mesh.pattern(style, parts[:-1], parts[-1], name, box, spill)
+            if made:
+                self.lines.append(f"<defs>{made}</defs>")
+            return f"url(#{name})" if made else "none"
         if "stops" not in style and style["kind"] != "soft":
             return solid
         style, opacity = {"from": [0.5, 0], "to": [0.5, 1], **style}, style.get("opacity", 1)
@@ -1886,7 +1894,7 @@ class Canvas:
         elif style["kind"] == "tint":
             name = env.get("tint", "accentColor")
         else:
-            name = style["color"] if "color" in style else style["stops"][-1][1]
+            name = style["color"] if "color" in style else style["colors"][-1] if "colors" in style else style["stops"][-1][1]
         return paint.fade(self.color(name), style.get("opacity", 1))
 
     def seen(self, box):

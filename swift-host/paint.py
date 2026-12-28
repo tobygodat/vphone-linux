@@ -12,6 +12,7 @@ KINDS = {
     "color": {"color"}, "soft": {"color"}, "level": {"level"}, "tint": set(),
     "linear": {"stops", "from", "to"}, "radial": {"stops", "center", "radii"},
     "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
+    "mesh": {"grid", "points", "colors", "ground", "smooth"},
 }
 DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer"}
 MARKS = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
@@ -290,8 +291,18 @@ def valid_paint(paint, colors, depth=0):
     for key, value in paint.items():
         if key == "kind":
             good = True
-        elif key == "color":
+        elif key in ("color", "ground"):
             good = color(value)
+        elif key == "grid":
+            good = isinstance(value, list) and len(value) == 2 and all(type(v) is int and 2 <= v <= 64 for v in value)
+        elif key == "points":
+            grid = paint["grid"]
+            good = (isinstance(value, list) and reals(grid, 2) and len(value) == grid[0] * grid[1]
+                    and any(all(reals(v, count, -1000, 1000) for v in value) for count in (2, 10)))
+        elif key == "colors":
+            good = isinstance(value, list) and isinstance(paint["points"], list) and len(value) == len(paint["points"]) and all(map(color, value))
+        elif key == "smooth":
+            good = type(value) is bool
         elif key == "level":
             good = type(value) is int and value in FADE
         elif key == "opacity":
