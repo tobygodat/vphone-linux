@@ -97,6 +97,7 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
     }
 
     var text: String { LocalizedStringKey(key).resolved(table: table, fallback: value) }
+    @MainActor var shown: Text { LocalizedStringKey(key).text(table: table, fallback: value) }
 }
 
 extension String {
@@ -257,61 +258,61 @@ private func pluralCategory(_ value: Double, language: String) -> String {
 
 extension Text {
     public init(_ key: LocalizedStringKey, tableName: String? = nil, bundle: Bundle? = nil, comment: StaticString? = nil) {
-        self.init(verbatim: key.resolved(table: tableName, bundle: bundle))
+        self = key.text(table: tableName, bundle: bundle)
     }
-    public init(_ resource: LocalizedStringResource) { self.init(verbatim: resource.text) }
+    public init(_ resource: LocalizedStringResource) { self = resource.shown }
 }
 
 extension Button {
-    public init(_ key: LocalizedStringKey, action: @escaping () -> Void) { self.init(key.resolved(), action: action) }
+    public init(_ key: LocalizedStringKey, action: @escaping () -> Void) { self.init(action: action) { key.text() } }
 }
 
 extension Label {
-    public init(_ key: LocalizedStringKey, systemImage: String) { self.init(key.resolved(), systemImage: systemImage) }
+    public init(_ key: LocalizedStringKey, systemImage: String) { self.init { key.text() } icon: { Image(systemName: systemImage) } }
 }
 
 extension Toggle {
-    public init(_ key: LocalizedStringKey, isOn: Binding<Bool>) { self.init(key.resolved(), isOn: isOn) }
+    public init(_ key: LocalizedStringKey, isOn: Binding<Bool>) { self.init(isOn: isOn) { key.text() } }
 }
 
 extension TextField {
-    public init(_ key: LocalizedStringKey, text: Binding<String>) { self.init(key.resolved(), text: text) }
+    public init(_ key: LocalizedStringKey, text: Binding<String>) { self.init(text: text) { key.text() } }
     public init(_ key: LocalizedStringKey, value: Binding<Double>, format: FloatingPointFormatStyle<Double>.Currency) {
-        self.init(key.resolved(), value: value, format: format)
+        self.init(key.text().plain, value: value, format: format)
     }
 }
 
 extension NavigationLink {
     public init(_ key: LocalizedStringKey, @ViewBuilder destination: @escaping () -> Group) {
-        self.init(key.resolved(), destination: destination)
+        self.init(destination: destination) { key.text() }
     }
-    public init(_ key: LocalizedStringKey, destination: some View) { self.init(key.resolved(), destination: destination) }
+    public init(_ key: LocalizedStringKey, destination: some View) { self.init(destination: destination) { key.text() } }
 }
 
 extension Section {
-    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(key.resolved(), content: content) }
+    public init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Group) { self.init(key.text(), content: content) }
 }
 
 extension Picker {
     public init(_ key: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Group) {
-        self.init(key.resolved(), selection: selection, content: content)
+        self.init(key.text().plain, selection: selection, content: content)
     }
 }
 
 extension View {
-    public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.resolved()) }
-    public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.resolved()) }
+    public func navigationTitle(_ key: LocalizedStringKey) -> some View { navigationTitle(key.text()) }
+    public func navigationBarTitle(_ key: LocalizedStringKey) -> some View { navigationBarTitle(key.text()) }
     public func navigationBarTitle(_ key: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
-        navigationBarTitle(key.resolved(), displayMode: displayMode)
+        navigationBarTitle(key.text(), displayMode: displayMode)
     }
-    public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.resolved()) }
+    public func accessibilityLabel(_ key: LocalizedStringKey) -> some View { accessibilityLabel(key.text()) }
     public func accessibilityHint(_ key: LocalizedStringKey) -> some View { self }
 }
 
 extension ProgressView {
-    public init(_ key: LocalizedStringKey) { self.init(key.resolved()) }
+    public init(_ key: LocalizedStringKey) { self.init { key.text() } }
     public init<V: BinaryFloatingPoint>(_ key: LocalizedStringKey, value: V?, total: V = 1.0) {
-        self.init(key.resolved(), value: value, total: total)
+        self.init(value: value, total: total) { key.text() }
     }
 }
 
