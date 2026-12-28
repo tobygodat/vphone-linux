@@ -52,9 +52,13 @@ GAPS = {("text", "text"): 2, ("text", "box"): 10.66, ("box", "text"): 6.43, ("sy
 
 
 def edge_gap(above, below):
-    """FontGaps: the space beside an app font and a box is close to its descent plus 0.13 em above or 0.40 em below."""
+    """FontGaps: the lower text supplies the leading. Beside a box an app font adds 0.13 or 0.40 em to its descent."""
     if isinstance(below, fonts.Font):
-        return below.size * (below.face.descent + 0.13) if above == "box" else 0
+        if below.face:
+            return below.size * (below.face.descent + 0.13) if above == "box" else 0
+        if isinstance(above, fonts.Font):
+            return fonts.up(max(0, fonts.pitch(below) - fonts.tall(below)))
+        below = "text"
     if isinstance(above, fonts.Font):
         if below == "box":
             return above.size * (above.face.descent + 0.40)
@@ -142,8 +146,11 @@ class Label(View):
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
         if end == TEXT and self.type.face:
-            end = frozenset([self.type])
-        self.ends = end, end
+            self.ends = (frozenset([self.type]),) * 2
+        elif end == TEXT and draw.phone and draw.typefaces:
+            self.ends = frozenset([self.type]), TEXT
+        else:
+            self.ends = end, end
         runs = [typeset.Run(self.title, env, self.type)]
         if "parts" in node:
             joined, = node["parts"]

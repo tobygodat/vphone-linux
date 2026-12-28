@@ -132,6 +132,16 @@ class Faces(unittest.TestCase):
             self.assertAlmostEqual(top, above, delta=1 / 3)
             self.assertAlmostEqual(bottom, below, delta=1 / 3)
 
+    def test_gap_from_app_font_to_a_text_style_or_fixed_size(self):
+        """FontGaps: the lower text sets the gap, even when the upper text uses an app font."""
+        folder, _ = compiled(self.work)
+        canvas = layout.Canvas(True, typefaces=appfont.Typefaces(folder))
+        word = {"kind": "text", "title": "Word"}
+        custom = layout.Label(word, {"fontName": "Boxes", "fontSize": 24}, canvas)
+        for env, expected in (({"font": "title"}, 2 / 3), ({"font": "caption"}, 2), ({"font": "title3", "fontSize": 17}, 0)):
+            label = layout.Label(word, env, canvas)
+            self.assertEqual(layout.Stack(1, [custom, label, custom], None, 0.5).gaps, [expected, 0])
+
     def test_drawing_never_thickens_or_slants_a_file(self):
         folder, _ = compiled(self.work, ["Boxes-Regular.ttf"])
         node = {"kind": "text", "title": "ab", "ordered": True, "font": "body", "fontSize": 20, "fontWeight": 700, "italic": True,
