@@ -508,7 +508,7 @@ public struct Toggle: View, Primitive {
 }
 
 public struct TextField: View, Primitive {
-    private let node: () -> Node
+    let node: () -> Node
     public init(text: Binding<String>, label: () -> Text) {
         self.init(label().title, text: text)
     }
