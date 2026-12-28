@@ -13,7 +13,7 @@ public struct SecureField: View, Primitive {
         Group { _ in
             var node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }, ordered: true)
             node.fieldForm = .secure
-            return [node]
+            return [node.showingWrites()]
         }
     }
 }
@@ -26,7 +26,7 @@ public struct TextEditor: View, Primitive {
         Group { _ in
             var node = Node(kind: "field", title: "", value: text.wrappedValue, enter: { text.wrappedValue = $0 }, ordered: true)
             node.fieldForm = .editor
-            return [node]
+            return [node.showingWrites()]
         }
     }
 }

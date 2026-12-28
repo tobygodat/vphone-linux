@@ -736,7 +736,7 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 - `onDelete` adds **Delete**, unless the row has trailing `swipeActions` or `deleteDisabled`.
 - `move` needs two rows of one `ForEach` with `onMove`. The first row takes the place of the second. A row with `moveDisabled` can't be moved.
 
-**In edit mode, each row shows what can be done with it.** `EditButton` switches between **Edit** and **Done**, or your code sets `.environment(\.editMode, $mode)`. A row that can be deleted then has the label `Remove, Bo`, and one that can be moved also has a button `Reorder Bo`, as on iOS. Checks still delete and move with `swipe` and `move`: tapping the handle does nothing. Each screen has its own edit mode, which `@Environment(\.editMode)` reads and sets. A view outside a `NavigationStack` doesn't see the mode of the views in it.
+**In edit mode, each row shows what can be done with it.** `EditButton` switches between **Edit** and **Done**, or your code sets `.environment(\.editMode, $mode)`. A row that can be deleted then has the label `Remove, Bo`, and one that can be moved also has a button `Reorder Bo`, as on iOS. Checks still delete and move with `swipe` and `move`: tapping the handle does nothing. A `NavigationLink` in the list doesn't open until **Done**, and one with a destination is disabled, with paler text; buttons still work. Each screen has its own edit mode, which `@Environment(\.editMode)` reads and sets. A view outside a `NavigationStack` doesn't see the mode of the views in it.
 
 **Tapping a row of a `List(selection:)` selects it** by its `.tag`, or by its ID in the `ForEach`. The type must be exactly that of the selection. A tap on the only selected row leaves it selected. With a `Set`, a tap selects one row, and in edit mode it adds or removes one. **Edit** and **Done** empty the `Set`. A row that holds a button or link runs that instead. In a bar, **Done** is drawn as a checkmark. All this and the frames follow recordings from iOS 27.2. The round signs, the place of the text beside them and the gray of a selected row are estimates.
 
@@ -758,7 +758,7 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except another control. Checks know such a control by its texts, joined with commas: `Button { } label: { VStack { Text("Top"); Text("under") } }` is `"Top, under"`, as in Apple's accessibility. `expect "under"` finds the text too. A label without any text or symbol has no title, so give the control an `accessibilityLabel` or an `accessibilityIdentifier`.
 
-`.onTapGesture { ... }` on a text, a symbol, or an `HStack` of one of each makes it one button. On any other view, its texts stay elements of their own, a tap on any of them runs the action, and controls inside keep their own actions. A button with a gesture on it runs only its own action, and of two gestures the inner one runs. Checks tap by name. A finger on iOS also hits a small button or tappable text about 12 points away before the view around it. Shapes need an `accessibilityIdentifier` to be tapped.
+`.onTapGesture { ... }` on a text, a symbol, or an `HStack` of one of each makes it one button. On any other view, its texts stay elements of their own, a tap on any of them runs the action, and controls inside keep their own actions. A button with a gesture on it runs only its own action, and of two gestures the inner one runs. A tap on a text field with a gesture focuses the field and runs the action, while `enter` only types. Checks tap by name. A finger on iOS also hits a small button or tappable text about 12 points away before the view around it. Shapes need an `accessibilityIdentifier` to be tapped.
 
 `.buttonStyle` takes `.bordered`, `.borderedProminent`, `.plain`, `.borderless`, `.automatic` and your own `ButtonStyle` and `PrimitiveButtonStyle` types. They also apply to `NavigationLink`. `configuration.isPressed` is always false, because a check taps at once. With a `PrimitiveButtonStyle`, everything it shows is one button, as on Apple. `.controlSize` does not change buttons.
 
@@ -827,7 +827,7 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
 
-**Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
+**Text from a global, a static counter, a file, the clock or a plain class doesn't update by itself.** It keeps its old value until the body runs again for another reason, as on Apple platforms. The same goes for a property of an `ObservableObject` without `@Published`, except that a text field or toggle bound to it shows a new value at once. Keep values you check in `@State`, `@StateObject` or `@Observable`. An `@ObservedObject` that a view creates itself is replaced when its parent runs again; use `@StateObject` instead.
 
 **A body can miss a change that another thread makes while it runs.** If it has already read a property of an `@Observable` model, and the change comes before it returns, the screen keeps the old value until the body runs again for another reason. iOS 27.2 did the same in all 15 recorded runs. Make a change that a check waits for on the main thread, for example in `DispatchQueue.main.async`.
 
@@ -874,7 +874,7 @@ An app that imports `CoreData` gets managed objects, contexts, stores, predicate
 
 These differ from iOS:
 
-- `perform` and `performBackgroundTask` run their block at once, on the calling thread.
+- `perform` and `performBackgroundTask` run their block at once, on the calling thread. As on iOS, `NSFetchRequest.execute()` inside a block fetches from the context that runs it. Outside any block, it takes the main-queue context made last.
 - A fetched object already holds its values, so `isFault` is false until you refresh it.
 - A fetch gives objects without unsaved changes the values that other contexts saved. On iOS, a context that doesn't merge changes automatically keeps the old ones until you refresh them.
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
@@ -1091,7 +1091,7 @@ Places follow recordings of Apple's simulator. Text sizes, the width of a segmen
 
 `Measurement.formatted()`, `.measurement(width:usage:)` and `MeasurementFormatter` have English unit names. As on Apple, a length, temperature, speed, mass or volume is shown in the unit that the locale's region uses, unless you ask for `.asProvided`. They aren't compared with a recording from Apple.
 
-Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
+**The device is set to the United States**, like a new iPhone simulator: `Locale.current` is `en_US`, prices from a `NumberFormatter` are in dollars, and weeks start on Sunday. For another region, set `LC_ALL` or `LANG`, as in `LC_ALL=de_DE.UTF-8 ./vphone swift ...`. `LC_ALL` wins, and `C` or `POSIX` counts as none. Formats without a locale of their own also follow `LC_MONETARY` for currency, `LC_NUMERIC` for percentages and `LC_TIME` for `Text(date, style:)`, ahead of `LANG`. Set `LC_ALL=en_US.UTF-8` if a worker may have another `LANG`, or pin the format with `.locale(...)`. App texts keep [their own language](RESOURCES.md).
 
 ### Control labels and form metadata
 

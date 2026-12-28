@@ -154,15 +154,17 @@ struct Root: View {
     @Environment(\\.editMode) private var mode
     @State private var own = EditMode.inactive
     @State private var shows = false
+    @State private var pushes = false
     var body: some View {
         VStack {
             Mode(place: "beside")
             NavigationStack {
                 List {
                     Mode(place: "row")
-                    NavigationLink("Push") { VStack { Mode(place: "pushed"); EditButton() } }
+                    Button("Push") { pushes = true }
                     Button("Sheet") { shows = true }
                 }.toolbar { EditButton() }
+                    .navigationDestination(isPresented: $pushes) { VStack { Mode(place: "pushed"); EditButton() } }
             }.sheet(isPresented: $shows) { VStack { Mode(place: "sheet"); EditButton() } }
             Mode(place: "bound").environment(\\.editMode, $own)
             Button("Set") { own = .active }
@@ -177,6 +179,32 @@ struct Root: View {
             ["beside inactive", "row active", "bound active"], ["beside inactive", "pushed inactive", "bound active"],
             ["beside inactive", "pushed active", "bound active"], ["beside inactive", "row active", "bound active"],
             ["beside inactive", "row inactive", "bound active"], ["beside active", "row inactive", "bound active"], ["sheet inactive"]])
+
+    def test_links_stay_shut_while_the_list_is_edited(self):
+        """As recorded in EditLinks."""
+        _, trees = self.run_app("""
+struct Root: View {
+    @State private var names = ["Ada", "Bo"]
+    @State private var count = 0
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(names, id: \\.self) { name in NavigationLink(name) { Text("Page \\(name)") } }.onDelete { names.remove(atOffsets: $0) }
+                NavigationLink("Fixed") { Text("Page fixed") }
+                NavigationLink("Value", value: 7)
+                Section("More") { NavigationLink("Inner", value: 8) }
+                Button("Add") { count += 1 }
+                Text("Count \\(count)")
+            }
+            .navigationDestination(for: Int.self) { Text("Page \\($0)") }
+            .toolbar { EditButton() }
+        }
+    }
+}
+""", [["tap", "Edit"], ["tap", "Value"], ["tap", "Inner"], ["expect", "Fixed"], ["tap", "Add"], ["expect", "Count 1"],
+      ["swipe", "Bo", "left"], ["tap", "Delete"], ["absent", "Remove, Bo"], ["tap", "Done"], ["tap", "Ada"], ["expect", "Page Ada"], ["tap", "Back"], ["tap", "Value"], ["expect", "Page 7"]])
+        found = {node.get("label") or node["title"]: disabled for node, disabled in leaves(trees[1])}
+        self.assertEqual([found[name] for name in ("Remove, Ada", "Remove, Bo", "Fixed", "Value", "Inner", "Add")], [True, True, True, False, False, False])
 
 
 if __name__ == "__main__":

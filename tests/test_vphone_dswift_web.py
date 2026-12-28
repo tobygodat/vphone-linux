@@ -689,6 +689,10 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_fetch_requests_run_in_the_context_of_their_block(self):
+        report = self.report(FIXTURE / "Running.swift", "--checks", FIXTURE / "running.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_horizontal_grid_fits_its_buttons_in_an_unbounded_row(self):
         checks = self.work / "topics.json"
         checks.write_text(json.dumps({"tap": [["tap", "Topic 1"], ["expect", "Selected 1"]]}))
