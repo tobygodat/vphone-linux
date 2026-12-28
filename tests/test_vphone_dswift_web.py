@@ -496,12 +496,14 @@ class RealEngine(WebEngine):
 
     def test_nested_stack_keeps_enclosing_toolbar_with_the_inner_title(self):
         checks = self.work / "nested.json"
-        checks.write_text(json.dumps({"open": [["expect", "Filters"], ["tap", "Info"], ["expect", "Details"]]}))
+        checks.write_text(json.dumps({"open": [["expect", "Archive"], ["tap", "Info"], ["expect", "Details"]]}))
         report = self.report(FIXTURE / "NestedToolbar.swift", "--view", "NestedToolbar", "--checks", checks)
         self.assertNotIn("lenient_steps", report)
         frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
         for frame in frames:
-            self.assertEqual([i["title"] for i in frame["tree"]].count("Info"), 1)
+            titles = [i["title"] for i in frame["tree"]]
+            self.assertEqual(titles.count("Filters"), 1)
+            self.assertEqual(titles.count("Info"), 1)
 
     def test_compact_navigation_view_starts_in_the_first_column(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
