@@ -14,6 +14,8 @@ import time
 from contextlib import ExitStack, suppress
 from pathlib import Path
 
+from support import needed
+
 HERE = Path(__file__).resolve().parent / "hot"
 DYNAMIC = [flag for name in ("-enable-implicit-dynamic", "-enable-private-imports",
                              "-enable-dynamic-replacement-chaining") for flag in ("-Xfrontend", name)]
@@ -199,6 +201,8 @@ class Hot:
             raise Rebuild("The app's settings or resources changed.")
         if self.compiler is None:
             self.prepare()  # The last edit used it but did not compile.
+        if set(needed("\n".join(files.values()))) - set(needed("\n".join(self.running.values()))):
+            raise Rebuild("The edit needs a part of the host that this app was built without.")
         edits = {path: text for path, text in files.items() if text != self.running[path]}
         plan = self.ask(op="plan", files=edits, generation=self.generation)
         if reason := plan.get("rebuild"):
