@@ -456,7 +456,7 @@ def package_plan(args):
     if not path:
         return None, []
     data = json.loads(path.read_text())
-    args.package_notes = data["notes"]
+    args.package_notes, args.package_remarks = data["notes"], data.get("remarks", [])
     args.package_language = getattr(args, "language", None) or args.selection.source
     args.problems = [*getattr(args, "problems", ()), *(f"package {name}: {why}" for name, why in data["problems"].items())]
     return (path if data["modules"] else None), [path, *(Path(folder) for folder, _ in data["packages"].values())]
@@ -588,6 +588,8 @@ def execute(args, worker, resources=None, report=None):
         summary["left_out"] = args.problems
     if notes := getattr(args, "package_notes", None):
         summary["replaced_packages"] = notes
+    if remarks := getattr(args, "package_remarks", None):
+        summary["package_remarks"] = remarks
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return status, summary
 
@@ -597,6 +599,8 @@ def build(args, runner, **options):
         args.packages, _ = package_plan(args)
         for note in getattr(args, "package_notes", ()):
             print("Package:", note, file=sys.stderr)
+        for remark in getattr(args, "package_remarks", ()):
+            print(remark, file=sys.stderr)
         for problem in getattr(args, "problems", ()):
             print("Not used:", problem, file=sys.stderr)
         for problem in report["skipped"] if report else ():
@@ -623,6 +627,8 @@ def show(summary):
         print("Not used:", problem)
     for note in summary.get("replaced_packages", ()):
         print("Package:", note)
+    for remark in summary.get("package_remarks", ()):
+        print(remark)
     if modules := summary.get("stand_ins"):
         print("Compiled, but nothing real behind them:", ", ".join(modules))
     if "error" in summary:

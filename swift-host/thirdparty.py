@@ -24,6 +24,7 @@ from support import APPLE, NEEDS, SOURCES, Support, managed_names, rewrite  # no
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
+COMPILER_PLUGIN = HERE / "packages/CompilerPlugin.swift"
 BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift", "Glibc"}
 OURS = {*BUILTIN, *APPLE, *SOURCES}
 NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Another package that needs one gets those.
@@ -165,7 +166,7 @@ def fetched(root, references, names, cache, container, update):
     for name in sorted(names - set(modules)):
         if why := next((why for key, why in problems.items() if key.lower() == name.lower()), None):
             raise ValueError(f"package {name} {why}")
-    text = json.dumps({"modules": modules, "problems": problems, "notes": notes,
+    text = json.dumps({"modules": modules, "problems": problems, "notes": notes, "remarks": remarks(builder, modules),
                        "packages": {name: (str(folder), manifest) for name, (folder, manifest) in found.items()}})
     plan = place()
     if not problems:  # What failed may work next time.
@@ -176,9 +177,30 @@ def fetched(root, references, names, cache, container, update):
     return plan
 
 
+def failed(what, place, error):
+    """The compiler's error in one line, or as it is if it names no file."""
+    errors = re.findall(place + r":\d+: error: (.*)", str(error))
+    return ValueError(f"{what} does not compile: {len(errors)} errors, first {errors[0][0]}: {errors[0][1]}") if errors else error
+
+
 def targets(builder, name):
     return [key for key, target in builder.targets.items()
             if module(key[1]) == name and target["type"] not in ("test", "executable")][:1] or builder.wanted(name)
+
+
+def remarks(builder, modules):
+    """What to say about the packages that these modules need."""
+    found, left = set(), [key for name in modules for key in targets(builder, name)]
+    while left:
+        key = left.pop()
+        if key not in found:
+            found.add(key)
+            try:
+                left += [] if builder.targets[key]["type"] in ("macro", "plugin") else builder.dependencies(key)
+            except Unusable:  # Building it says why.
+                pass
+    macros = sorted(f"{name} ({builder.packages[package][0].name})" for package, name in found if builder.targets[package, name]["type"] == "macro")
+    return [f"Code of packages that runs during the build: {', '.join(macros)}"] if macros else []
 
 
 class Packages(Builder):
@@ -188,7 +210,7 @@ class Packages(Builder):
         data = json.loads(plan.read_text())
         super().__init__({name: (Path(folder), manifest) for name, (folder, manifest) in data["packages"].items()},
                          data["problems"], None, [], [])
-        self.order = []
+        self.order, self.macros, self.plugins = [], {}, {}
         try:
             for name in data["modules"]:
                 for key in targets(self, name):
@@ -212,12 +234,66 @@ class Packages(Builder):
     def visit(self, key):
         if key in self.order:
             return
-        if self.targets[key]["type"] in ("macro", "binary"):
-            raise Unusable(f"{key[1]} is a {self.targets[key]['type']} target")
+        if self.targets[key]["type"] == "macro":
+            self.macros[key] = self.helpers(key, [])
+            return
+        if self.targets[key]["type"] == "binary":
+            raise Unusable(f"{key[1]} is a binary target")
         for needed in self.dependencies(key):
             if self.targets[needed]["type"] != "plugin" and module(needed[1]) not in NAMED:
                 self.visit(needed)
         self.order.append(key)
+
+    def helpers(self, key, found):
+        """The libraries that a macro is built from, each after those it needs. The toolchain has SwiftSyntax."""
+        for needed in self.dependencies(key):
+            if needed not in found and self.packages[needed[0]][1]["name"] != "swift-syntax":
+                self.helpers(needed, found)
+                found.append(needed)
+        return found
+
+    def macro_sources(self, key):
+        return [path for path in self.files(self.root(key), self.targets[key]) if path.suffix == ".swift"]
+
+    def build_macros(self, run, once, compiler, identity, cache, tmp):
+        """Compile each macro once, to a library that the compiler loads. Return the options for the app, which may use them all."""
+        syntax = Path(compiler).resolve().parent.parent / "lib/swift/host"
+        for key, helpers in self.macros.items():
+            parts = [(module(part[1]), ["-package-name", module(self.packages[part[0]][1]["name"]),
+                                        *self.options(self.targets[part], self.packages[part[0]][1])], self.macro_sources(part)) for part in (*helpers, key)]
+            parts.insert(0, ("SwiftCompilerPlugin", [], [COMPILER_PLUGIN]))
+            contents = [[name, options, [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]] for name, options, files in parts]
+
+            def make():
+                made, objects = tmp / f"macro-{module(key[1])}", []
+                made.mkdir()
+                for name, options, files in parts:
+                    command = [compiler, "-Onone", "-wmo", "-parse-as-library", "-suppress-warnings", "-module-name", name, *options, "-I", syntax, "-I", made]
+                    if name == parts[-1][0]:
+                        libraries = sorted(path.stem for path in syntax.glob("Swift*.swiftmodule") if (syntax / f"lib{path.stem}.so").exists())
+                        command += ["-emit-library", "-L", syntax, "-Xlinker", "-rpath", "-Xlinker", syntax, "-Xlinker", "--as-needed",
+                                    *(f"-l{library}" for library in libraries), *objects, "-o", made / f"lib{name}.so"]
+                    else:
+                        objects.append(made / f"{name}.o")
+                        command += ["-emit-module", "-emit-module-path", made / f"{name}.swiftmodule", "-emit-object", "-o", objects[-1]]
+                    try:
+                        run([*command, *files])
+                    except ValueError as error:
+                        raise failed(f"macro {name}", r"([^/\s]+\.swift:\d+)", error) from error
+                return made
+
+            digest = hashlib.sha256(json.dumps([str(syntax), identity(), contents, Path(__file__).read_text()]).encode()).hexdigest()
+            self.plugins[key] = ["-load-plugin-library", once(cache / f"macro-{digest}", make) / f"lib{module(key[1])}.so"]
+        return [option for plugin in self.plugins.values() for option in plugin]
+
+    def macros_for(self, key):
+        """The options for the macros that a target and those it is built on have."""
+        found, left = set(), [key]
+        while left:
+            if (one := left.pop()) not in found:
+                found.add(one)
+                left += self.dependencies(one) if one in self.sources else []
+        return [option for macro, plugin in self.plugins.items() if macro in found for option in plugin]
 
     def swift(self, key):
         change = self.adaptation(key)
@@ -328,6 +404,8 @@ class Packages(Builder):
         found = [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
         if self.resources:
             found.append(self.language)
+        found += [(*part, str(path), hashlib.sha256(path.read_bytes()).hexdigest())
+                  for key, helpers in self.macros.items() for part in (*helpers, key) for path in self.macro_sources(part)]
         for key, entries in self.resources.items():
             names = [[str(path), name] for path, name in entries]
             found.append([*key, names, [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in watched(entries) if path.is_file()]])
@@ -347,7 +425,7 @@ class Packages(Builder):
             language = self.options(self.targets[key], manifest)
             if manifest.get("own"):
                 language = language[:2] + (["-default-isolation", "MainActor"] if manifest["isolation"] == "MainActor" else [])
-            options = [*flags, *language, "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
+            options = [*flags, *self.macros_for(key), *language, "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
             contents = [(path.name, hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
@@ -400,10 +478,7 @@ class Packages(Builder):
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])
         except ValueError as error:
-            errors = re.findall(r"/\d+-([^/\s]+\.swift:\d+):\d+: error: (.*)", str(error))
-            if not errors:
-                raise
-            raise ValueError(f"package {key[1]} does not compile: {len(errors)} errors, first {errors[0][0]}: {errors[0][1]}") from error
+            raise failed(f"package {key[1]}", r"/\d+-([^/\s]+\.swift:\d+)", error) from error
         run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *sorted((work / "objects").glob("*.o"))])
         shutil.rmtree(work / "objects")
         return work
