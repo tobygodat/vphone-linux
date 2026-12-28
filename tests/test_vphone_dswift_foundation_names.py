@@ -61,8 +61,8 @@ struct Root: View {
             do { try files.startDownloadingUbiquitousItem(at: url) } catch { words.append("\((error as? CocoaError)?.code == .ubiquitousFileUnavailable)") }
             store.set(true, forKey: "on"); store.set("text", forKey: "name"); store.set(Int64(3), forKey: "count")
             words += ["\(store.bool(forKey: "on"))", store.string(forKey: "name")!, "\(store.longLong(forKey: "count"))", "\(store.double(forKey: "none"))"]
-            let file = Darwin.open("/dev/null", O_RDONLY)
-            words.append("\(Darwin.close(file)) \(Darwin.close(-1) == -1 && errno == EBADF)")
+            let file = Darwin.open("/dev/null", O_RDONLY), closed = Darwin.close(file), again = Darwin.close(-1)
+            words.append("\(closed) \(again == -1 && errno == EBADF)")
             log = words.joined(separator: " ")
         }
     }
