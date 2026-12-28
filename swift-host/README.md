@@ -649,7 +649,11 @@ New captures mark the stack with `navigationBar` (`large` or `inline`). Recordin
 
 In Phone layout, a plain text `NavigationLink` in a `List` takes the available row width, with a trailing disclosure mark when it fits. The label and mark share one target. Other controls keep their own targets. A list under a navigation bar groups these rows and separates them with fine lines. Links with explicit button styles, backgrounds, frames or symbols keep their own presentation. New traces distinguish links inside lists with `navigationLink: true` on the existing button; older traces never infer links from button names.
 
-The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, split views and system gestures are unsupported.
+The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Going back with a swipe is unsupported.
+
+A `NavigationStack` inside another container belongs to the screen around it, as recorded on iOS 27.2. There is one bar, with the title and items of the inner stack; the outer items stand before the inner ones. A screen that the inner stack opens covers both. In a tab of a `TabView` that is inside a stack, the outer title shows and the inner items don't. Only a `NavigationView` has a bar of its own, below the outer one. A `NavigationSplitView` inside another container is unsupported.
+
+**iOS doesn't open every inner stack, and neither does this host.** On a screen that something opened, a `NavigationStack` stays only if a `NavigationLink` with a destination led there and the stack has no `path:`. After a value link, or with a path of its own, its views appear and leave at once and the screen below stays, as in all seven recorded variants. The value stays in the outer path. Leave the inner stack out, and use the outer path for its screens.
 
 #### Paths, values and bindings
 

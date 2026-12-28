@@ -209,7 +209,7 @@ struct Root: View {
         } else {
             NavigationStack {
                 Button("Show") { show = true }
-                NavigationLink("Nested") { NavigationStack { Text("Inner") } }
+                NavigationLink("Nested") { NavigationSplitView { Text("Inner") } detail: { Text("Detail") } }
                 if !deleted {
                     NavigationLink("Open") { Button("Delete") { deleted = true } }
                 }
@@ -219,7 +219,7 @@ struct Root: View {
 }
 """, status=1)
         self.assertIn("needs a NavigationStack", outside["error"])
-        self.assertIn("Nested", nested["error"])
+        self.assertIn("NavigationSplitView inside another", nested["error"])
         self.assertIn("disappeared", removed["error"])
 
     def test_the_first_and_innermost_title_counts(self):
@@ -372,6 +372,105 @@ struct Root: View {
     }
 }
 """)
+
+    def test_a_stack_inside_another_shares_its_bar(self):
+        """The screens, titles, items and actions are those of Apple's recording NestedStacks."""
+        shared = [["expect", "Inner"], ["absent", "Outer"], ["expect", "Inner item"]]
+        opened = [["tap", "Go on"], ["expect", "Leaf"], ["absent", "Inner"], ["absent", "Outer"], ["absent", "Inner item"], ["absent", "Outer item"], ["absent", "above"]]
+        cases = {
+            "direct": [["tap", "direct"], *shared, ["expect", "Outer item"], *opened, ["tap", "Back"], *shared, ["expect", "Outer item"], ["absent", "Back"]],
+            "beside": [["tap", "beside"], *shared, ["expect", "above"], *opened, ["tap", "Dismiss"], *shared, ["expect", "above"]],
+            "pushed": [["tap", "pushed"], ["expect", "Outer"], ["tap", "Open stack"], *shared, *opened, ["tap", "Back"], *shared, ["tap", "Back"], ["expect", "Outer"], ["absent", "Inner"]],
+            "tabs": [["tap", "tabs"], ["expect", "Outer"], ["absent", "Inner"], ["absent", "Inner item"], *opened, ["tap", "Dismiss"], ["expect", "Outer"], ["absent", "Inner"]],
+            "old": [["tap", "old"], ["expect", "Outer"], ["expect", "Inner"], ["tap", "Go on"], ["expect", "Outer"], ["absent", "Inner"], ["expect", "Leaf"],
+                    ["tap", "Back"], ["expect", "Outer"], ["expect", "Inner"]],
+            "mixed": [["tap", "mixed"], ["tap", "Open view"], ["expect", "Inner"], ["absent", "Outer"], *opened, ["tap", "Dismiss"], ["expect", "Inner"], ["tap", "Back"], ["expect", "Outer"]],
+        }
+        results = self.check(cases, """
+struct Root: View {
+    @State private var kind = ""
+    var body: some View {
+        switch kind {
+        case "direct": NavigationStack { InnerStack().toolbar { Button("Outer item") {} } }
+        case "beside": NavigationStack { VStack { Text("above"); InnerStack() }.navigationTitle("Outer") }
+        case "pushed": NavigationStack { List { NavigationLink("Open stack") { InnerStack() } }.navigationTitle("Outer") }
+        case "tabs":
+            NavigationStack {
+                TabView {
+                    InnerStack().tabItem { Label("One", systemImage: "star") }
+                    Text("two").tabItem { Label("Two", systemImage: "heart") }
+                }.navigationTitle("Outer")
+            }
+        case "old": NavigationView { InnerOld().navigationBarTitle("Outer") }
+        case "mixed": NavigationStack { List { NavigationLink("Open view") { InnerOld() } }.navigationTitle("Outer") }
+        default: VStack { ForEach(["direct", "beside", "pushed", "tabs", "old", "mixed"], id: \\.self) { name in Button(name) { kind = name } } }
+        }
+    }
+}
+struct InnerStack: View {
+    var body: some View {
+        NavigationStack {
+            List { NavigationLink("Go on") { Leaf() } }.navigationTitle("Inner").toolbar { Button("Inner item") {} }
+                .onAppear { print("+root") }.onDisappear { print("-root") }
+        }.onAppear { print("+stack") }.onDisappear { print("-stack") }
+    }
+}
+struct InnerOld: View {
+    var body: some View {
+        NavigationView {
+            List { NavigationLink("Go on", destination: Leaf()) }.navigationBarTitle("Inner").onAppear { print("+root") }.onDisappear { print("-root") }
+        }
+    }
+}
+struct Leaf: View {
+    @Environment(\\.dismiss) private var dismiss
+    var body: some View {
+        VStack { Text("text of Leaf"); Button("Dismiss") { dismiss() } }.navigationTitle("Leaf")
+            .onAppear { print("+leaf") }.onDisappear { print("-leaf") }
+    }
+}
+""")
+        stack = "+root +stack +leaf -root -stack +root +stack -leaf"
+        logs = {"old": "+root +leaf -root +root -leaf", "mixed": "+root +leaf -root +root -leaf -root"}
+        for name, result in zip(cases, results, strict=True):
+            with self.subTest(name):
+                log, expected = (self.host / result["directory"] / "app.log").read_text().split(), logs.get(name, stack).split()
+                # The recording ends before the last step of `pushed`, so the order in which that screen leaves is unknown.
+                self.assertEqual(log[:len(expected)] if name == "pushed" else log, expected)
+                if name == "pushed":
+                    self.assertCountEqual(log[len(expected):], ["-root", "-stack"])
+
+    def test_a_stack_that_a_value_opened_leaves_at_once(self):
+        """As in all variants of Apple's recording StackValues."""
+        names = ["value", "own path", "outer path", "link"]
+        cases = {name: [["tap", name], ["tap", "Open 7"], ["expect", "Outer"], ["absent", "Inner"], ["absent", "Go on"]] for name in names}
+        cases["outer path"] += [["expect", "path [7]"], ["tap", "Empty"], ["expect", "path []"], ["expect", "Outer"]]
+        results = self.check(cases, """
+struct Root: View {
+    @State private var kind = ""
+    @State private var outer: [Int] = []
+    @State private var inner: [Int] = []
+    var body: some View {
+        switch kind {
+        case "value": NavigationStack { opener.navigationDestination(for: Int.self) { _ in NavigationStack { root } } }
+        case "own path": NavigationStack { opener.navigationDestination(for: Int.self) { _ in NavigationStack(path: $inner) { root } } }
+        case "outer path":
+            Text("path \\(outer)")
+            Button("Empty") { outer = [] }
+            NavigationStack(path: $outer) { opener.navigationDestination(for: Int.self) { _ in NavigationStack { root } } }
+        case "link": NavigationStack { List { NavigationLink("Open 7") { NavigationStack(path: $inner) { root } } }.navigationTitle("Outer") }
+        default: VStack { ForEach(["value", "own path", "outer path", "link"], id: \\.self) { name in Button(name) { kind = name } } }
+        }
+    }
+    var opener: some View { List { NavigationLink("Open 7", value: 7) }.navigationTitle("Outer") }
+    var root: some View {
+        List { NavigationLink("Go on") { Text("Leaf") } }.navigationTitle("Inner").onAppear { print("+root") }.onDisappear { print("-root") }
+    }
+}
+""")
+        for name, result in zip(cases, results, strict=True):
+            with self.subTest(name):
+                self.assertEqual((self.host / result["directory"] / "app.log").read_text().split(), ["+root", "-root"])
 
     def test_a_link_without_a_value_is_disabled(self):
         disabled, = self.check({"nothing": [["expect", "Nothing"], ["tap", "Nothing"]]}, """
