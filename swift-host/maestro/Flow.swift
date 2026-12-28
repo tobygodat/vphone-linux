@@ -118,7 +118,7 @@ private struct Pattern {
             if let unsupported = Host.unsupported { (reply.completed, reply.failure) = (-1, unsupported) }
             var json = try reply.encoded()
             #if VPHONE_TESTS
-            if let place = flow.focusedPlace { json = json.dropLast() + ",\"focused\":\(place)}" }
+            if let place = flow.focusedPlace { json = String(json.dropLast()) + ",\"focused\":\(place)}" }
             #endif
             try output.write(contentsOf: Data((json + "\n").utf8))
             let size = getline(&line, &capacity, input)
