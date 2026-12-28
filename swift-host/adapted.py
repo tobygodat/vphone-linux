@@ -95,6 +95,25 @@ ADAPTED = {
             ("String+SHA256.swift", r"(guard let data = base\.data[^\n]*\n).*?\n    \}\n", r"\1        return sha256Text(data)\n    }\n"),
         ],
         {"Hash.swift": "sha256Text(", "Drawing.swift": "struct KingfisherWrapper"}),
+    # Its own filters need Core Image. Linux has no memory warnings, no lzfse and no Objective-C runtime.
+    "Nuke": Adaptation(r"\+CoreImage\.swift$", [
+        ("Cache.swift", r"^    private let memoryPressure: [^\n]*\n", ""),
+        ("Cache.swift", r"^        self\.memoryPressure = .*?self\.memoryPressure\.resume\(\)\n", ""),
+        ("Cache.swift", r"^        memoryPressure\.cancel\(\)\n", ""),
+        ("DataCache.swift", r"\btry \(data as NSData\)\.(?:de)?compressed\(using: \.lzfse\) as Data", "data"),
+        # Foundation on Linux answers what a delegate leaves out, and never tells it of a new or waiting task.
+        ("DataLoader.swift", r"^ *\(delegate as\? \w+\)\?\.urlSession\?\(session, (?:didCreateTask|taskIsWaitingForConnectivity): task\)\n", ""),
+        ("DataLoader.swift", r"\.urlSession\?\(", ".urlSession("),
+        ("DataLoader.swift", r"^ *task\.prefersIncrementalDelivery = [^\n]*\n", ""),
+        # The browser decodes each picture.
+        ("ImageDecompression.swift", r"^ *objc_setAssociatedObject\([^\n]*\n", ""),
+        ("ImageDecompression.swift", r"\bobjc_getAssociatedObject\([^\n]*", "nil"),
+        ("ImageEncoders+ImageIO.swift", r"\blet data = CFDataCreateMutable\(nil, 0\)", "case let data = NSMutableData()"),
+        ("ImageEncoders+ImageIO.swift", r"\[\s*kCGImageDestinationLossyCompressionQuality: \w+\s*\]", "[:]"),
+        ("ImageEncoders+ImageIO.swift", r"\breturn data as Data\b", "return Data(referencing: data)"),
+        ("ImageProcessors+GaussianBlur.swift", r"\btry CoreImageFilter\.applyFilter\([^\n]*", "unchanged(image)"),
+        ("ImageProcessors.swift", r"^extension ImageProcessing where Self == ImageProcessors\.CoreImageFilter \{.*?^\}\n", ""),
+    ], {"Blur.swift": "unchanged(image)"}),
     # Its view takes a TupleView of its content and its placeholder.
     "Request": Adaptation(
         r"(?!)",

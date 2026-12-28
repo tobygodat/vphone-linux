@@ -133,6 +133,14 @@ final class Transit {
         Group { tree in self.apply(change, always: true) { tree.render(group) } }
     }
 
+    /// The change applies to what a modifier adds. The view it modifies keeps the transaction from outside.
+    func scope(_ modifier: some ViewModifier, on content: Group, _ change: @escaping (inout Transaction) -> Void) -> Group {
+        Group { tree in
+            let outer = self.transaction
+            return tree.render(self.scope(modifier._apply(to: self.scope(content) { $0 = outer }), change))
+        }
+    }
+
     private final class Last<Value> {
         let value: Value
         init(_ value: Value) { self.value = value }

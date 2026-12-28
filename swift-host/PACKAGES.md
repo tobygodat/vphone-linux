@@ -18,6 +18,7 @@ A package in the project's own files is used from where it is, also if the proje
 | --- | --- |
 | Alamofire | 5.4.4 and later build unchanged. An older 5.x is replaced by 5.4.4, and the run says so. 4.x is refused. Its Combine publishers are not there, because Alamofire leaves them out on Linux. |
 | Kingfisher | 5.13 to 8.11, with [changes](adapted.py). It loads, caches, resizes, crops and shows PNG and JPEG pictures, and draws round corners and borders. Blur, tint and color controls print "Not real" and leave the picture as it was. Animated pictures are refused, and pictures from videos and the photo library are left out. |
+| Nuke, NukeUI | With [changes](adapted.py). The Core Image filters are left out, so an app that calls them doesn't compile. A blur prints "Not real" and leaves the picture as it was. The disk cache keeps its data uncompressed. |
 | SDWebImageSwiftUI | Not the package, which is Objective-C underneath, but [this host's own `WebImage`](RESOURCES.md#answer-requests-from-a-file) under its name. `import SDWebImage` is refused. |
 | Lottie | Not the package, but some of its names, also for a package that needs it, such as LottieUI. An animation keeps its room and draws nothing. |
 | FancyScrollView, Request, SnapKit | With [changes](adapted.py), because the host has no `TupleView`, no `UINavigationController` behind a stack and no Objective-C runtime. The host follows only constraints for fixed sizes and to the same edge of the superview. |

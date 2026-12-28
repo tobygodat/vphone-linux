@@ -299,6 +299,38 @@ class Points(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+MODIFIED = """
+import SwiftUI
+struct Shown: AnimatableModifier {
+    let name: String
+    var animatableData: Double
+    func body(content: Content) -> some View { VStack { content; Text("\\(name) \\(Int(animatableData))") } }
+}
+struct Root: View {
+    @State private var on = false
+    var body: some View { VStack {
+        Button("Go") { on = true }
+        Text("text").modifier(Shown(name: "inner", animatableData: on ? 200 : 100))
+            .modifier(Shown(name: "outer", animatableData: on ? 200 : 100).animation(.linear(duration: 1)))
+    } }
+}
+"""
+
+
+class Modified(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_an_animated_modifier_leaves_its_view_alone(self):
+        """Shimmer is made this way."""
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(MODIFIED)
+            (work / "checks.json").write_text(json.dumps({"a": [["tap", "Go"], ["pump", 500], ["expect", "outer 150"], ["expect", "inner 200"], ["pump", 500], ["expect", "outer 200"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 GAUGES = """
 import SwiftUI
 struct Root: View {
