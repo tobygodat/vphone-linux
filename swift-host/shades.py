@@ -40,6 +40,26 @@ DARK = {
 }
 
 
+# What glass and materials make of the color behind them, in light and in dark mode, fitted to the BarColors and SurfaceColors
+# recordings: their own brightness, how much of the brightness behind them they let through, and how much of its color.
+THROUGH = {
+    "bar": ((233.5, 0.047, 0.142), (33.8, 0.022, 0.191)),
+    "ultraThin": ((88.8, 0.615, 0.548), (29.2, 0.573, 0.529)),
+    "thin": ((144.4, 0.402, 0.561), (30.2, 0.369, 0.532)),
+    "regular": ((198.1, 0.188, 0.355), (34, 0.202, 0.392)),
+    "thick": ((233.5, 0.047, 0.142), (33.8, 0.022, 0.191)),
+    "glass": ((136, 0.459, 0.935), (32, 0.817, 1.13)),
+    "chosen": ((103, 0.517, 1.13), (10, 0.71, 1.35)),
+}
+
+
+def through(name, dark, back):
+    """The color of a material over a color, both as red, green and blue."""
+    own, bright, color = THROUGH[name][dark]
+    level = 0.2126 * back[0] + 0.7152 * back[1] + 0.0722 * back[2]
+    return [min(255, max(0, own + bright * level + color * (part - level))) for part in back]
+
+
 # In dark mode a sheet is lighter than the screen, and so is what is on it.
 RAISED = {"#ffffff": "#1c1c1e", "#f2f2f7": "#1c1c1e", "#fff": "#2c2c2e"}
 
