@@ -23,7 +23,7 @@ import Observation
 
 struct Pair: Equatable { var left = 0; var right = "r" }
 struct Loose { var number = 0; var words = ["w"] }
-struct Entry: Identifiable, Equatable { let id: Int; var count = 0 }
+struct Entry: Identifiable, Hashable { let id: Int; var count = 0 }
 enum Mode: Equatable { case plain, counted(Int), named(String) }
 
 @Observable final class Model {
@@ -131,6 +131,47 @@ struct Chooses: View {
     var body: some View { Picker("choose", selection: $choice) { Choices() }.pickerStyle(.segmented) }
 }
 struct Opens: View { var body: some View { Presents(); Tabbed(); Barred(); Chooses() } }
+// Screens above the first one. Values, links and bindings open them.
+struct Routes: View {
+    @State private var on = false
+    @State private var entry: Entry?
+    @EnvironmentObject private var store: Store
+    var body: some View {
+        NavigationLink("route \\(store.number)", value: store.number)
+        NavigationLink("bound", isActive: $on) { Routed(name: "bound \\(store.text)") }
+        Button("item") { entry = Entry(id: store.number) }
+            .navigationDestination(for: Int.self) { Routed(name: "number \\($0)") }
+            .navigationDestination(for: String.self) { Routed(name: "word \\($0)") }
+            .navigationDestination(item: $entry) { Routed(name: "entry \\($0.id) \\(store.number)") }
+    }
+}
+struct Routed: View {
+    let name: String
+    @State private var visits = 0
+    @Environment(\\.dismiss) private var dismiss
+    @EnvironmentObject private var store: Store
+    var body: some View {
+        VStack { Text("\\(name) \\(visits) \\(store.number)"); ReadsLevel(); NavigationLink("next", value: "w\\(store.number)"); NavigationLink("inner") { Routed(name: "inner") }
+            Button("add") { store.number += 1 }; Button("close") { dismiss() } }
+            .navigationTitle(name).onAppear { visits += 1 }
+    }
+}
+// A list that can be edited, with rows that can be selected by their IDs or tags.
+struct ReadsMode: View { @Environment(\\.editMode) private var mode; var body: some View { Text("mode \\(mode?.wrappedValue.isEditing == true)") } }
+struct Picked<Rows: View>: View {
+    let name: String
+    let isSingle: Bool
+    let rows: Rows
+    @State private var one: Int?
+    @State private var many = Set<Int>()
+    @State private var mode = EditMode.inactive
+    init(name: String, isSingle: Bool, @ViewBuilder rows: () -> Rows) { (self.name, self.isSingle, self.rows) = (name, isSingle, rows()) }
+    var body: some View {
+        Text("\\(name) picks \\(one ?? -1) \\(many.sorted())"); ReadsMode(); EditButton()
+        if isSingle { List(selection: $one) { rows; ReadsMode() } } else { List(selection: $many) { rows; ReadsMode() }.environment(\\.editMode, $mode) }
+        Button("\\(name) edits") { mode = mode.isEditing ? .inactive : .active }
+    }
+}
 struct Unchanging: View {
     var body: some View { ReadsLevel(); ReadsWord(); ReadsLoose(); ReadsStore(); ReadsModel(); ReadsDefaults(); ReadsScene(); Writes() }
 }
@@ -344,7 +385,8 @@ class Writer:
         color, number = f"color({self.value(names, 'Bool')})", f"small({self.value(names, 'Int')})"
         trait = rng.choice(["", f".listRowBackground({color})", f".listRowInsets(EdgeInsets(top: {number}, leading: 0, bottom: 0, trailing: 0))",
                             f".listRowSeparatorTint({color})", f".listRowBackground(VStack {{ {inside()} }})"])
-        return (f"{rng.choice(['List', 'Form'])} {{ {inside()}\nSection {{ {actions}\n{rows} }} header: {{ {self.text(names)} }}\n"
+        holder = rng.choice(["List", "Form", f'Picked(name: tag + ".e{n}", isSingle: {self.value(names, "Bool")})'])
+        return (f"{holder} {{ {inside()}\nSection {{ {actions}\n{rows} }} header: {{ {self.text(names)} }}\n"
                 f"Section(show({self.value(names, 'String')})) {{ {inside()} }}{trait} }}"
                 + rng.choice(["", ".listStyle(.plain)", f".listRowSpacing({number})"]))
 
@@ -355,7 +397,7 @@ class Writer:
                                                               "write", "write", "change", "task"]
         if depth < 3:
             kinds += ["environment"] * 3 + ["unchanging"] * 2 + ["object", "listen", "listen", "layer", "transform", "id", "modifier", "sheet", "alert", "item"]
-            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2
+            kinds += ["drawing"] * 3 + ["if"] * 2 + ["else"] * 2 + ["stack"] * 2 + ["rows"] * 2 + ["child rows"] * 2 + ["card"] + ["list"] * 2 + ["lazy"] * 2
         if links:
             kinds += ["link"] * 4
         kind = rng.choice(kinds)
@@ -444,6 +486,13 @@ class Writer:
             return f"VStack {{ {inside()} }}{self.drawing(names, inside)}"
         if kind == "list":
             return self.list(names, inside, n)
+        if kind == "lazy":
+            rows = f"ForEach(0..<{rng.randint(5, 40)}, id: \\.self) {{ far{n} in {self.child(names | {f'far{n}': ('let', 'Int')}, below, f'tag + \".{n}f\\(far{n})\"')} }}"
+            holder = rng.choice(["LazyVStack", "LazyVStack(spacing: 3)", "LazyVGrid(columns: [GridItem(.adaptive(minimum: 90)), GridItem(.fixed(60))])",
+                                 "List", "LazyHStack"])
+            body = f"{holder} {{ {inside()}\n{rows} }}"
+            around = {"List": body, "LazyHStack": f"ScrollView(.horizontal) {{ {body} }}"}.get(holder, f"ScrollView {{ {body} }}")
+            return f"{around}.frame(height: {rng.choice([120, 300])})"
         if kind == "card":
             return f"Card(tag: {tag}, number: {self.value(names, 'Int')}) {{ {inside()} }}"
         if kind == "link":
@@ -500,6 +549,7 @@ def source(seed):
     body = "\n            ".join([*shared, *children, *more, *buttons])
     body = f"VStack {{\n            {body}\n        }}"
     if writer.stacked:
+        body = body.replace("Opens()", "Routes().environment(\\.level, n)\n            Opens()", 1)
         body = f"NavigationStack {{ {body} }}"
     body += "\n        .environment(m)\n        .environmentObject(o)"
     body += "\n        .onPreferenceChange(Sum.self) { total = $0 }\n        .onPreferenceChange(Names.self) { joined = $0 }"
@@ -589,6 +639,11 @@ def play(app, folder, seed, steps, refused):
             found = [item for item in found if titles.count(item[1]) == 1]
             if not found or count == steps:
                 return count, None
+            if rng.random() < 0.1 and any(node["kind"] == "skip" for node in in_front(trace["frames"][-1]["tree"])):
+                step = ["scroll", str(rng.choice([-900, -150, 60, 300, 2000]))]
+                done.append(step)
+                a, b = ours.send(step), full.send(step)
+                continue
             rows = [title for title in texts(trace["frames"][-1]["tree"]) if re.search(r"\.\d*s\d+(r\d+)?$", title)
                     and ("swipe", re.sub(r"r\d+$", "", title)) not in refused]
             if rows and rng.random() < 0.3:
@@ -615,6 +670,13 @@ def play(app, folder, seed, steps, refused):
     finally:
         ours.close()
         full.close()
+
+
+def in_front(nodes):
+    """The nodes of the screen in front, without those behind it."""
+    for node in nodes:
+        yield node
+        yield from in_front(node.get("children", ()))
 
 
 def check(seed, steps=60, plays=5):
