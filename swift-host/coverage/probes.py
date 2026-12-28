@@ -156,7 +156,8 @@ SAMPLES = {
 }
 ENVIRONMENT = {
     "editMode": ".constant(.active)", "locale": 'Locale(identifier: "de")', "dynamicTypeSize": ".accessibility1", "horizontalSizeClass": ".regular",
-    "layoutDirection": ".rightToLeft", "openURL": "OpenURLAction { _ in .handled }", "self": "EnvironmentValues()",
+    "layoutDirection": ".rightToLeft", "openURL": "OpenURLAction { _ in .handled }",
+    "_accessibilityReduceMotion": "true", "isScrollEnabled": "false", "multilineTextAlignment": ".center", "self": "EnvironmentValues()",
 }
 ACTIONS = {
     ".onTapGesture", ".onAppear", ".onDisappear", ".task", ".onChange", ".onReceive", ".onDelete", ".onMove", ".refreshable",
@@ -324,6 +325,7 @@ USES = {
     ".init(buttons: .cancel())": 'ActionSheet(title: Text("b"), buttons: [.cancel()])',
     ".init(buttons: .destructive(_:, action:))": 'ActionSheet(title: Text("b"), buttons: [.destructive(Text("c"), action: {})])',
     ".background(.shadow(_:))": 'Text("b").background(.shadow(.drop(radius: 4)))',
+    "withTransaction(_:, _:)": "withTransaction(Transaction(), {})",
     ".onContinueUserActivity(_:) {1}": 'Text("b").onContinueUserActivity("c") { _ in }',
     ".onContinueUserActivity(_:, perform:)": 'Text("b").onContinueUserActivity("c", perform: { _ in })',
 }
@@ -631,7 +633,9 @@ def receiver(name):
 def expression(text, forms, variant=0):
     """Return (Swift expression, control expression or None, whether it must be a view)."""
     if text in USES:
-        return USES[text], None, False
+        code, base = USES[text], 'Text("b")'
+        shows = text.startswith(".") and code.startswith(base + ".")
+        return code, base if shows else None, shows
     form = Form(text)
     if value_only(form) and (form.name in INSIDE_CALLS or form.name == ".page"):
         label, value = form.arguments[0]
@@ -725,7 +729,7 @@ Button("b") {{ {"item = ProbeItem(id: 1)" if "item" in labels else "on = true"} 
 
 def shown(text, forms):
     """Draw a color or font value. Return (Swift view, control view) or None for other forms."""
-    if text.endswith(" as a view") or not re.match(r"(Color|Font)\b", text):
+    if text in USES or text.endswith(" as a view") or not re.match(r"(Color|Font)\b", text):
         return None
     value = expression(text, forms)[0]
     name = re.match(r"\w+(?:\.[A-Z]\w+)*", text)[0]
