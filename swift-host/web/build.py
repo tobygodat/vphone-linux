@@ -89,17 +89,46 @@ def adapter():
              "-c", str(HERE / "Locale.swift"), "-o", str(LIBRARY / "Locale.o")], "Locale build")
 
 
+def pdf_image(file):
+    """Rasterize a single-page image set, preserving the page's point size and transparency."""
+    try:
+        info = subprocess.run(["pdfinfo", file], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True)
+        size = re.search(rb"^Page size:\s+([\d.]+) x ([\d.]+) pts", info.stdout, re.M)
+        if not size or not re.search(rb"^Pages:\s+1\s*$", info.stdout, re.M):
+            return None
+        width, height = map(float, size.groups())
+        if not all(0 < side <= 16384 for side in (width, height)):
+            return None
+        if re.search(rb"^Page rot:\s+(90|270)\s*$", info.stdout, re.M):
+            width, height = height, width
+        pixels = max(1, min(1200, round(max(width, height) * 3)))
+        subprocess.run(["pdftocairo", "-singlefile", "-png", "-transp", "-scale-to", str(pixels), file, file],
+                       stderr=subprocess.DEVNULL, timeout=10, check=True)
+        return width, height
+    except (ValueError, subprocess.SubprocessError):
+        return None
+
+
 def pictures(bundle):
-    """Cairo reads only PNG, so draw the catalog's JPEG and SVG pictures as PNG."""
+    """Cairo reads only PNG, so draw the catalog's other formats as PNG."""
     index = bundle / "vphone-assets.json"
     if not index.exists():
         return
     assets, drawn = json.loads(index.read_text()), {}
-    for picture in assets["images"].values():
+    for name, picture in list(assets["images"].items()):
         file = bundle / "vphone-assets" / picture["file"]
         if file.suffix == ".png":
             continue
-        if file not in drawn:
+        if file.suffix == ".pdf":
+            if file not in drawn:
+                drawn[file] = pdf_image(file)
+            if not drawn[file]:
+                del assets["images"][name]
+                assets["problems"]["image"][name] = "expected a readable single-page PDF image"
+                continue
+            scale = picture.pop("scale")
+            picture["width"], picture["height"] = (side / scale for side in drawn[file])
+        elif file not in drawn:
             vector = file.suffix == ".svg"
             width, height = picture["width"], picture["height"]
             scale = min(3 if vector else 2, 1200 / max(width, height))

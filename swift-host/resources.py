@@ -244,9 +244,10 @@ def symbol(name):
 
 
 class Catalogs:
-    def __init__(self, out, dark):
+    def __init__(self, out, dark, pdf=False):
         self.out = out
         self.dark = dark
+        self.pdf = pdf
         self.colors, self.images = {}, {}
         self.problems = {"color": {}, "image": {}}
 
@@ -335,16 +336,22 @@ class Catalogs:
         name = entry["filename"]
         if not isinstance(name, str) or not name or "/" in name or name in (".", "..") or min(name) < " ":
             raise ValueError(f"unsafe file name {name!r}")
-        single = "scale" not in entry
         template = data.get("properties", {}).get("template-rendering-intent") == "template"
-        return self.picture(read(directory / name, FILE_LIMIT), 1 if single else scale, template)
+        content = read(directory / name, FILE_LIMIT)
+        if self.pdf and content.startswith(b"%PDF-"):
+            return {"file": self.store(content, ".pdf"), "scale": scale, "template": template}
+        return self.picture(content, scale, template)
 
-    def picture(self, data, scale, template=False):
-        suffix, (width, height) = image_info(data)
+    def store(self, data, suffix):
         file = hashlib.sha256(data).hexdigest()[:24] + suffix
         store = self.out / "vphone-assets"
         store.mkdir(exist_ok=True)
         (store / file).write_bytes(data)
+        return file
+
+    def picture(self, data, scale, template=False):
+        suffix, (width, height) = image_info(data)
+        file = self.store(data, suffix)
         if suffix == ".svg":
             scale = 1
         return {"file": file, "width": width / scale, "height": height / scale, "template": template}
@@ -590,12 +597,12 @@ def save_fonts(bundle, names, wanted, sources):
     return skipped
 
 
-def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=()):
+def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=(), pdf=False):
     """Write out/bundle, the files beside the executable, and out/AssetSymbols.swift. Report what was left out.
     `fonts` names the font files that Info.plist lists. Without an Info.plist, every font file counts."""
     bundle = out / "bundle"
     bundle.mkdir(parents=True)
-    catalogs, strings = Catalogs(bundle, dark), Strings(language, source)
+    catalogs, strings = Catalogs(bundle, dark, pdf), Strings(language, source)
     skipped, loose, seen, total = [], [], {}, 0
     if len(entries) > COUNT_LIMIT:
         raise ValueError(f"More than {COUNT_LIMIT} resource files")

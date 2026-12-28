@@ -657,6 +657,39 @@ struct Request: View {{
         checks.write_text(json.dumps({"a": [["expect", "Pedidos: 0"], ["tap", "About"], ["expect", "Te damos la bienvenida"]]}))
         self.report(FIXTURE / "Orders.xcodeproj", "--language", "es", "--checks", checks)
 
+    def test_image_set_template_and_clipped_fill_beside_a_wide_caption(self):
+        catalog = self.work / "Cards.xcassets"
+        for name, file in (("wide", "wide.svg"), ("badge", "badge.pdf"), ("damaged", "bad.pdf")):
+            folder = catalog / f"{name}.imageset"
+            folder.mkdir(parents=True)
+            properties = {"template-rendering-intent": "template"} if name == "badge" else {}
+            (folder / "Contents.json").write_text(json.dumps({"images": [{"filename": file}], "properties": properties}))
+        (catalog / "wide.imageset/wide.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60"/></svg>')
+        (catalog / "damaged.imageset/bad.pdf").write_bytes(b"%PDF-1.4\n")
+        (catalog / "badge.imageset/badge.pdf").write_bytes(
+            b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n"
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 24 12] /Resources << >> /Contents 4 0 R >>\nendobj\n"
+            b"4 0 obj\n<< /Length 14 >>\nstream\n6 3 12 6 re f\nendstream\nendobj\n"
+            b"xref\n0 5\n0000000000 65535 f\r\n0000000009 00000 n\r\n0000000058 00000 n\r\n"
+            b"0000000115 00000 n\r\n0000000217 00000 n\r\ntrailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n280\n%%EOF\n")
+        checks = self.work / "cards.json"
+        checks.write_text(json.dumps({"cards": [["expect", "Cards"]]}))
+        report = self.report(FIXTURE / "ImageCards.swift", "--view", "ImageCards", "--resources", catalog, "--checks", checks)
+        folder = Path(report["output"], "0001")
+        tree = json.loads((folder / "trace.json").read_text())["frames"][0]["tree"]
+        rects = {item["title"]: item["rect"] for item in tree}
+        with self.subTest("clipped fill"):
+            self.assertEqual([item["rect"][2:] for item in tree if item["title"] == "wide"], [[90, 45], [180, 90]])
+            self.assertLess(rects["R"][0] - rects["L"][0], 90)
+        with self.subTest("template"):
+            self.assertEqual(rects.get("badge", [])[2:], [24, 12])
+            self.assertEqual(rects["damaged"][2:], [0, 0])
+            svg = (folder / "000.svg").read_text()
+            self.assertIn('fill="rgb(100%, 21.960784%, 23.529412%)"', svg)
+            self.assertIn("<mask", svg)
+
     def test_resources_of_the_default_host(self):
         folder = ROOT / "tests/fixtures/ResourceApp"
         steps = json.loads((folder / "checks.json").read_text())["log"]
