@@ -786,7 +786,7 @@ class Accent(Wrapper):
         self.accent = color
 
     def place(self, x, y, width, height, draw):
-        before, draw.accent = draw.accent, self.accent
+        before, draw.accent = draw.accent, draw.own_accent if self.accent == "accentColor" else self.accent
         self.child.place(x, y, width, height, draw)
         draw.accent = before
 
@@ -1298,6 +1298,7 @@ class Segments(View):
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)[0], self.HIGH + 1
+        texts = draw.texts[:]
         draw.rect(Rect(x, y, w, h), draw.shade("#7676801f"), h / 2)
         wide = w / max(1, len(self.options))
         for index, (node, view) in enumerate(self.options):
@@ -1307,6 +1308,7 @@ class Segments(View):
                     draw.rect(Rect(box.x + 2, y + 2, wide - 4, h - 4), draw.shade("#ffffffff"), h / 2, 2)
                 vw, vh = view.size(max(0, wide - 8), None)
                 view.place(box.x + (wide - vw) / 2, y + (h - vh) / 2, max(0, wide - 8), None, draw)
+        draw.texts = texts
 
 
 class Wheel(View):
@@ -1668,7 +1670,9 @@ class Builder:
             return Anchor(self.view({**node, "anchor": False}, env, axis))
         kind = node["kind"]
         outer = env.get("taps")
-        env = {**self.surroundings(node, env), "redacted": node.get("redacted", False)}
+        # What the views over and behind this one take, instead of this view's own color.
+        beside = {key: env[key] for key in ("foreground", "paint") if key in env}
+        env = {**self.surroundings(node, env), "redacted": node.get("redacted", False), "beside": beside}
         if env.get("tint") == "automatic":
             del env["tint"]
         steps = node.get("steps", [])
@@ -1762,7 +1766,7 @@ class Builder:
             else:
                 env = {"foreground": tint, **env}
         if "content" in node:
-            if node["kind"] == "button" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
+            if node["kind"] == "button" and env.get("style") != "plain" and not node.get("gesture") and not (env.get("row") and node.get("navigationLink")):
                 env = {"textAlignment": "center", **env}
             views = self.views(node["content"], env, 0)
             view = views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
@@ -1967,6 +1971,10 @@ class Builder:
             tabs.append((node, icon, name, badge))
         return TabBar(tabs, tint, bar.get("paint"))
 
+    def layers(self, values, env):
+        env = {key: value for key, value in env.items() if key not in ("row", "foreground", "paint")}
+        return Layers(self.views(values[1], {**env, **env.get("beside", {})}), values[0])
+
     def steps(self, view, steps, env):
         if any(step[0] == "blend" for step in steps):
             steps = blended(steps)
@@ -1995,10 +2003,9 @@ class Builder:
                 if is_element and hasattr(inside, "node"):
                     view = Mark(view, inside.node)
             elif kind == "behind":
-                view = Behind(view, Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0]), values[0])
+                view = Behind(view, self.layers(values, env), values[0])
             elif kind in ("front", "mask"):
-                over = Layers(self.views(values[1], {k: v for k, v in env.items() if k != "row"}), values[0])
-                view = (Front if kind == "front" else Mask)(view, over, values[0])
+                view = (Front if kind == "front" else Mask)(view, self.layers(values, env), values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
             elif kind == "accent":
@@ -2065,10 +2072,11 @@ def joint(outer, inner):
 class Canvas:
     """Turns placed views into SVG."""
 
-    def __init__(self, phone, dark=False, typefaces=None):
+    def __init__(self, phone, dark=False, typefaces=None, accent="accentColor"):
         self.phone, self.typefaces = phone, typefaces
         self.builder = lambda: Builder(self)
-        self.dark, self.raised, self.accent = dark, False, "accentColor"
+        self.dark, self.raised = dark, False
+        self.accent = self.own_accent = accent
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -2967,9 +2975,15 @@ def content(canvas, nodes):
     return max(0, ch - h, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
 
 
+def look(tree, typefaces):
+    """What the first view says about the whole screen."""
+    first = tree[0] if tree else {}
+    return first.get("dark", False) is True, typefaces, first.get("accent", "accentColor")
+
+
 def draw(tree, *, phone=False, typefaces=None):
     """Draw the screen, taller than the phone if its content needs it, since nobody can scroll a picture."""
-    canvas = Canvas(phone, bool(tree) and tree[0].get("dark", False) is True, typefaces)
+    canvas = Canvas(phone, *look(tree, typefaces))
     for _ in range(3):
         canvas.start()
         extra = scene(canvas, tree)
@@ -3131,7 +3145,7 @@ def valid_node(node):
             good = valid_touch(value)
         elif key in ("disabled", "bold", "italic", "indicator", "fades"):
             good = type(value) is bool
-        elif key in ("foreground", "tint", "background"):
+        elif key in ("foreground", "tint", "background", "accent"):
             good = valid_color(value) or key == "tint" and value == "automatic"
         elif key in ("gap", "radius", "line", "innerLine", "detent"):
             good = real(value, -100_000 if key == "gap" else 0)

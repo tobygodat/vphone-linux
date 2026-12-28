@@ -121,23 +121,23 @@ final class Ruler {
         }
     }
 
-    /// The width of the longest line and the number of lines of texts that follow each other.
+    /// The width of the longest line and the number of lines of texts that follow each other. Spaces at the end of a line count,
+    /// but never cause a new one, so a line can be wider than the room.
     static func lines(_ texts: [(title: String, ruler: Ruler, spacing: Double)], room: Double) -> (Double, Int) {
         var (widest, count) = (0.0, 0)
         let all = texts.flatMap { text in text.title.unicodeScalars.map { ($0, text.ruler.width($0) + text.spacing) } }
         for paragraph in all.split(omittingEmptySubsequences: false, whereSeparator: { $0.0 == "\n" }) {
             let characters = paragraph.map(\.0), widths = paragraph.map(\.1)
             // The line so far, up to the last place where it may break, and the word after that.
-            var (line, ink, word, gap) = (0.0, 0.0, 0.0, 0.0)
+            var (line, word, gap) = (0.0, 0.0, 0.0)
             count += 1
             func endWord() {
                 if word > 0 {
                     if line > 0, line + word > room + 0.01 {
-                        widest = max(widest, ink)
+                        widest = max(widest, line)
                         (line, count) = (0, count + 1)
                     }
                     line += word
-                    ink = line
                 }
                 line += gap
                 (word, gap) = (0, 0)
@@ -152,13 +152,13 @@ final class Ruler {
                 if word + wide > room + 0.01, word > 0 {
                     // A word longer than the room breaks anywhere.
                     endWord()
-                    widest = max(widest, ink)
+                    widest = max(widest, line)
                     (line, count) = (0, count + 1)
                 }
                 word += wide
             }
             endWord()
-            widest = max(widest, ink)
+            widest = max(widest, line)
         }
         return (roundedUp(widest), count)
     }

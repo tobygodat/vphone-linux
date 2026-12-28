@@ -237,6 +237,8 @@ class GridTests(unittest.TestCase):
         self.addCleanup(self.server.terminate)
         self.origin = self.server.stdout.readline().strip().rstrip("/")
         self.assertRegex(self.origin, r"^http://127\.0\.0\.1:\d+$")
+        # The page opens with the first app, and the compiler may take long for the others on a busy machine.
+        self.until(lambda: self.without("building"), 300)
 
     def request(self, path, body=None, status=200, **headers):
         connection = http.client.HTTPConnection(self.origin[7:], timeout=20)
@@ -250,18 +252,19 @@ class GridTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def until(self, check):
-        deadline = time.monotonic() + 20
+    def until(self, check, seconds=20):
+        deadline = time.monotonic() + seconds
         while not (result := check()):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.02)
         return result
 
     def settled(self):
-        def ready():
-            rows = self.request("/sessions")
-            return rows if all(row["state"] not in ("building", "starting") for row in rows) else None
-        return self.until(ready)
+        return self.until(lambda: self.without("starting"))
+
+    def without(self, state):
+        rows = self.request("/sessions")
+        return rows if all(row["state"] != state for row in rows) else None
 
     def step(self, number, *step, revision=1, status=200):
         return self.request("/step", {"session": number, "revision": revision, "step": step}, status)
@@ -405,6 +408,21 @@ class GridTests(unittest.TestCase):
         self.server.send_signal(signal.SIGINT)
         self.assertEqual(self.server.wait(10), 0)
         self.assertNotIn("shared library", self.server.stderr.read())
+
+    def test_an_app_can_show_a_picture_that_it_draws_itself(self):
+        source = self.root / "Drawn.swift"
+        source.write_text("""import SwiftUI
+import UIKit
+@main struct Drawn: App { var body: some Scene { WindowGroup { VStack { Text("Drawn"); Image(uiImage: square) } } } }
+@MainActor let square = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+    UIColor.red.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+}
+""")
+        self.serve(source, self.source, "--sessions", "2")
+        self.assertEqual([row["state"] for row in self.settled()], ["running", "running"])
+        self.assertEqual(self.titles(self.request("/screens/1"))[0], "Drawn")
+        self.finish()
 
     def test_a_new_launcher_takes_over(self):
         self.serve(self.source, self.folder, "--sessions", "3")

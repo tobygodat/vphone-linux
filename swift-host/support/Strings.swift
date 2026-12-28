@@ -85,10 +85,11 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
     }
 
     func resolved(table: String? = nil, bundle: Bundle? = nil, fallback: LocalizedStringKey? = nil, locale: Locale? = nil) -> String {
-        if let bundle, bundle != .main {
-            reportResource("String \(key.debugDescription): only strings in Bundle.main are available.")
+        let found = StringTables.of(bundle)
+        if found == nil {
+            reportResource("String \(key.debugDescription): only strings in Bundle.main and Bundle.module are available.")
         }
-        var tables = StringTables.main
+        var tables = found ?? .main
         if let locale { tables.language = locale.identifier }
         if let entry = tables.tables[table ?? "Localizable"]?[key] {
             return tables.text(entry, (fallback ?? self).arguments)
@@ -166,14 +167,29 @@ struct StringTables: Decodable, Sendable {
     var tables: [String: [String: Entry]] = [:]
     var locale: Locale { Locale(identifier: language) }
 
-    static let main: StringTables = {
-        guard let url = Bundle.main.url(forResource: "vphone-strings", withExtension: "json") else { return StringTables() }
+    static let main = read(.main) ?? StringTables()
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var others: [String: StringTables?] = [:]
+
+    /// The strings of the app or of a package. Nil for a bundle whose strings were not prepared.
+    static func of(_ bundle: Bundle?) -> StringTables? {
+        guard let bundle, bundle != .main else { return main }
+        return lock.withLock {
+            if let known = others[bundle.bundlePath] { return known }
+            let found = read(bundle)
+            others[bundle.bundlePath] = .some(found)
+            return found
+        }
+    }
+
+    private static func read(_ bundle: Bundle) -> StringTables? {
+        guard let url = bundle.url(forResource: "vphone-strings", withExtension: "json") else { return nil }
         do { return try JSONDecoder().decode(StringTables.self, from: Data(contentsOf: url)) }
         catch {
             reportResource("Cannot read the app's strings: \(error)")
             return StringTables()
         }
-    }()
+    }
 
     func text(_ entry: Entry, _ arguments: [LocalizedStringKey.Argument]) -> String {
         switch entry {

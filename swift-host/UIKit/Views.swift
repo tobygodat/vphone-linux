@@ -237,13 +237,7 @@
     }
 }
 
-public enum UIModalPresentationStyle: Int, Sendable {
-    case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover
-}
-
 @preconcurrency @MainActor open class UIViewController: UIResponder {
-    /// Only for reading back: SwiftUI's own sheets and covers show every controller here.
-    open var modalPresentationStyle = UIModalPresentationStyle.automatic
     public var title: String? { didSet { viewIfLoaded?.changed() } }
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
         didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }
@@ -286,6 +280,18 @@ public enum UIModalPresentationStyle: Int, Sendable {
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var shouldAutorotate: Bool { true }
     open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
+
+    open var modalPresentationStyle = UIModalPresentationStyle.automatic
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical
+    open var isModalInPresentation = false
+    private var popover: UIPopoverPresentationController?
+    open var popoverPresentationController: UIPopoverPresentationController? {
+        if popover == nil, modalPresentationStyle == .popover { popover = UIPopoverPresentationController(self) }
+        return popover
+    }
+    open var preferredStatusBarStyle: UIStatusBarStyle { .default }
+    open var prefersStatusBarHidden: Bool { false }
+    open func setNeedsStatusBarAppearanceUpdate() {}
 
     open func addChild(_ child: UIViewController) {
         child.removeFromParent()

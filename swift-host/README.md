@@ -303,6 +303,10 @@ Copy the archive to a trusted worker. **Import only archives you built and kept 
 
 Use the same host sources, target, Swift toolchain and CPU mode (one or multiple CPUs). The checkout, compiler and cache paths may differ. The first run still compiles your app. Other variants, such as Combine publishers, `@Observable`, `--hot`, packed workers and Maestro, build as usual. This does not populate the Docker or web engine caches.
 
+### Platform checks
+
+In your app's own files, `#if os(iOS)` and `targetEnvironment(simulator)` are true and `os(Linux)` is false, so the build takes the code you wrote for the iPhone. Swift packages still see Linux.
+
 ### Language mode
 
 Swift files compile in Swift 6 mode. For a declared Swift 5 app, pass `--swift-version 5` to `./swift-host/run`. If the app target sets **Default Actor Isolation** to `MainActor`, add `--default-isolation MainActor`. An [Xcode project](../docs/HEADLESS.md#run-checks-from-an-xcode-app-project) supplies both settings itself.
@@ -532,10 +536,6 @@ Canvas { context, size in
 `Canvas` fills and strokes paths and draws texts, images and `symbols`, with transforms, opacity, blend modes, clips, layers, blurs and shadows. As on Apple, it does not cut off what is drawn outside it, its gradients mix colors by RGB values, and checks can't find the texts in it. Texts in a canvas and conic gradients were not compared with Apple.
 
 Closures of shapes and canvases can run more often than on Apple when the view around them changes, which only shows if they print or count.
-
-### Mesh gradients
-
-`MeshGradient` takes points or Bézier points, a background and `smoothsColors`. It agrees with 150 colors of an iPhone simulator: within 3 of 255 with `smoothsColors: false`, and within 13 otherwise. The picture has at most 160 pixels a side and is enlarged smoothly, so an edge inside the gradient looks soft on a large view. Bézier points and what lies outside the view were not compared with Apple.
 
 ### Mesh gradients
 
@@ -1182,7 +1182,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` makes them blue again.
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. Controls without a tint and `Color.accentColor` use the color that the build setting `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME` names, which is `AccentColor` in a new Xcode project. Without the setting, with an empty color and for plain Swift files they are blue. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` goes back to the app's own color or blue.
 
 ### Dark mode
 

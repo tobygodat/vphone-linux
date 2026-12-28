@@ -68,7 +68,7 @@ class PackageTests(unittest.TestCase):
         self.source = self.work / "Hello.swift"
         self.source.write_text(APP)
 
-    def package(self, **files):
+    def package(self, resources=(), **files):
         """A plan for a package with two targets, as prepare() would leave it."""
         folder = self.work / "greetings"
         for name, text in {"Sources/Greetings/One/Text.swift": "import Words\npublic struct Greeting {\n    let count: Int\n"
@@ -81,15 +81,15 @@ class PackageTests(unittest.TestCase):
         manifest = {"name": "greetings", "toolsVersion": {"_version": "5.5.0"}, "dependencies": [],
                     "products": [{"name": "Greetings", "targets": ["Greetings"]}],
                     "targets": [{"name": "Greetings", "type": "regular", "dependencies": [{"byName": ["Words", None]}]},
-                                {"name": "Words", "type": "regular"}, {"name": "Tests", "type": "test"}]}
+                                {"name": "Words", "type": "regular", "resources": list(resources)}, {"name": "Tests", "type": "test"}]}
         plan = self.work / "plan.json"
         plan.write_text(json.dumps({"modules": ["Greetings"], "problems": {}, "notes": [], "packages": {"greetings": [str(folder), manifest]}}))
         return plan
 
-    def run_app(self, plan, name):
+    def run_app(self, plan, name, *options, steps=(["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"])):
         checks = self.work / "checks.json"
-        checks.write_text('{"count": [["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"]]}')
-        result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, "--output", self.work / name],
+        checks.write_text(json.dumps({"count": steps}))
+        result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, *options, "--output", self.work / name],
                                 capture_output=True, text=True, check=False)
         return json.loads(result.stdout)
 
@@ -386,8 +386,16 @@ struct Root: View {
                      "sys.exit(vphone_swift.main())")
             process = subprocess.Popen([sys.executable, "-c", start, ROOT / "tools", ROOT / "swift-host", plan, self.source],
                                        text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.addCleanup(process.communicate)
-            self.addCleanup(process.kill)
+
+            def stop():
+                # Killed, it would leave behind the compiler it keeps ready, which then still writes into the test's folder.
+                try:
+                    process.communicate(timeout=60)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+
+            self.addCleanup(stop)
 
             def send(*step):
                 process.stdin.write(json.dumps(step) + "\n")
@@ -402,6 +410,102 @@ struct Root: View {
             self.source.write_text(app.replace("var name: String\n", "var name: String\n    var age = 0\n"))
             self.assertEqual(send("reload").get("reload"), "restarted")
             self.assertTrue(send("expect", "0 plants, [], 0 starred")["ok"])
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_lock_taken_twice_stops_the_app(self):
+        self.source.write_text("""import os
+import SwiftUI
+@main struct Locks: App {
+    let lock = os_unfair_lock_t.allocate(capacity: 1)
+    init() { lock.initialize(to: os_unfair_lock()) }
+    var body: some Scene {
+        WindowGroup {
+            Button("Once") { os_unfair_lock_lock(lock); os_unfair_lock_unlock(lock) }
+            Button("Twice") { os_unfair_lock_lock(lock); os_unfair_lock_lock(lock) }
+            Button("Never") { os_unfair_lock_unlock(lock) }
+        }
+    }
+}
+""")
+        checks = self.work / "checks.json"
+        for name, message in (("Once", None), ("Twice", "already held by this thread"), ("Never", "not held by this thread")):
+            with self.subTest(name):
+                checks.write_text(json.dumps({"lock": [["tap", name], ["tap", name], ["expect", "Once"]]}))
+                result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--output", self.work / name],
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(json.loads(result.stdout)["ok"], message is None, result.stdout)
+                if message:
+                    self.assertNotIn("Timed out", result.stdout)
+                    self.assertIn(message, next((self.work / name).rglob("app.log")).read_text())
+
+    def test_a_package_without_a_side_for_linux_is_built_for_a_phone(self):
+        check = "#if os(iOS) || os(macOS)\nlet phone = true\n#elseif targetEnvironment(simulator)\n#endif\n"
+        for more, expected in (("", check.replace("os(iOS)", "os(Linux)").replace("targetEnvironment(simulator)", "os(Linux)")),
+                               ("#if os(Linux)\n#endif\n", check + "#if os(Linux)\n#endif\n")):
+            with self.subTest(more):
+                packages = thirdparty.Packages(self.package(**{"Sources/Words/Words.swift": check + more}))
+                self.assertEqual([text for _, text in packages.changed(("greetings", "Words"))], [expected])
+
+    @unittest.skipUnless(shutil.which("swiftc") and os.getenv("VPHONE_TEST_PACKAGES") == "1", "needs Swift and VPHONE_TEST_PACKAGES=1")
+    def test_a_project_whose_package_has_resources(self):
+        """The web engine's example, whose package reads its prices from a file."""
+        example, checks = ROOT / "tests/fixtures/web", self.work / "checks.json"
+        checks.write_text(json.dumps({"order": json.loads((example / "orders.json").read_text())["order"],
+                                      "about": [["tap", "About"], ["expect", "3 teas cost 7.5"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", example / "Orders.xcodeproj", "--checks", checks, "--output", self.work / "orders"],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_finds_its_own_resources(self):
+        """Its bundle has a color and strings that the app lacks, and the files are where its Package.swift puts them."""
+        contents = '{"info": {"author": "xcode", "version": 1}'
+        plan = self.package([{"path": "Data", "rule": {"process": {}}}, {"path": "Rules", "rule": {"copy": {}}}], **{
+            "Sources/Words/Data/deep/word.txt": "Hello",
+            "Sources/Words/Rules/deep/end.txt": "!",
+            "Sources/Words/en.lproj/Localizable.strings": '"greeting" = "Hello";\n',
+            "Sources/Words/fr.lproj/Localizable.strings": '"greeting" = "Bonjour";\n',
+            "Sources/Words/Looks.xcassets/Contents.json": contents + "}",
+            "Sources/Words/Looks.xcassets/Kit/Contents.json": contents + ', "properties": {"provides-namespace": true}}',
+            "Sources/Words/Looks.xcassets/Kit/ink.colorset/Contents.json": contents + ', "colors": [{"idiom": "universal", "color": '
+                '{"color-space": "srgb", "components": {"red": "0x12", "green": "0x34", "blue": "0x56", "alpha": "1.000"}}}]}',
+            "Sources/Words/Looks.xcassets/mark.imageset/Contents.json": contents + ', "images": [{"idiom": "universal", "filename": "mark.svg"}]}',
+            "Sources/Words/Looks.xcassets/mark.imageset/mark.svg":
+                '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><rect width="12" height="8"/></svg>',
+            "Sources/Words/Words.swift": """import SwiftUI
+public func word(_ n: Int) -> String {
+    let bundle = Bundle.module
+    let file = bundle.url(forResource: "word", withExtension: "txt")!
+    let end = bundle.url(forResource: "end", withExtension: "txt", subdirectory: "Rules/deep")!
+    return "\\(try! String(contentsOf: file, encoding: .utf8)) \\(n)\\(try! String(contentsOf: end, encoding: .utf8))"
+}
+public struct Mark: View {
+    public init() {}
+    public var body: some View {
+        Text("greeting", bundle: .module).foregroundColor(Color("Kit/ink", bundle: .module))
+        Text(String(localized: "greeting", bundle: .module) + "?")
+        Text(String(localized: "missing", bundle: .module))
+        Image("mark", bundle: .module)
+    }
+}
+"""})
+        self.source.write_text(APP.replace("import Greetings", "import Greetings\nimport Words").replace("            Button", "            Mark()\n            Button"))
+        data = json.loads(plan.read_text())
+        data["modules"].append("Words")
+        plan.write_text(json.dumps(data))
+        for name, options, word in (("plain", (), "Hello"), ("french", ("--package-language", "fr"), "Bonjour")):
+            with self.subTest(name):
+                result = self.run_app(plan, name, *options, steps=[["expect", text] for text in ("Hello 0!", "missing", word, f"{word}?")])
+                self.assertTrue(result["ok"], result)
+                trace = json.loads(next((self.work / name).rglob("trace.json")).read_text())
+                shown = json.dumps(trace["frames"][-1]["tree"])
+                self.assertIn("#123456", shown)
+                self.assertRegex(shown, r'"file": "[0-9a-f]{24}\.svg"')
+                self.assertEqual(len(list((self.work / name / "assets").glob("*.svg"))), 1)
+        data["packages"]["greetings"][1]["targets"][1]["resources"].append({"path": "Gone", "rule": {"process": {}}})
+        plan.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "package Words has no Gone"):
+            thirdparty.Packages(plan)
 
 
 if __name__ == "__main__":

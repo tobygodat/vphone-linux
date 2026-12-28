@@ -26,7 +26,7 @@ class Choice(unittest.TestCase):
                 support = Support([path])
                 self.assertEqual("SwiftData" in support.modules, isBuilt, line)
                 if not isBuilt:
-                    self.assertEqual(support.macros(None, None, None, None, None), [], line)
+                    self.assertEqual(support.macros(None, None, None, None, None, None), [], line)
 
 
 @unittest.skipUnless(shutil.which("swiftc") and sys.platform == "linux", "Swift on Linux")

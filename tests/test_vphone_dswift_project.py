@@ -237,6 +237,11 @@ extension LapCount: View {
         self.assertIn("found 2. Choose one with --target: 'Laps', 'Other'", self.read(both))
         self.assertEqual(self.read(both, "Laps")["left_out"], ["target Other"])
         self.assertIn("one app target named 'Shop', found 0", self.read(both, "Shop"))
+        # A target without settings of its own names no system.
+        bare = SYNC.replace("bundle.unit-test", "application").replace('name = "Lap Book"', "name = Laps")
+        self.assertIn("found 2. Choose one with --target: 'Laps', 'Tests'", self.read(bare))
+        self.assertIn("no Swift sources in app target: ", self.read(EXPLICIT.replace("path = LapBook.swift", "path = Gone.swift").replace(
+            'path = "Lap Count.swift"', "path = Away.swift")))
 
     def test_what_is_left_out_is_named(self):
         def linking(path, tree):
