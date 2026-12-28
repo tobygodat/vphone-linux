@@ -17,6 +17,8 @@ STYLES = {
     "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
 }
 ROW, ABOVE, END, NEAR = 52, 15, 20, 8
+# How much further in the views of a disclosure group start than its button.
+INDENT = 20
 FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle"}
 # The room for the round sign before a row in edit mode, an estimate: the recordings have only the frames of the rows.
 MARK, ROUND = 38, 22
@@ -46,13 +48,14 @@ class Rows(View):
             self.sides, self.spots = margins, {}
             self.before, self.after = (own if given is None else given for given, own in zip(self.given, margins))
 
-    def row(self, node):
+    def row(self, item):
+        node, depth = item
         traits = node.get("row", {})
         if node["kind"] == "skip":
             return Row(Skip(1, node["length"]), (0, 0, 0, 0), None)
         usual = (ABOVE, self.style.inset) * 2
         insets = [own if given is None else given for given, own in zip(traits.get("insets", (None,) * 4), usual)]
-        insets[1] += MARK * ("mark" in traits)
+        insets[1] += MARK * ("mark" in traits) + INDENT * depth
         if "opened" in traits:
             leads = traits["opened"] == "leading"
             *actions, content = node["children"] if leads else node["children"][1:] + node["children"][:1]
@@ -64,27 +67,30 @@ class Rows(View):
 
     def read(self, nodes):
         sections, loose = [], []
-        for node in [*self.flat(nodes), None]:
+        for node, depth in [*self.flat(nodes), (None, 0)]:
             if node and not node.get("section"):
-                loose.append(node)
+                loose.append((node, depth))
                 continue
             if loose:
                 sections.append(Section([], loose, [], {}))
                 loose = []
             if node:
                 parts = {"header": [], None: [], "footer": []}
-                for child in self.flat(node["children"]):
-                    parts[child.get("row", {}).get("part")].append(child)
+                for child, depth in self.flat(node["children"]):
+                    part = child.get("row", {}).get("part")
+                    parts[part].append(child if part else (child, depth))
                 sections.append(Section(parts["header"], parts[None], parts["footer"], node.get("row", {})))
         return sections
 
-    def flat(self, nodes):
-        """The button and the views of a disclosure group are rows of their own."""
+    def flat(self, nodes, depth=0):
+        """The button and the views of a disclosure group are rows of their own, with the number of groups each is inside.
+        The button, or what stands for it out of view, comes first."""
         for node in nodes:
             if node.get("disclosure") and "children" in node:
-                yield from self.flat(node["children"])
+                yield from self.flat(node["children"][:1], depth)
+                yield from self.flat(node["children"][1:], depth + 1)
             else:
-                yield node
+                yield node, depth
 
     def names(self, nodes):
         """How many elements a screen reader finds. A single one stands for its whole row."""

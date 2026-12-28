@@ -265,7 +265,10 @@ struct Root: View {
     var body: some View {
         NavigationStack { List {
             Text("Short")
-            DisclosureGroup("Group", isExpanded: $isOpen) { ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") } }
+            DisclosureGroup("Group", isExpanded: $isOpen) {
+                ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") }
+                DisclosureGroup("Inner", isExpanded: $isOpen) { Text(long); Text(long).padding(.trailing, 25) }
+            }
             ForEach(0..<72, id: \\.self) { n in
                 sample(n % 12)
                 Text("Row \\(n)")
