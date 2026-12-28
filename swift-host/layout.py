@@ -2784,7 +2784,7 @@ def valid_node(node):
         elif key == "length":
             good = node["kind"] == "skip" and real(value, high=1e9)
         elif key == "offset":
-            good = isinstance(value, list) and len(value) == 2 and all(real(v, high=1e9) for v in value)
+            good = isinstance(value, list) and len(value) == 2 and all(real(v, -100_000 if "axes" in node else 0, 1e9) for v in value)
         elif key == "tracks":
             good = "lazy" in node and isinstance(value, list) and all(map(lists.valid_track, value))
         elif key == "listStyle":

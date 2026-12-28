@@ -202,6 +202,12 @@ final class AppearMark {
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
+    var pull: ScrollPull?
+}
+/// Places a scroll view by its anchors. ScrollAnchor.swift has the only one, so that other apps do not link it.
+@MainActor class ScrollPull {
+    /// `spare` is how much longer the content is than its scroll view.
+    func place(_ spot: ScrollSpot, spare: (Double, Double), axes: Axis.Set, byHand: Bool, aligns: Bool) {}
 }
 
 /// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
