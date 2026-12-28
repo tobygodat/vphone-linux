@@ -87,7 +87,11 @@ public struct RoundedColor: Sendable {
     }
 }
 
-public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
+public enum UIKeyboardType: String, Sendable, Encodable {
+    case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad
+    case twitter, webSearch, asciiCapableNumberPad
+    public static let alphabet = asciiCapable
+}
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
     public init() {}
@@ -828,17 +832,11 @@ extension ViewTree {
     func navigationColumn(
         for nodes: [Node], _ items: [BarItem], inherited: NavigationBarItem.TitleDisplayMode, back: (() -> Void)?
     ) -> Node {
-        let low = Node.bar(items, [.lowSearch])
-        if !low.isEmpty {
-            let isOpen = low.contains { $0.children?.count == 2 }
-            let others = items.filter { $0.placement != .lowSearch }
-            if !Node.bar(others, [.bottom]).isEmpty {
-                Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
-            }
-            let above = isOpen ? nodes : [navigationColumn(for: nodes, others, inherited: inherited, back: back)]
-            var column = Node(kind: "column", children: above + [Node(kind: "row", children: low)])
-            (column.isDocked, column.ordered) = (true, true)
-            return column
+        for (index, item) in items.enumerated() {
+            guard let search = item.search else { continue }
+            var items = items
+            items[index].search = nil
+            return search(nodes, items) { self.navigationColumn(for: nodes, $0, inherited: inherited, back: back) }
         }
         var title: String?
         var mode: NavigationBarItem.TitleDisplayMode?
@@ -857,14 +855,7 @@ extension ViewTree {
         if let back, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
             header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: back))
         }
-        let search = isHidden ? [] : Node.bar(items, [.search])
-        if search.contains(where: { $0.children?.count == 2 }) {
-            // An open search takes the whole bar.
-            var column = Node(kind: "column", children: [Node(kind: "row", children: search)] + nodes, gap: 18, alignment: .leading, ordered: true)
-            column.navigationBar = .inline
-            return column
-        }
-        let slots = (isHidden ? [] : Node.bar(items, [.leading, .title, .trailing])) + search
+        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing, .search])
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline

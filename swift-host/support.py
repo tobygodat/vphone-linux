@@ -18,20 +18,23 @@ NEEDS = {
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
+    "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+    "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
-BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
+BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "UIKit": ("CoreGraphics", "VPhoneAssets"), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
+            "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "ImageIO": ("UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
-           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
+           "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "ImageIO": "frameworks/ImageIO/*.swift"}
 
 # The frameworks that come with iOS.

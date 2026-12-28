@@ -374,7 +374,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
-| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
+| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | A currency field takes a `Double`. `Text(_:format:)` takes any `FormatStyle`; numbers follow [the locale of the environment](#forms). `Bool` focus. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
@@ -701,7 +701,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
 
-The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. If several elements have the same ID, iOS shows the first of them in place of each, and only once in a lazy stack, and so does the host. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+The host matches children by view type, builder position and conditional branch. An `AnyView` counts as the view inside it: one that holds another type starts with new state. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. If several elements have the same ID, iOS shows the first of them in place of each, and only once in a lazy stack, and so does the host. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
 `@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does.
 
@@ -854,7 +854,7 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 
 | Style | What it shows | Check |
 |---|---|---|
-| `.automatic`, `.menu` | A button with the chosen value, and the title in a list. A tap lists the options below it, where iOS opens a menu over the screen. | `["value", "Tip", "20%"]` |
+| `.automatic`, `.menu` | A button with the chosen value, and the title in a list. A tap opens the options as a `Menu` over the screen. | `["value", "Tip", "20%"]` |
 | `.navigationLink` | A link that pushes a screen and returns after a choice | `["value", "Tip", "20%"]` |
 | `.segmented`, `.palette` | Every option, without the title, as on iOS | `["value", "20%", "selected"]` |
 | `.inline` in a list | A section with the title and a row for each option. Inside a `Section`, the title is its first row, which is a guess. | `["value", "20%", "selected"]` |
@@ -932,7 +932,7 @@ These controls follow [Apple's recordings](conformance/README.md) in values, ord
 
 ### Preview declarations
 
-Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, or implement preview traits.
+Leave `PreviewProvider`, `#Preview { MyView() }` and `#Preview("Name") { MyView() }` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
 
 For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 

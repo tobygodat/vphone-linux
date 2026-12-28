@@ -86,6 +86,16 @@ A list answers repeated requests in order, and the last answer repeats. The orde
 Not in the responses file: GET https://api.example.com/birds?day=monday
 ```
 
+### Pictures from the network
+
+`AsyncImage` loads its picture through `URLSession.shared`, so give the picture as a `file`:
+
+```json
+{"GET https://api.example.com/heron.png": {"file": "heron.png"}}
+```
+
+The first screen of a check already shows the loaded picture. To check the placeholder, add a `wait`. Without an answer, or with data that isn't a picture, the phase is `.failure` and the placeholder stays. The host reads PNG and JPEG. The gray of `AsyncImage(url:)` without a placeholder of its own is an estimate, and `transaction` animates nothing.
+
 ### When answers arrive
 
 After each action, the host hands over answers one at a time and lets the app finish its work before it draws the screen. Answers that are due together follow the order of the file. So `["tap", "Load"]` can be followed directly by `["expect", "Heron"]`.
