@@ -13,7 +13,8 @@ extension SFSpeechRecognizerDelegate {
 }
 
 /// Refuses speech recognition, as if the person had tapped Don't Allow.
-open class SFSpeechRecognizer: NSObject, @unchecked Sendable {
+/// Not an NSObject here, because Swift on Linux lets none have an `init?()`.
+open class SFSpeechRecognizer: @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var status = SFSpeechRecognizerAuthorizationStatus.notDetermined
 
@@ -24,7 +25,7 @@ open class SFSpeechRecognizer: NSObject, @unchecked Sendable {
     open var supportsOnDeviceRecognition: Bool { false }
     open var isAvailable: Bool { false }
 
-    public convenience override init() { self.init(locale: Locale.current)! }
+    public convenience init?() { self.init(locale: Locale.current) }
     public init?(locale: Locale) { self.locale = locale }
 
     open class func supportedLocales() -> Set<Locale> { [Locale(identifier: "en-US")] }

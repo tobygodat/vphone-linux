@@ -185,6 +185,7 @@ struct Root: View {
         Text(state)
         Button("Ask") {
             print(SFSpeechRecognizer.authorizationStatus() == .notDetermined, recognizer!.isAvailable)
+            if let standard = SFSpeechRecognizer(), standard.isAvailable { print("available") }
             SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { state = status == .denied ? "refused" : "allowed" } }
         }
         Button("Listen") {
