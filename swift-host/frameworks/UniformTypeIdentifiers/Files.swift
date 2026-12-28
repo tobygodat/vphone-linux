@@ -60,9 +60,7 @@ extension TransferRepresentation {
 public struct CodableRepresentation<Item: Codable & Sendable>: TransferRepresentation {
     public init(for type: Item.Type, contentType: UTType) {}
 }
-public struct SomeCodable: Codable, Sendable {}
-extension CodableRepresentation where Item == SomeCodable {
-    /// On iOS the builder of `Transferable` says which type it is for. Here nothing needs to know.
+extension CodableRepresentation where Item: Transferable {
     public init(contentType: UTType) {}
 }
 public struct DataRepresentation<Item: Sendable>: TransferRepresentation {
@@ -78,6 +76,16 @@ public struct FileRepresentation<Item: Sendable>: TransferRepresentation {
 }
 public struct ProxyRepresentation<Item: Sendable, Proxy: Sendable>: TransferRepresentation {
     public init(exporting: @escaping @Sendable (Item) async throws -> Proxy) {}
+}
+
+/// Several ways to send the same type.
+public struct TransferRepresentations<Item: Sendable>: TransferRepresentation {}
+extension TransferRepresentationBuilder {
+    public static func buildExpression<Part: TransferRepresentation>(_ part: Part) -> Part where Part.Item == Item { part }
+    public static func buildBlock<Part: TransferRepresentation>(_ part: Part) -> Part where Part.Item == Item { part }
+    @_disfavoredOverload public static func buildBlock<each Part: TransferRepresentation>(_ part: repeat each Part) -> TransferRepresentations<Item> {
+        TransferRepresentations()
+    }
 }
 
 /// Foundation on Linux has none. This one holds a file or a folder in memory.
