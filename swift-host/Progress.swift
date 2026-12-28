@@ -88,7 +88,7 @@ extension View {
         }
     }
 
-    /// Changes only the size of a spinner.
+    /// Changes only spinners and bordered buttons.
     public func controlSize(_ size: ControlSize) -> some View {
         modify { $0.text.set("controlSize", "\"\(size.rawValue)\"") }
     }

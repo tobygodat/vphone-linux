@@ -473,6 +473,28 @@ struct Demo: View {
         self.assertEqual((rounded[:2], rounded[2]), (plain[:2], 5))
         self.assertEqual(circle[0], circle[1])
 
+    def test_control_sizes_change_buttons_and_spinners(self):
+        """Sizes of a text button, a symbol button, a round button's own place and a spinner, from Apple's recording ControlSizes."""
+        sizes = {"mini": ((39.67, 28), (39.33, 28.33), (29.67, 28), 14), "small": ((39.67, 28), (39.33, 28.33), (29.67, 28), 14),
+                 "regular": ((46, 34.33), (46, 34.67), (36, 34.33), 20), "large": ((62, 50.33), (62, 50.67), (52, 50.33), 37),
+                 "extraLarge": ((62, 50.33), (62, 50.67), (52, 50.33), 37)}
+        rows = "\n".join(f"""HStack {{
+                Button("Go") {{ }}
+                Button("Go", systemImage: "star") {{ }}.labelStyle(.iconOnly)
+                Button("Go") {{ }}.buttonBorderShape(.circle)
+                ProgressView()
+            }}.controlSize(.{size})""" for size in sizes)
+        (tree,) = self.exercise(f"VStack {{ {rows} }}.buttonStyle(.borderedProminent)", [["expect", "Go"]])
+        for row, (size, (text, symbol, circle, spinner)) in zip(tree[0]["children"], sizes.items(), strict=True):
+            with self.subTest(size):
+                views = [layout.Builder(layout.Canvas(True)).view(node, {}).size(None, None) for node in
+                         ({**child, **{key: row[key] for key in ("controlSize", "style") if key in row}, "style": "bordered"} for child in row["children"])]
+                for ours, apple in zip(views, (text, symbol, circle, (spinner, spinner)), strict=True):
+                    self.assertEqual([round(value, 2) for value in ours], list(apple))
+        svg = ET.fromstring(render(tree, phone=True))
+        rects = [[float(r.get(k)) for k in ("width", "height")] for r in svg.findall(".//{*}g[@data-hit]/{*}rect")]
+        self.assertEqual([round(side, 2) for side in rects[2]], [28, 28])
+
     def test_wrapped_lines_in_a_plain_button_start_at_the_left(self):
         """Apple's recording ButtonLines: the default style centers them, and the plain style leaves them where they are."""
         title = {"kind": "text", "title": "A wrapped title long enough for three lines of this label"}

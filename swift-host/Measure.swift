@@ -878,22 +878,22 @@ private final class BadgedBox: Around {
 }
 
 private final class ButtonBox: Around {
-    let isBordered, isCircle, isFull: Bool
-    init(_ child: Sized, isBordered: Bool, isCircle: Bool, isFull: Bool) {
-        (self.isBordered, self.isCircle, self.isFull) = (isBordered, isCircle, isFull)
+    /// What a bordered button has beside and above its label.
+    let room: Size?
+    let isFull: Bool
+    init(_ child: Sized, room: Size?, isFull: Bool) {
+        (self.room, self.isFull) = (room, isFull)
         super.init(child)
         alignment = .center
-        if isBordered { ends = (.box, .box) }
+        if room != nil { ends = (.box, .box) }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
-        isBordered ? (width.map { max(0, $0 - 24) }, height.map { max(0, $0 - 14) }) : (isFull ? width.map { max(0, $0 - 20) } : width, height)
+        if let room { return (width.map { max(0, $0 - 2 * room.width) }, height.map { max(0, $0 - 2 * room.height) }) }
+        return (isFull ? width.map { max(0, $0 - 20) } : width, height)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = super.measure(width, height)
-        if isBordered {
-            let (width, height) = (own.width + 24, own.height + 14)
-            return isCircle ? Size(width: max(width, height), height: max(width, height)) : Size(width: width, height: height)
-        }
+        if let room { return Size(width: own.width + 2 * room.width, height: own.height + 2 * room.height) }
         return isFull ? Size(width: max(own.width + 20, width ?? 0), height: own.height) : own
     }
 }
@@ -1263,13 +1263,20 @@ extension Alignment {
         }
         guard ["button", "toggle", "field"].contains(node.kind) else { return steps(plain(node, face, isRow: isRow), node.steps[...], face) }
         let count = min(node.labelSteps ?? 0, node.steps.count)
-        var label = steps(label(node, face), node.steps[..<count], face)
+        var (room, inner): (Size?, Typeface) = (nil, face)
+        if node.kind == "button", !node.isGesture, node.picker == nil, face.style == .bordered || face.style == .borderedProminent {
+            let size = face.name("controlSize")
+            let isSmall = size == "mini" || size == "small", isLarge = size == "large" || size == "extraLarge"
+            if isSmall, face.font == nil { inner.font = .subheadline }
+            let above = isSmall ? 5.0 : isLarge ? 15 : 7
+            room = Size(width: face.name("buttonShape") == "circle" ? above : isSmall ? 10 : isLarge ? 20 : 12, height: above)
+        }
+        var label = steps(label(node, inner), node.steps[..<count], inner)
         if let badge { label = BadgedBox(label, badge) }
-        let isBordered = !node.isGesture && node.picker == nil && (face.style == .bordered || face.style == .borderedProminent)
         let control: Sized = switch node.kind {
         case "toggle": ToggleBox(label, isUnlabeled: node.hidesLabel, isInRow: face.isInRow)
         case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
-        default: ButtonBox(label, isBordered: isBordered, isCircle: face.name("buttonShape") == "circle", isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
+        default: ButtonBox(label, room: room, isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && room == nil)
         }
         return steps(control, node.steps[count...], face)
     }
@@ -1306,7 +1313,11 @@ extension Alignment {
         if face.name("progressStyle") ?? (isBar ? "linear" : "circular") == "linear" {
             return StackBox(isRow: false, views(parts[0], face, isRow: false) + [BarBox()] + views(parts[1], small, isRow: false), gap: 4, alignment: 0)
         }
-        let side = ["large", "extraLarge"].contains(face.name("controlSize")) ? 37.0 : 20
+        let side: Double = switch face.name("controlSize") {
+        case "mini", "small": 14
+        case "large", "extraLarge": 37
+        default: 20
+        }
         let spinner = ImageBox(Size(width: side, height: side), stretches: false)
         return StackBox(isRow: false, [spinner] + views(parts[0], face, isRow: false) + views(parts[1], small, isRow: false), gap: 6.39, alignment: 0.5)
     }

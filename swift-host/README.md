@@ -562,7 +562,7 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 
 `ProgressView` is one element, as for UI tests on iOS. Its name joins its labels: `["value", "Boarding", "40%"]`. A spinner has the value `1`. `expect` also finds each label alone. The sizes are Apple's. The spinner always shows the same position, and its colors are not checked against Apple.
 
-`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners.
+`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners and bordered buttons. A small bordered button keeps a font that the app sets, which no recording has checked.
 
 ### Animation
 

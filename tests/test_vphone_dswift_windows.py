@@ -229,7 +229,10 @@ struct Root: View {
             case 10: DatePicker("Due", selection: $day, displayedComponents: .hourAndMinute).labelsHidden()
             case 11: ColorPicker("Tint", selection: $color)
             case 12: Button("Go") {}.buttonStyle(.bordered).buttonBorderShape(.circle)
-            default: HStack { Button("Round") {}.buttonBorderShape(.circle); Button("Flat") {} }.buttonStyle(.borderedProminent)
+            default: HStack {
+                Button("Round") {}.buttonBorderShape(.circle); Button("Flat") {}
+                Button("Small") {}.controlSize(.small); Button("Large") {}.controlSize(.large); ProgressView().controlSize(.mini)
+            }.buttonStyle(.borderedProminent)
             }
         }
     }
