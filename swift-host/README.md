@@ -787,6 +787,8 @@ Before each check, the engine finishes animations, such as a navigation push, an
 
 ### Differences between the engines
 
+The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
+
 | | Default host | `--engine web` |
 |---|---|---|
 | `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
