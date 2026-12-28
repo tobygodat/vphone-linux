@@ -135,7 +135,7 @@ class Gestures(unittest.TestCase):
                                  ["size"] * 9 + ["size ended"]])
         out = self.run_host(state, body, {"check": [
             ["spread", "1", "begin 60 40 0"], ["spread", "1", "move 1.005 5 20 1.2 6 40"], ["spread", "1", "end 1.4 9 60"], ["expect", "Whole"]]}) / "0001"
-        self.assertEqual((out / "app.log").read_text().splitlines(), ["changed false true", "changed true true", "ended 1.4 9.0"])
+        self.assertEqual((out / "app.log").read_text().splitlines(), ["changed false true", "changed true true", "changed true true", "ended 1.4 9.0"])
 
     def test_two_fingers_have_a_speed_while_they_move(self):
         """iOS gives none in the first change, then the change per second."""
