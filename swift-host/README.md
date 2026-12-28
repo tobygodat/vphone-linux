@@ -340,13 +340,26 @@ If a button starts a main-actor task, add `eventually` to the JSON you pass to `
 }
 ```
 
-`eventually` checks exact visible text like `expect`. The last string is a limit in milliseconds (`"1"` to `"60000"`, no leading zeros). A match returns immediately. Otherwise the host services the Linux main run loop and rebuilds the same root until it observes a match or reaches the deadline. It never repeats the tap. A brief intermediate state can escape observation.
+`eventually` checks exact visible text like `expect`. The last string limits the wait in milliseconds of app time (`"1"` to `"60000"`, no leading zeros). A match returns immediately. Otherwise the host services the main run loop and rebuilds the same root until it sees a match or reaches the deadline. It never repeats the tap. A brief intermediate state can escape observation.
+
+**Checks skip time between timers.** After ready work runs, the host advances to the next deadline, runs the work due there and checks the screen again. It includes work due exactly at the limit. For example, a task that sleeps for two seconds can pass the check above without spending two real seconds asleep. A limit of `"1999"` fails that check.
+
+These calls in your Swift sources share the check clock:
+
+- `Task.sleep(nanoseconds:)` and `Task.sleep(for:)` or `Task.sleep(until:)` with the continuous or suspending clock.
+- `DispatchQueue.asyncAfter`, including work items and wall-clock deadlines.
+- `Timer.scheduledTimer(withTimeInterval:repeats:block:)` on the main thread and timers added to the main run loop in default or common mode.
+- [Combine timing operators](#combine).
+
+In these checks, direct reads of `Date()`, `Date.now`, `ContinuousClock.now`, `SuspendingClock.now`, `DispatchTime.now()` and `DispatchWallTime.now()` advance with the timers. Each run starts at the current time, not a fixed date. The host compiles extra overloads alongside the app. It does not change the system clock, other modules, custom clocks or code already compiled into libraries.
+
+The browser preview, live sessions, grid and Maestro flows keep real time. So do checks with `--responses` or a `Thread.sleep` call in the sources. A jump could otherwise pass a pending answer or a sleeping worker. With no timer to advance to, the host waits for real work. A jump does not unblock a thread or finish external I/O.
 
 Only this step waits. `expect`, `value`, and `absent` still check the current tree immediately. With [`--responses`](RESOURCES.md#answer-requests-from-a-file), the host also finishes started work after each action. In the browser, choose [**Inspect** → **Wait for text**](PREVIEW.md#wait-for-a-delayed-update) to record `eventually`.
 
 The first suite that uses `eventually` builds a separate cached variant with Foundation's run loop. Apps with `@Observable` also get their own variant, so that others don't load the Observation library. Ordinary CLI suites keep the smaller host. The browser preview and prepared wrappers include wait support because you can change their checks without rebuilding.
 
-The assertion's frame includes `waited_ms` in `trace.json`. On an assertion timeout, the command exits `1` and reports the last visible strings and SVG. Set `--timeout` in **seconds** above the total time needed for the scenario. That independent process limit can stop a blocked app before it writes a trace.
+The assertion's frame includes `waited_ms` in `trace.json`. It counts app time, including any jump. On an assertion timeout, the command exits `1` and reports the last visible strings and SVG. Set `--timeout` in **real seconds** above the wall time needed for the scenario. That independent process limit can stop a blocked app before it writes a trace.
 
 Run `python3 tests/test_vphone_dswift_eventually.py -v` to check delayed updates, cancellation, and failures through the CLI.
 
@@ -878,13 +891,11 @@ Apps that `import Combine` build unchanged against [an independent module](Combi
 
 `.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A publisher that has finished, such as `Just`, is heard again each time the screen changes. Values sent by a button action or a timer arrive once that action has ended. A view whose publisher sends something new after every rebuild fails the scenario.
 
-**Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. The wait still takes real time. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
+**Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. In [checks that skip time](#check-a-delayed-update), the next deadline can also come from a task, queue or run-loop timer. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
 
 ```json
 [["tap", "Search"], ["eventually", "Results Oslo", "2000"]]
 ```
-
-`Date()`, `Task.sleep` and `asyncAfter` keep using the real clock.
 
 As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject`, `@Published` and `@Observable`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
 
