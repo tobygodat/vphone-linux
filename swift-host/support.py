@@ -34,7 +34,7 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
 COLLECTIONS = ("NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSPredicate", "NSCompoundPredicate",
                "NSComparisonPredicate", "NSExpression", "NSSortDescriptor")
-MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{=/;]+)")
+MANAGED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|fileprivate|private|dynamic)\s+)*)var\s+(\w+)\s*:\s*([^\n{}=/;]+)")
 RELATED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|dynamic)\s+)*)func\s+(addTo|removeFrom|insertInto|replace)(\w+)\(([^)\n]*)\)")
 
 
