@@ -74,7 +74,7 @@ extension Shape {
         }
         let look = _look
         if let own = look.own { return own.drawn(finish) }
-        var node = Node(kind: "fill", shape: look.outline, ordered: true)
+        var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: look.outline)))
         finish(&node)
         return Group([node])
     }
@@ -268,6 +268,7 @@ extension Color: View, Primitive {
 
 extension RoundedColor: View, Primitive {
     public var body: Group {
-        Group([Node(kind: "fill", foreground: color, shape: Outline(kind: .rounded, radius: radius), ordered: true)])
+        Group([Node(kind: "fill", foreground: color, ordered: true,
+                    extras: NodeExtrasBox(NodeExtras(shape: Outline(kind: .rounded, radius: radius))))])
     }
 }
