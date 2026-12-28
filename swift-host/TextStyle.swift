@@ -30,6 +30,11 @@ extension Text {
         text.runs = [first, second].flatMap { part in
             part.runs.isEmpty ? [part] : part.runs.map { run in run.styled { $0.fill(from: part.style) } }
         }
+        #if VPHONE_VIEW_LOCALE
+        if first.localized != nil || second.localized != nil {
+            text.localized = { locale in first.resolved(for: locale) + second.resolved(for: locale) }
+        }
+        #endif
         return text
     }
 
