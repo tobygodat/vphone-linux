@@ -159,6 +159,8 @@ struct Node {
     var edgePadding: [String: Double]?
     var tap: (() -> Void)?
     var enter: ((String) -> Void)?
+    /// Runs what the app does when Return is pressed in this field.
+    var submit: (() -> Void)?
     var number: (() -> Double)?
     var focus: FieldFocus?
     var shape: Outline?
@@ -217,6 +219,14 @@ struct Node {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    #if VPHONE_EVENTUALLY
+    /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
+    var place: [Int]?
+    var transit: Transit?
+    var scopes: [Scope] = []
+    #endif
+    /// How a check changes the value of a slider, stepper or picker.
+    var adjust: Note?
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
@@ -226,6 +236,11 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Adjusting: AnyObject {
+    func perform(_ step: [String], in tree: [Node]) -> String?
+    /// The value of a control, or nil if there isn't exactly one with that name.
+    func value(of target: String, in tree: [Node]) -> String??
+}
 @MainActor protocol RowActing: AnyObject {
     func close()
     func perform(_ step: [String], in tree: [Node]) -> String?
@@ -323,8 +338,9 @@ extension View {
     }
     /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
     public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
-    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
-        if let color { tint(color) } else { self }
+    /// What `Color.accentColor` and controls without a tint are drawn in. The inner one wins, and nil is blue again.
+    public func accentColor(_ color: Color?) -> some View {
+        modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
@@ -575,8 +591,8 @@ public struct TextField: View, Primitive {
         let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
-    init(_ title: String, shown: @escaping () -> String, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter) }
+    init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter, submit: submit) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -908,84 +924,5 @@ extension TextField {
                 ?? input.wholeMatch(of: currency)?.output
             if let number, number.isFinite { value.wrappedValue = number }
         }, number: { value.wrappedValue }) }
-    }
-}
-
-@MainActor final class FieldFocus: Source {
-    weak var tree: ViewTree?
-    private let drafts = Source()
-    private var text: (text: String, value: Double)?
-
-    var draft: (text: String, value: Double)? {
-        get {
-            drafts.read()
-            return text
-        }
-        set {
-            if text == nil && newValue == nil { return }
-            text = newValue
-            drafts.changed()
-        }
-    }
-
-    var active: Bool {
-        get {
-            read()
-            return tree?.focus === self
-        }
-        set {
-            if newValue { tree?.focus = self }
-            else if active { tree?.focus = nil }
-        }
-    }
-}
-
-@preconcurrency @MainActor @propertyWrapper public final class FocusState: StateProperty {
-    private let field = State(wrappedValue: FieldFocus())
-
-    public init() {}
-    func fresh() -> FocusState { FocusState() }
-
-    func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
-        field.attach(to: previous, in: tree)
-    }
-
-    public var wrappedValue: Bool {
-        get { field.wrappedValue.active }
-        set { field.wrappedValue.active = newValue }
-    }
-
-    public struct Binding {
-        fileprivate let field: FieldFocus
-    }
-
-    public var projectedValue: Binding { Binding(field: field.wrappedValue) }
-}
-
-extension View {
-    public func focused(_ binding: FocusState.Binding) -> some View {
-        let content = group
-        return Group { tree in
-            let fields = tree.render(content)
-            guard fields.count == 1, var node = fields.first, let enter = node.enter else {
-                Host.unsupported = "Apply focused to a single TextField."
-                return []
-            }
-            let field = binding.field
-            field.tree = tree
-            let number = node.number
-            if let draft = field.draft {
-                if draft.value == number?() { node.value = draft.text }
-                else { field.draft = nil }
-            }
-            node.focus = field
-            node.tap = { field.active = true }
-            node.enter = { input in
-                field.active = true
-                enter(input)
-                if field.active, let value = number?() { field.draft = (input, value) }
-            }
-            return [node]
-        }
     }
 }
