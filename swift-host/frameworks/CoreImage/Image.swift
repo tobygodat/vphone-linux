@@ -61,6 +61,15 @@ public final class CIImage: NSObject, @unchecked Sendable {
 
     public func transformed(by matrix: CGAffineTransform) -> CIImage { matrix.isIdentity ? self : CIImage(.transform(matrix, recipe)) }
     public func transformed(by matrix: CGAffineTransform, highQualityDownsample: Bool) -> CIImage { transformed(by: matrix) }
+    /// Apple's resampling covers whole pixels: the scaled picture grows to the next one.
+    func scaledToPixels(_ x: Double, _ y: Double) -> CIImage {
+        let from = extent, near = 0.001
+        guard !from.isEmpty, !from.isInfinite, x > 0, y > 0 else { return transformed(by: CGAffineTransform(scaleX: x, y: y)) }
+        let (left, bottom) = ((from.minX * x + near).rounded(.down), (from.minY * y + near).rounded(.down))
+        let (right, top) = ((from.maxX * x - near).rounded(.up), (from.maxY * y - near).rounded(.up))
+        let (a, d) = ((right - left) / from.width, (top - bottom) / from.height)
+        return transformed(by: CGAffineTransform(a: a, b: 0, c: 0, d: d, tx: left - from.minX * a, ty: bottom - from.minY * d))
+    }
     public func cropped(to rect: CGRect) -> CIImage { CIImage(.crop(rect.standardized, recipe)) }
     public func clampedToExtent() -> CIImage { CIImage(.clamped(recipe)) }
     public func clamped(to rect: CGRect) -> CIImage { cropped(to: rect).clampedToExtent() }

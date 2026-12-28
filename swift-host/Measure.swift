@@ -306,6 +306,10 @@ protocol RowPlacement {}
     /// The length of the scroll view around, by which a lazy stack builds more on each side.
     fileprivate(set) var length = (width: screen.width, height: screen.height)
     var scrolls: [ScrollBox] = []
+    /// The view beside a bar of `safeAreaInset`, and the same with what a scroll view shows under the bar.
+    fileprivate var under: (view: Box, all: Box)?
+    /// What the bars of the screen or the margins of the scroll view around leave.
+    var container = (width: screen.width, height: 778.0)
     var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
     /// The only scroll view to look for it in.
@@ -580,14 +584,14 @@ private final class PairBox: Sized {
 
 /// A closed picker: the chosen value, and in a row the title before it.
 private final class ChoiceBox: Sized {
-    let title: Sized?, value: Sized, arrows: Double, pad: (Double, Double)
-    init(_ title: Sized?, _ value: Sized, isMenu: Bool) {
-        (self.title, self.value, arrows) = (title, value, isMenu ? 49.0 / 3 : 0)
+    let title: Sized?, value: Sized, icon: Sized?, isIconOnly: Bool, arrows: Double, pad: (Double, Double)
+    init(_ title: Sized?, _ value: Sized, icon: Sized?, isIconOnly: Bool, isMenu: Bool) {
+        (self.title, self.value, self.icon, self.isIconOnly, arrows) = (title, value, icon, isIconOnly, isMenu ? 49.0 / 3 : 0)
         pad = title == nil && isMenu ? (12, 7) : (0, 0)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
-        let own = value.size(nil, nil)
-        let wide = own.width + arrows + 2 * pad.0, name = title?.size(nil, nil)
+        let own = value.size(nil, nil), text = isIconOnly ? 0 : own.width
+        let wide = text + (icon.map { $0.size(nil, nil).width + 7 } ?? 0) + arrows + 2 * pad.0, name = title?.size(nil, nil)
         return Size(width: name.map { max(wide + 8 + $0.width, width ?? 0) } ?? wide, height: max(own.height + 2 * pad.1, name?.height ?? 0))
     }
 }
@@ -726,10 +730,16 @@ private final class LimitsBox: Around {
         self.alignment = alignment
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
-        func proposal(_ size: Double?, _ first: Int) -> Double? {
-            (size ?? limits[first + 1]).map { max(limits[first] ?? 0, min($0, limits[first + 2] ?? .infinity)) }
+        func proposal(_ size: Double?, _ first: Int, own: () -> Double) -> Double? {
+            let (low, ideal, high) = (limits[first] ?? 0, limits[first + 1], limits[first + 2] ?? .infinity)
+            if let size = size ?? ideal { return max(low, min(size, high)) }
+            guard low > 0 || high < .infinity else { return nil }
+            // As recorded, a child whose ideal length is outside the limits gets the nearest one inside.
+            let own = own(), inside = max(low, min(own, high))
+            return inside == own ? nil : inside
         }
-        return (proposal(width, 0), proposal(height, 3))
+        let width = proposal(width, 0) { child.size(width, height).width }
+        return (width, proposal(height, 3) { child.size(width, height).height })
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let own = super.measure(width, height)
@@ -1110,8 +1120,13 @@ private final class InsetBox: Around {
         }
         cut(&scene.safe)
         cut(&scene.room)
+        let before = scene.under, view = Box(x: x, y: y, width: 0, height: end - y)
+        // One bar can stand inside another.
+        let all = before.map { $0.view.y == y - (isTop ? taken : 0) || $0.view.y + $0.view.height == end + (isTop ? 0 : taken) ? $0.all : view } ?? view
+        let top = isTop ? min(all.y, y - taken) : all.y, bottom = isTop ? all.y + all.height : max(all.y + all.height, end + taken)
+        scene.under = (view, Box(x: x, y: top, width: 0, height: bottom - top))
         child.put(x, y, width, height, in: scene)
-        (scene.safe, scene.room) = outer
+        (scene.safe, scene.room, scene.under) = (outer.0, outer.1, before)
     }
 }
 
@@ -1137,6 +1152,8 @@ private final class DockBox: Sized {
     var isBelowTitle = false
     private(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     private(set) var isPlacing = false
+    /// How far it shows its content under bars above and below it.
+    private(set) var bars = (top: 0.0, bottom: 0.0)
 
     init(_ spot: ScrollSpot) { self.spot = spot }
 
@@ -1151,15 +1168,24 @@ private final class DockBox: Sized {
         let own = size(width, height)
         box = Box(x: x, y: y, width: own.width, height: own.height)
         scene.scrolls.append(self)
-        let outer = (scene.clip, scene.length)
+        let shown = scene.bleed(box)
+        bars = (max(0, box.y - shown.y), max(0, shown.y + shown.height - box.y - box.height))
+        if let under = scene.under {
+            if abs(under.view.y - box.y) < 0.5 { bars.top = max(bars.top, box.y - under.all.y) }
+            if abs(under.view.y + under.view.height - box.y - box.height) < 0.5 {
+                bars.bottom = max(bars.bottom, under.all.y + under.all.height - box.y - box.height)
+            }
+        }
+        let outer = (scene.clip, scene.length, scene.container), edges = margins
         scene.clip = scene.clip.intersection(scene.bleed(box))
         scene.length = (own.width, own.height)
+        scene.container = (max(0, own.width - edges[1] - edges[3]), max(0, own.height - edges[0] - edges[2]))
         isPlacing = true
         scene.spaces.append((AnyHashable(ScrollSpace(axis: isVertical ? .vertical : .horizontal)), box))
         defer { scene.spaces.removeLast() }
         placeContent(x - spot.x, y - spot.y, in: scene)
         isPlacing = false
-        (scene.clip, scene.length) = outer
+        (scene.clip, scene.length, scene.container) = outer
     }
 
     var isVertical: Bool { axes.contains(.vertical) }
@@ -1374,7 +1400,9 @@ extension Alignment {
         if node.picker == "menu" || node.picker == "link" {
             let title = !face.isInRow || node.hidesLabel ? nil : node.content.map { joined(views($0, face, isRow: true)) }
                 ?? TextBox([(node.title ?? "", face, nil)], face, limit: 1, in: self)
-            return ChoiceBox(title, TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self), isMenu: node.picker == "menu")
+            let text = TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self)
+            let icon = node.parts?.first?.first
+            return ChoiceBox(title, text, icon: icon.map { image($0, face) }, isIconOnly: icon != nil && icon?.title == node.value, isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"
@@ -1435,9 +1463,10 @@ extension Alignment {
             let titled = bar.contains { $0.kind == "text" }
             let searches = bar.filter { $0.slot == ToolbarItemPlacement.Slot.search.rawValue }
             let isSearching = searches.contains { $0.children?.count == 2 }
+            let isAway = searches.contains { $0.children?.first?.text.contains { $0.key == "isAway" } == true }
             let isShown = titled || bar.contains { $0.kind == "button" || $0.slot != nil }
             let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
-            let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54)
+            let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54) - (isAway ? 54 : 0)
             let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
             return ScreenBox(bar: height, drop: isShown ? isInSheet ? 16 : 0 : nil, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }

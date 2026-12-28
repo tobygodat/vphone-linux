@@ -52,6 +52,13 @@ func pixels() -> CVPixelBuffer {
     say("masked", blend.outputImage)
     print("VALUE unknown \\(CIFilter(name: "CINope") == nil) \\(CIFilter.gaussianBlur().radius)")
 
+    let small = CIFilter.lanczosScaleTransform()
+    (small.inputImage, small.scale) = (CIImage(color: .red).cropped(to: CGRect(x: 3, y: 5, width: 11, height: 7)), 0.5)
+    let size = small.outputImage!.extent, times = [CMTime(value: 3, timescale: 2), CMTime(value: 1, timescale: 1)]
+    print("VALUE scaled \\([size.minX, size.minY, size.width, size.height]) \\(CMTimeMultiply(CMTimeMaximum(times[0], times[1]), multiplier: 2).seconds)")
+    let code = CIQRCodeDescriptor(payload: Data([1]), symbolVersion: 2, maskPattern: 3, errorCorrectionLevel: .levelM) as CIBarcodeDescriptor?
+    print("VALUE code \\((code as? CIQRCodeDescriptor)?.symbolVersion ?? 0)")
+
     var format: CMVideoFormatDescription?, sample: CMSampleBuffer?, timing = CMSampleTimingInfo()
     _ = CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixels(), formatDescriptionOut: &format)
     _ = CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixels(), formatDescription: format!, sampleTiming: &timing, sampleBufferOut: &sample)
@@ -120,6 +127,7 @@ class Apps(unittest.TestCase):
                 self.assertLessEqual(abs(ours - theirs), 3, f"{name}: {said[name]} instead of {wanted}")
         self.assertEqual(json.loads(said["gradient"])[::3], [99, 165, 207, 240])
         self.assertEqual((said["empty"], said["unknown"], said["sample"]), ("nil", "true 10.0", "4 4"))
+        self.assertEqual((said["scaled"], said["code"]), ("[1.0, 2.0, 6.0, 4.0] 3.0", "2"))
         self.assertEqual(json.loads(said["masked"])[-3:], [240, 240, 255])
         self.assertIn("Not real: CIFilter CIVibrance: the picture stays as it is", output)
         self.assertTrue(any("image-rendering:pixelated" in drawing for drawing in drawings))

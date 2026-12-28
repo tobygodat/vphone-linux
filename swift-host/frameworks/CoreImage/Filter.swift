@@ -168,8 +168,8 @@ struct Kind: @unchecked Sendable {
                 filter.image(kCIInputImageKey)?.transformed(by: filter.inputs[kCIInputTransformKey] as? CGAffineTransform ?? filter.vector(kCIInputTransformKey)?.cgAffineTransformValue ?? .identity)
             },
             "CILanczosScaleTransform": Kind(defaults: [kCIInputScaleKey: 1.0, kCIInputAspectRatioKey: 1.0]) {
-                let scale = $0.number(kCIInputScaleKey)
-                return $0.image(kCIInputImageKey)?.transformed(by: CGAffineTransform(scaleX: scale * $0.number(kCIInputAspectRatioKey), y: scale))
+                let (scale, aspect) = ($0.number(kCIInputScaleKey), $0.number(kCIInputAspectRatioKey))
+                return $0.image(kCIInputImageKey)?.scaledToPixels(scale * aspect, scale)
             },
             "CICrop": Kind { filter in filter.vector("inputRectangle").map { rect in filter.image(kCIInputImageKey)?.cropped(to: rect.cgRectValue) } ?? filter.image(kCIInputImageKey) },
             "CIAffineClamp": Kind { filter in

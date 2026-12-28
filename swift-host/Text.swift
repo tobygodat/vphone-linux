@@ -84,7 +84,10 @@ extension Text {
         return text
     }
 
-    public func font(_ font: Font?) -> Text { styled { $0.font = $0.font ?? font } }
+    public func font(_ font: Font?) -> Text {
+        if let font { font.checkSize() }
+        return styled { $0.font = $0.font ?? font }
+    }
     public func fontWeight(_ weight: Font.Weight?) -> Text {
         styled {
             guard $0.bold == nil else { return }
