@@ -61,9 +61,16 @@ public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
     public let applicationState = State.active
     public var isIdleTimerDisabled = false
     public var applicationIconBadgeNumber = 0
+    public let isRegisteredForRemoteNotifications = false
     public let supportsAlternateIcons = false
     public let alternateIconName: String? = nil
     public let backgroundTimeRemaining = TimeInterval.greatestFiniteMagnitude
+
+    /// No answer comes, as on a phone without a network.
+    open func registerForRemoteNotifications() {
+        SideEffects.reached("UIApplication.registerForRemoteNotifications", "there is no push service, so the app never gets a device token")
+    }
+    open func unregisterForRemoteNotifications() {}
 
     /// A phone with no other apps installed: web pages and the app's settings open, other schemes don't.
     open func canOpenURL(_ url: URL) -> Bool { ["http", "https", "app-settings"].contains(url.scheme?.lowercased()) }

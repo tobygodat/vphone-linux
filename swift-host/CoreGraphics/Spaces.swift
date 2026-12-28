@@ -42,7 +42,11 @@ public final class CGGradient: @unchecked Sendable {
     public init?(colorsSpace: CGColorSpace?, colors: CFArray, locations: UnsafePointer<CGFloat>?) {
         let colors = colors.compactMap { $0 as? CGColor }
         guard !colors.isEmpty else { return nil }
-        stops = colors.enumerated().map { ($1, locations.map { places in Double(places[$0]) } ?? Double($0) / Double(max(1, colors.count - 1))) }
+        let last = Double(max(1, colors.count - 1))
+        stops = colors.indices.map { i in
+            let place = if let locations { Double(locations[i]) } else { Double(i) / last }
+            return (colors[i], place)
+        }
     }
     public convenience init?(colorSpace: CGColorSpace, colorComponents: UnsafePointer<CGFloat>, locations: UnsafePointer<CGFloat>?, count: Int) {
         let size = colorSpace.numberOfComponents + 1
