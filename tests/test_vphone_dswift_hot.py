@@ -432,6 +432,38 @@ LABELED_EDITS = {
     "body of a style shows less": ("configuration.title; configuration.icon", "configuration.icon"),
     "icon beside a child with state": ('Text("Mark")', 'Text("Sign")'),
 }
+TOGGLED = '''import SwiftUI
+
+@main struct Toggled: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Ticks: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack { configuration.label; Text(configuration.isOn ? "yes" : "no") } }
+}
+
+struct Screen: View {
+    @State private var on = true
+    var body: some View {
+        VStack {
+            Toggle("Plain", isOn: $on)
+            Toggle("Styled", isOn: $on).toggleStyle(Ticks())
+            Toggle(isOn: $on) { Counter() }.toggleStyle(Ticks())
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+TOGGLED_EDITS = {
+    "style added": ('Toggle("Plain", isOn: $on)', 'Toggle("Plain", isOn: $on).toggleStyle(.button)'),
+    "own style added": ('Toggle("Plain", isOn: $on)', 'Toggle("Plain", isOn: $on).toggleStyle(Ticks())'),
+    "style of a view without state": ('Toggle("Styled", isOn: $on).toggleStyle(Ticks())', 'Toggle("Styled", isOn: $on).toggleStyle(.switch)'),
+    "style goes away": ('Toggle("Styled", isOn: $on).toggleStyle(Ticks())', 'Toggle("Styled", isOn: $on)'),
+    "body of a style": ('configuration.label; Text(configuration.isOn ? "yes" : "no")', 'Text(configuration.isOn ? "on" : "off"); configuration.label'),
+    "style shows no label": ('configuration.label; Text', 'Text'),
+}
 PAGED = '''import SwiftUI
 
 @main struct Paged: App { var body: some Scene { WindowGroup { Screen() } } }
@@ -844,15 +876,21 @@ class HotTests(unittest.TestCase):
                 self.assertEqual(screens, fresh[len(before) - 1:])
 
     def test_edits_of_labels(self):
+        self.check_edits(LABELED, LABELED_EDITS)
+
+    def test_edits_of_toggles(self):
+        self.check_edits(TOGGLED, TOGGLED_EDITS)
+
+    def check_edits(self, source, edits):
         app, other = self.work / "Labeled.swift", self.work / "fresh" / "Labeled.swift"
         other.parent.mkdir()
-        for name, (old, new) in LABELED_EDITS.items():
+        for name, (old, new) in edits.items():
             with self.subTest(name):
-                self.assertEqual(LABELED.count(old), 1)
-                app.write_text(LABELED)
+                self.assertEqual(source.count(old), 1)
+                app.write_text(source)
                 process, _ = self.start([app], "--hot")
                 self.send(process, "tap", "Counter 0")
-                app.write_text(text := LABELED.replace(old, new))
+                app.write_text(text := source.replace(old, new))
                 reply = self.send(process, "reload")
                 self.finish(process)
                 self.assertIn(reply["reload"], ("patched", "restarted"), reply)
