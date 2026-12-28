@@ -167,7 +167,7 @@ extension View {
                 Host.unsupported = "Use a finite, positive aspect ratio."
                 return
             }
-            $0.steps.append(.aspect(aspectRatio, contentMode))
+            $0.steps.append(.aspect(aspectRatio.map { Double($0) }, contentMode))
             if aspectRatio == nil, $0.symbol?.file != nil { $0.symbol?.fit = contentMode == .fill ? .fill : nil }
             else { $0.ordered = true }
         }
