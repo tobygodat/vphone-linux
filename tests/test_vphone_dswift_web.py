@@ -465,6 +465,15 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_unavailable_map_keeps_its_annotations(self):
+        report = self.report(FIXTURE / "OfflineMap.swift", "--checks", FIXTURE / "offline-map.json")
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        labels = [[item for item in frame["tree"] if item["title"] == "Map unavailable offline"] for frame in frames]
+        self.assertEqual([len(items) for items in labels], [1, 1])
+        marker = next(item for item in frames[-1]["tree"] if item["title"] == "Trailhead")
+        self.assertGreater(marker["rect"][1] - labels[-1][0]["rect"][1], 40)
+
     def test_layers_draw_themselves_and_animate_their_own_properties(self):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
