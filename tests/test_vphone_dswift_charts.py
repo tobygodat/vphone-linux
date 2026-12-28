@@ -52,7 +52,7 @@ class Charts(unittest.TestCase):
         self.assertTrue(report["ok"])
 
     def test_the_plot_is_where_apple_puts_it(self):
-        """The numbers are from ChartScreens in tobygodat/swiftui-reference, recorded on iOS 27.2."""
+        """The numbers are from ChartScreens and, for a hidden axis, ChartPlaces in tobygodat/swiftui-reference, recorded on iOS 27.2."""
         log = self.run_view("""
     var body: some View {
         VStack {
@@ -77,7 +77,7 @@ extension View {
     }
 }""")
         found = {line.split()[0]: [float(word) for word in line.split()[1:]] for line in log if line.startswith(("line", "points"))}
-        for name, apple in (("line", (283, 164.6, 141.5, 16.5)), ("points", (300, 182, 150, 18.2))):
+        for name, apple in (("line", (283, 164.6, 141.5, 16.5)), ("points", (300, 182, 150, 0))):
             for ours, theirs in zip(found[name], apple, strict=True):
                 self.assertAlmostEqual(ours, theirs, delta=1, msg=f"{name}: {found[name]}")
 
