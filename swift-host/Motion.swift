@@ -200,7 +200,10 @@ final class Transit {
 
     private func advance() {
         // A change that is over still hides those before it, because it started from where they were.
-        updates = Array(updates.drop(while: isOver))
+        // A spring takes the speed of earlier ones with it, so those stay as long as it moves.
+        if !updates.contains(where: { !isOver($0) && $0.animations.contains { $0.curve.merging != nil } }) {
+            updates = Array(updates.drop(while: isOver))
+        }
         guard !movers.isEmpty else { return }
         for (key, mover) in movers {
             mover.move()
@@ -232,7 +235,7 @@ final class Transit {
                     changes[update.build] = list.count
                     list.append(heading(update) + "}")
                 }
-                return "[\(changes[update.build]!),[" + self.parts(of: update) + "]]"
+                return "[\(changes[update.build]!),[" + self.parts(of: update) + "],\(Self.clock - update.start)]"
             }
             shots.append("{\"now\":\(now == last ? "null" : now),\"updates\":[\(parts.joined(separator: ","))]}")
             last = now
@@ -287,7 +290,9 @@ final class Transit {
 
     /// What stays the same about a change, without the closing brace.
     private func heading(_ update: Update) -> String {
-        let springs = update.animations.map { $0.curve.isSpring ? "true" : "false" }.joined(separator: ",")
+        let springs = update.animations.map { animation in
+            animation.curve.merging.map { "[\($0.stiffness / $0.mass),\($0.damping / $0.mass)]" } ?? "null"
+        }.joined(separator: ",")
         return "{\"build\":\(update.build),\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),"
             + "\"before\":\(update.before),\"after\":\(update.after)"
     }
@@ -296,7 +301,7 @@ final class Transit {
     func moment(_ nodes: [Node]) -> String? {
         guard holds, !updates.isEmpty else { return nil }
         let list = updates.map { update in
-            heading(update) + ",\"parts\":[\(parts(of: update))]}"
+            heading(update) + ",\"parts\":[\(parts(of: update))],\"time\":\(Self.clock - update.start)}"
         }
         return "{\"now\":\(json(nodes, .now)),\"updates\":[\(list.joined(separator: ","))]}"
     }
@@ -339,18 +344,32 @@ private final class Runs<Data: VectorArithmetic>: Mover {
     override var isDone: Bool { runs.isEmpty }
     override func move() {
         super.move()
-        runs = Array(runs.drop { $0.animation.curve.part(at: Motion.clock - $0.start) == nil })
+        func isOver(_ animation: Animation, _ start: Double) -> Bool { animation.curve.part(at: Motion.clock - start) == nil }
+        if !runs.contains(where: { $0.animation.curve.merging != nil && !isOver($0.animation, $0.start) }) {
+            runs = Array(runs.drop { isOver($0.animation, $0.start) })
+        }
     }
     override var running: [(Double, [Animation])] { runs.map { ($0.start, [$0.animation]) } }
     override func moved<V>(_ view: V) -> V {
         guard Motion.current?.holds == true, !runs.isEmpty, let animatable = view as? any Animatable else { return view }
         func open<A: Animatable>(_ view: A) -> Any {
             var (view, data) = (view, view.animatableData as! Data)
-            var rest = Data.zero, wasSpring = false
-            for run in runs {
-                let left = 1 - (run.animation.curve.part(at: Motion.clock - run.start) ?? 1), isSpring = run.animation.curve.isSpring
-                rest = wasSpring && isSpring ? rest + run.way.scaled(by: left) : (rest + run.way).scaled(by: left)
-                wasSpring = isSpring
+            var rest = Data.zero, chain: [(spring: Spring, time: Double)] = [], isOver = false
+            var lefts: [(left: Double, joins: Bool)] = []
+            for (i, run) in runs.enumerated().reversed() {
+                let time = Motion.clock - run.start, part = run.animation.curve.part(at: time)
+                guard let spring = run.animation.curve.merging else {
+                    chain = []
+                    lefts.append((1 - (part ?? 1), false))
+                    continue
+                }
+                if chain.isEmpty { isOver = part == nil }
+                chain.insert((spring, time), at: 0)
+                let left = isOver ? 0 : chain.count == 1 ? 1 - part! : Curve.left(through: chain)
+                lefts.append((left, i > 0 && runs[i - 1].animation.curve.merging != nil))
+            }
+            for (run, (left, joins)) in zip(runs, lefts.reversed()) {
+                rest = joins ? rest + run.way.scaled(by: left) : (rest + run.way).scaled(by: left)
             }
             data -= rest
             view.animatableData = data as! A.AnimatableData
