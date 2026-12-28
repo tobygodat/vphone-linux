@@ -349,6 +349,7 @@ runpy.run_path('preview')['main']()
             expect(page.locator("#message")).to_contain_text("Waiting for")
             expect(page.locator("#controls input:disabled")).to_have_value("Dune")
             page.locator("#phone").check()
+            expect(page.locator("#screen.phone svg")).to_be_visible()
             page.get_by_role("button", name="Reset press").click()
             expect(page.locator("#picture")).to_contain_text("Draft")
             expected = [["enterEnabled", "Title", "Dune"[:i]] for i in range(1, 5)]

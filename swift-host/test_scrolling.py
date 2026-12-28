@@ -87,6 +87,7 @@ class ScrollingTests(test_pointer.PointerTests):
         self.open_page(mode)
         if mode != "grid":
             self.page.locator("#phone").check()
+            expect(self.page.locator("#screen.phone svg")).to_be_visible()
         scale = self.scale()
         self.over("Button 0")
         for _ in range(5):
@@ -163,6 +164,7 @@ class ScrollingTests(test_pointer.PointerTests):
         else:
             self.open_page("preview")
             self.page.locator("#phone").check()
+            expect(self.page.locator("#screen.phone svg")).to_be_visible()
             self.page.evaluate("steps => run(steps)", steps)
             expect(self.picture).to_contain_text("Top -50")
         self.assertEqual(self.picture.inner_html(), shown)
@@ -219,6 +221,7 @@ class ScrollingTests(test_pointer.PointerTests):
     def test_a_long_scroll_is_one_step_and_the_wheel_at_the_end_moves_the_page(self):
         self.open_page("live")
         self.page.locator("#phone").check()
+        expect(self.page.locator("#screen.phone svg")).to_be_visible()
         x, y = self.over("Row 1")
         # From inside the page, because a busy machine can hold the mouse still for so long that the scroll ends.
         self.page.evaluate("""async ([x, y]) => {
