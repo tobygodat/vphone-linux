@@ -57,7 +57,7 @@ struct Root: View {
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             lines = (work / "out/swift-host/0001/app.log").read_text().splitlines()
         self.assertEqual([line for line in lines if line[0] == "["], [
-            "[ui info] Hi Ann 3 1.500000 1.26 true nil 0xff 2.0", "[ui error] Bad", "[old debug] This is 12.3% of 7", "[notice] Plain"])
+            "[ui info] Hi Ann 3 1.500000 1.26 true nil 0xff 2.000000", "[ui error] Bad", "[old debug] This is 12.3% of 7", "[notice] Plain"])
         self.assertEqual([line for line in lines if line[0] != "["], ["off", "2 5"])
 
 
