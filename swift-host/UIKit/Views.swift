@@ -163,7 +163,7 @@
     var isElement: Bool { false }
 
     /// The view as SwiftUI shows it. SwiftUI decides the size, so the view hears of the screen's size until then.
-    final var hosted: Group {
+    @_spi(Resources) public final var hosted: Group {
         if frame.size == .zero {
             frame.size = CGSize(width: UIScreen.main.bounds.width, height: UIScreen.main.bounds.height - 96)
             defer { frame.size = .zero }
