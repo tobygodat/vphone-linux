@@ -6,6 +6,7 @@ import platform
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -71,6 +72,7 @@ struct Panel: View {
         ForEach(facts, id: \.self) { Text($0) }
         Text("id \(id)")
         Text("draw \(draw)")
+        Text("order \(Array(Set(0..<40)))")
         Text(waited)
         Button("Visit") {
             UserDefaults.standard.set(7, forKey: "visits")
@@ -176,9 +178,22 @@ class CompactPool(unittest.TestCase):
             self.assertIn("visits 0", last[2])
             for kind in ("id ", "draw "):
                 self.assertEqual(len({t for texts in first.values() for t in texts if t.startswith(kind)}), 2)
-        same = [t for t in alone[0][1] if not t.startswith(("id ", "draw "))]
+        # Sessions of one command may list a Set in the same order. Two commands don't.
+        orders = [next(t for t in screens("--compact")[0][1] if t.startswith("order ")) for _ in range(2)]
+        self.assertEqual(len({*orders, next(t for t in together[0][1] if t.startswith("order "))}), 3)
+        same = [t for t in alone[0][1] if not t.startswith(("id ", "draw ", "order "))]
         for texts in together[0].values():
-            self.assertEqual([t for t in texts if not t.startswith(("id ", "draw "))], same)
+            self.assertEqual([t for t in texts if not t.startswith(("id ", "draw ", "order "))], same)
+
+    def test_launcher_starts_at_any_stack_address(self):
+        app = self.base / "vphone-check/app"
+        for _ in range(150):
+            control, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
+            with control, peer:
+                p = subprocess.Popen([app, "--swift-host-fork", f"{peer.fileno():010}", "0000000001", f"{os.getpid():010}"],
+                                     env={**os.environ, "LD_BIND_NOW": "1"}, pass_fds=(peer.fileno(),), stdin=subprocess.DEVNULL)
+                control.shutdown(socket.SHUT_WR)
+                self.assertEqual(p.wait(10), 0)
 
     def test_bad_exit(self):
         p, _ = self.start(FAIL="1")

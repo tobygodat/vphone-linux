@@ -30,6 +30,7 @@ struct NodeExtras {
     var picker: String?
     /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
     var turnPage: ((Int) -> Void)?
+    var fieldForm: FieldForm?
     /// Where a group of items goes in its bar.
     var slot: String?
     var hiddenBars: Set<ToolbarPlacement> = []
@@ -156,6 +157,10 @@ extension Node {
     var turnPage: ((Int) -> Void)? {
         get { extras?.values.turnPage }
         set { if extras != nil || newValue != nil { change { $0.turnPage = newValue } } }
+    }
+    var fieldForm: FieldForm? {
+        get { extras?.values.fieldForm }
+        set { if extras != nil || newValue != nil { change { $0.fieldForm = newValue } } }
     }
     var slot: String? {
         get { extras?.values.slot }
