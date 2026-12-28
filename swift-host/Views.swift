@@ -863,7 +863,7 @@ extension ViewTree {
         if !header.isEmpty {
             header.append(Node(kind: "spacer"))
             var row = Node(kind: "row", children: header, gap: 14)
-            BarLook.of(.navigationBar, in: items).apply(to: &row)
+            items.lazy.compactMap(\.fill).first?.apply(.navigationBar, in: items, to: &row)
             column.children = [row] + nodes
             column.navigationBar = mode ?? .automatic
             if row.ordered { column.ordered = true }

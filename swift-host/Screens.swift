@@ -113,8 +113,13 @@ struct BarItem {
     var isLost = false
     /// Lays out a screen with a search field, with the other items and the usual layout given to it. So other apps don't link the code.
     var search: (@MainActor ([Node], [BarItem], ([BarItem]) -> Node) -> Node)?
-    /// For BarFills.swift: the background asked for, instead of nodes.
-    var look: (bar: ToolbarPlacement, look: BarLook)?
+    /// The background of a bar, instead of nodes. BarFills.swift sets it, so that only apps with one link that file.
+    var fill: BarFilling?
+}
+
+/// Something that colors the row of a bar.
+@MainActor protocol BarFilling {
+    func apply(_ bar: ToolbarPlacement, in items: [BarItem], to row: inout Node)
 }
 
 extension Node {
