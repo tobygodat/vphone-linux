@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import marshal
 import os
 import re
 import shutil
@@ -553,7 +554,31 @@ def exploration(app, timeout, live):
             signal.alarm(0)
 
 
-def capture(app, directory, result):
+class Drawings:
+    """Reuse identical screens within a batch, keeping at most 2 MiB of trees and SVGs."""
+
+    limit = 2 * 1024 * 1024
+
+    def __init__(self):
+        self.saved = {}
+        self.size = 0
+
+    def draw(self, tree):
+        key = marshal.dumps(tree, 2)
+        if key in self.saved:
+            return self.saved[key]
+        svg = render(tree).encode()
+        size = len(key) + len(svg)
+        if size <= self.limit:
+            if self.size + size > self.limit:
+                self.saved.clear()
+                self.size = 0
+            self.saved[key] = svg
+            self.size += size
+        return svg
+
+
+def capture(app, directory, result, drawings=None):
     path = directory / "trace.json"
     if not path.is_file():
         return dict(result, error="App did not run the Swift host; check @main or use --view")
@@ -569,7 +594,7 @@ def capture(app, directory, result):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            data = render(frame["tree"]).encode()
+            data = drawings.draw(frame["tree"]) if drawings else render(frame["tree"]).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):
@@ -602,6 +627,7 @@ def capture(app, directory, result):
 
 def batch(app, output, cases, jobs, timeout):
     results = [None] * len(cases)
+    drawings = Drawings()
     with tempfile.TemporaryFile() as inputs:
         inputs.writelines(steps.data + b"\n" for _, steps in cases)
         inputs.seek(0)
@@ -620,7 +646,7 @@ def batch(app, output, cases, jobs, timeout):
                 elif status:
                     result["error"] = f"App exited {status}; see app.log"
                 else:
-                    result = capture(app, directory, result)
+                    result = capture(app, directory, result, drawings)
                 results[index - 1] = result
         if parent.returncode == 75 and not any(results):
             return None
