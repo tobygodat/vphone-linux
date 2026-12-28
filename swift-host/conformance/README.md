@@ -18,13 +18,14 @@ To show what a change does, save a result on `main`, then compare on your branch
 ./swift-host/conformance/run --compare /tmp/before.json
 ```
 
-Exit codes: 0 when every chosen case matches, 1 when one does not, 2 when nothing could be measured. With `--compare`, 1 means that a match was lost.
+Exit codes: 0 when every chosen case matches, 1 when one does not, 2 when nothing could be measured. With `--compare`, 1 means that a match was lost, with or without its colors.
 
 ## Read the result
 
 | Result | Meaning |
 | --- | --- |
 | match | Every compared screen and printed line agrees |
+| matches, colors not compared | The same, but the recording also has colors, which nobody looked at. Not a full match, so the exit code is 1 |
 | differs | The line names the step, the item, our value and Apple's. A second line means that both the screens and the printed lines differ |
 | does not compile | Starts with the first name that the host lacks. `--json` lists every name the compiler reported |
 | crashed, timed out | Never a match, even if everything before it agreed |
@@ -42,7 +43,7 @@ Each run that includes Studio also plays a step that is wrong on purpose. If the
 - Programs without a view run by themselves. Our Combine moves its timers only while a check waits, so `Clock.swift` keeps them moving in these programs. A program that needs more than Foundation and Combine is built with our other modules, such as UIKit or SwiftData.
 - On screens with positions, elements are put in the recorder's order, top to bottom and then left to right. Text that is drawn but missing from the accessibility tree is left out, because Apple's recordings come from that tree. Without positions, elements stay in source order. In a stack whose children overlap or differ in height, that order can differ from Apple's without a real difference.
 - A case with no app at all, such as ColorValues, gets the web engine's default profile instead of iOS. Its primary, secondary, accent and dark gray colours differ for that reason only.
-- The host has no pixels, so a step that records a color is skipped. The result says how many colors a matching recording leaves uncompared.
+- The host has no pixels, so a step that records a color is skipped. Such a recording never counts as a full match, and the result says how many colors were left out.
 - `["tap", "Add", "2"]` taps the second control with that name. Checks of your own can't do that: they need one control with the name.
 - Apple's recordings hold what VoiceOver reads. So symbols without a label, views with `accessibilityHidden(true)` and the label of a stepper are left out, a switch without its label counts as a button and a toggle, and the buttons of a disabled stepper count as enabled.
 - A recording that doesn't belong to its source and steps files is refused.
