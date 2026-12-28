@@ -450,7 +450,7 @@ private final class ViewRecord<V: View>: Record {
                 return
             }
             mark()
-            build()
+            construct()
         }
         Host.unsupported = "The rows in view never settle."
     }
@@ -484,8 +484,7 @@ private final class ViewRecord<V: View>: Record {
             #if VPHONE_HOT
             turn += 1
             #endif
-            if root.isMarked || rebuildsAll { build() }
-            settleRows()
+            if root.isMarked || rebuildsAll { build() } else { settleRows() }
             cause = "A view changes a value each time it is built"
             var again = false
             #if VPHONE_COMBINE
@@ -646,7 +645,7 @@ private final class ViewRecord<V: View>: Record {
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
     #if VPHONE_EVENTUALLY
-    var shownNodes: [Node] { root.nodes }
+    var shownNodes: [Node] { screenNodes }
 
     /// Builds a screen in the middle of an action, for changes with an animation of their own. What appears is told later.
     func rebuild(looking: Bool = true) {
@@ -655,11 +654,16 @@ private final class ViewRecord<V: View>: Record {
     }
     #endif
 
+    /// Rows that come into view belong to the same change as the build that moved them there.
     private func build() {
+        func settled() {
+            construct()
+            settleRows()
+        }
         #if VPHONE_EVENTUALLY
-        if let motion = Motion.current { return motion.around(self, construct) }
+        if let motion = Motion.current { return motion.around(self, settled) }
         #endif
-        construct()
+        settled()
     }
 
     private func construct() {

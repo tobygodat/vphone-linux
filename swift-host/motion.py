@@ -50,6 +50,8 @@ def annotate(nodes, place, animation, build, members):
     for node in nodes:
         if "id" in node:
             name = tuple(node["id"])
+        elif node["kind"] == "skip":
+            name = "skip"  # Rows out of view come and go without giving the views after them another number.
         else:
             name, plain = plain, plain + 1
         own = (*place, (name, node["kind"], bool(node.get("isSymbol"))))
