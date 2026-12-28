@@ -1,0 +1,3 @@
+{
+  "border": [["expect", "Default width"], ["expect", "Plain"], ["tap", "Select"], ["expect", "Selected"]]
+}
