@@ -255,11 +255,13 @@ final class Transit {
     static var filming = !asks
 
     /// Plays every animation to its end, 60 times a second, and returns what motion.py needs to draw that. At most 4 seconds
-    /// are filmed. What never ends is filmed for one round more, from which the preview goes on by itself.
+    /// are filmed. What never ends is filmed for one round more, from which the preview goes on by itself. A timeline that
+    /// builds the same screen 30 times in a row and for more than a second has nothing to show. One that shows whole seconds does.
     func film(_ nodes: [Node], _ settle: () -> [Node]) -> String? {
         var isTicking: Bool { Self.alarms.values.contains { $0 <= Self.clock + 1 } }
         guard holds, !(updates.isEmpty && movers.isEmpty) || isTicking else { return nil }
         var changes: [Int: Int] = [:], list: [String] = [], shots: [String] = [], last = "", loop: Int?, end = 240
+        var ticks = 0, still = 0, changed = Self.clock
         func shoot(_ nodes: [Node]) {
             let now = json(nodes, .now)
             let parts = updates.map { update in
@@ -269,6 +271,7 @@ final class Transit {
                 }
                 return "[\(changes[update.build]!),[" + self.parts(of: update) + "],\(Self.clock - update.start)]"
             }
+            still = now == last ? still + 1 : 0
             shots.append("{\"now\":\(now == last ? "null" : now),\"updates\":[\(parts.joined(separator: ","))]}")
             last = now
         }
@@ -277,6 +280,11 @@ final class Transit {
             let running = updates.map { ($0.start, $0.animations) } + movers.values.flatMap(\.running)
             if running.isEmpty && AnimationEnds.isEmpty {
                 if !isTicking { break }
+                if ticks >= 30, Self.clock - changed > 1.1 {
+                    shots.removeLast(still)
+                    loop = nil
+                    break
+                }
                 if loop == nil { (loop, end) = (shots.count - 1, shots.count + 240) }
             }
             if loop == nil, AnimationEnds.isEmpty, let round = Self.rounds.values.max(), Double(shots.count) >= round * 60 {
@@ -287,8 +295,16 @@ final class Transit {
                 end = min(480, shots.count + Int((round * 60).rounded()))
                 if shots.count >= end { break }
             }
+            let due = Self.alarms.values.min() ?? .infinity
             shoot(pump(1000.0 / 60, settle))
+            if !running.isEmpty { still = 0 }
+            if still == 0 {
+                (ticks, changed) = (0, Self.clock)
+            } else if due <= Self.clock {
+                ticks += 1
+            }
         }
+        if shots.count == 1, list.isEmpty { return nil }
         return "{\"changes\":[\(list.joined(separator: ","))],\"shots\":[\(shots.joined(separator: ","))],\"loop\":\(loop.map(String.init) ?? "null")}"
     }
 

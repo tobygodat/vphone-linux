@@ -29,6 +29,7 @@ DARK = {
     "#3c3c432e": "#ebebf528",
     "#3c3c4316": "#ebebf514",
     "#76768018": "#76768030",
+    "#d5d7dd": "#2b2b2d",  # the keyboard
     "#cccccc": "#333333",  # the border of a field
     "#fdfdfd": "#202020",  # tool bar buttons and the tab bar
     "#0000002e": "#ffffff2e",  # a redacted text or symbol

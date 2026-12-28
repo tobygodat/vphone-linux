@@ -381,7 +381,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         }
         var made: [NSManagedObject] = []
         var refreshed: [(NSManagedObject, _CDRow)] = []
-        for key in rows.keys.sorted(by: _cdKeyOrder) {
+        for key in rows.keys._inStoreOrder(_CDOrder.init(_:)) {
             guard let row = rows[key] else { continue }
             if let object = _registered[key] {
                 guard !object.hasChanges else {
@@ -458,7 +458,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
                 || (object.entity.name == entity.name))
         }
         if !request.includesPendingChanges { objects.removeAll { $0.isInserted } }
-        objects.sort { _cdKeyOrder($0.objectID._key, $1.objectID._key) }
+        objects = objects._inStoreOrder { _CDOrder($0.objectID) }
         if let predicate = request.predicate { objects = objects.filter { predicate.evaluate(with: $0) } }
         var sorted = NSSortDescriptor._sort(objects, by: request.sortDescriptors ?? []).compactMap { $0 as? NSManagedObject }
         if request.fetchOffset > 0 { sorted = Array(sorted.dropFirst(request.fetchOffset)) }
@@ -652,7 +652,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
         NotificationCenter.default.post(name: .NSManagedObjectContextWillSave, object: self, userInfo: nil)
         if parent == nil, automaticallyMergesChangesFromParent { _sync() }
         func updatedNow() -> [NSManagedObject] {
-            _registered.values.filter { $0.isUpdated }.sorted { _cdKeyOrder($0.objectID._key, $1.objectID._key) }
+            _registered.values.filter { $0.isUpdated }._inStoreOrder { _CDOrder($0.objectID) }
         }
         var inserted = _inserted, deleted = _deleted, updated = updatedNow()
         for object in inserted + updated { object.willSave() }
@@ -738,7 +738,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
             for names in entity._uniqueNames {
                 var seen: [[String]: NSManagedObject] = [:]
                 let objects = _registered.values.filter { $0.entity === entity && !$0.isDeleted }
-                for object in objects.sorted(by: { _cdKeyOrder($0.objectID._key, $1.objectID._key) }) {
+                for object in objects._inStoreOrder({ _CDOrder($0.objectID) }) {
                     let values = names.compactMap { name in object._values[name].map { "\($0)" } }
                     guard values.count == names.count else { continue }
                     guard let first = seen[values] else { seen[values] = object; continue }
@@ -927,18 +927,28 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
 /// The order objects come out of a store: by entity, saved objects by number, then the
 /// inserted ones in the order they were made.
-func _cdKeyOrder(_ lhs: String, _ rhs: String) -> Bool {
-    func parts(_ key: String) -> (String, Int, Int) {
-        guard let slash = key.lastIndex(of: "/") else { return (key, 0, 0) }
-        let entity = String(key[..<slash])
+struct _CDOrder: Comparable {
+    let entity: Substring, isTemporary: Bool, number: Int
+
+    init(_ id: NSManagedObjectID) { (entity, isTemporary, number) = (Substring(id._entityName), id.isTemporaryID, id._number) }
+    init(_ key: String) {
+        guard let slash = key.utf8.lastIndex(of: 47) else { (entity, isTemporary, number) = (Substring(key), false, 0); return }
         let tail = key[key.index(after: slash)...]
-        let temporary = tail.first == "t" ? 1 : 0
-        return (entity, temporary, Int(tail.dropFirst()) ?? 0)
+        (entity, isTemporary, number) = (key[..<slash], tail.utf8.first == 116, Int(tail.dropFirst()) ?? 0)
     }
-    let a = parts(lhs), b = parts(rhs)
-    if a.1 != b.1 { return a.1 < b.1 }
-    if a.1 == 1 { return a.2 < b.2 }   // inserted objects: in the order they were made
-    return (a.0, a.2) < (b.0, b.2)
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        if lhs.isTemporary != rhs.isTemporary { return rhs.isTemporary }
+        if lhs.isTemporary || lhs.entity == rhs.entity { return lhs.number < rhs.number }
+        return lhs.entity < rhs.entity
+    }
+}
+
+extension Sequence {
+    /// The elements in the order of a store. Each place is worked out once, not in every comparison.
+    func _inStoreOrder(_ order: (Element) -> _CDOrder) -> [Element] {
+        map { (order($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
+    }
 }
 
 /// An object's row: its persistent attributes and its relationships as keys.

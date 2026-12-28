@@ -15,7 +15,9 @@ UNUSED_SETTINGS = {
 }
 SWIFT_VERSIONS = {"4": "4", "4.0": "4", "4.2": "4.2"}
 APP = "com.apple.product-type.application"
-TESTS = {"com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"}
+FRAMEWORKS = {"com.apple.product-type.framework", "com.apple.product-type.framework.static", "com.apple.product-type.library.static"}
+UNIT_TESTS, UI_TESTS = "com.apple.product-type.bundle.unit-test", "com.apple.product-type.bundle.ui-testing"
+TESTS = {UNIT_TESTS, UI_TESTS}
 RESOURCES = {".plist", ".entitlements", ".strings", ".stringsdict", ".xcstrings", ".md", ".txt", ".json",
              ".png", ".jpg", ".jpeg", ".pdf", ".svg", ".gif", ".csv", ".xml", ".html", ".css", ".geojson",
              ".ttf", ".otf", ".mp3", ".m4a", ".wav", ".mp4", ".mov", ".storekit", ".xcprivacy"}
@@ -104,17 +106,30 @@ def within(name):
     return "/".join(parts)
 
 
+def other_case(base, parts):
+    """The same path in other upper and lower case, as a Mac finds it. Folders that differ only in case are one there."""
+    if not parts:
+        return base
+    if base.is_symlink() or not base.is_dir():
+        return None
+    names = sorted(path for path in base.iterdir() if path.name.casefold() == parts[0].casefold())
+    return next(filter(None, (other_case(path, parts[1:]) for path in names)), None)
+
+
 def local_path(base, name, observe):
     name = within(name)
     if (not name or not name.isprintable() or any(c in name for c in "$\\~")
             or any(part in ("", ".", "..") for part in name.split("/"))):
         raise ValueError(f"unsafe project path: {name!r}")
+    path = base
     for part in name.split("/"):
-        base /= part
-        observe(base)
-        if base.is_symlink():
-            raise ValueError(f"symlink in project path: {base}")
-    return base
+        path /= part
+        observe(path)
+        if path.is_symlink():
+            raise ValueError(f"symlink in project path: {path}")
+    if not path.exists() and (found := other_case(base, name.split("/"))):
+        return local_path(base, str(found.relative_to(base)), observe)
+    return path
 
 
 def synchronized_files(folder, excluded, observe, skip):
@@ -241,12 +256,82 @@ class Project:
             self.skip(f"target {name}")
         return chosen[0]
 
+    def test_targets(self, app, wanted=()):
+        """The unit test targets that test this app, and the names of those with UI tests."""
+        units, others = {}, []
+        for ref in field(self.root, "targets", list):
+            target = self.obj(ref)
+            if target.get("productType") not in TESTS:
+                continue
+            tested = {self.obj(item).get("target") for item in optional_refs(target, "dependencies")}
+            if app not in tested and any(self.objects.get(other, {}).get("productType") == APP for other in tested):
+                continue
+            if target["productType"] == UI_TESTS:
+                others.append(field(target, "name"))
+            else:
+                units[field(target, "name")] = ref
+        if missing := set(wanted) - set(units):
+            raise ValueError(f"no unit test target named {', '.join(map(repr, sorted(missing)))}. The project has: {', '.join(map(repr, units)) or 'none'}")
+        if not units:
+            raise ValueError("the project has no unit test target for this app" + (f", only UI tests: {', '.join(others)}" if others else ""))
+        return [ref for name, ref in units.items() if not wanted or name in wanted], others
+
+    def conditions(self, target):
+        """What `#if` finds set in a Debug build, which is what Xcode tests."""
+        found = []
+        for owner in (self.root, target):
+            refs = self.obj(field(owner, "buildConfigurationList"))["buildConfigurations"]
+            config = min(map(self.obj, refs), key=lambda config: config.get("name") != "Debug")
+            value = config["buildSettings"].get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+            if value is not None:
+                names = (value if isinstance(value, str) else " ".join(value)).split()
+                found = [*(found if "$(inherited)" in names else []), *(name for name in names if re.fullmatch(r"\w+", name))]
+        return list(dict.fromkeys(found))
+
+    @staticmethod
+    def module(settings):
+        """The name by which tests import a target."""
+        name = settings.get("PRODUCT_MODULE_NAME") or settings["PRODUCT_NAME"]
+        for _ in range(4):
+            name = re.sub(r"\$[({](\w+)[^)}]*[)}]", lambda match: settings.get(match[1], ""), name)
+        return re.sub(r"^(?=\d)|\W", "_", name)
+
     def dependencies(self, target):
         """Other targets are not built. An app that imports one says so when it is compiled."""
         for ref in optional_refs(self.obj(target), "dependencies"):
             node = self.objects.get(ref)
             if not isinstance(node, dict) or node.get("target") == target:
                 raise ValueError("unsupported dependencies in PBXNativeTarget")
+
+    def frameworks(self, target, found=None):
+        """The project's own frameworks that a target needs, each after those that it needs itself."""
+        found = {} if found is None else found
+        owner = self.obj(target)
+        needed = [self.objects[ref].get("target") for ref in optional_refs(owner, "dependencies")]
+        files = {self.objects.get(item, {}).get("fileRef") for ref in optional_refs(owner, "buildPhases")
+                 if self.obj(ref)["isa"] == "PBXFrameworksBuildPhase" for item in optional_refs(self.obj(ref), "files")}
+        products = {self.obj(ref).get("productReference"): ref for ref in field(self.root, "targets", list)}
+        for ref in dict.fromkeys([*needed, *(products[file] for file in files if file in products)]):
+            node = self.objects.get(ref, {})
+            if node.get("productType") not in FRAMEWORKS or "buildPhases" not in node or ref in found:
+                continue
+            found[ref] = None  # Two frameworks that need each other don't build in Xcode either.
+            self.frameworks(ref, found)
+            models, name = self.models, field(node, "name")
+            try:
+                paths = self.sources(ref)
+                made = {"name": re.sub(r"\W", "_", name), "sources": paths, "models": self.models, **self.language(node)}
+            except ValueError as error:
+                self.left_out = [f"target {name}: {error}" if item == f"target {name}" else item for item in self.left_out]
+                continue
+            finally:
+                self.models = models
+            file = self.objects.get(node.get("productReference"), {}).get("path", "")
+            self.left_out = [item for item in self.left_out if item not in (f"target {name}", f"linked {file}")]
+            if paths:
+                del found[ref]  # After those it needs.
+                found[ref] = made
+        return {ref: made for ref, made in found.items() if made}
 
     def check_configs(self, owner):
         configs = self.obj(field(owner, "buildConfigurationList"), "XCConfigurationList")
@@ -424,18 +509,8 @@ class Project:
         return [*found, *self.borrowed(groups, target)]
 
 
-def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda project, target: None):
-    """Report paths before inspecting them so a watcher can invalidate the selection."""
-    base = bundle.parent.resolve(strict=True)
-    file = local_path(base, f"{bundle.name}/project.pbxproj", observe)
-    if not file.is_file() or file.stat().st_size > 2_000_000:
-        raise ValueError(f"expected a regular project.pbxproj up to 2 MB in {bundle}")
-    project = Project(base, parse(file.read_text(encoding="utf-8")), observe)
-    target = project.app_target(target, bundle.stem)
-    paths = project.sources(target)
-    visit(project, target)
-    if not paths:
-        raise ValueError(": ".join(["no Swift sources in app target", *([", ".join(project.left_out)] if project.left_out else [])]))
+def checked(paths, observe):
+    """The paths, if they can be the files of one Swift module."""
     names, files = set(), set()
     for path in paths:
         observe(path)
@@ -447,11 +522,29 @@ def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda proj
             raise ValueError(f"duplicate Swift source or filename: {path}")
         names.add(path.name)
         files.add(identity)
+    return paths
+
+
+def resolve(bundle, *, target=None, observe=lambda path: None, visit=lambda project, target: None):
+    """Report paths before inspecting them so a watcher can invalidate the selection."""
+    base = bundle.parent.resolve(strict=True)
+    file = local_path(base, f"{bundle.name}/project.pbxproj", observe)
+    if not file.is_file() or file.stat().st_size > 2_000_000:
+        raise ValueError(f"expected a regular project.pbxproj up to 2 MB in {bundle}")
+    project = Project(base, parse(file.read_text(encoding="utf-8")), observe)
+    target = project.app_target(target, bundle.stem)
+    paths = project.sources(target)
+    project.own = project.frameworks(target)
+    visit(project, target)
+    if not paths:
+        raise ValueError(": ".join(["no Swift sources in app target", *([", ".join(project.left_out)] if project.left_out else [])]))
+    checked(paths, observe)
     app = project.obj(target)
     language = project.language(app)
     return paths, {
         "target": field(app, "name"),
         "sources": [str(p.relative_to(base)) for p in paths],
         **language,
+        **({"frameworks": [made["name"] for made in project.own.values()]} if project.own else {}),
         **({"left_out": project.left_out} if project.left_out else {}),
     }

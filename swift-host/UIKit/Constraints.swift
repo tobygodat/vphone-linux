@@ -11,7 +11,43 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
 @preconcurrency @MainActor open class NSLayoutConstraint: NSObject {
     public enum Axis: Int, Sendable { case horizontal, vertical }
     public enum Relation: Int, Sendable { case lessThanOrEqual = -1, equal, greaterThanOrEqual }
-    enum Edge { case left, right, top, bottom, centerX, centerY, width, height, baseline }
+    public enum Attribute: Int, Sendable {
+        case notAnAttribute = 0, left, right, top, bottom, leading, trailing, width, height, centerX, centerY, lastBaseline, firstBaseline
+        case leftMargin, rightMargin, topMargin, bottomMargin, leadingMargin, trailingMargin, centerXWithinMargins, centerYWithinMargins
+    }
+    enum Edge {
+        case left, right, top, bottom, centerX, centerY, width, height, baseline, other
+
+        /// The host reads from left to right.
+        init(_ attribute: Attribute) {
+            self = switch attribute {
+            case .left, .leading: .left
+            case .right, .trailing: .right
+            case .top: .top
+            case .bottom: .bottom
+            case .width: .width
+            case .height: .height
+            case .centerX: .centerX
+            case .centerY: .centerY
+            case .firstBaseline, .lastBaseline: .baseline
+            default: .other
+            }
+        }
+        var attribute: Attribute {
+            switch self {
+            case .left: .leading
+            case .right: .trailing
+            case .top: .top
+            case .bottom: .bottom
+            case .width: .width
+            case .height: .height
+            case .centerX: .centerX
+            case .centerY: .centerY
+            case .baseline: .firstBaseline
+            case .other: .notAnAttribute
+            }
+        }
+    }
 
     /// One side of a constraint.
     struct Side {
@@ -21,6 +57,9 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
 
     let first: Side
     let second: Side?
+    public let firstAttribute: Attribute, secondAttribute: Attribute
+    public var firstItem: AnyObject? { first.view }
+    public var secondItem: AnyObject? { second?.view }
     public let relation: Relation
     public let multiplier: CGFloat
     open var constant: CGFloat { didSet { first.view?.changed() } }
@@ -34,8 +73,18 @@ public struct UILayoutPriority: RawRepresentable, Hashable, Comparable, Sendable
         }
     }
 
-    init(_ first: Side, _ relation: Relation, _ second: Side?, multiplier: CGFloat = 1, constant: CGFloat) {
-        (self.first, self.relation, self.second, self.multiplier, self.constant) = (first, relation, second, multiplier, constant)
+    /// Each item is a view or a layout guide.
+    public init(item: Any, attribute: Attribute, relatedBy relation: Relation, toItem other: Any?, attribute otherAttribute: Attribute,
+                multiplier: CGFloat, constant: CGFloat) {
+        func view(_ item: Any?) -> UIView? { item as? UIView ?? (item as? UILayoutGuide)?.owningView }
+        first = Side(view: view(item), edge: Edge(attribute))
+        second = view(other).map { Side(view: $0, edge: Edge(otherAttribute)) }
+        (firstAttribute, secondAttribute) = (attribute, second == nil ? .notAnAttribute : otherAttribute)
+        (self.relation, self.multiplier, self.constant) = (relation, multiplier, constant)
+    }
+    convenience init(_ first: Side, _ relation: Relation, _ second: Side?, multiplier: CGFloat = 1, constant: CGFloat) {
+        self.init(item: first.view as Any, attribute: first.edge.attribute, relatedBy: relation,
+                  toItem: second?.view, attribute: second?.edge.attribute ?? .notAnAttribute, multiplier: multiplier, constant: constant)
     }
 
     open class func activate(_ constraints: [NSLayoutConstraint]) { for constraint in constraints { constraint.isActive = true } }
@@ -82,6 +131,7 @@ public final class NSLayoutDimension: NSLayoutAnchor<NSLayoutDimension> {
 @preconcurrency @MainActor open class UILayoutGuide: NSObject {
     private weak var view: UIView?
     init(_ view: UIView) { self.view = view }
+    public var owningView: UIView? { view }
     public var leadingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .left) }
     public var trailingAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .right) }
     public var leftAnchor: NSLayoutXAxisAnchor { NSLayoutXAxisAnchor(view, .left) }

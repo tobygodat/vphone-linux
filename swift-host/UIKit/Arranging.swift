@@ -146,6 +146,7 @@ private struct Sum {
         case .centerY: return box.y + box.height * 0.5
         case .width: return box.width
         case .height: return box.height
+        case .other: return nil
         case .baseline:
             // A label centers its text. Any other view rests on its lower edge.
             guard let label = view as? UILabel, let height = natural(label).height else { return box.y + box.height }
@@ -154,7 +155,11 @@ private struct Sum {
     }
 
     private func follow(_ constraint: NSLayoutConstraint) {
-        guard let view = constraint.first.view, let first = place(constraint.first.edge, of: view) else { return }
+        guard let view = constraint.first.view else { return }
+        if constraint.first.edge == .other || constraint.second?.edge == .other {
+            return SideEffects.reached("NSLayoutConstraint in \(type(of: view))", "a constraint to a view's margins is not followed")
+        }
+        guard let first = place(constraint.first.edge, of: view) else { return }
         var target = Sum(constant: Double(constraint.constant))
         if let second = constraint.second {
             guard let other = second.view, let sum = place(second.edge, of: other) else {

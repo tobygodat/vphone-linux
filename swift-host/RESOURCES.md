@@ -18,7 +18,7 @@
 | Image sets | `Image("logo")`, `Image(.logo)`, `Label(_:image:)`, `resizable`, `scaledToFit`, `scaledToFill`, `aspectRatio(contentMode:)`, `renderingMode`, `interpolation`, `antialiased`. PNG, JPEG and SVG at the highest scale. Loose image files also work. `--engine web` also rasterizes single-page PDF image sets offline, up to 1,200 pixels on the long edge. | No PDF on the default host, custom symbols, slicing, tiles or clipping shapes. Pictures are always drawn smooth, also with `.interpolation(.none)`. The image's name is its text in `expect`. |
 | Data files | `Bundle.main` lookups by name, type and folder reference | Localized files use the run's language. No `Bundle.module` or other bundles. |
 | `Info.plist` | Version, name and identifier from the project settings, when the source reads them | No other build settings |
-| `.strings`, `.stringsdict`, `.xcstrings` | `Text`, buttons, titles, `String(localized:)`, `LocalizedStringKey`, `LocalizedStringResource`, `NSLocalizedString`. Arguments, positions, plurals and substitutions. | One language per run: `--language`, or the project's. Missing translations use the project's language, then the key. `NSLocalizedString` returns only the *other* plural form. |
+| `.strings`, `.stringsdict`, `.xcstrings` | `Text`, buttons, titles, `String(localized:)`, `LocalizedStringKey`, `LocalizedStringResource`, `NSLocalizedString`. Arguments, positions, plurals and substitutions. | One language per run: `--language`, or the project's. Missing translations use the project's language, then the key. `NSLocalizedString` returns only the *other* plural form. An app whose code names `localizations` or `"lproj"` can also list its languages and open the folder of each. |
 | `URLSession` | Types resolve in files that import only Foundation | [Offline](#requests-stay-offline), or [answered from a file](#answer-requests-from-a-file) |
 
 TrueType and OpenType files draw the text that names them with `Font.custom`. See [Fonts](#fonts).
@@ -108,7 +108,32 @@ An answer with `wait` arrives only during [`eventually`](README.md#check-a-delay
 [["tap", "Load"], ["expect", "Loading…"], ["eventually", "Heron", "1000"]]
 ```
 
-The option works with `explore`, `--live`, recordings and [`./swift-host/preview`](PREVIEW.md). A pack includes its answers. To change them, build a new pack.
+### Try other orders
+
+On a phone, two requests can finish in either order. If someone taps North and then South, North's answer may come last and replace South's list. `--orders 20` runs the suite in 20 orders to find such bugs:
+
+```sh
+./vphone swift Ferries.swift --responses answers.json --checks steps.json --orders 20
+```
+
+Order 1 is the usual one. Each other number stands for a fixed order, and `--order 7` repeats only that one. A failure names its order, and `first_answers` in `report.json` lists which answer came first each time.
+
+Only answers that are due at the same time change places, so give both requests the same `wait`. Without it, the first answer arrives before the next tap:
+
+```json
+{
+  "GET https://api.example.com/sailings?harbor=north": {"file": "north.json", "wait": 100},
+  "GET https://api.example.com/sailings?harbor=south": {"file": "south.json", "wait": 100}
+}
+```
+
+```json
+[["tap", "North"], ["tap", "South"], ["eventually", "No sailings today", "500"]]
+```
+
+The command says so if no two answers were due together. Work on background queues and tasks keeps its usual order. Maestro flows and `--engine web` don't have these options.
+
+`--responses` works with `explore`, `--live`, recordings and [`./swift-host/preview`](PREVIEW.md). A pack includes its answers. To change them, build a new pack.
 
 ### Limits
 

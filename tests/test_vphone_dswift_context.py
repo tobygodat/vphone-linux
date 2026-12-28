@@ -99,10 +99,21 @@ func bitmap(_ actions: (CGContext) -> Void) -> UIImage {
     ]
 }
 struct Root: View {
+    private let thumbnails = [CGSize(width: 100, height: 100), CGSize(width: 200, height: 100)].map { full in
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(size: full, format: format).image { _ in }
+        return [CGSize(width: 40, height: 20), CGSize(width: 20, height: 40), CGSize(width: 300, height: 300)].map {
+            let made = picture.preparingThumbnail(of: $0)!.cgImage!
+            return "\(made.width)x\(made.height)"
+        }.joined(separator: " ")
+    }
     var body: some View {
         VStack(spacing: 0) {
             ForEach(pictures(), id: \.0) { Image(uiImage: $0.1).resizable().frame(width: 20, height: 20).accessibilityLabel($0.0) }
             Text("sizes \(corner.size.width) \(corner.cgImage!.width) \(UIGraphicsImageRenderer(size: size).image { _ in }.cgImage!.width)")
+            Text("square \(thumbnails[0]) \(corner.preparingThumbnail(of: .zero) == nil)")
+            Text("wide \(thumbnails[1])")
             Text("context \(UIGraphicsGetCurrentContext() == nil)")
         }
     }
@@ -158,7 +169,7 @@ class Contexts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             (work / "Root.swift").write_text(SOURCE)
-            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes 100.000000 100 300"], ["expect", "context true"]]}))
+            (work / "check.json").write_text(json.dumps({"a": [["expect", "sizes 100.000000 100 300"], ["expect", "square 40x40 40x40 300x300 true"], ["expect", "wide 40x20 40x20 300x150"], ["expect", "context true"]]}))
             result = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
                 cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)

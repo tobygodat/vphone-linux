@@ -485,6 +485,29 @@ struct Root: View {
         self.assertEqual((before.count("row 2"), before.count("screen 2")), (3, 3))
         self.assertLess(len(before), 100)
 
+    def test_a_row_leaves_before_the_one_inserted_above_is_built(self):
+        """As recorded in ListRows. Rows out of view follow in one run, which must not hide that all rows are equally long."""
+        run = self.run_app("""import SwiftUI
+struct Row: View {
+    let number: Int
+    var body: some View {
+        let _ = print("body \\(number)")
+        Text("Row \\(number)").onDisappear { print("out \\(number)") }
+    }
+}
+struct Root: View {
+    @State private var numbers = Array(1...200)
+    var body: some View {
+        VStack(spacing: 0) {
+            Button("Insert") { numbers.insert(0, at: 0) }.frame(height: 40)
+            List(numbers, id: \\.self) { Row(number: $0) }.listStyle(.plain).frame(height: 440)
+        }
+    }
+}
+""", {"all": [["tap", "Insert"], ["expect", "Row 0"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        self.assertLess(run["log"].index("out 9"), run["log"].index("body 0"))
+
     def test_a_lazy_stack_also_builds_a_screenful_on_each_side(self):
         run = self.rows("ScrollView { LazyVStack(spacing: 0) { ForEach(0..<count, id: \\.self) { Row(name: \"r\\($0)\", height: 50) } } }.frame(height: 400)",
                         {"all": [["scroll", "2000"], ["expect", "r40 0"]]})["all"]
@@ -850,6 +873,25 @@ struct Root: View {
         self.assertEqual([line for line in lines if not line.startswith("body")][:3], ["inner refresh", "code returned", "outer refresh 4"])
         # The last change of the count makes new closures, which run none of the views inside again.
         self.assertFalse([line for line in lines[lines.index("outer refresh 4"):] if line.startswith("body")], lines)
+
+    def test_a_new_stack_does_not_take_over_the_lengths_of_one_that_is_gone(self):
+        """It did when it got the same place in memory, so the same checks sometimes gave other screens."""
+        source = """import SwiftUI
+struct Root: View {
+    @State private var page = 0
+    var body: some View {
+        Button("Next") { page += 1 }
+        ScrollView {
+            LazyVStack(spacing: 0) { ForEach(0..<100, id: \\.self) { Text("r\\($0)").frame(height: page % 2 == 0 ? 20 : 90) } }
+        }.frame(height: 300).id(page)
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "r0"], *[["tap", "Next"]] * 60]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        self.assertEqual(len(run["trees"]), 61)
+        for index, tree in enumerate(run["trees"][2:]):
+            self.assertEqual(tree, run["trees"][index % 2], f"page {index + 2}")
 
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]

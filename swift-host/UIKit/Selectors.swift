@@ -23,35 +23,35 @@ public struct Selector: Hashable, Sendable, ExpressibleByStringLiteral {
 }
 
 public func _S<Target: AnyObject, Argument, Result>(
-    _ method: @escaping (Target) -> @MainActor (Argument) -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column
+    _ method: @escaping (Target) -> @MainActor (Argument) throws -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column
 ) -> Selector {
-    // Like Objective-C, it runs where it is called.
-    _S(unsafeBitCast(method, to: ((Target) -> (Argument) -> Result).self), file, line, column, ())
+    // Like Objective-C, it runs where it is called, and nobody hears of what it throws.
+    _S(unsafeBitCast(method, to: ((Target) -> (Argument) throws -> Result).self), file, line, column, ())
 }
 public func _S<Target: AnyObject, Result>(
-    _ method: @escaping (Target) -> @MainActor () -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column
+    _ method: @escaping (Target) -> @MainActor () throws -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column
 ) -> Selector {
-    _S(unsafeBitCast(method, to: ((Target) -> () -> Result).self), file, line, column, ())
+    _S(unsafeBitCast(method, to: ((Target) -> () throws -> Result).self), file, line, column, ())
 }
 @_disfavoredOverload public func _S<Target: AnyObject, Argument, Result>(
-    _ method: @escaping (Target) -> (Argument) -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column, _: Void = ()
+    _ method: @escaping (Target) -> (Argument) throws -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column, _: Void = ()
 ) -> Selector {
     Selector("\(file):\(line):\(column)") { target, argument in
         guard let target = target as? Target else { return false }
         if let argument = argument as? Argument {
-            _ = method(target)(argument)
+            _ = try? method(target)(argument)
         } else if let argument = (argument as? Notification)?._bridgeToObjectiveC() as? Argument {
-            _ = method(target)(argument)
+            _ = try? method(target)(argument)
         } else { return false }
         return true
     }
 }
 @_disfavoredOverload public func _S<Target: AnyObject, Result>(
-    _ method: @escaping (Target) -> () -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column, _: Void = ()
+    _ method: @escaping (Target) -> () throws -> Result, _ file: String = #fileID, _ line: Int = #line, _ column: Int = #column, _: Void = ()
 ) -> Selector {
     Selector("\(file):\(line):\(column)") { target, _ in
         guard let target = target as? Target else { return false }
-        _ = method(target)()
+        _ = try? method(target)()
         return true
     }
 }

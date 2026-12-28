@@ -33,7 +33,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 `--engine web` does not have this step. The [Arm guest experiment](../experiments/arm-restore/README.md) does not build UIKit at all.
 
-**Some calls are accepted and ignored.** The command prints them as `Ignored:` and the report lists them under `ignored`. Today these are the keyboard notifications, because the host shows no keyboard.
+**Some calls are accepted and ignored.** The command prints them as `Ignored:` and the report lists them under `ignored`. Today these are the keyboard notifications: the host makes room for a [keyboard](README.md#the-keyboard) but doesn't announce it.
 
 **Other calls reach something that is not there**, such as the camera. The command prints them as `Not real:` with what the app got instead, and the report lists them under `reached`.
 
@@ -58,7 +58,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
 
-- Constraints, `UIStackView` and autoresizing masks place views as on Apple, with priorities, limits and what each view likes best. A constraint that contradicts a more important one doesn't count. Which one gives way between equals is a guess, on Apple as well as here. Only a constraint to a view outside the hosted one is listed under `Not real:`.
+- Constraints, `UIStackView` and autoresizing masks place views as on Apple, with priorities, limits and what each view likes best. A constraint that contradicts a more important one doesn't count. Which one gives way between equals is a guess, on Apple as well as here. Only constraints to a view's margins and to a view outside the hosted one are listed under `Not real:`.
 - `layoutSubviews` runs once SwiftUI has chosen the view's size, and again when the size or the subviews change or after `setNeedsLayout()`. Until then a view has the frame it was made with. `sizeThatFits` hears what SwiftUI offers. Without it, a view with only constraints or a stack view has no size of its own, so `.fixedSize()` makes it empty, as in Apple's recording UIViewLayouts.
 - A label inside `.disabled(true)` reads as disabled. Apple's does not.
 - The search bar's height and corners are not checked against a recording.
@@ -106,6 +106,7 @@ Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an a
 
 - `pngData()` and `jpegData()` give the bytes of the SVG. `UIImage(data:)` reads them again, but no other program sees a PNG or JPEG in them.
 - `CGContext.data` is nil, and a buffer given to `CGContext(data:)` stays as it was.
+- `preparingThumbnail(of:)` gives an SVG too. As on iOS, the picture keeps its proportions, and its longer side becomes as long as the longer side asked for.
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
 

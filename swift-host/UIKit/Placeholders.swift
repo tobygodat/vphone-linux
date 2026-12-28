@@ -92,6 +92,11 @@ open class UINavigationController: UIViewController {
         showTop()
         return top
     }
+    open func setViewControllers(_ controllers: [UIViewController], animated: Bool) {
+        for child in children { child.removeFromParent() }
+        for controller in controllers { addChild(controller) }
+        if isViewLoaded { showTop() }
+    }
     open override func viewDidLoad() {
         super.viewDidLoad()
         showTop()
