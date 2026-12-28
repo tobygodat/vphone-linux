@@ -30,7 +30,7 @@ final class FailingTests: XCTestCase {
         app.cells.element.tap()
     }
     func testUnsupported() { XCUIDevice.shared.press(.home) }
-    func testWithoutLaunch() { XCUIApplication().buttons["Add"].tap() }
+    func testABeforeLaunch() { XCUIApplication().buttons["Add"].tap() }
     func testZGoesOn() {
         continueAfterFailure = true
         XCTFail("first")
@@ -71,7 +71,7 @@ class UITests(unit_tests.TestedApp):
         self.assertIn('Failed to tap "Nowhere" Button: No matches found', failed["testMissing"][0])
         self.assertIn("Multiple matching elements found", failed["testTwoOfThem"][0])
         self.assertIn("XCUIDevice.press(_:) isn't supported", failed["testUnsupported"][0])
-        self.assertIn("Call launch() first", failed["testWithoutLaunch"][0])
+        self.assertIn("Call launch() first", failed["testABeforeLaunch"][0])
         lines = {test["test"]: Path(test["failures"][0]["file"]).name for test in report["results"]}
         self.assertEqual(set(lines.values()), {"FailingTests.swift"})
         log = (self.work / "results-1/swift-host/app.log").read_text()
