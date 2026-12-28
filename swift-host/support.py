@@ -30,7 +30,7 @@ NEEDS = {
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|\bImageRenderer\b|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
-    "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b"),
+    "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b|\bCGImageSourceCreate\w+"),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),

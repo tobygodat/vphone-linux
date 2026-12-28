@@ -885,7 +885,7 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 - `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
 - `DynamicProperty`: property wrappers of your own, with `@State` or `@ObservedObject` inside. `update()` runs before each body of the view.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
-- `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
+- `$binding.member`, `$items[0].name`, `$items.isEmpty`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
 - `PreferenceKey` with `.preference`, `.transformPreference` and `.onPreferenceChange`. Values join in view order.
 - `Anchor` with `.anchorPreference` and `.transformAnchorPreference`. `proxy[anchor]` gives the place in a `GeometryReader`'s own coordinates.
 - `@AppStorage`. Each scenario starts with empty `UserDefaults`. `@SceneStorage` lasts as long as the process.
