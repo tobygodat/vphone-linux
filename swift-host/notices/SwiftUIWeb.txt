@@ -10,6 +10,18 @@ Changed here:
 - NSAttributeDescription has its newer type names. Managed objects are not Sendable.
 - The changes that swift-host/web/patches.py makes to the same files are included.
 
+swift-host/frameworks/CoreLocation and swift-host/frameworks/MapKit are adapted in part from Sources/CoreLocation and
+Sources/MapKit of the same commit.
+
+Changed here:
+- They build on this host's SwiftUI and UIKit and on Foundation for Linux, without a browser's location or map tiles.
+- The location manager, the map and its content are rewritten. A location is always refused.
+- Distances, spans in metres and map points per metre follow the WGS 84 ellipsoid.
+- Search, directions, snapshots and distance formatting are left out.
+
+swift-host/frameworks/AVFAudio/AVAudioSession.swift is adapted from Sources/AVFAudio/AVAudio.swift of the same commit.
+Changed here: it does not ask a browser for the microphone, which is always refused, and it has one output and no inputs.
+
 The project's NOTICE file:
 
 SwiftUIWeb
