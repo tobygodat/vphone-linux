@@ -1160,14 +1160,17 @@ class Room(Wrapper):
 class SearchRow(View):
     """A search field below the title or, while someone searches, in place of the whole bar with a button that closes it."""
 
-    def __init__(self, parts, drop):
+    def __init__(self, parts, drop, field):
         super().__init__()
-        self.parts, self.drop = parts, drop
+        self.parts, self.drop, self.field = parts, drop, field
+        self.is_away = "isAway" in field
 
     def measure(self, width, height):
-        return 0 if width is None else width, 54 + self.drop
+        return 0 if width is None else width, 0 if self.is_away else 54 + self.drop
 
     def place(self, x, y, width, height, draw):
+        if self.is_away:
+            return draw.away(self.field, Rect(x + 16, y, width - 32, 0))
         y += self.drop
         room = width - 32 - (55 if len(self.parts) == 2 else 0)
         self.parts[0].place(x + 16, y, room, 44, draw)
@@ -1900,7 +1903,7 @@ class Builder:
         if not back and not title and not any(groups.values()):
             return []
         inline = node["navigationBar"] == "inline"
-        search = [SearchRow([self.search_part(item, env) for item in group["children"]], 16 if self.draw.roof else 0)
+        search = [SearchRow([self.search_part(item, env) for item in group["children"]], 16 if self.draw.roof else 0, group["children"][0])
                   for group in groups["search"]]
         if any(len(row.parts) == 2 for row in search):
             return search
@@ -2831,6 +2834,12 @@ class Canvas:
                        f'stroke-width="{max(0.5, size * 0.06):g}"{dash}/>')
 
     @alone
+    def away(self, node, box):
+        """An element that has no room, such as a search field above the content."""
+        self.mark(node, box)
+        self.lines.append("<text />")
+
+    @alone
     def bar(self, node, env, box):
         fraction = node.get("fraction")
         self.rect(box, self.shade("#78788033"), 2)
@@ -3117,7 +3126,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare", "isAway"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
