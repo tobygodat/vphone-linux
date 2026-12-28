@@ -1,10 +1,16 @@
 """What the sampled apps need besides SwiftUI, and which additions let the most apps through."""
 
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:
+    sys.path.append(str(HERE.parent))
+
+from support import APPLE  # noqa: E402
+
 PACKAGES = json.loads((HERE / "packages.json").read_text())
 # Build inputs an app can't work without. Missing strings fall back to their keys, so they are counted but don't block.
 BLOCKING = {
@@ -134,14 +140,3 @@ PODS = {
                     "firebase/firebase-ios-sdk"),
 }
 ALIASES = {"realm/realm-cocoa": "realm/realm-swift"}
-APPLE = set("""
-ARKit AVFAudio AVFoundation AVKit Accelerate AccessorySetupKit ActivityKit AppIntents AudioToolbox AuthenticationServices
-BackgroundTasks CFNetwork CallKit Charts CloudKit Combine CommonCrypto Compression Contacts CoreAudio CoreBluetooth CoreData 
-CoreGraphics CoreHaptics CoreImage CoreLocation CoreLocationUI CoreML CoreMedia CoreMotion CoreSpotlight
-CoreTelephony CoreText CoreTransferable CoreVideo CryptoKit Darwin DeviceCheck EventKit EventKitUI ExternalAccessory FoundationModels
-GameController GameKit HealthKit ImageIO Intents IntentsUI JavaScriptCore LinkPresentation LocalAuthentication MachO MapKit
-MediaPlayer MessageUI Metal MetalKit MetricKit MobileCoreServices MultipeerConnectivity NaturalLanguage Network NetworkExtension
-ObjectiveC OSLog PDFKit PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook RealityKit SafariServices SceneKit
-ScreenCaptureKit Security Social Speech SpriteKit StoreKit SwiftData SystemConfiguration TipKit Translation UIKit
-UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd
-""".split())
