@@ -58,7 +58,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
 
-- Constraints work if they fix a size or tie a view to the same edge of its superview. Others are listed under `Not real:`.
+- Constraints work if they fix a size or tie a view to the same edge of its superview, its safe area or its margins. `layoutMargins` must be set before the constraints. Others are listed under `Not real:`.
 - `layoutSubviews` hears the size of the screen, because the host knows a view's own size only when it draws. A subview or sublayer that gets the view's `bounds` still fills it. Any other frame set there is listed under `Not real:`. The same goes for `sizeThatFits`.
 - A label inside `.disabled(true)` reads as disabled. Apple's does not.
 - The search bar's height and corners are not checked against a recording.
@@ -83,7 +83,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
 | `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
 | `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
-| `modalPresentationStyle`, `modalTransitionStyle`, `isModalInPresentation`, `popoverPresentationController` | A controller keeps them, but `present` stops the app with a message. |
+| `modalPresentationStyle`, `modalTransitionStyle`, `isModalInPresentation`, `popoverPresentationController`, `sheetPresentationController`, `presentationController` | A controller keeps them, but `present` stops the app with a message. |
 | `size(withAttributes:)`, `draw(at:withAttributes:)`, `boundingRect(with:)` on `String`, `NSString` and `NSAttributedString` | Fonts, colors, kerning, lines through or under the text, alignment and line spacing. The widths are those the host measures for its own texts. The drawing uses a font of the computer, stretched to that width. Other paragraph settings do nothing. |
 | `CAEmitterLayer`, `CAEmitterCell` | They keep what an app puts in, but no particles are shown. `import QuartzCore` gives the layers and `CACurrentMediaTime()`. |
 | `additionalSafeAreaInsets` | A controller keeps them, but they move nothing. |
@@ -96,7 +96,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 `UITapGestureRecognizer` and `UILongPressGestureRecognizer` with one finger work on a view like SwiftUI's own gestures. `location(in:)` gives the middle of the view, because the host doesn't know where the finger is.
 
-Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an app's own recognizer compile, but no gesture reaches them. The command says so under `Not real:`. `touchesBegan` and the like are never called. A recognizer added to a window hears nothing either.
+Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an app's own recognizer compile, but no gesture reaches them. The command says so under `Not real:`. `touchesBegan`, `pressesBegan` and the like are never called, on views and controllers either. A recognizer added to a window hears nothing either.
 
 ## Draw a picture
 

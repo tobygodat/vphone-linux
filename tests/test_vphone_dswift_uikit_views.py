@@ -284,6 +284,51 @@ struct Root: View { var body: some View { VStack(spacing: 0) { Show(make: card).
         self.assertAlmostEqual(found["Rename"][0], found["First"][0], delta=1)
         self.assertNotIn("Not real", self.output)
 
+    def test_margins_hold_views_and_a_sheet_keeps_its_settings(self):
+        trace = self.run_app(SHOW + """
+final class Card: UIView {
+    let inside = UILabel()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        inside.text = "Inside"
+        inside.translatesAutoresizingMaskIntoConstraints = false
+        layoutMargins = UIEdgeInsets(top: 10, left: 20, bottom: 30, right: 40)
+        addSubview(inside)
+        let guide = layoutMarginsGuide
+        NSLayoutConstraint.activate([inside.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 5), guide.trailingAnchor.constraint(equalTo: inside.trailingAnchor),
+                                     inside.topAnchor.constraint(equalTo: guide.topAnchor), inside.bottomAnchor.constraint(equalTo: guide.bottomAnchor)])
+    }
+    required init?(coder: NSCoder) { nil }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { super.touchesBegan(touches, with: event) }
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.first?.key?.keyCode == .keyboardSpacebar { return }
+        super.pressesBegan(presses, with: event)
+    }
+}
+final class Page: UIViewController, UIAdaptivePresentationControllerDelegate {
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: { _ in }, completion: nil)
+    }
+    func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool { false }
+}
+@MainActor func settings() -> String {
+    let page = Page()
+    page.presentationController?.delegate = page
+    page.sheetPresentationController?.detents = [.medium(), .custom { _ in 120 }]
+    page.sheetPresentationController?.prefersGrabberVisible = true
+    let sheet = page.presentationController as? UISheetPresentationController
+    let kept = "\\(sheet?.detents.count ?? 0) \\(sheet?.detents.first?.identifier == .medium) \\(sheet?.prefersGrabberVisible ?? false) \\(sheet?.delegate === page)"
+    page.modalPresentationStyle = .fullScreen
+    return "\\(kept) \\(page.sheetPresentationController == nil) \\(UIKeyboardHIDUsage.keyboardSpacebar.rawValue) \\(UIKeyboardHIDUsage.keyboardUpArrow.rawValue)"
+}
+struct Root: View { var body: some View { VStack(spacing: 0) { Text(settings()); Show { Card() }.frame(width: 300, height: 120) } } }
+""", [["expect", "2 true true true true 44 82"], ["expect", "Inside"]])
+        found = self.places(trace["frames"][0])["Inside"]
+        self.near([found[0], found[2], found[3]], [51 + 25, 235, 80])
+        self.assertNotIn("Not real", self.output)
+
     def test_a_view_without_a_size_of_its_own_is_ideally_empty(self):
         """As in the UIViewLayouts recording of swiftui-reference. A size that the view names still counts."""
         trace = self.run_app(SHOW + """

@@ -43,6 +43,8 @@
         Hosted.willChange()
     }
     open var isOpaque = true
+    /// Where `layoutMarginsGuide` ends. Set them before making constraints to it, because later changes don't move it.
+    open var layoutMargins = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
     public var tag = 0
     /// Apple's distances from the screen's edges on this iPhone.
     public var safeAreaInsets: UIEdgeInsets { UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
@@ -251,7 +253,10 @@
             viewDidLoad()
             return viewIfLoaded
         }
-        set { viewIfLoaded = newValue }
+        set {
+            viewIfLoaded = newValue
+            newValue?.layoutMargins = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        }
     }
     public var presentedViewController: UIViewController? {
         if Launch.showsSheet { Launch.fail("UIViewController.presentedViewController: the host has no controller for SwiftUI's own sheets and dialogs.") }
@@ -266,7 +271,7 @@
     }
     public required init?(coder: NSCoder) { nil }
 
-    open func loadView() { viewIfLoaded = UIView(frame: .zero) }
+    open func loadView() { view = UIView(frame: .zero) }
     open func viewDidLoad() {}
     open func viewWillAppear(_ animated: Bool) {}
     open func viewIsAppearing(_ animated: Bool) {}
@@ -295,6 +300,13 @@
         if popover == nil, modalPresentationStyle == .popover { popover = UIPopoverPresentationController(self) }
         return popover
     }
+    private lazy var sheet = UISheetPresentationController(self)
+    private lazy var presentation = UIPresentationController(self)
+    open var sheetPresentationController: UISheetPresentationController? {
+        [.automatic, .pageSheet, .formSheet].contains(modalPresentationStyle) ? sheet : nil
+    }
+    open var presentationController: UIPresentationController? { popoverPresentationController ?? sheetPresentationController ?? presentation }
+    open func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {}
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
     open var prefersStatusBarHidden: Bool { false }
     open func setNeedsStatusBarAppearanceUpdate() {}
