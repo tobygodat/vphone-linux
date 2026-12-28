@@ -28,7 +28,7 @@ extension View {
             bar.order(.fixed(width: isRow, height: !isRow))
             var node = stack(isFirst ? [bar, one(content)] : [one(content), bar])
             (node.gap, node.isSpaced, node.ordered) = (gap, true, true)
-            node.text.set("inset", "\"\(edge)\"")
+            node.text.set("barEdge", "\"\(edge)\"")
             return [node]
         }
     }

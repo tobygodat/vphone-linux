@@ -1198,7 +1198,7 @@ extension Alignment {
         let alignment = isRow ? Alignment(horizontal: .center, vertical: node.rowAlignment ?? .center).part.1
             : Alignment(horizontal: node.alignment ?? .center, vertical: .center).part.0
         var inside = views(children, face, isRow: isRow)
-        if let edge = node.text.first(where: { $0.key == "inset" })?.value, !isRow, inside.count == 2 {
+        if let edge = node.text.first(where: { $0.key == "barEdge" })?.value, !isRow, inside.count == 2 {
             let isTop = edge == "\"top\"", content = isTop ? 1 : 0
             inside[content] = InsetBox(inside[content], inside[1 - content], node.gap ?? 0, isTop: isTop)
         }
