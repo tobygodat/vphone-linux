@@ -221,8 +221,8 @@ public struct List: View, Primitive {
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title
-                title.changeRow { $0.part = .header }
-                return Node(kind: "column", children: [title] + rows, alignment: .leading, isSection: true, ordered: true)
+                title?.changeRow { $0.part = .header }
+                return Node(kind: "column", children: (title.map { [$0] } ?? []) + rows, alignment: .leading, isSection: true, ordered: true)
             }
             defer { tree.section = outer }
             var rows = tree.render(content)
