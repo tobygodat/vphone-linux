@@ -62,9 +62,32 @@ class Unusable(Exception):
     pass
 
 
-def on_ios(condition):
-    names = condition.get("platformNames") if isinstance(condition, dict) else None
-    return not names or "ios" in names
+def applies(condition, traits):
+    """Whether a condition in a manifest holds on iOS with these traits of its package."""
+    names, wanted = (condition.get("platformNames"), condition.get("traits")) if isinstance(condition, dict) else (None, None)
+    return (not names or "ios" in names) and (not wanted or bool(traits & {*wanted}))
+
+
+def chosen_traits(manifests):
+    """The traits of each package by its name in the manifest: those that other packages ask for, or else its default ones."""
+    names = {name.lower(): manifest["name"] for key, manifest in manifests.items() for name in (manifest["name"], key)}
+    asked = []
+    for manifest in manifests.values():
+        for dependency in manifest.get("dependencies", []):
+            for item in next(iter(dependency.values())):
+                if (name := names.get(str(item.get("identity")).lower())) and name != manifest["name"]:
+                    asked += [(manifest["name"], name, trait.get("condition"), trait["name"]) for trait in item.get("traits") or [{"name": "default"}]]
+    chosen = {name: set() if any(name == other for _, other, _, _ in asked) else {"default"} for name in names.values()}
+    includes = {(manifest["name"], trait["name"]): trait["enabledTraits"] for manifest in manifests.values() for trait in manifest.get("traits") or []}
+    before = None
+    while before != (before := sum(map(len, chosen.values()))):
+        for package, name, condition, trait in asked:
+            if applies(condition, chosen[package]):
+                chosen[name].add(trait)
+        for (name, trait), more in includes.items():
+            if trait in chosen[name]:
+                chosen[name].update(more)
+    return {name: traits - {"default"} for name, traits in chosen.items()}
 
 
 def digest(value):
@@ -92,6 +115,7 @@ class Builder:
         """`flags` are the engine's compiler options. `packages` maps a name to a folder and its manifest."""
         self.packages, self.problems, self.cache, self.flags, self.library = packages, problems, cache, flags, library
         self.targets, self.products, self.built = {}, {}, {}
+        self.traits = chosen_traits({name: manifest for name, (_, manifest) in packages.items()})
         for package, (_, manifest) in packages.items():
             for target in manifest["targets"]:
                 self.targets[package, target["name"]] = target
@@ -105,9 +129,10 @@ class Builder:
         return next(named, None) or next(iter(found.values()), None) or [key for key in self.targets if key[1] == name][:1]
 
     def dependencies(self, key):
+        traits = self.traits[self.packages[key[0]][1]["name"]]
         for item in self.targets[key].get("dependencies", []):
             kind, value = next(iter(item.items()))
-            if not on_ios(value[3 if kind == "product" else 1] if len(value) > (3 if kind == "product" else 1) else None):
+            if not applies(value[3 if kind == "product" else 1] if len(value) > (3 if kind == "product" else 1) else None, traits):
                 continue
             if kind != "product" and (key[0], value[0]) in self.targets:
                 yield key[0], value[0]
@@ -177,19 +202,21 @@ class Builder:
         return sorted(path for path in found if ".docc/" not in str(path) and path.name not in LEFT_OUT
                       and not excluded & {path, *path.parents})
 
-    def settings(self, target, tool):
+    def settings(self, target, tool, traits=frozenset()):
         for item in target.get("settings", []):
-            if item["tool"] in tool and on_ios(item.get("condition")):
+            if item["tool"] in tool and applies(item.get("condition"), traits):
                 kind, value = next(iter(item["kind"].items()))
                 yield kind, value.get("_0") if isinstance(value, dict) else value
 
     def options(self, target, manifest):
         tools = manifest["toolsVersion"]["_version"].split(".")[0]
         modes = manifest.get("swiftLanguageVersions") or manifest.get("swiftLanguageModes")
-        options = ["-swift-version", "6" if ("6" in modes if modes else tools == "6") else "5", "-D", "SWIFT_PACKAGE"]
+        traits = self.traits[manifest["name"]]
+        options = ["-swift-version", "6" if ("6" in modes if modes else tools == "6") else "5", "-D", "SWIFT_PACKAGE",
+                   *(flag for trait in sorted(traits) for flag in ("-D", trait))]
         names = {"define": "-D", "enableUpcomingFeature": "-enable-upcoming-feature",
                  "enableExperimentalFeature": "-enable-experimental-feature"}
-        return options + [flag for kind, value in self.settings(target, ("swift",)) if kind in names for flag in (names[kind], value)]
+        return options + [flag for kind, value in self.settings(target, ("swift",), traits) if kind in names for flag in (names[kind], value)]
 
     def native(self, out, files, headers, target, root):
         if any(path.suffix in (".m", ".mm") for path in files):

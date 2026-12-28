@@ -466,6 +466,30 @@ import Greetings
         plan.write_text(json.dumps(data))
         self.assertEqual(thirdparty.Packages(plan).order, [("new-words", "Words"), ("greetings", "Greetings")])
 
+    def test_a_package_is_built_with_the_traits_that_others_ask_for(self):
+        """As in swift-navigation, whose code and dependencies depend on them."""
+        def asks(name, *traits):
+            return {"sourceControl": [{"identity": name, **({"traits": list(traits)} if traits else {})}]}
+
+        words = {"name": "Words", "toolsVersion": {"_version": "6.1.0"}, "dependencies": [asks("letters")], "products": [],
+                 "traits": [{"name": "default", "enabledTraits": ["Loud"]}, {"name": "Loud", "enabledTraits": ["Bold"]},
+                            {"name": "Bold", "enabledTraits": []}, {"name": "Quiet", "enabledTraits": []}],
+                 "targets": [{"name": "Words", "type": "regular", "dependencies": [
+                     {"product": ["Letters", "letters", None, {"platformNames": [], "traits": [name]}]} for name in ("Bold", "Quiet")]}]}
+        letters = {"name": "letters", "toolsVersion": {"_version": "5.9.0"}, "dependencies": [], "targets": [{"name": "Letters", "type": "regular"}],
+                   "products": [{"name": "Letters", "targets": ["Letters"]}]}
+        for name, asked, traits in (("alone", None, ["Bold", "Loud"]), ("default", asks("words"), ["Bold", "Loud"]),
+                                    ("named", asks("words", {"name": "Quiet"}), ["Quiet"]),
+                                    ("off", asks("words", {"name": "Bold"}, {"name": "Quiet", "condition": {"traits": ["Unset"]}}), ["Bold"])):
+            with self.subTest(name):
+                packages = {"words": (self.work, words), "letters": (self.work, letters)}
+                if asked:
+                    packages["app"] = (self.work, {"name": "app", "dependencies": [asked], "products": [], "targets": []})
+                builder = thirdparty.Builder(packages, {}, None, [], [])
+                options = builder.options(words["targets"][0], words)
+                self.assertEqual([option for option in options if option in ("default", "Loud", "Bold", "Quiet")], traits)
+                self.assertEqual(list(builder.dependencies(("words", "Words"))), [("letters", "Letters")])
+
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_reports_problems_as_on_ios(self):
         """As IssueReporting does: to the error output under Swift 6, with the library of SwiftUI if one is loaded. The number brings in Foundation."""
