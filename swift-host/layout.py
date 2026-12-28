@@ -919,6 +919,20 @@ class TopBar(View):
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
 
 
+class BarFill(Wrapper):
+    """The row of a bar with a background, which goes on to the top of the screen. As recorded, a large title is not on it."""
+
+    def __init__(self, child, paint):
+        super().__init__(child)
+        self.paint = paint
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        box = Rect(x, draw.roof, w, y + h - draw.roof)
+        draw.rect(box, draw.ink({"paint": self.paint}, box))
+        self.child.place(x, y, width, height, draw)
+
+
 class SearchRow(View):
     """A search field below the title or, while someone searches, in place of the whole bar with a button that closes it."""
 
@@ -1550,7 +1564,7 @@ class Builder:
             top = content
             while isinstance(top, (Layers, Stack)) and len(top.children) == 1:
                 top = top.children[0]
-            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], TopBar) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
+            if isinstance(top, lists.Rows) and bars and not isinstance(bars[-1], (TopBar, BarFill)) and "navigationBar" in node and not (isinstance(bars[-1], SearchRow) and len(bars[-1].parts) == 2):
                 top.top = 0
             return Screen(bars, content)
         across = {"row": alignment[1], "column": alignment[0]}[kind]
@@ -1593,6 +1607,10 @@ class Builder:
         leading = back + [self.glass(n, env) for n in groups["leading"]]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
+        if "paint" in bar:
+            bars[0] = BarFill(bars[0], bar["paint"])
+            for _, name in bar.get("steps", []):
+                bars[0] = Scheme(bars[0], name)
         if title and not inline:
             name = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             bars.append(Limits(Padding(name, 11 / 3, 16, 23 / 3, 16), [None, None, math.inf, None, None, None], ("leading", "center")))

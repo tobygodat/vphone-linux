@@ -838,8 +838,11 @@ extension ViewTree {
         header += slots
         if !header.isEmpty {
             header.append(Node(kind: "spacer"))
-            column.children = [Node(kind: "row", children: header, gap: 14)] + nodes
+            var row = Node(kind: "row", children: header, gap: 14)
+            BarLook.of(.navigationBar, in: items).apply(to: &row)
+            column.children = [row] + nodes
             column.navigationBar = mode ?? .automatic
+            if row.ordered { column.ordered = true }
         }
         if !slots.isEmpty { column.ordered = true }
         let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])
