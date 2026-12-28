@@ -78,7 +78,7 @@ let implicit: Set<String> = [
 /// Host modifiers that leave the state of the views below them in place. Any other modifier may move it.
 let still: Set<String> = [
     "accessibilityElement", "accessibilityIdentifier", "accessibilityLabel", "allowsHitTesting", "aspectRatio", "autocapitalization", "blur", "bold",
-    "buttonStyle", "clipShape", "clipped", "contentShape", "cornerRadius", "edgesIgnoringSafeArea", "fixedSize", "focused", "font",
+    "buttonStyle", "clipShape", "clipped", "cornerRadius", "edgesIgnoringSafeArea", "fixedSize", "focused", "font",
     "fontWeight", "foregroundStyle", "frame", "gesture", "hidden", "highPriorityGesture", "keyboardType", "layoutPriority", "navigationBarTitle",
     "navigationBarTitleDisplayMode", "navigationTitle", "offset", "onLongPressGesture", "onTapGesture", "opacity", "padding", "position", "previewLayout",
     "rotationEffect", "scaleEffect", "scaledToFill", "scaledToFit", "shadow", "simultaneousGesture", "textFieldStyle", "tint", "zIndex",

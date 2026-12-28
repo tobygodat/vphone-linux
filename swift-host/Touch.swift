@@ -138,6 +138,7 @@ public struct TapGesture: Gesture {
 
     public func _recognizer() -> _Recognizer<Void> {
         _Recognizer(steps: [count == 1 ? "tap" : "taps"]) { [count] play, start in
+            guard count > 0 else { return _Moments() }
             let touches = play.touches.filter { $0.down >= start }.prefix(count)
             guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 1 }) else { return _Moments() }
             return _Moments(moments: [.init(time: end, kind: .ended, value: ())], success: (end, end))
@@ -479,10 +480,9 @@ final class TouchMark: PlaceMark {
             if let first = winner, heard[first].taps == 1, let double = heard.firstIndex(where: { $0.taps > 1 && $0.success != nil }) { winner = double }
             outcomes += heard[..<(winner ?? heard.count)].filter { $0.success == nil }
             if let winner { outcomes.append(heard[winner]) }
-            let over = max(time, winner.map { heard[$0].success!.end } ?? time)
+            let over = winner.map { heard[$0].success!.end } ?? time
             // A touch belongs to one gesture until it lifts.
-            time = play.touches.last { $0.down <= over && $0.up >= over }?.up ?? play.touch(from: time)!.up
-            if winner == nil { time = max(time, play.touch(from: start)!.up) }
+            time = play.touches.first { $0.up > time && $0.up >= over }?.up ?? .infinity
             end = max(end, time)
         } while time < end
 

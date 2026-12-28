@@ -109,7 +109,7 @@ class Gestures(unittest.TestCase):
         steps = [["press", "tap", "0.6"], ["press", "tap", "1.5"], ["tap", "long then tap"], ["press", "long then tap", "0.8"], ["tap", "dragged"],
                  ["drag", "dragged", "60 0"], ["tap", "same"], ["taps", "one inside two", "2"], ["tap", "one inside two"], ["tap", "off inside"],
                  ["press", "hold", "0.6"], ["press", "hold", "0.1"], ["press", "long parts", "0.1"], ["drag", "drag", "60 20"]]
-        log, _ = self.printed("@GestureState private var holds = false; @GestureState private var pull = CGSize.zero; @State private var seen = false", """
+        log, _ = self.printed("@GestureState private var holds = false; @GestureState private var pull = CGSize.zero; @State private var seen = false", r"""
             Pad("tap").onTapGesture { print("tap") }
             Pad("long then tap").onLongPressGesture { print("long") }.onTapGesture { print("tap") }
             VStack { Pad("dragged").onTapGesture { print("child") } }
@@ -146,6 +146,13 @@ class Gestures(unittest.TestCase):
                 .onChange(of: start) { print("start \\($1.map(short) ?? "nil")") }
         """, [["taps", "adds", "3"], ["press", "two", "0.5"], ["press", "either", "0.6"], ["tap", "either"], ["drag", "mapped", "-40 0"], ["drag", "moves", "40 0"]])
         self.assertEqual(log, [["count 1", "count 2", "count 3"], ["tap true long true"], ["long"], ["tap"], ["width -40.0"], ["start 150,25", "start nil"]])
+
+    def test_simultaneous_taps_without_a_second_listener(self):
+        log, _ = self.printed("", """
+            Pad("twice").simultaneousGesture(TapGesture(count: 2).onEnded { print("twice") })
+            Pad("three").gesture(TapGesture(count: 3).onEnded { print("three") })
+        """, [["tap", "twice"], ["taps", "twice", "2"], ["taps", "twice", "4"], ["taps", "three", "3"]])
+        self.assertEqual(log, [[], ["twice"], ["twice", "twice"], ["three"]])
 
     def test_what_takes_no_touch(self):
         out = self.run_host("", """
