@@ -266,6 +266,8 @@ final class ScrollSpot {
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String?
     /// Starts to scroll what is around the view with the mark. Returns false if nothing there scrolls that way.
     func drag(around mark: PlaceMark, _ x: Double, _ y: Double, in tree: [Node], on root: ViewTree) -> Bool
+    /// Plays a `drag` step on a view that has no drag gesture. Returns nil if nothing around it scrolls that way.
+    func drag(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     @discardableResult func move(_ x: Double, _ y: Double, isTotal: Bool, on root: ViewTree) -> Bool
     func end(speed: (x: Double, y: Double), on root: ViewTree)
 }

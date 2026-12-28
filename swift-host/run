@@ -148,7 +148,7 @@ class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan") for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan", "drag") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
