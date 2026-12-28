@@ -51,6 +51,8 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
 | `UIActivityViewController`, `UIImagePickerController`, `SFSafariViewController` | A placeholder that names it, with a button that closes it |
+| `PhotosPicker` and `photosPicker`, with `import PhotosUI` | The same placeholder. There are no photos, so the selection never changes. |
+| `LottieAnimationView` and `AnimationView`, with `import Lottie` | An empty view with the size of the animation file. It draws nothing. An animation that ends calls `completion` at once. |
 
 **SwiftUI decides the size, as on Apple.** A view takes the size it is offered, but not less than its own. `setContentHuggingPriority` above 250 stops it from growing, and `setContentCompressionResistancePriority` of 250 or less lets it shrink.
 
