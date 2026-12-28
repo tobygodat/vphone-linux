@@ -116,13 +116,14 @@ class Moving(Builder):
 class MovingRows(lists.Rows):
     """A list whose cards grow and shrink with their rows."""
 
-    def row(self, node):
-        row = super().row(node)
-        row.view.node_place = node["at"]
+    def row(self, item):
+        row = super().row(item)
+        row.view.node_place = item[0]["at"]
         return row
 
     def place(self, x, y, width, height, draw):
         w, _ = self.size(width, height)
+        self.sit(x, w, draw)
         self.cards, self.whole, found = {}, set(), {}
         for row, top, tall, place in self.layout(w)[:-1]:
             if not place:
@@ -134,7 +135,7 @@ class MovingRows(lists.Rows):
             if row.traits is not None:  # Rows out of view have a place in the card, but none of them draws it.
                 first, own = first or at, own or "background" in row.traits
             if place[1] and self.style.cards and first and not own:
-                box = Rect(x + self.style.margin, y + start - self.offset, w - 2 * self.style.margin, top + tall - start)
+                box = Rect(x + self.before, y + start - self.offset, w - self.before - self.after, top + tall - start)
                 self.whole.add(at[:-1])
                 self.cards[first] = draw.moved((*at[:-1], number, "card"), None, box)
         super().place(x, y, width, height, draw)
