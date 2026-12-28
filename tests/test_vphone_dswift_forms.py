@@ -34,7 +34,7 @@ class SwiftForms(unittest.TestCase):
             self.assertEqual(trace["completed"], len(steps))
             frames = trace["frames"]
             self.assertEqual([f["step"] for f in frames], [
-                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter")],
+                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit")],
             ])
             for frame in frames:
                 svg = ET.parse(run / f"{frame['step']:03}.svg")
@@ -107,7 +107,7 @@ struct Root: View {
 """, [
             ["value", "Cost", "1,204.5"], ["value", "Maybe", ""], ["enter", "Cost", "2,000.25"], ["value", "Cost", "2,000.25"],
             ["enter", "Cost", "many"], ["value", "Cost", "2,000.25"], ["enter", "Count", "7"], ["enter", "Maybe", "0.5"],
-            ["expect", "2000.25 7 0.5 1"],
+            ["expect", "2000.25 7 0.5 1"], ["submit", "Maybe"], ["expect", "2000.25 7 0.5 101"], ["submit", "Cost"],
         ])
 
     def test_field_actions(self):
@@ -124,7 +124,8 @@ struct Root: View {
     }
 }
 """, [["enter", "Both", "a"], ["expect", "Name a ()"], ["enter", "Editing", "b"], ["enter", "Commit", "c"],
-              ["enter", "Trailing", "d"], ["expect", "Name d ()<>"]])
+              ["enter", "Trailing", "d"], ["expect", "Name d ()<>"],
+              ["submit", "Both"], ["submit", "Editing"], ["submit", "Commit"], ["submit", "Trailing"], ["expect", "Name d ()<>!!!"]])
 
     def test_dates(self):
         self.run_form(r"""
@@ -332,6 +333,108 @@ struct Root: View {
             ["absent", "Done"], ["value", "Cost", "$4.00"], ["enter", "Cost", "6"], ["expect", "Done"],
             ["tap", "Lock"], ["absent", "Done"], ["tap", "Lock"], ["absent", "Done"], ["value", "Cost", "$6.00"],
         ])
+
+    def test_one_focus_state_names_several_fields(self):
+        self.run_form(r"""
+enum Entry: Hashable { case name, note, extra }
+struct NoteField: View {
+    @Binding var note: String
+    @FocusState.Binding var focus: Entry?
+    var body: some View {
+        TextField("Note", text: $note).focused($focus, equals: .note)
+        if focus == .note { Text("Writing a note") }
+        Button("To name") { focus = .name }
+    }
+}
+struct NumberField: View {
+    @Binding var text: String
+    let focus: FocusState<Int?>.Binding
+    let number: Int
+    var body: some View { TextField("Number \(number)", text: $text).focused(focus, equals: number) }
+}
+struct Root: View {
+    @State private var name = ""
+    @State private var note = ""
+    @State private var extra = ""
+    @State private var numbers = ["", ""]
+    @State private var hasExtra = false
+    @State private var moves = 0
+    @FocusState private var focus: Entry?
+    @FocusState private var number: Int?
+    var body: some View {
+        VStack {
+            TextField("Name", text: $name).focused($focus, equals: .name)
+            NoteField(note: $note, focus: $focus)
+            if hasExtra { TextField("Extra", text: $extra).focused($focus, equals: .extra) }
+            ForEach(0..<2) { NumberField(text: $numbers[$0], focus: $number, number: $0) }
+            Text("In \(focus.map { "\($0)" } ?? "none"), \(number ?? -1), moved \(moves)")
+            Button("Next") { focus = focus == .name ? .note : .name }
+            Button("Add") { hasExtra = true; focus = .extra }
+            Button("Remove") { hasExtra = false }
+            Button("Second number") { number = 1 }
+            Button("Done") { focus = nil }
+        }.onChange(of: focus) { moves += 1 }
+    }
+}
+""", [
+            ["expect", "In none, -1, moved 0"], ["tap", "Name"], ["expect", "In name, -1, moved 1"],
+            ["enter", "Note", "a"], ["expect", "In note, -1, moved 2"], ["expect", "Writing a note"],
+            ["tap", "To name"], ["absent", "Writing a note"], ["expect", "In name, -1, moved 3"],
+            ["tap", "Next"], ["expect", "In note, -1, moved 4"], ["tap", "Second number"], ["expect", "In none, 1, moved 5"],
+            ["tap", "Done"], ["expect", "In none, 1, moved 5"], ["enter", "Number 0", "7"], ["expect", "In none, 0, moved 5"],
+            ["tap", "Add"], ["expect", "In extra, -1, moved 6"], ["tap", "Remove"], ["expect", "In none, -1, moved 7"],
+            ["tap", "Name"], ["tap", "Done"], ["expect", "In none, -1, moved 9"], ["value", "Note", "a"], ["value", "Number 0", "7"],
+        ])
+
+    def test_return_submits_the_field(self):
+        self.run_form(r"""
+enum Entry { case name, code }
+struct Root: View {
+    @State private var name = ""
+    @State private var code = ""
+    @State private var chat = ""
+    @State private var plain = ""
+    @State private var cost = 1.0
+    @State private var log = ""
+    @FocusState private var focus: Entry?
+    @FocusState private var chatting: Bool
+    @FocusState private var pricing: Bool
+    var body: some View {
+        VStack {
+            VStack {
+                TextField("Name", text: $name).focused($focus, equals: .name).submitLabel(.next)
+                SecureField("Code", text: $code).focused($focus, equals: .code)
+            }.onSubmit {
+                log += focus == .name ? "n" : "c"
+                focus = focus == .name && !name.isEmpty ? .code : nil
+            }
+            TextField("Chat", text: $chat).focused($chatting).onSubmit { log += "<\(chat)>"; chat = ""; chatting = true }
+            TextField("Plain", text: $plain).onSubmit { log += "i" }.onSubmit(of: .search) { log += "s" }.onSubmit { log += "o" }
+            TextField("Cost", value: $cost, format: .currency(code: "USD")).focused($pricing).onSubmit { log += "$" }
+            TextField("Grows", text: $plain, axis: .vertical).onSubmit { log += "never" }
+            TextField("Off", text: $plain).onSubmit { log += "never" }.disabled(true)
+            Text("Log \(log)")
+            Text("Focus \(focus.map { "\($0)" } ?? "none") \(chatting) \(pricing)")
+        }
+    }
+}
+""", [
+            ["submit", "Name"], ["expect", "Log n"], ["expect", "Focus none false false"],
+            ["enter", "Name", "Mara"], ["submit", "Name"], ["expect", "Log nn"], ["expect", "Focus code false false"],
+            ["submit", "Code"], ["expect", "Log nnc"], ["expect", "Focus none false false"],
+            ["enter", "Chat", "hi"], ["submit", "Chat"], ["expect", "Log nnc<hi>"], ["value", "Chat", ""], ["expect", "Focus none true false"],
+            ["submit", "Plain"], ["expect", "Log nnc<hi>io"],
+            ["enter", "Cost", "2.5"], ["value", "Cost", "2.5"], ["submit", "Cost"], ["value", "Cost", "$2.50"], ["expect", "Log nnc<hi>io$"],
+            ["expect", "Focus none false false"],
+        ])
+        for step, reason in (["submit", "Go"], "does not support submit"), (["submit", "Notes"], "Return adds a line to Notes"):
+            with self.subTest(step=step):
+                self.run_form("""
+struct Root: View {
+    @State private var notes = ""
+    var body: some View { VStack { Button("Go") {}; TextField("Notes", text: $notes, axis: .vertical) } }
+}
+""", [step, ["expect", "Go"]], failure=reason)
 
     def test_picker_ids_and_navigation(self):
         frames = self.run_form(r"""

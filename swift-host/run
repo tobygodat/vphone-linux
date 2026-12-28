@@ -20,7 +20,7 @@ from pathlib import Path
 from render import app_fonts, leaves, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -647,8 +647,8 @@ def capture(app, directory, result, drawings=None):
         result["unanswered"] = trace["unanswered"].splitlines()
     if "effects" in trace:
         for effect in trace["effects"]:
-            if effect["kind"] == "ignored":
-                result.setdefault("ignored", []).append(effect["value"])
+            if effect["kind"] in ("ignored", "reached"):
+                result.setdefault(effect["kind"], []).append(effect["value"])
             else:
                 result.setdefault("effects", []).append(effect)
     if "reached" in trace:

@@ -273,7 +273,7 @@ extension Color {
     public init(uiColor color: UIColor) { self = color.drawn }
     public init(_ color: UIColor) { self = color.drawn }
     public init(cgColor: CGColor) { self = UIColor(cgColor: cgColor).drawn }
-    public init(_ cgColor: CGColor) { self = UIColor(cgColor: cgColor).drawn }
+    @_disfavoredOverload public init(_ cgColor: CGColor) { self = UIColor(cgColor: cgColor).drawn }
 
     /// Nil for the colors that differ between light and dark, as on Apple.
     public var cgColor: CGColor? { hex.hasPrefix("#") || hex.hasPrefix("white") || hex.hasPrefix("black") || hex == "clear" ? UIColor(self).cgColor : nil }

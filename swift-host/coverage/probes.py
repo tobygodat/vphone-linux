@@ -78,7 +78,8 @@ SAMPLES = {
                       "anchor": ".center", "x": "1", "y": "1", "_": ".opacity"},
     # Modifiers
     ".help": {"_": '"b"'}, ".sensoryFeedback": {"_": ".success", "trigger": "1", "condition": "{ _, _ in true }"},
-    ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
+    ".colorMultiply": {"_": COLOR}, ".saturation": {"_": "0"}, ".brightness": {"_": "0.5"}, ".contrast": {"_": "2"},
+    ".grayscale": {"_": "1"}, ".hueRotation": {"_": ".degrees(90)"}, ".persistentSystemOverlays": {"_": ".hidden"}, ".drawingGroup": {"opaque": "true", "colorMode": ".linear"},
     ".font": {"_": "Font.title"}, ".fontWeight": {"_": "Font.Weight.bold"},
     ".padding": {"_": [NUMBER, NUMBER]}, ".foregroundColor": {"_": COLOR}, ".foregroundStyle": {"_": COLOR}, ".tint": {"_": COLOR},
     ".accentColor": {"_": COLOR}, ".background": {"_": COLOR, "in": "RoundedRectangle(cornerRadius: 4)", "alignment": ".center"},
@@ -92,7 +93,7 @@ SAMPLES = {
     ".contentShape": {"_": "Rectangle()"}, ".lineLimit": {"_": "1"}, ".multilineTextAlignment": {"_": ".center"},
     ".minimumScaleFactor": {"_": "0.5"}, ".lineSpacing": {"_": NUMBER}, ".offset": {"x": NUMBER, "y": NUMBER, "_": ".zero"},
     ".rotationEffect": {"_": ".degrees(90)", "anchor": ".center"}, ".scaleEffect": {"_": "2", "anchor": ".center", "x": "1", "y": "1"},
-    ".rotation3DEffect": {"_": ".degrees(9)", "axis": "(x: 0, y: 1, z: 0)"}, ".blur": {"radius": NUMBER}, ".zIndex": {"_": "1"},
+    ".rotation3DEffect": {"_": ".degrees(9)", "axis": "(x: 0, y: 1, z: 0)", "anchor": ".center", "anchorZ": "0", "perspective": "1"}, ".blur": {"radius": NUMBER}, ".zIndex": {"_": "1"},
     ".position": {"x": NUMBER, "y": NUMBER, "_": ".zero"}, ".disabled": {"_": "true"}, ".tag": {"_": "1"}, ".id": {"_": "1"},
     ".buttonStyle": {"_": ".bordered"}, ".listStyle": {"_": ".plain"}, ".pickerStyle": {"_": ".segmented"},
     ".textFieldStyle": {"_": ".roundedBorder"}, ".toggleStyle": {"_": ".switch"}, ".labelStyle": {"_": ".iconOnly"},
