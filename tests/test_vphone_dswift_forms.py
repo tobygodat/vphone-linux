@@ -34,7 +34,7 @@ class SwiftForms(unittest.TestCase):
             self.assertEqual(trace["completed"], len(steps))
             frames = trace["frames"]
             self.assertEqual([f["step"] for f in frames], [
-                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit")],
+                0, *[i for i, step in enumerate(steps, 1) if step[0] in ("tap", "enter", "submit", "pump")],
             ])
             for frame in frames:
                 svg = ET.parse(run / f"{frame['step']:03}.svg")
@@ -175,8 +175,34 @@ struct Root: View {
         }
     }
 }
-""", [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hours, 23 minutes"], ["expect", "-1 day"],
+""", [["expect", "September 21, 2026"], ["expect", "2:13\u202fPM"], ["expect", "2 hr, 23 min"], ["expect", "+1 day"],
               ["expect", "27:46:45"], ["expect", "1:05"]])
+
+    def test_texts_that_count(self):
+        self.run_form(r"""
+struct Root: View {
+    @State private var start: Date?
+    var body: some View {
+        VStack {
+            Button("Start") { start = Date() }
+            if let start {
+                Text(start - 45.5, style: .relative)
+                Text(start - 45.5, style: .offset)
+                Text(start + 8_583.5, style: .relative)
+                Text(start + 8_583.5, style: .timer)
+                Text(start - 40_000_000, style: .relative)
+                Text(timerInterval: (start - 0.5)...(start + 2.5), countsDown: false)
+                Text(timerInterval: (start - 0.5)...(start + 4_000.5))
+                Text(timerInterval: (start - 0.5)...(start + 4_000.5), showsHours: false)
+                Text(timerInterval: (start - 0.5)...(start + 100), pauseTime: start + 40)
+            }
+        }
+    }
+}
+""", [["tap", "Start"], ["expect", "45 sec"], ["expect", "+45 seconds"], ["expect", "2 hr, 23 min"], ["expect", "2:23:03"],
+              ["expect", "1 yr, 3 mths"], ["expect", "0:00"], ["expect", "1:06:40"], ["expect", "66:40"], ["expect", "1:39"],
+              ["pump", "3000"], ["expect", "48 sec"], ["expect", "+48 seconds"], ["expect", "2:23:00"], ["expect", "0:03"], ["expect", "1:06:37"],
+              ["pump", "3000"], ["expect", "51 sec"], ["expect", "2 hr, 22 min"], ["expect", "0:03"]])
 
     def test_toggle_styles(self):
         frames = self.run_form(r"""
