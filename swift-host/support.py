@@ -21,7 +21,7 @@ NEEDS = {
     "VPhoneNetworking": re.compile(r"\bwaitsForConnectivity\b|\bURLCache\b"),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
-    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
+    "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
@@ -41,6 +41,10 @@ NEEDS = {
     "CoreMedia": re.compile(r"\bimport\s+(?:\w+\s+)?CoreMedia\b"),
     "AVFoundation": re.compile(r"\bimport\s+(?:\w+\s+)?AVFoundation\b"),
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
+    "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
+    "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
+    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
+    "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
@@ -51,7 +55,9 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": (
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
-            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets")}
+            "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
@@ -102,6 +108,7 @@ REWRITES = [
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+SOURCES.update({'Speech': 'frameworks/Speech/*.swift', 'WebKit': 'frameworks/WebKit/*.swift', 'UserNotifications': 'frameworks/UserNotifications/*.swift', 'LocalAuthentication': 'frameworks/LocalAuthentication/*.swift'})
 NEEDS.update({'SystemConfiguration': re.compile('\\bimport\\s+(?:\\w+\\s+)?SystemConfiguration\\b', re.NOFLAG)})
 SOURCES.update({'SystemConfiguration': 'frameworks/SystemConfiguration/*.swift'})
 NEEDS.update({'Security': re.compile('\\bimport\\s+(?:\\w+\\s+)?Security\\b|\\bkSec[A-Z]\\w+|\\bSec(?:Item|Random)[A-Z]\\w+', re.NOFLAG)})

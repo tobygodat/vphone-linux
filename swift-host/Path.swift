@@ -168,7 +168,9 @@ extension Path: Equatable, LosslessStringConvertible {
             let across = far(size.width, half.width), along = far(size.height, half.height)
             func at(_ w: CGFloat, _ h: CGFloat) -> CGPoint { CGPoint(x: x - right * w * size.width, y: y - down * h * size.height) }
             var points: [CGPoint]
-            if style == .circular {
+            if style == .continuous, size.width <= 0 || size.height <= 0 {
+                points = [at(0, 0)]
+            } else if style == .circular {
                 points = [at(0, along[0]), at(0, along[1]), at(across[1], 0), at(across[0], 0)]
             } else {
                 points = [at(0, along[0]), at(0, along[1]), at(0, along[2]), at(across[6], along[3]), at(across[5], along[4]),
