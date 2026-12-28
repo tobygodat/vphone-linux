@@ -419,6 +419,8 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
 | `import Accelerate` | vDSP, vForce, and the BLAS and LAPACK calls that Swift packages make, with real results. No eigenvalues, vImage, BNNS or sparse matrices. |
+| `import Vision` | Requests run and find nothing: no text, rectangles, faces or barcodes. |
+| `import VisionKit` | No camera scans. `isSupported` is `false`, and a document camera names itself and has a Cancel button. |
 | `import QuickLook` | `QLPreviewController` and `quickLookPreview` name the file and don't open it. Done closes them. |
 | `import ActivityKit` | Live Activities start, update and end, and `["did", "activity", "start OrderAttributes"]` finds one. Nothing is shown and no push token comes. No alerts for updates. |
 | `import BackgroundTasks`, `backgroundTask` | Requests are taken and can be listed. No task starts, because the app is always in front. |
