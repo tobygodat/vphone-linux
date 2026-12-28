@@ -12,6 +12,8 @@
     }
 
     public var background: Color?
+    /// Whether a large title is behind the background, as it is since iOS 26 for every background but that of a bar that is not translucent.
+    public var hidesLargeTitle = true
     public var title = Title(), largeTitle = Title()
     public var tabBackground: Color?, tabTint: Color?
     public init() {}
@@ -26,6 +28,10 @@
             if let background {
                 row.paint = background._paint.json
                 row.text.append(TextSetting(key: "coversTitle", value: "true"))
+                if hidesLargeTitle, column.navigationBar != .inline, nodes.contains(where: { $0.kind == "text" && $0.slot == nil }) {
+                    row.text.append(TextSetting(key: "hidesTitle", value: "true"))
+                    SideEffects.ignore("the large title behind the background of UINavigationBar.appearance() (iOS 26 and later hide it too)")
+                }
             }
             column.children![0] = row
             column.ordered = true

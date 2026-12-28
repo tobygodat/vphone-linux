@@ -37,6 +37,11 @@ struct Root: View {
             bar.titleTextAttributes = [.foregroundColor: red]
             bar.largeTitleTextAttributes = [.foregroundColor: green, .font: UIFont.systemFont(ofSize: 24)]
         case "Old background": bar.backgroundColor = blue
+        case "Opaque look":
+            let plain = UINavigationBarAppearance()
+            plain.configureWithOpaqueBackground()
+            bar.scrollEdgeAppearance = plain
+        case "Solid bar": (bar.isTranslucent, bar.barTintColor) = (false, blue)
         case "Tab colors": (tabs.backgroundColor, tabs.unselectedItemTintColor) = (blue, red)
         case "Tab look":
             tabLook.backgroundColor = blue
@@ -71,7 +76,7 @@ struct Root: View {
             }
         } else {
             VStack {
-                ForEach(["Nothing", "Both looks", "Standard look", "Old names", "Old background", "Tab colors", "Tab look", "Tables"], id: \\.self) { name in
+                ForEach(["Nothing", "Both looks", "Standard look", "Old names", "Old background", "Opaque look", "Solid bar", "Tab colors", "Tab look", "Tables"], id: \\.self) { name in
                     Button(name) { set(name) }
                 }
             }
@@ -79,7 +84,7 @@ struct Root: View {
     }
 }
 """
-NAMES = ["Nothing", "Both looks", "Standard look", "Old names", "Old background", "Tab colors", "Tab look", "Tables"]
+NAMES = ["Nothing", "Both looks", "Standard look", "Old names", "Old background", "Opaque look", "Solid bar", "Tab colors", "Tab look", "Tables"]
 
 
 def drawn(tree):
@@ -119,15 +124,25 @@ class Appearances(unittest.TestCase):
         found = {name: drawn(trees[1]) for name, trees in self.trees.items()}
         self.assertEqual({name: value[:3] for name, value in found.items()}, {
             "Nothing": (None, "#000000", None), "Both looks": (168, "#00ff00", None), "Standard look": (None, "#00ff00", None),
-            "Old names": (None, "#00ff00", None), "Old background": (168, "#000000", None), "Tab colors": (None, "#000000", 791),
+            "Old names": (None, "#00ff00", None), "Old background": (168, "#000000", None),
+            "Opaque look": (None, "#000000", None), "Solid bar": (None, "#000000", None), "Tab colors": (None, "#000000", 791),
             "Tab look": (None, "#000000", None), "Tables": (None, "#000000", None)})
         self.assertEqual({name for name, value in found.items() if value[3] != usual[3]} - {"Tab colors"}, {"Tab look"})
         self.assertEqual({value[4] for value in found.values()}, {usual[4]})
 
+    def test_a_color_hides_the_large_title(self):
+        """iOS draws the title behind the bar's color, except on a bar that is not translucent."""
+        for name, color, hidden in (("Both looks", "#0000ff", True), ("Old background", "#0000ff", True), ("Opaque look", "#ffffff", True), ("Solid bar", "#ffffff", False)):
+            with self.subTest(name):
+                svg = render(self.trees[name][1], phone=True)
+                fill = svg.rindex(f'<rect x="0" y="0" width="402" height="168" rx="0" fill="{color}"/>')
+                self.assertEqual(svg.index(">Large<") < fill, hidden)
+        self.assertIn("Ignored: the large title behind the background of UINavigationBar.appearance() (iOS 26 and later hide it too)", self.output)
+
     def test_small_titles(self):
         self.assertEqual({name: drawn(trees[2])[:2] for name, trees in self.trees.items()}, {
             "Nothing": (None, "#000000"), "Both looks": (116, "#ff0000"), "Standard look": (None, "#ff0000"), "Old names": (None, "#ff0000"),
-            "Old background": (116, "#000000"), "Tab colors": (None, "#000000"), "Tab look": (None, "#000000"), "Tables": (None, "#000000")})
+            "Old background": (116, "#000000"), "Opaque look": (None, "#000000"), "Solid bar": (None, "#000000"), "Tab colors": (None, "#000000"), "Tab look": (None, "#000000"), "Tables": (None, "#000000")})
 
     def test_a_smaller_title_stands_on_the_same_line(self):
         def places(name):
