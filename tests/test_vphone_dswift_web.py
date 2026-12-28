@@ -650,6 +650,17 @@ class RealEngine(WebEngine):
         self.assertNotIn(whole.format("0%, 0%, 100%"), kept)
         self.assertIn('fill="rgb(0%, 0%, 100%)" fill-opacity="1" d="M 0 62 L 402 62 ', kept)
 
+    def test_list_rows_clear_the_navigation_bar_even_when_the_stack_extends_under_it(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "ListInset.swift", "--checks", FIXTURE / "list-inset.json")
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        rects = [{item["title"]: item["rect"] for item in frame["tree"]} for frame in frames]
+        title = rects[1]["Stories"]
+        self.assertGreater(rects[1]["Extended"][1], title[1] + title[3])
+        self.assertEqual(rects[1]["Extended"][1], rects[0]["Regular"][1])
+        self.assertLess(rects[2]["Bleed"][1], 62)
+
     def test_window_at_launch_and_after_layout(self):
         app = self.work / "ScreenSize.swift"
         app.write_text(r"""import SwiftUI

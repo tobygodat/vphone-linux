@@ -1348,6 +1348,31 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
         modifier(_OverlayModifier(overlay: FillShapeView(shape: Rectangle(), style: style, fillStyle: FillStyle(), background: EmptyView())
             .ignoresSafeArea(edges: edges), alignment: .center))
 """),
+    ("Sources/SwiftUIWebCore/API/ScrollView.swift", "    public var showsIndicators: Bool\n", """\
+    public var showsIndicators: Bool
+    package private(set) var isList = false
+
+    package init(list: Bool, @ViewBuilder content: () -> Content) {
+        self.init(.vertical, content: content)
+        isList = list
+    }
+"""),
+    ("Sources/SwiftUIWebCore/API/List.swift", "        ScrollView(.vertical) {", "        ScrollView(list: true) {"),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "    package private(set) var contentInsets = EdgeInsets()\n", """\
+    package private(set) var contentInsets = EdgeInsets()
+
+    private var resolvedInsets: EdgeInsets {
+        var overlap = safeAreaOverlap
+        if view.isList, environment.platformProfile.isIOS, environment._navigationBarOverhang > 0 {
+            overlap.top = max(overlap.top, platformSafeAreaOverlap.top)
+        }
+        return overlap + environment._contentMargins.content
+    }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "let insets = safeAreaOverlap + environment._contentMargins.content",
+     "let insets = resolvedInsets"),
+    ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "contentInsets = safeAreaOverlap + environment._contentMargins.content",
+     "contentInsets = resolvedInsets"),
     ("Sources/SwiftUIWebCore/Runtime/ScrollNodes.swift", "            let overhang = environment._navigationBarOverhang\n",
      """\
             if environment.platformProfile.isIOS, axes.contains(.vertical), safeAreaExtension.bottom <= runtime.safeAreaInsets.bottom {
