@@ -573,6 +573,14 @@ This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, li
 
 `Text` also takes an `AttributedString`, with the font, colors, underline, strikethrough, kerning and offset of each part. `AttributedString(markdown:)` reads the same inline Markdown. With the default `.full` syntax, headings, list items and paragraphs follow each other without a break, as `Text` shows them on iOS. A part's background color isn't drawn, and `NSAttributedString` isn't converted.
 
+### Numbers in string literals
+
+`Text("\(count) \(price)")` writes 1234567 and 0.25 as "1,234,567 0.250000" in English, as on iOS. So do the titles of buttons, toggles, fields, links, sections and other controls. A `String` variable and `Text(verbatim:)` keep Swift's own form, "1234567 0.25".
+
+Plain numeric literals use English separators by default. They don't need ICU. Set the view's locale to use other grouping and decimal separators.
+
+Use `specifier:` for a fixed number of places or `format:` for a price or percentage. For example, `Text("\(price, specifier: "%.2f")")` shows "1,234.50" for 1234.5. With `.environment(\.locale, Locale(identifier: "de_DE"))`, the same view shows "1.234,50", and `Text(price, format: .currency(code: "EUR"))` shows "1.234,50 €". Changing the view's locale does not change `Locale.current` or a `String` the app has already made.
+
 ### Scrolling and appearing
 
 **A `List`, `Form` or lazy stack builds only the rows near the visible part, so a check has to scroll to the others first**, as a user would:
@@ -889,6 +897,23 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 - `SKCloudServiceController` answers as if the person refused access to Apple Music.
 - Without the older `SKProduct`, `SKPaymentQueue` and receipts.
 
+### Widgets
+
+An app that imports `WidgetKit` can ask for its widgets to be reloaded. Other apps don't compile or link it. The home screen has no widgets, so nothing happens and a check prints a `Not real:` line. `["did", "widgets", "all"]` checks a call to `reloadAllTimelines()`, and `["did", "widgets", "steps"]` one to `reloadTimelines(ofKind: "steps")`. There are no timelines, widget families or Live Activities, so a widget's own code doesn't compile here.
+
+### Link previews
+
+An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile or link it. `LPMetadataProvider` always fails with `metadataFetchFailed`, as on an iPhone without a network. `LPLinkView` shows a card with the title and site that the app gave it, without a picture. The card's look is a guess. A check that reaches either prints a `Not real:` line.
+
+### MediaPlayer and Compression
+
+- **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
+- **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
+
+### CryptoKit
+
+An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
@@ -908,7 +933,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 `.badge(3)` or `.badge("New")` puts a red badge on a tab and a gray text at the end of a list row. 0 or `nil` shows none. Check it as iOS reads it aloud: `["value", "Inbox", "3"]` for a row and `["value", "Mail", "3 items"]` for a tab. A tab without one has the value `selected` while it is on show. The place and size of the badge on a tab are estimates from a few recorded pixels.
 
-`.tabViewStyle(.page)` shows one page at a time, and each row of a `ForEach` directly in the `TabView` is a page. A page without a `.tag` is selected by its `ForEach` ID, or in a bare range by its position from zero, as on iOS. `["swipe", "Welcome", "left"]` turns the page that shows this text, unless the text is in a list row with actions on that side. At the last page nothing happens, as on iOS. `["value", "page dots", "2 of 3"]` checks the dots, which `indexDisplayMode: .never` removes. A symbol in a page's `.tabItem` is drawn as a dot too, where iOS shows the symbol. The dots are white, so a white page hides them unless `PageIndexViewStyle(backgroundDisplayMode: .always)` puts a background behind them. A swipe brings `onAppear` of the new page before the selection changes. On iOS, the first swipe can also bring that of the page after the new one, but not always, and the recordings don't show what decides it. Here each page waits until it is swiped to.
+`.tabViewStyle(.page)` shows one page at a time, and each row of a `ForEach` directly in the `TabView` is a page, unless its `if` shows nothing. A page without a `.tag` is selected by its `ForEach` ID, or in a bare range by its position from zero, as on iOS. `["swipe", "Welcome", "left"]` turns the page that shows this text, unless the text is in a list row with actions on that side. At the last page nothing happens, as on iOS. `["value", "page dots", "2 of 3"]` checks the dots, which `indexDisplayMode: .never` removes. A symbol in a page's `.tabItem` is drawn as a dot too, where iOS shows the symbol. The dots are white, so a white page hides them unless `PageIndexViewStyle(backgroundDisplayMode: .always)` puts a background behind them. A swipe brings `onAppear` of the new page before the selection changes. On iOS, the first swipe can also bring that of the page after the new one, but not always, and the recordings don't show what decides it. Here each page waits until it is swiped to.
 
 Places follow recordings of Apple's simulator. Tapping the selected tab does nothing. Apple's recorder selects tabs without a touch, so that is not confirmed. The widths of more than three tabs and the gaps around symbols in a tool bar are estimates.
 
@@ -1026,9 +1051,9 @@ Pass `--dark` to start a run, `explore` or the preview in dark mode. A check can
 - `.colorScheme` and `.environment(\.colorScheme, .dark)` change what the views inside read and how they are drawn. The inner one wins.
 - Named colors, [`UIColor`s](UIKIT.md), catalog colors and images, controls, lists and materials all have a dark look, in Phone layout. The default layout draws everything in light mode.
 
-What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. In Phone layout the colors of alerts, dialogs, sheets and switches that are off come from light and dark recordings. Panels use fixed colors rather than glass that changes with the view behind it. The dark shades of text fields and materials are estimates.
+What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. In Phone layout the colors of alerts, dialogs, sheets and switches that are off come from light and dark recordings. Bars and materials take their color from what is behind them, as recorded over plain colors and gradients. Over a picture, and in alerts, dialogs and menus, the colors are fixed. On a dark sheet, lists and the system's background colors are one shade lighter than on the screen, as on iOS. A rounded text field has a hairline around the plain background. The dark shades of other fields are estimates.
 
-`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
+`.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font, and otherwise in Inter.
 
 When two `.font` or `.foregroundColor` calls apply to the same view, the inner one wins, as on Apple platforms.
 

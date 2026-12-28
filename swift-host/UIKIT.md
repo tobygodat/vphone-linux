@@ -47,6 +47,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
 | `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
 | `UIButton`, `UIStackView` | Titles, images and `UIAction`. There is no `addTarget`. |
+| `UISlider` | SwiftUI's slider |
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
@@ -74,7 +75,11 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIPasteboard.general` | Text, URLs and pictures. Empty when a run starts. |
 | Haptic generators | Recorded. |
 | `CALayer` | What [views](#show-uikit-views-in-swiftui) need |
-| `UIEdgeInsets`, `UITraitCollection` | Values only. |
+| `UIEdgeInsets`, `UITraitCollection`, `UIBackgroundFetchResult` | Values only. |
+| `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
+| `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
+| `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
+| `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
 
@@ -111,6 +116,7 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - The app stays in front, so `applicationDidEnterBackground` and the like never run.
 - A view with `@State` that is made outside a body works before the first screen only. Later, for example when a tap sets a new `rootViewController`, it stops the app with a message.
 - `present` and `dismiss` on a view controller stop the app with a message. So does `presentedViewController` while SwiftUI shows a sheet or dialog.
+- An app that starts through SwiftUI has one window, which is in `UIApplication.shared.windows` and its scene's `windows` and is the `keyWindow`. Setting its `overrideUserInterfaceStyle` switches the screen to light or dark. Its `rootViewController` is `nil`, where Apple has a hosting controller.
 - `tintColor` and `backgroundColor` on a window or controller are accepted and listed as ignored.
 
 ## Differences from Apple

@@ -16,6 +16,7 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
+    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -44,6 +45,11 @@ NEEDS = {
     "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
     "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
     "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
+    "LinkPresentation": re.compile(r"\bimport\s+(?:\w+\s+)?LinkPresentation\b"),
+    "MediaPlayer": re.compile(r"\bimport\s+(?:\w+\s+)?MediaPlayer\b"),
+    "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
+    "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
+    "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 # What a module needs, and its source files if they are not one file in support/.
@@ -52,11 +58,15 @@ BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "MediaPlayer": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
-SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
+           "VPhoneNumbers": "support/Number*.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
+           "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift",
            "SafariServices": "frameworks/SafariServices/*.swift", "CoreLocation": "frameworks/CoreLocation/*.swift",
@@ -72,6 +82,11 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "UniformTypeIdentifiers": "frameworks/UniformTypeIdentifiers/*.swift",
            "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
            "StoreKit": "frameworks/StoreKit/*.swift",
+           "LinkPresentation": "frameworks/LinkPresentation/*.swift",
+           "MediaPlayer": "frameworks/MediaPlayer/*.swift",
+           "Compression": "frameworks/Compression/*.swift",
+           "CryptoKit": "frameworks/CryptoKit/*.swift",
+           "WidgetKit": "frameworks/WidgetKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
@@ -82,6 +97,8 @@ RELATED = re.compile(r"@NSManaged\b(\s+(?:(?:public|open|internal|dynamic)\s+)*)
 
 
 COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"#+|"(?:\\.|[^"\\\n])*"'
+# A value in a string literal. Texts and titles write its numbers in another way than a String does.
+INTERPOLATION = re.compile(r"\\#*\(")
 # What a view may read as Markdown in a string literal. A match too many only makes the app larger.
 MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
@@ -162,7 +179,13 @@ def needed(text):
         literals = (m[0].strip('"#') for m in re.finditer(COMMENT_OR_STRING, text, flags=re.S) if m[0][0] != "/")
         if any(map(MARKDOWN.search, literals)):
             names.append("VPhoneStrings")
+    if "VPhoneStrings" not in names and INTERPOLATION.search(text):
+        names.append("VPhoneNumbers")
     return names
+
+
+def module_files(name):
+    return sorted(path for part in SOURCES[name].split() for path in HERE.glob(part))
 
 
 class Support:
@@ -174,11 +197,14 @@ class Support:
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
         self.compiled = compiled
         self.modules = needed(text)
+        self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
             for name, file in (("VPhoneAssets", "vphone-assets.json"), ("VPhoneStrings", "vphone-strings.json"),
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
@@ -202,7 +228,7 @@ class Support:
 
     def built(self):
         """The modules to compile and their files, each after what it is built on."""
-        return [(name, sorted(HERE.glob(pattern))) for name, pattern in SOURCES.items() if name in self.modules]
+        return [(name, module_files(name)) for name in SOURCES if name in self.modules]
 
     def inputs(self):
         return [path for _, files in self.built() for path in files]
@@ -257,6 +283,8 @@ class Support:
                 continue
             options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
                        "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+            if name == "VPhoneNumbers" and self.view_locale:
+                options.extend(["-D", "VPHONE_VIEW_LOCALE"])
             if len(files) == 1:
                 run([*options, "-o", work / f"{name}.o"])
                 continue

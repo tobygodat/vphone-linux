@@ -1,0 +1,36 @@
+import Foundation
+
+public typealias CFAbsoluteTime = Double
+public typealias CFTimeInterval = Double
+/// Seconds since the start of 2001.
+public func CFAbsoluteTimeGetCurrent() -> CFAbsoluteTime { Date.timeIntervalSinceReferenceDate }
+
+extension URL {
+    /// Every file that the app can name is its own, so access is always given.
+    public func startAccessingSecurityScopedResource() -> Bool { isFileURL }
+    public func stopAccessingSecurityScopedResource() {}
+}
+
+extension FileManager {
+    /// A folder for the group among the app's own files. iOS gives nil without the entitlement, which the host doesn't read.
+    public func containerURL(forSecurityApplicationGroupIdentifier identifier: String) -> URL? {
+        let folder = homeDirectoryForCurrentUser.appendingPathComponent("AppGroup/\(identifier)", isDirectory: true)
+        try? createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+}
+
+open class ListFormatter: Formatter, @unchecked Sendable {
+    open var locale: Locale! = .autoupdatingCurrent
+    /// Writes items that are not text.
+    open var itemFormatter: Formatter?
+
+    public override init() { super.init() }
+    public required init?(coder: NSCoder) { nil }
+
+    open class func localizedString(byJoining strings: [String]) -> String { strings.formatted(.list(type: .and)) }
+    open func string(from items: [Any]) -> String? {
+        items.map { item in itemFormatter?.string(for: item) ?? "\(item)" }.formatted(.list(type: .and).locale(locale ?? .autoupdatingCurrent))
+    }
+    open override func string(for object: Any?) -> String? { (object as? [Any]).flatMap { string(from: $0) } }
+}
