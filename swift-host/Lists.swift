@@ -222,6 +222,7 @@ public struct List: View, Primitive {
 
     fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
         Group { tree in
+            let spot = tree.scrollSpot()
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title
@@ -229,7 +230,6 @@ public struct List: View, Primitive {
                 return Node(kind: "column", children: [title] + rows, alignment: .leading, isSection: true, ordered: true)
             }
             defer { tree.section = outer }
-            let spot = tree.scrollSpot()
             var rows = Windows.rows(in: tree, spot) { tree.render(content) }
             if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
             var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, spot: spot)
