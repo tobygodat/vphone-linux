@@ -232,6 +232,44 @@ class Bars(unittest.TestCase):
         """, [["tap", "Plus"], ["expect", "Count 1"], ["absent", "Finish"], ["enter", "Note", "a"], ["tap", "Finish"], ["absent", "Finish"],
               ["tap", "Open"], ["expect", "Inside"], ["absent", "Hidden"], ["absent", "Back"]])
 
+    def test_badges(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var count = 3
+                private let none: String? = nil
+                var body: some View {
+                    TabView {
+                        NavigationStack {
+                            List {
+                                Button("Clear") { count = 0 }
+                                Text("Inbox").badge(count)
+                                Text("Drafts").badge("New")
+                                Text("Sent").badge(none)
+                                NavigationLink("Trash") { Text("Trash page") }.badge(Text("Old"))
+                            }
+                        }
+                        .tabItem { Label("Mail", systemImage: "envelope") }.badge(count)
+                        Text("Second page").badge("Hot").tabItem { Text("News") }
+                    }
+                }
+            }
+        """, [["tap", "Clear"], ["tap", "News"], ["expect", "Second page"]])
+
+        def badges(nodes):
+            for node in nodes:
+                if "badge" in node:
+                    yield node["title"], node["badge"]
+                yield from badges(node.get("children", ()))
+
+        self.assertEqual(dict(badges(trees[0])), {"Inbox": "3", "Drafts": "New", "Trash": "Old", "Mail": "3", "News": "Hot"})
+        self.assertEqual(dict(badges(trees[1])), {"Drafts": "New", "Trash": "Old", "News": "Hot"})
+        self.assertEqual(dict(badges(trees[2])), {"News": "Hot"})
+        # A row is as high with a badge as without, and its badge is no element of its own.
+        found = self.places(trees[0])
+        self.assertEqual({found[title][3] for title in ("Clear", "Inbox", "Sent", "Trash")}, {52})
+        self.assertNotIn("New", found)
+        self.assertIn(">New</tspan>", render(trees[0], phone=True))
+
     def test_picker_tags_and_title_mode(self):
         _, trees = self.exercise("""
             enum Size: String { case small, large }

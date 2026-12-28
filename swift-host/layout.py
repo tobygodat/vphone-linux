@@ -922,9 +922,9 @@ class PageView(View):
 class Glass(View):
     """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
 
-    def __init__(self, items, prominent):
+    def __init__(self, items):
         super().__init__()
-        self.items, self.prominent = items, prominent
+        self.items = items
         self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
 
     def measure(self, width, height):
@@ -932,7 +932,7 @@ class Glass(View):
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        draw.rect(box, draw.color("accentColor") if self.prominent else draw.shade("#fdfdfd"), 22, 6)
+        draw.rect(box, draw.shade("#fdfdfd"), 22, 6)
         at = x + 4
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
@@ -1295,7 +1295,6 @@ class Builder:
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
         env = {key: value for key, value in env.items() if key not in ("style", "row")}
-        color = "white" if node.get("prominent") else "primary"
         env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
         shown = [item for item in node["children"] if item["kind"] != "spacer"]
         items = []
@@ -1303,7 +1302,7 @@ class Builder:
             is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
             own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
             if is_button:
-                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", color)))
+                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", "primary")))
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
             else:
                 view = self.view(item, env, 0)
@@ -1314,7 +1313,7 @@ class Builder:
                 view = Control(view, item, {"disabled": own.get("disabled")})
             view.titled = not is_symbol
             items.append(view)
-        return Glass(items, node.get("prominent"))
+        return Glass(items)
 
     def bottom_bar(self, bar, env):
         """Spacers part the groups. Without one, everything is in the middle."""
@@ -1861,7 +1860,7 @@ class Canvas:
 
     @alone
     def back(self, node, x, y):
-        self.rect(Rect(x, y, 44, 44), "#fdfdfd", 22, 6)
+        self.rect(Rect(x, y, 44, 44), self.shade("#fdfdfd"), 22, 6)
         self.lines.append(f'<path d="M{x + 25:g} {y + 14:g}l-8 8 8 8" fill="none" stroke="{self.shade("#000")}" stroke-width="2.5" '
                           'stroke-linecap="round" stroke-linejoin="round"/>')
         self.lines.append(f'<text x="{x + 22:g}" y="{y + 22:g}" text-anchor="middle" fill="none">{printable(node["title"])}</text>')
