@@ -35,6 +35,20 @@ def combine_sources(text):
     return sorted(p for p in core.parent.glob("*.swift") if p.name not in unused)
 
 
+def timed_calls(texts, publishers, modules, packages):
+    """Whether checks can jump to the app's next timer: it has one, and nothing in it waits on a clock of its own."""
+    real = (rb"\bThread\s*\.\s*sleep\b|(?<![.\w])u?sleep\s*\(|\bmakeTimerSource\b|\bwait\s*\(\s*(?:wallT|t)imeout\b"
+            rb"|\bTimer\b[^{}]{0,300}\bselector\s*:")
+    if (any(re.search(real, text) for text in texts)
+            or any(re.search(rb"\.asyncAfter\b|\bmakeTimerSource\b", text) for text in modules)
+            or any(re.search(rb"\b(?:asyncAfter|makeTimerSource|scheduledTimer|u?sleep)\b", text) for text in packages)):
+        return False
+    calls = rb"\bTimer\s*[.(]|\.\s*(?:sleep|asyncAfter|scheduledTimer)\s*\("
+    if publishers:
+        calls += rb"|\.\s*(?:debounce|throttle|delay|timeout)\b|\.\s*schedule\s*\(\s*after\s*:"
+    return any(re.search(calls, text) for text in texts)
+
+
 def observes(text):
     """Only @Observable apps pay for loading the Observation library."""
     return re.search(rb"\b(Observable|Observation\w*|withObservationTracking|import SwiftData)\b", text)
@@ -363,6 +377,15 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if support.view_locale:
         host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
+    if (eventual and not (pooled or flow or hot or hot_host) and "VPhoneResponses" not in support.modules
+            and timed_calls(texts, len(combine) > 1, [path.read_bytes() for path in support.inputs()],
+                            packages.texts() if packages else [])):
+        host_flags.extend(["-D", "VPHONE_TIMERS"])
+        if len(combine) == 1:
+            combine.append(HERE / "Combine/Clock.swift")
+        combine.append(HERE / "support/CheckClock.swift")
+        sources.append(HERE / "support/VPhoneTimerCalls.swift")
+        texts.append(sources[-1].read_bytes())
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
@@ -479,20 +502,23 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             if packages:
                 needed = [supports[name] for name, _ in packages.support.built()]
                 kept = macros if "SwiftData" in packages.support.modules else []
-                built = packages.build(compile_source, make_once, flags + kept, library, needed, cache, tmp)
+                built = packages.build(compile_source, make_once, clang, flags + kept, library, needed, cache, tmp)
                 modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:
                 includes = [library / "include", *shared, *built]
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
-            command = flags + macros + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            overlay = support.overlay(tmp, relative=incremental)
+            command = flags + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
+                if support.rewritten:
+                    files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"], env=link_environment())

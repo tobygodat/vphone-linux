@@ -41,6 +41,10 @@ open class UILabel: UIView {
 open class UIImageView: UIView {
     open var image: UIImage? { didSet { changed() } }
     open var highlightedImage: UIImage?
+    /// The host shows the first frame, so these only keep track.
+    public private(set) var isAnimating = false
+    open func startAnimating() { isAnimating = true }
+    open func stopAnimating() { isAnimating = false }
     public init(image: UIImage?) {
         self.image = image
         super.init(frame: .zero)
@@ -181,6 +185,7 @@ open class UIButton: UIControl {
     private var titles: [State: String] = [:]
     private var images: [State: UIImage] = [:]
     private var colors: [State: UIColor] = [:]
+    private var backgrounds: [State: UIImage] = [:]
     public private(set) lazy var titleLabel: UILabel? = {
         let label = UILabel()
         label.font = .systemFont(ofSize: buttonType == .system ? 15 : 18)
@@ -203,6 +208,9 @@ open class UIButton: UIControl {
 
     open func setTitle(_ title: String?, for state: State) { titles[state] = title; changed() }
     open func setImage(_ image: UIImage?, for state: State) { images[state] = image; changed() }
+    /// Stretched over the whole button, behind its title.
+    open func setBackgroundImage(_ image: UIImage?, for state: State) { backgrounds[state] = image; changed() }
+    open func backgroundImage(for state: State) -> UIImage? { backgrounds[state] ?? backgrounds[.normal] }
     open func setTitleColor(_ color: UIColor?, for state: State) { colors[state] = color; changed() }
     open func title(for state: State) -> String? { titles[state] ?? titles[.normal] }
     open func image(for state: State) -> UIImage? { images[state] ?? images[.normal] }
@@ -222,7 +230,9 @@ open class UIButton: UIControl {
                 if !title.isEmpty { Text(verbatim: title).font(Font(font)) }
             }
         }
-        return Group(any: button.foregroundColor(Color(color)).disabled(!isEnabled).frame(maxWidth: .infinity, maxHeight: .infinity))
+        let shown = button.foregroundColor(Color(color)).disabled(!isEnabled).frame(maxWidth: .infinity, maxHeight: .infinity)
+        guard let background = backgroundImage(for: state) else { return Group(any: shown) }
+        return Group(any: shown.background(Image(uiImage: background).resizable()))
     }
 }
 

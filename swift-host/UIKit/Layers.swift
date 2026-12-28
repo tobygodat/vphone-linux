@@ -29,6 +29,8 @@ open class CALayer: NSObject, @unchecked Sendable {
         set { frame.size = newValue.size }
     }
     open var name: String?
+    /// How fast time runs in the layer. The host does not follow it.
+    open var speed: Float = 1
     open var backgroundColor: CGColor? { didSet { changed() } }
     open var cornerRadius: CGFloat = 0 { didSet { changed() } }
     open var cornerCurve = CALayerCornerCurve.circular { didSet { changed() } }

@@ -146,6 +146,15 @@ struct Footer: View {
         summary, _, _ = self.build("exact 9.9", status=1)
         self.assertIn("exact 2.5", summary["first_failure"]["error"])
 
+    def test_rewritten_sources_keep_incremental_builds(self):
+        order = "import Foundation\n@objc class Order: NSObject { var total = 24 }\n"
+        self.save("Order.swift", order)
+        self.build("whole 24")
+        self.save("Footer.swift", FILES["Footer.swift"].replace("Thanks 1", "Thanks 2"))
+        self.assertEqual(self.build("Thanks 2")[2], {"Footer.swift"})
+        self.save("Order.swift", order.replace("24", "2.5"))
+        self.assertLessEqual({"Order.swift", "Receipt.swift"}, self.build("exact 2.5")[2])
+
     def test_error_and_repair_in_an_unchanged_file(self):
         self.build("whole 24")
         self.save("Order.swift", "struct Order { var price = 24 }\n")

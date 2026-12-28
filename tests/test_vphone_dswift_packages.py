@@ -268,6 +268,31 @@ public func word(_ n: Int) -> String {
             thirdparty.Packages(self.package(**{"Sources/Words/words.c": "int n;"}))
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_has_targets_in_c(self):
+        """One without a module map, whose header needs that of the other."""
+        plan = self.package(**{"Sources/Greetings/One/Text.swift": """import Words
+import Counting
+public struct Greeting {
+    let count: Int
+    public init(count: Int) { self.count = count }
+    public var text: String { String(cString: word()) + " \\(twice(Int32(count)) / 2)" }
+}
+""", "Sources/Words/src/words.c": '#include "words.h"\n#include "private.h"\nconst char *word(void) { return HELLO; }\n',
+                               "Sources/Words/src/private.h": '#define HELLO "Hello"\n', "Sources/Words/include/words.h": "const char *word(void);\n",
+                               "Sources/Words/include/module.modulemap": 'module Words { header "words.h" export * }\n',
+                               "Sources/Counting/counting.c": '#include "counting.h"\nint twice(int n) { return word()[0] == \'H\' ? FACTOR * n : 0; }\n',
+                               "Sources/Counting/include/counting.h": "#include <words.h>\nint twice(int n);\n"})
+        (self.work / "greetings/Sources/Words/Words.swift").unlink()
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[0]["dependencies"].append({"byName": ["Counting", None]})
+        targets.append({"name": "Counting", "type": "regular", "dependencies": [{"byName": ["Words", None]}],
+                        "settings": [{"tool": "c", "kind": {"define": {"_0": "FACTOR=2"}}}]})
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "c")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_an_app_uses_a_package(self):
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
             built = self.run_app(self.package(), "one")

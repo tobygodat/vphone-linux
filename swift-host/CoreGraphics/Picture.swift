@@ -7,6 +7,8 @@ public final class CGImage: @unchecked Sendable {
     @_spi(Resources) public init(data: Data, width: Int, height: Int) { (self.data, self.width, self.height) = (data, width, height) }
 
     public var bitsPerComponent: Int { 8 }
+    /// A JPEG picture has no transparent parts. Any other may have some.
+    public var alphaInfo: CGImageAlphaInfo { data.first == 0xff ? .noneSkipLast : .premultipliedLast }
     public var bitsPerPixel: Int { 32 }
     public var bytesPerRow: Int { width * 4 }
 }

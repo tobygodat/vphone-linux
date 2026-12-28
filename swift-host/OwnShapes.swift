@@ -75,9 +75,29 @@ final class PathLook: OwnLook, @unchecked Sendable {
 
     /// Like SwiftUI, asks for the path once the size is known, and again when it changes.
     override func drawn(_ change: @escaping (inout Node) -> Void) -> Group {
-        Group { tree in
+        func open(_ shape: some Shape) -> Group { DrawnShape(shape: shape, edits: edits, change: change).group }
+        return open(shape)
+    }
+}
+
+/// A view of its own, so that the numbers of the shape move in an animation. Each moment has another path.
+private struct DrawnShape<Content: Shape>: View, Animatable {
+    var shape: Content
+    let edits: [PathLook.Edit]
+    let change: (inout Node) -> Void
+    nonisolated var animatableData: Content.AnimatableData {
+        get { shape.animatableData }
+        set { shape.animatableData = newValue }
+    }
+
+    var body: Group {
+        let look = PathLook(shape, edits)
+        return Group { tree in
             tree.placed { place in
-                var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: self.path(in: CGRect(origin: .zero, size: place.size)).outline)))
+                var outline = look.path(in: CGRect(origin: .zero, size: place.size)).outline
+                // While the size of the view moves, motion.py stretches the path from this one.
+                outline.detail += ",\"made\":[\(Double(place.size.width)),\(Double(place.size.height))]"
+                var node = Node(kind: "fill", ordered: true, extras: NodeExtrasBox(NodeExtras(shape: outline)))
                 change(&node)
                 return Group([node])
             } in: { inside in

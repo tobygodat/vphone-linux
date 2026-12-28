@@ -11,6 +11,10 @@ extension URL {
     public func stopAccessingSecurityScopedResource() {}
 }
 
+extension Data.WritingOptions {
+    public static var atomicWrite: Self { .atomic }
+}
+
 extension FileManager {
     /// A folder for the group among the app's own files. iOS gives nil without the entitlement, which the host doesn't read.
     public func containerURL(forSecurityApplicationGroupIdentifier identifier: String) -> URL? {
@@ -33,4 +37,8 @@ open class ListFormatter: Formatter, @unchecked Sendable {
         items.map { item in itemFormatter?.string(for: item) ?? "\(item)" }.formatted(.list(type: .and).locale(locale ?? .autoupdatingCurrent))
     }
     open override func string(for object: Any?) -> String? { (object as? [Any]).flatMap { string(from: $0) } }
+}
+
+extension NSMutableString {
+    public func appendFormat(_ format: NSString, _ arguments: CVarArg...) { append(String(format: String(describing: format), arguments: arguments)) }
 }
