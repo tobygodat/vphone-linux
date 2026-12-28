@@ -43,6 +43,8 @@ struct Report {
     var outerFirst = false
     /// Whether that is so for changes alone, and it appears in the usual order.
     var appearsInOrder = false
+    /// Whether this is `onAppear` or `onDisappear`, which a navigation screen that takes over from another one skips.
+    var isAppearance = false
 }
 
 struct Reporter {
@@ -355,7 +357,7 @@ private final class ViewRecord<V: View>: Record {
     private var root: Record!
     private(set) var path: [Identity] = []
     var reports = Reports()
-    private var choices = 0
+    var choices = 0
     private var shown: [Reporter] = []
     private(set) var environment = EnvironmentValues()
     let tasks = RunningTasks()
@@ -388,6 +390,8 @@ private final class ViewRecord<V: View>: Record {
     private var hidden: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
     var adjusting: Adjusting?
+    /// Places in navigation stacks where another screen took over since the last actions ran.
+    var replacedScreens: Set<[Identity]> = []
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
     weak var focus: FieldFocus? {
@@ -508,6 +512,20 @@ private final class ViewRecord<V: View>: Record {
         var before: [[Identity]: Report] = [:]
         for view in shown { before[view.place] = view.report }
         let now = Set(appearing.map(\.place))
+        let replaced = replacedScreens
+        replacedScreens = []
+        func isReplaced(_ view: Reporter) -> Bool {
+            guard view.report.isAppearance, !replaced.isEmpty,
+                  let screen = view.place.lastIndex(where: { if case .screen = $0 { true } else { false } }),
+                  replaced.contains(Array(view.place[...screen])) else { return false }
+            // Only what holds the whole screen.
+            return view.place[screen...].allSatisfy {
+                switch $0 {
+                case .position, .branch, .item, .presented: false
+                default: true
+                }
+            }
+        }
         var changes: [(view: Reporter, action: () -> Void)] = []
         var actions: [() -> Void] = []
         for view in appearing.reversed() {
@@ -515,7 +533,7 @@ private final class ViewRecord<V: View>: Record {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
             } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
-            } else if let action = view.report.appear {
+            } else if let action = view.report.appear, !isReplaced(view) {
                 actions.append(action)
             }
         }
@@ -526,7 +544,7 @@ private final class ViewRecord<V: View>: Record {
             }
         }
         let changing = changes.map(\.action)
-        actions = (isGoingBack ? actions + changing : changing + actions) + shown.filter { !now.contains($0.place) }.compactMap(\.report.disappear)
+        actions = (isGoingBack ? actions + changing : changing + actions) + shown.filter { !now.contains($0.place) && !isReplaced($0) }.compactMap(\.report.disappear)
         (shown, isGoingBack) = (appearing, false)
         for action in actions { action() }
         return !actions.isEmpty
@@ -534,7 +552,7 @@ private final class ViewRecord<V: View>: Record {
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
     func render(_ group: Group, onAppear appear: (() -> Void)? = nil, onDisappear disappear: (() -> Void)? = nil) -> [Node] {
-        report { render(group) } as: { Report(appear: appear, disappear: disappear) }
+        report { render(group) } as: { Report(appear: appear, disappear: disappear, isAppearance: true) }
     }
 
     /// `first` puts the report before those of the content, so that it hears first that both are gone.

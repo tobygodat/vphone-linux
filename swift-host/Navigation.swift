@@ -55,6 +55,8 @@ struct PathAccess {
     fileprivate var closers: [() -> Void] = []
     /// The value of each screen that has been in front.
     fileprivate var seen: [Int: AnyHashable?] = [:]
+    /// The value of each screen whose `onAppear` ran last, by depth.
+    fileprivate var onShow: [Int: AnyHashable?] = [:]
     private var scopes: [(value: AnyHashable?, scope: ScreenScope)] = []
 
     /// A new screen starts without what the last one at its place had.
@@ -118,31 +120,20 @@ extension ViewTree {
             if memory.types.contains(ObjectIdentifier(type(of: value.base))) { path.append(value) }
         })
         hasBars = true
+        // A new stack appears before its root, and later after it.
+        if memory.tree == nil { choices += 1 }
         memory.tree = self
         let values = path.values(), keys = pushed.wrappedValue
         var (ways, used, next, closers): ([Way], Set<Int>, Int, [() -> Void]) = ([], [], 0, [])
         var inherited = NavigationBarItem.TitleDisplayMode.automatic
         var (content, depth, value): (Group, Int, AnyHashable?) = (root, 0, nil)
+        var (onShow, covered): ([Int: AnyHashable?], [[Reporter]]) = ([:], [])
+        let firstReport = reports.end
 
-        /// Finds what is on top of the screens built so far.
-        func open() -> (Group, close: () -> Void)? {
-            if depth < values.count {
-                let (value, type) = (values[depth], ObjectIdentifier(type(of: values[depth].base)))
-                let way = ways.first { if case .values(type) = $0.kind { true } else { false } }
-                let group = way.map { way in Destination { way.destination(value) }.group }
-                return (group ?? Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).group, { [depth] in path.keepFirst(depth) })
-            }
-            if next < keys.count, let way = ways.last(where: { if case .link(keys[next]) = $0.kind { true } else { false } }) {
-                next += 1
-                return (Destination { way.destination(nil) }.group, { [next] in pushed.wrappedValue = Array(keys.prefix(next - 1)) })
-            }
-            for (index, way) in ways.enumerated() where !used.contains(index) {
-                guard case .bound(let isOpen, let close) = way.kind, isOpen() else { continue }
-                used.insert(index)
-                return (Destination { way.destination(nil) }.group, close)
-            }
-            if next < keys.count { Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back." }
-            return nil
+        /// Another value at a place on show takes over from the last one without `onAppear` or `onDisappear`.
+        func show() {
+            onShow[depth] = .some(value)
+            if let last = memory.onShow[depth], last != value { replacedScreens.insert(self.path + [.screen(depth)]) }
         }
 
         while true {
@@ -156,9 +147,36 @@ extension ViewTree {
                 Host.unsupported = "NavigationView needs a single root. Multiple columns are unsupported."
                 return []
             }
-            guard let (above, close) = open() else {
+            // What is on top of the screens built so far. Swift 6.2 can't compile this as a local function.
+            var opened: (Group, close: () -> Void)?
+            if depth < values.count {
+                let (value, type) = (values[depth], ObjectIdentifier(type(of: values[depth].base)))
+                let way = ways.first { if case .values(type) = $0.kind { true } else { false } }
+                let group = way.map { way in Destination { way.destination(value) }.group }
+                opened = (group ?? Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).group, { [depth] in path.keepFirst(depth) })
+            } else if next < keys.count, let way = ways.last(where: { if case .link(keys[next]) = $0.kind { true } else { false } }) {
+                next += 1
+                opened = (Destination { way.destination(nil) }.group, { [next] in pushed.wrappedValue = Array(keys.prefix(next - 1)) })
+            } else {
+                for (index, way) in ways.enumerated() where !used.contains(index) {
+                    guard case .bound(let isOpen, let close) = way.kind, isOpen() else { continue }
+                    used.insert(index)
+                    opened = (Destination { way.destination(nil) }.group, close)
+                    break
+                }
+                if opened == nil, next < keys.count {
+                    Host.unsupported = "The selected NavigationLink disappeared. Keep its identity stable until Back."
+                }
+            }
+            guard let (above, close) = opened else {
                 memory.seen = memory.seen.filter { $0.key < depth }
                 memory.seen[depth] = .some(value)
+                show()
+                memory.onShow = onShow
+                // The top screen appears first, then the others from the root up.
+                let top = reports.added(since: start).appearing
+                reports.removeAppearing(since: firstReport)
+                reports.appearing += covered.reversed().joined() + top
                 memory.closers = closers
                 memory.forget(above: depth)
                 memory.types = Set(ways.compactMap { if case .values(let type) = $0.kind { type } else { nil } })
@@ -168,7 +186,12 @@ extension ViewTree {
             inherited = displayMode(of: nodes) ?? inherited
             // Only the top screen is on show, so going Back makes the one below appear again. When several values open at
             // once, the screens between appear too.
-            if depth >= values.count || memory.seen[depth] == .some(value) { reports.removeAppearing(since: start) }
+            if depth >= values.count || memory.seen[depth] == .some(value) {
+                reports.removeAppearing(since: start)
+            } else {
+                show()
+                covered.append(reports.added(since: start).appearing)
+            }
             closers.append(close)
             depth += 1
             value = depth <= values.count ? values[depth - 1] : nil
