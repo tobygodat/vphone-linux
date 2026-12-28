@@ -601,7 +601,10 @@ def build(args, runner, **options):
             print("Not used:", problem, file=sys.stderr)
         for problem in report["skipped"] if report else ():
             print("Not loaded:", problem, file=sys.stderr)
-        return runner["build"](args, eventual=True, **options)[0]
+        app = runner["build"](args, eventual=True, **options)[0]
+        for warning in runner["left_out"](app.parent):
+            print("Warning:", warning, file=sys.stderr)
+        return app
 
 
 def evidence(results, failure):
@@ -628,6 +631,8 @@ def show(summary):
     if "error" in summary:
         print(f"vphone swift: {summary['error']}", file=sys.stderr)
         return
+    for warning in summary.get("warnings", ()):
+        print("Warning:", warning)
     if "archive" in summary:
         print(f"Private bundle: {summary['archive']} ({summary['bytes']} bytes, Linux {summary['machine']})")
         print("SHA-256:", summary["sha256"])
@@ -639,8 +644,6 @@ def show(summary):
         print("Ignored:", call)
     for call in summary.get("reached", ()):
         print("Not real:", call)
-    for warning in summary.get("warnings", ()):
-        print("Warning:", warning)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]

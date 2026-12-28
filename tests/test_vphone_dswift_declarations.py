@@ -100,7 +100,8 @@ class SwiftDeclarations(unittest.TestCase):
         for wrong, message in ((source.replace("Bool = false", "Bool = 3"), "cannot convert value of type 'Int' to specified type 'Bool'"),
                                (source.replace("$isOn", "$isOff"), "cannot find '$isOff' in scope")):
             with self.subTest(message=message):
-                self.assertIn(message, self.compile_screen(wrong, [["expect", "Page 0"]], status=2)["error"])
+                warning, = self.compile_screen(wrong, [["expect", "Page 0"]])["warnings"]
+                self.assertIn(message, warning)
 
     def test_plugin_change_invalidates_cache(self):
         steps = [["expect", "Page 0"]]
@@ -111,12 +112,52 @@ class SwiftDeclarations(unittest.TestCase):
             stream.write("\n")
         self.assertEqual(self.compile_screen(SCREEN, steps)["build"], "built")
 
+    def test_a_broken_preview_is_left_out_and_named(self):
+        self.assertNotIn("warnings", self.compile_screen(SCREEN, [["expect", "Page 0"]]))
+        two = SCREEN + """
+#Preview("é") { Text("}"); MissingPreview(); MissingToo() }; struct After: View { var body: some View { Text("After") } }
+#if DEBUG || os(iOS)
+#Preview {
+    Text(7)
+}
+#endif
+"""
+        line = SCREEN.count("\n") + 2
+        for build in ("built", "hit"):
+            result = self.compile_screen(two, [["expect", "After"]], view="After")
+            self.assertEqual(result["build"], build)
+            first, second = result["warnings"]
+            self.assertRegex(first, rf"^#Preview left out: \S+/Screen\.swift:{line}: cannot find 'MissingPreview' in scope$")
+            self.assertRegex(second, rf"^#Preview left out: \S+/Screen\.swift:{line + 3}: .*cannot convert value")
+        self.assertNotIn("warnings", self.compile_screen(two.replace("MissingPreview(); MissingToo()", "").replace("Text(7)", 'Text("7")'),
+                                                         [["expect", "After"]], view="After"))
+
+    def test_broken_previews_in_several_files(self):
+        """The files are compiled side by side, and an edit keeps the objects of the others."""
+        work = self.base / self._testMethodName
+        work.mkdir()
+        (work / "checks.json").write_text(json.dumps({"screen": [["expect", "Page 0"]]}))
+        (work / "Screen.swift").write_text(SCREEN + "\n#Preview { MissingPreview() }\n")
+        for n in range(3):
+            (work / f"Part{n}.swift").write_text(f"import SwiftUI\nstruct Part{n}: View {{ var body: some View {{ Text(\"{n}\") }} }}\n#Preview {{ Missing{n}() }}\n")
+        def built(status=0):
+            result = subprocess.run([self.base / "vphone", "swift", *TOOLCHAIN, *sorted(work.glob("*.swift")), "--view", "Screen", "--checks", "checks.json", "--json"],
+                                    cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(self.base / "cache")), capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+        self.assertEqual(sorted(w.split("'")[1] for w in built()["warnings"]), ["Missing0", "Missing1", "Missing2", "MissingPreview"])
+        part = work / "Part1.swift"
+        good = part.read_text().replace("Missing1", "Part1")
+        part.write_text(good)
+        self.assertEqual(len(built()["warnings"]), 3)
+        part.write_text(good + "func broken() { missingAppCode() }\n")
+        self.assertIn("cannot find 'missingAppCode'", built(status=2)["error"])
+
     def test_preview_and_app_errors_still_fail_compilation(self):
         self.compile_screen(SCREEN, [["expect", "Page 0"]])
         for source, message in (
             (SCREEN + "\n#Preview {", "to match this opening '{'"),
-            (SCREEN + "\n#Preview { MissingPreview() }", "cannot find 'MissingPreview'"),
-            (SCREEN + "\n#Preview { Text(7) }", "cannot convert value"),
+            (SCREEN + "\n#Preview { MissingPreview() }\nfunc broken() { missingAppCode() }", "cannot find 'missingAppCode'"),
             (SCREEN + "\nfunc nested() { #Preview { Screen() } }", "file scope"),
             (SCREEN + "\n#OtherMacro { Screen() }", "no macro named 'OtherMacro'"),
             (SCREEN + "\nfunc broken() { missingAppCode() }", "cannot find 'missingAppCode'"),

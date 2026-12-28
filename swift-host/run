@@ -23,6 +23,8 @@ HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3,
          "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3, "pinch": 3, "rotate": 3, "pointer": 3, "spread": 3, "pan": 3}
 
+LEFT_OUT = "left-out-previews.json"
+
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
 
@@ -258,6 +260,14 @@ def compile_incrementally(command, tmp, previous, files):
         clean = {}
     (work / "sources.json").write_text(json.dumps(clean))
     return work
+
+
+def left_out(folder):
+    """What to say of the broken previews that this build left out."""
+    try:
+        return json.loads((folder / LEFT_OUT).read_bytes())
+    except FileNotFoundError:
+        return []
 
 
 def toolchain(compiler, clang):
@@ -562,20 +572,35 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 includes = [library / "include", *shared, *built]
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
-            overlay = support.overlay(tmp, relative=incremental)
-            command = app_front + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            if incremental:
+                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
+
+            def compile_app(changed=None):
+                overlay = support.overlay(tmp, relative=incremental, changed=changed)
+                command = app_front + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+                if pooled:
+                    includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
+                    compile_source(app_front + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                elif incremental:
+                    digests = {**support.rewritten_digests, **{str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in (changed or {}).items()}}
+                    return compile_incrementally(command, tmp, previous, [(name, digests.get(name, digest)) for name, digest in files])
+                else:
+                    compile_source([*command, tmp / "app"], env=link_environment())
+
+            try:
+                work = compile_app()
+            except ValueError as error:
+                import broken_previews
+
+                changed, warnings = broken_previews.without(compiler, str(error), sources, support.rewritten, tmp)
+                if not changed:
+                    raise
+                shutil.rmtree(tmp / "objects", ignore_errors=True)
+                work = compile_app(changed)
+                (tmp / LEFT_OUT).write_text(json.dumps(warnings))
             if pooled:
-                includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(app_front + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
-            elif incremental:
-                previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
-                if support.rewritten:
-                    files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
-                work = compile_incrementally(command, tmp, previous, files)
-            else:
-                compile_source([*command, tmp / "app"], env=link_environment())
             if initial != entries():
                 raise ValueError("Source changed during compilation; rerun")
             if incremental:
@@ -956,7 +981,7 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["ignored"] = ignored
     for key in ("symbols_without_icon", "symbols_missing_on_ios", "warnings"):
         if names := sorted({name for result in results for name in result.get(key, ())}):
-            report[key] = names
+            report[key] = [*report.get(key, ()), *names]
     if reached := sorted({call for result in results for call in result.get("reached", ())}):
         report["reached"] = reached
     if lenient := sum(len(result.get("lenient", [])) for result in results):
@@ -1039,6 +1064,8 @@ def run(argv):
         eventual = args.flow or args.prepare is not None or any(steps.eventual for steps in suite.values())
         app, build_state = build(args, eventual=eventual, portable=args.portable, flow=args.flow)
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
+    if warnings := [] if args.binary or args.web else left_out(app.parent):
+        report["warnings"] = warnings
     if args.web:
         report["engine"] = args.web
         if modules := stand_ins(args.sources):
