@@ -16,6 +16,7 @@ from pathlib import Path
 import source
 
 HERE = Path(__file__).resolve().parent
+CGROUP = Path("/sys/fs/cgroup")
 ENGINE = Path("/engine")
 SOURCE = ENGINE / "src"
 PRODUCTS = ENGINE / "build/out/Products/Release-linux-x86_64"
@@ -30,9 +31,27 @@ MODULE_MAPS = [
 IMPLICIT = "Combine FoundationNetworking VphoneFoundation CoreGraphics Observation AudioToolbox ImageIO Security QuartzCore".split()
 
 
+def engine_jobs(group):
+    """Budget one whole-module Swift compilation per 4 GiB, including build-system overhead."""
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    for file in ("memory.max", "memory/memory.limit_in_bytes"):
+        try:
+            memory = min(memory, int((group / file).read_text()))
+        except (OSError, ValueError):
+            continue
+    return max(1, min(len(os.sched_getaffinity(0)), memory // (4 << 30)))
+
+
 def execute(command, action):
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if result.returncode:
+        if action == "Engine build":
+            try:
+                events = dict(line.split() for line in (CGROUP / "memory.events").read_text().splitlines())
+            except (OSError, ValueError):
+                events = {}
+            if int(events.get("oom_kill", 0)):
+                raise ValueError("The Swift compiler ran out of memory. Give Docker at least 4 GiB for the first web engine build.")
         raise ValueError(f"{action} exited {result.returncode}\n{result.stdout}")
 
 
@@ -60,8 +79,10 @@ def engine():
     import symbols
 
     symbols.install(SOURCE)
+    jobs = str(engine_jobs(CGROUP))
     for product in ("VphoneFrameworks", "CoreDataModelGen"):
-        execute(["swift", "build", "--package-path", str(SOURCE), "-c", "release", "--disable-automatic-resolution",
+        execute(["swift", "build", "-j", jobs, "-debug-info-format", "none", "--package-path", str(SOURCE),
+                 "-c", "release", "--disable-automatic-resolution",
                  "--scratch-path", str(ENGINE / "build"), "--product", product], "Engine build")
     LIBRARY.mkdir(exist_ok=True)
     shutil.copy("/host/icons/LICENSE.txt", LIBRARY / "Phosphor.txt")
@@ -89,17 +110,46 @@ def adapter():
              "-c", str(HERE / "Locale.swift"), "-o", str(LIBRARY / "Locale.o")], "Locale build")
 
 
+def pdf_image(file):
+    """Rasterize a single-page image set, preserving the page's point size and transparency."""
+    try:
+        info = subprocess.run(["pdfinfo", file], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True)
+        size = re.search(rb"^Page size:\s+([\d.]+) x ([\d.]+) pts", info.stdout, re.M)
+        if not size or not re.search(rb"^Pages:\s+1\s*$", info.stdout, re.M):
+            return None
+        width, height = map(float, size.groups())
+        if not all(0 < side <= 16384 for side in (width, height)):
+            return None
+        if re.search(rb"^Page rot:\s+(90|270)\s*$", info.stdout, re.M):
+            width, height = height, width
+        pixels = max(1, min(1200, round(max(width, height) * 3)))
+        subprocess.run(["pdftocairo", "-singlefile", "-png", "-transp", "-scale-to", str(pixels), file, file],
+                       stderr=subprocess.DEVNULL, timeout=10, check=True)
+        return width, height
+    except (ValueError, subprocess.SubprocessError):
+        return None
+
+
 def pictures(bundle):
-    """Cairo reads only PNG, so draw the catalog's JPEG and SVG pictures as PNG."""
+    """Cairo reads only PNG, so draw the catalog's other formats as PNG."""
     index = bundle / "vphone-assets.json"
     if not index.exists():
         return
     assets, drawn = json.loads(index.read_text()), {}
-    for picture in assets["images"].values():
+    for name, picture in list(assets["images"].items()):
         file = bundle / "vphone-assets" / picture["file"]
         if file.suffix == ".png":
             continue
-        if file not in drawn:
+        if file.suffix == ".pdf":
+            if file not in drawn:
+                drawn[file] = pdf_image(file)
+            if not drawn[file]:
+                del assets["images"][name]
+                assets["problems"]["image"][name] = "expected a readable single-page PDF image"
+                continue
+            scale = picture.pop("scale")
+            picture["width"], picture["height"] = (side / scale for side in drawn[file])
+        elif file not in drawn:
             vector = file.suffix == ".svg"
             width, height = picture["width"], picture["height"]
             scale = min(3 if vector else 2, 1200 / max(width, height))

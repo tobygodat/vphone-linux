@@ -150,6 +150,7 @@ class Dark(unittest.TestCase):
                         Color(.systemBackground).frame(width: 40, height: 42)
                         Color(.secondarySystemBackground).frame(width: 40, height: 43)
                         Color(.systemGray6).frame(width: 40, height: 44)
+                        TextField("Town", text: $street).textFieldStyle(.roundedBorder)
                     }
                 }
             }
@@ -161,11 +162,12 @@ class Dark(unittest.TestCase):
             screen, fills = screens[0], lambda svg, pattern: re.findall(pattern, svg)
             grays = [fills(screens[1], rf'height="{high}" rx="0" fill="([^"]+)"')[-1][:7] for high in (43, 44)]
             self.assertEqual(grays, ["#2c2c2e", "#1c1c1e"] if mode == "dark" else ["#f2f2f7"] * 2)
+            self.assertEqual(fills(screens[1], r'height="34" rx="6" fill="([^"]+)"')[-1], "#000" if mode == "dark" else "#fff")
             found[mode] = (fills(screen, r'<path d="M[^"]*C[^"]*" fill="([^"]+)"')[-1], fills(screens[1], r'<path d="M[^"]*C[^"]*" fill="([^"]+)"')[-1],
                            fills(screen, r'height="41" rx="0" fill="([^"]+)"')[-1], fills(screens[1], r'height="42" rx="0" fill="([^"]+)"')[-1],
                            fills(screen, r'height="34" rx="6" fill="([^"]+)"')[-1], fills(screen, r'rx="5.83333" fill="none" stroke="([^"]+)"')[-1])
         self.assertEqual(found["dark"], ("#1c1c1e", "#2c2c2e", "#000000", "#1c1c1e", "#000", "#333333"))
-        self.assertEqual(found["light"], ("#fff", "#fff", "#ffffff", "#ffffff", "#ffffff", "#cccccc"))
+        self.assertEqual(found["light"], ("#fff", "#fff", "#ffffff", "#ffffff", "#fff", "#cccccc"))
 
     def test_bars_and_materials_take_on_the_color_behind_them(self):
         """Within 5 of 255 of the colors in the BarBackdrops, MaterialBackdrops and SurfaceColors recordings."""

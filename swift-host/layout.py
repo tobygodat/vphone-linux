@@ -273,7 +273,7 @@ class Input(View):
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         if self.pad:
-            draw.rect(Rect(x, y, w, h), draw.shade("#ffffff"), 6)
+            draw.rect(Rect(x, y, w, h), "#000" if draw.dark else "#fff", 6)  # on a dark sheet too
             draw.outline(Rect(x, y, w, h), draw.shade("#cccccc"), 1 / 3, 6)
         room = max(1, w - 2 * self.pad)
         if self.form == "search":
@@ -2376,10 +2376,15 @@ class Canvas:
             )
 
     @alone
-    def switch(self, node, env, box):
-        on = node["value"] == "on"
-        self.rect(box, self.color(env.get("tint", "green")) if on else self.shade("#30303848"), 14)
-        self.rect(Rect(box.x + (24 if on else 2), box.y + 2, 36, 24), "#fff", 12)
+    def switch(self, node, env, box, share=None):
+        """`share` is how far the knob is on its way, for a moment in between."""
+        if share is None:
+            share = 1 if node["value"] == "on" else 0
+        if share < 1:
+            self.rect(box, self.shade("#30303848"), 14)
+        if share > 0:
+            self.rect(box, paint.fade(self.color(env.get("tint", "green")), share), 14)
+        self.rect(Rect(box.x + 2 + 22 * share, box.y + 2, 36, 24), "#fff", 12)
 
     @alone
     def back(self, node, x, y):
