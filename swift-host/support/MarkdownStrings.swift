@@ -1,19 +1,23 @@
 import Foundation
-import SwiftUI
+@_spi(Resources) import SwiftUI
 
 // Markdown in string literals and tables. In a file of its own, because the web engine copies Strings.swift.
 
 extension LocalizedStringKey {
     /// What a view shows for this key: its text read as Markdown, with the values in it as they are.
     @MainActor func text(table: String? = nil, bundle: Bundle? = nil, fallback: LocalizedStringKey? = nil) -> Text {
-        Markdown.text(marked.resolved(table: table, bundle: bundle, fallback: fallback?.marked))
+        if arguments.isEmpty && fallback == nil { return Markdown.text(resolved(table: table, bundle: bundle)) }
+        return Text(localized: { locale in
+            Markdown.text(marked(locale).resolved(table: table, bundle: bundle, fallback: fallback?.marked(locale), locale: locale))
+        })
     }
 
-    private var marked: LocalizedStringKey {
+    private func marked(_ locale: Locale?) -> LocalizedStringKey {
         LocalizedStringKey(key: key, arguments: arguments.map { argument in
             switch argument {
             case .text(let value): .text("\(Markdown.open)\(value)\(Markdown.close)")
-            case .key(let value): .text("\(Markdown.open)\(value.resolved())\(Markdown.close)")
+            case .formatted(let value): .text("\(Markdown.open)\(value.render(locale ?? StringTables.main.locale))\(Markdown.close)")
+            case .key(let value): .text("\(Markdown.open)\(value.resolved(locale: locale))\(Markdown.close)")
             default: argument
             }
         })
