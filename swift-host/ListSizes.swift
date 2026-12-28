@@ -19,7 +19,7 @@ final class ListBox: ScrollBox {
         var spacing: Double?
     }
 
-    static let row = 52.0
+    nonisolated static let row = 52.0
     /// What the round sign of a row in edit mode takes from its text.
     static let markRoom = 38.0
 
@@ -73,6 +73,9 @@ final class ListBox: ScrollBox {
         return Size(width: width, height: tails[width]!)
     }
 
+    override var margins: [Double] { traits.margins.map { $0 ?? 0 } }
+    private var sides: (Double, Double) { (traits.margins[1] ?? style.margin, traits.margins[3] ?? style.margin) }
+
     override func content() -> Size { size(box.width, nil) }
 
     override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
@@ -85,15 +88,15 @@ final class ListBox: ScrollBox {
             if let id = scene.sought, scene.target == nil, row.has(id) {
                 scene.target = (self, Box(x: x, y: y + row.start, width: box.width, height: row.end - row.start), view != nil)
             }
-            if let view, holding.shows(row) { view.put(x + style.margin + insets[1], y + row.start + insets[0], width, nil, in: scene) }
+            if let view, holding.shows(row) { view.put(x + sides.0 + insets[1], y + row.start + insets[0], width, nil, in: scene) }
         }
     }
 
     private func spots(_ width: Double) -> [(spot: Spot, view: Sized?, insets: [Double], width: Double)] {
         if let spots = known[width] { return spots }
         var spots: [(spot: Spot, view: Sized?, insets: [Double], width: Double)] = []
-        var y = 0.0
-        let room = max(0, width - 2 * style.margin)
+        var y = style.hasCards ? 0 : traits.margins[0] ?? 0
+        let room = max(0, width - sides.0 - sides.1)
 
         func add(_ node: Node, _ face: Typeface, _ usual: [Double], least: Double) {
             if let run = node.list as? SkipNote, let rows = run.rows {
@@ -113,7 +116,8 @@ final class ListBox: ScrollBox {
             }
             let view = measurer.view(content, face)
             let width = max(0, room - insets[1] - insets[3])
-            let height = max(least, view.size(width, nil).height + insets[0] + insets[2])
+            let own = view.size(width, nil).height + insets[0] + insets[2], height = max(least, own)
+            insets[0] += (height - own) / 2
             spots.append((Spot(content: .node(node), start: y, end: y + height), view, insets, width))
             y += height
         }
@@ -123,32 +127,32 @@ final class ListBox: ScrollBox {
             if !style.hasCards {
                 y += gap + (part.header.isEmpty ? 0 : 22)
             } else if index == 0 {
-                y += part.header.isEmpty && !isBelowTitle ? style.top : 0
+                y += traits.margins[0] ?? (part.header.isEmpty && !isBelowTitle ? style.top : 0)
             } else {
                 y += gap * ((part.header.isEmpty ? 2 : 1) - (isFooted ? 1 : 0)) / 2
             }
             for node in part.header {
                 var face = face
                 face.font = node.rowTraits?.isProminent == true ? .system(.title3, weight: .semibold) : .headline
-                add(node, face, [10, style.inset, 10, style.inset], least: 0)
+                add(node, face, [10, style.inset, 10, style.inset], least: traits.minHeader ?? 0)
             }
             var inner = face
             inner.isInRow = true
             for (offset, node) in part.rows.enumerated() {
-                add(node, inner, [15, style.inset, 15, style.inset], least: Self.row)
+                add(node, inner, [15, style.inset, 15, style.inset], least: traits.minRow ?? Self.row)
                 // A footer that looks like a row keeps its distance like one.
                 if offset < part.rows.count - 1 || !style.hasNotes && !part.footer.isEmpty { y += traits.rowSpacing ?? 0 }
             }
             for node in part.footer {
                 var face = face
                 if style.hasNotes { face.font = .caption }
-                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: style.hasNotes ? 0 : Self.row)
+                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: traits.minHeader ?? (style.hasNotes ? 0 : Self.row))
             }
             isFooted = !part.footer.isEmpty
             gap = part.spacing ?? traits.sectionSpacing ?? style.gap
         }
         known[width] = spots
-        tails[width] = y + (parts.isEmpty || !style.hasCards ? 0 : 20)
+        tails[width] = y + (traits.margins[2] ?? (parts.isEmpty || !style.hasCards ? 0 : 20))
         return spots
     }
 }

@@ -116,6 +116,7 @@ SAMPLES = {
     ".simultaneousGesture": {"_": "TapGesture()"}, ".highPriorityGesture": {"_": "TapGesture()"},
     ".environmentObject": {"_": "ProbeModel()"}, ".environment": {"_": "ProbeStore()"},
     ".preferredColorScheme": {"_": ".dark"}, ".colorScheme": {"_": ".dark"}, ".listRowBackground": {"_": COLOR},
+    ".contentMargins": {"_": [".horizontal", "9"], "for": ".scrollContent"},
     ".listRowInsets": {"_": "EdgeInsets()"}, ".edgesIgnoringSafeArea": {"_": ".all"}, ".ignoresSafeArea": {"_": ".all", "edges": ".all"},
     ".accessibilityLabel": {"_": '"b"'}, ".accessibilityHint": {"_": '"b"'}, ".accessibilityValue": {"_": '"b"'},
     ".accessibilityIdentifier": {"_": '"b"'}, ".accessibilityHidden": {"_": "true"}, ".accessibility": {"label": TEXT, "identifier": '"b"', "hidden": "true"},
