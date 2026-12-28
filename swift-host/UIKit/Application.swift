@@ -25,6 +25,8 @@
 
     /// Only for what the host lets an app observe by name, such as `WKWebView`.
     open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
+    @preconcurrency @MainActor open var keyCommands: [UIKeyCommand]? { nil }
+    @preconcurrency @MainActor open func buildMenu(with builder: any UIMenuBuilder) {}
 }
 
 public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {

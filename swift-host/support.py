@@ -25,7 +25,7 @@ NEEDS = {
     "CoreData": re.compile(r"\bimport\s+(?:\w+\s+)?CoreData\b|@FetchRequest\b|\bmanagedObjectContext\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
-                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
+                        r"|\bui(?:Color|Image)\s*:|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
     "Kingfisher": re.compile(r"\bimport\s+(?:\w+\s+)?Kingfisher\b"),
@@ -104,17 +104,22 @@ COMMENT_OR_STRING = r'//[^\n]*|/\*.*?\*/|#+"""[^#].*?"""#+|""".*?"""|#+"[^\n]*?"
 # What a view may read as Markdown in a string literal. A match too many only makes the app larger.
 MARKDOWN = re.compile(r"&#?\w+;|\*[^\s*].*\*|(?<!\w)_[^\s_].*_(?!\w)|~[^\s~].*~|`[^`]+`|\[[^\]]+\]\(|<\w[\w+.-]+:[^\s>]+>|\\\\[!-/:-@[-`{-~]")
 # Swift on Linux has no Objective-C runtime. Each of these gets a replacement of the same length, so that every message
-# from the compiler still points at the right place. Any other #selector fails to compile.
+# from the compiler still points at the right place. `_S` takes the method itself. See UIKit/Selectors.swift.
 REWRITES = [
     (re.compile(r"@UIApplicationMain\b"), "@main"),
     (re.compile(r"@objc(?:Members)?(?:\([\w:]*\))?(?=\s)"), ""),
     (re.compile(r"#selector\(\s*(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder(?:\(\))?\s*\)"), '"resignFirstResponder"'),
+    (re.compile(r"#selector\((?=\s*\w+(?:\([\w:]*\))?\s*\))"), "  _S(Self."),
+    (re.compile(r"#selector\(self\.(?=\w+(?:\([\w:]*\))?\s*\))"), "       _S(Self."),
+    (re.compile(r"#selector\((?=\s*(?!self\.)(?!(?:(?:UIKit\.)?UIResponder|UIView|UITextField)\.resignFirstResponder\b)\w+(?:\.\w+)+(?:\([\w:]*\))?\s*\))"), "_S("),
     (re.compile(r"(?<=import )UIKit\.UI\w+"), "UIKit"),
     (re.compile(r"(?<=import )Darwin\b(?:\.\w+)*"), "Glibc"),
     (re.compile(r"(?<=import )os\.(?:log|signpost|lock)\b"), "os"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+NEEDS.update({'Security': re.compile('\\bimport\\s+(?:\\w+\\s+)?Security\\b|\\bkSec[A-Z]\\w+|\\bSec(?:Item|Random)[A-Z]\\w+', re.NOFLAG)})
+SOURCES.update({'Security': 'frameworks/Security/*.swift'})
 BUILT_ON.update({'HealthKit': ('CoreLocation',)})
 SOURCES.update({'Speech': 'frameworks/Speech/*.swift', 'WebKit': 'frameworks/WebKit/*.swift', 'UserNotifications': 'frameworks/UserNotifications/*.swift', 'LocalAuthentication': 'frameworks/LocalAuthentication/*.swift', 'HealthKit': 'frameworks/HealthKit/*.swift', 'UniformTypeIdentifiers': 'frameworks/UniformTypeIdentifiers/*.swift', 'MobileCoreServices': 'frameworks/MobileCoreServices/*.swift', 'StoreKit': 'frameworks/StoreKit/*.swift', 'simd': 'frameworks/simd/*.swift'})
 NEEDS.update({'SystemConfiguration': re.compile('\\bimport\\s+(?:\\w+\\s+)?SystemConfiguration\\b', re.NOFLAG)})
