@@ -356,6 +356,7 @@ public struct Image: View, Primitive {
     fileprivate let name: String
     fileprivate var picture: SymbolBox?
     fileprivate var look: SymbolLook?
+    fileprivate var isResizable = false
     public init(systemName: String) { name = systemName }
 
     @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
@@ -364,6 +365,12 @@ public struct Image: View, Primitive {
     }
 
     public func resizable() -> ResizableImage { ResizableImage(image: self) }
+    /// Still an `Image`, for code that needs that type. `ImageQuality.swift` has the public form.
+    var stretching: Image {
+        var image = self
+        image.isResizable = true
+        return image
+    }
     public func renderingMode(_ mode: TemplateRenderingMode?) -> Image {
         var image = self
         if let mode {
@@ -373,6 +380,7 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
+        if isResizable { return ResizableImage(image: self).body }
         return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
     }
 }

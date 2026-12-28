@@ -1,14 +1,16 @@
 """Read an Xcode project for `--engine web`, more loosely than tools/xcode_sources.py. Never runs a build phase."""
 
+import plistlib
 import sys
 from pathlib import Path
 
 HOST = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(HOST), str(HOST / "coverage")]
+sys.path[:0] = [str(HOST), str(HOST / "coverage"), str(HOST.parent / "tools")]
 
 from fetch import named  # noqa: E402
-from resources import CODE  # noqa: E402
+from resources import CODE, read as read_resource  # noqa: E402
 from sample import VENDORED, Xcode  # noqa: E402
+from xcode_sources import local_path  # noqa: E402
 
 INFO = {
     "CFBundleIdentifier": "PRODUCT_BUNDLE_IDENTIFIER", "CFBundleShortVersionString": "MARKETING_VERSION",
@@ -114,6 +116,15 @@ def read(bundle, name=None):
     settings = reader.settings()
     info = {key: settings[setting] for key, setting in INFO.items() if setting in settings}
     info["CFBundleName"] = reader.app["name"]
+    if plist := settings.get("INFOPLIST_FILE"):
+        name = plist.replace("$(SRCROOT)/", "").replace("$(PROJECT_DIR)/", "")
+        try:
+            path = local_path(reader.root, name, lambda _: None)
+            values = plistlib.loads(read_resource(path, 1 << 20))
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            values = {}
+        if isinstance(values, dict) and isinstance(values.get("UIAppFonts"), list):
+            info["UIAppFonts"] = values["UIAppFonts"]
     version = settings.get("SWIFT_VERSION", "5")
     isolation = settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION", "nonisolated")
     return reader, info, {
