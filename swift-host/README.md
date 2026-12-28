@@ -1335,7 +1335,7 @@ Use named `press`, `drag`, `pinch` and `rotate` steps for checks that should sur
 
 Leave `PreviewProvider`, `#Preview { MyView() }`, `#Preview("Name") { MyView() }` and `@Previewable @State` in your files. Swift type-checks the preview bodies against the same view subset. The host runs only the app or `--view` root. It does not run previews, apply `.previewLayout`, `.previewDevice`, `.previewDisplayName` or `.previewInterfaceOrientation`, or implement preview traits.
 
-For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
+For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_macro.py) that emits no runtime declarations. It uses Swift compiler plugin protocol v7, not a source filter. A preview that doesn't compile doesn't stop your app: if every error of a build is inside top-level `#Preview` blocks, the host builds once more without the broken ones, and names each with its file, line and first error under `warnings` in the result. An app without such errors builds as before. A preview that Swift can't parse, such as one without its closing brace, still stops the build, because nothing tells where it ends. If your compiler is incompatible, try `./vphone swift --docker` with the same sources and checks.
 
 ## Run apps the default host can't compile
 
