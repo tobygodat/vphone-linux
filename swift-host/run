@@ -17,10 +17,10 @@ from contextlib import ExitStack, contextmanager, suppress
 from html import unescape
 from pathlib import Path
 
-from render import app_fonts, leaves, render
+from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -45,6 +45,11 @@ def needs_model_names(text):
         rb"^\s*(@\w+\s+)*import\s+(SwiftUI|Combine)\b", text, re.M)
 
 
+def needs_observation(text):
+    """Apple's Foundation offers @Observable too."""
+    return observes(text) and not re.search(rb"^\s*(@\w+\s+)*import\s+(SwiftUI|Observation)\b", text, re.M)
+
+
 def validate_step(name, i, step):
     if (
         not isinstance(step, list)
@@ -57,13 +62,21 @@ def validate_step(name, i, step):
         re.fullmatch(r"[1-9][0-9]{0,4}", step[2]) and int(step[2]) <= 60000
     ):
         raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
+    if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
+        raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
+
+
+def plain(steps):
+    """The steps with the time of a pump as a string, like every other argument."""
+    return [["pump", f"{step[1]:g}"] if isinstance(step, list) and len(step) == 2 and step[0] == "pump"
+            and type(step[1]) in (int, float) else step for step in steps]
 
 
 class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] == "eventually" for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -105,6 +118,7 @@ def scenarios(pairs, *, compact=False):
             raise ValueError(f"Missing or duplicate scenario name: {name!r}")
         if not isinstance(steps, list) or not steps:
             raise ValueError(f"{name}: expected a list of steps")
+        steps = plain(steps)
         for i, step in enumerate(steps, 1):
             validate_step(name, i, step)
         if not any(s[0] in ("expect", "value", "eventually", "did") for s in steps):
@@ -220,6 +234,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     texts = [p.read_bytes() for p in sources]
     combine = combine_sources(b"\n".join(texts))
     names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
+    models = [names, "Observation" if any(map(needs_observation, texts)) else None]
     batch = HERE / "Batch.c"
     native = [batch, HERE / "LivePool.c"] if portable else [batch]
     plugin = HERE / "preview_macro.py"
@@ -239,8 +254,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     app_flags = ["-swift-version", args.swift_version, "-O"]
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
-    if names:
-        app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", names])
+    for name in filter(None, models):
+        app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
     incremental = not portable and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags.extend([
@@ -366,7 +381,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
                 modules = support.link(built, whole=bool(hot))
             if hot:
                 includes = [library / "include", *([built] if shared else [])]
-                objects.extend(hot.describe(tmp, includes, [names, *support.modules]))
+                objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
@@ -441,7 +456,7 @@ def screen(tree):
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field"):
+        if node["kind"] not in ("button", "toggle", "field", "slider"):
             continue
         item["disabled"] = disabled
         if "value" in node:
@@ -454,12 +469,16 @@ def screen(tree):
         if not disabled:
             enabled.update(aliases)
 
+    unnamed = 0
     for item, candidates in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
-        action = "enter" if item["kind"] == "field" else "tap"
+        action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
             target = next((key for key, alias in candidates.items() if enabled[alias] == 1), None)
             action = "enterEnabled"
+        if action == "slide" and not any(candidates):
+            unnamed += 1
+            target = f"Slider {unnamed}"
         item["target"] = target
         if target is not None and not item["disabled"]:
             item["action"] = action
@@ -502,7 +521,7 @@ def describe(trace, count, previous):
 
 
 @contextmanager
-def live_app(app):
+def live_app(app, **settings):
     with ExitStack() as stack:
         def pipe():
             read, write = os.pipe()
@@ -514,7 +533,7 @@ def live_app(app):
         fds = requests.fileno(), replies.fileno()
         process = subprocess.Popen(
             [app, "--swift-host-live", *map(str, fds), str(os.getpid())], pass_fds=fds, cwd=directory,
-            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory),
+            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory, **settings),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
@@ -549,6 +568,8 @@ def exploration(app, timeout, live):
         def replay(steps):
             nonlocal previous
             trace = inspect_prefix(app, steps, timeout)
+            if steps and steps[-1][0] == "pump":
+                previous = []  # The action before it now stays at its start.
             reply, previous = describe(trace, len(steps), previous)
             return reply
 
@@ -630,8 +651,11 @@ def capture(app, directory, result, drawings=None):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            tree = frame["tree"]
-            data = drawings.draw(tree, typefaces) if drawings else render(tree, typefaces=typefaces).encode()
+            # Two moments of an animation can share a tree.
+            if drawings and "motion" not in frame:
+                data = drawings.draw(frame["tree"], typefaces)
+            else:
+                data = picture(frame, typefaces=typefaces).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):

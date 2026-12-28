@@ -91,7 +91,7 @@ def replay(guest, sequence, steps, reference):
         raise ReplayError(
             f"both targets failed step {trace['completed'] + 1}: {trace['failure']}", trace=trace
         )
-    actions = [i for i, s in enumerate(steps, 1) if s[0] in ("tap", "enter", "enterEnabled")]
+    actions = [i for i, s in enumerate(steps, 1) if s[0] in ("tap", "submit", "enter", "enterEnabled")]
     if (
         not steps
         or trace["completed"] != len(steps)
