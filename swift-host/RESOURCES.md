@@ -96,7 +96,32 @@ An answer with `wait` arrives only during [`eventually`](README.md#check-a-delay
 [["tap", "Load"], ["expect", "Loading…"], ["eventually", "Heron", "1000"]]
 ```
 
-The option works with `explore`, `--live`, recordings and [`./swift-host/preview`](PREVIEW.md). A pack includes its answers. To change them, build a new pack.
+### Try other orders
+
+On a phone, two requests can finish in either order. If someone taps North and then South, North's answer may come last and replace South's list. `--orders 20` runs the suite in 20 orders to find such bugs:
+
+```sh
+./vphone swift Ferries.swift --responses answers.json --checks steps.json --orders 20
+```
+
+Order 1 is the usual one. Each other number stands for a fixed order, and `--order 7` repeats only that one. A failure names its order, and `first_answers` in `report.json` lists which answer came first each time.
+
+Only answers that are due at the same time change places, so give both requests the same `wait`. Without it, the first answer arrives before the next tap:
+
+```json
+{
+  "GET https://api.example.com/sailings?harbor=north": {"file": "north.json", "wait": 100},
+  "GET https://api.example.com/sailings?harbor=south": {"file": "south.json", "wait": 100}
+}
+```
+
+```json
+[["tap", "North"], ["tap", "South"], ["eventually", "No sailings today", "500"]]
+```
+
+The command says so if no two answers were due together. Work on background queues and tasks keeps its usual order. Maestro flows and `--engine web` don't have these options.
+
+`--responses` works with `explore`, `--live`, recordings and [`./swift-host/preview`](PREVIEW.md). A pack includes its answers. To change them, build a new pack.
 
 ### Limits
 

@@ -38,7 +38,7 @@ private final class Responses: @unchecked Sendable {
     private var horizon = 0
     private var before: [String: String] = [:]
     private var watchdog: String?
-    /// With --orders, draws which of the answers due at the same time comes next. iOS doesn't promise an order either.
+    /// With --orders or --order, draws which of the answers due at the same time comes next. iOS promises no order either.
     private var draw = getenv("VPHONE_ORDER").flatMap { UInt64(String(cString: $0)) }
 
     func start() {
@@ -109,12 +109,16 @@ private final class Responses: @unchecked Sendable {
     }
 
     /// Hands over the next answer that is due. Answers due at the same time follow the order of the file.
-    private func deliver() -> Bool {
+    private func deliver(among group: [Load]? = nil) -> Bool {
         let next: Waiting? = lock.withLock {
-            let due = waiting.indices.filter { waiting[$0].due <= horizon }
+            let due = waiting.indices.filter { at in waiting[at].due <= horizon && group?.contains { $0 === waiting[at].load } != false }
                 .sorted { order(waiting[$0]) < order(waiting[$1]) }
             guard let first = due.first else { return nil }
-            let index = pick(due.filter { waiting[$0].due == waiting[first].due })
+            let together = due.filter { waiting[$0].due == waiting[first].due }
+            let index = pick(together)
+            if draw != nil, together.count > 1 {
+                try? FileHandle.standardError.write(contentsOf: Data("First of \(together.count) answers: \(waiting[index].name)\n".utf8))
+            }
             clock = max(clock, waiting[index].due)
             return waiting.remove(at: index)
         }
@@ -132,6 +136,16 @@ private final class Responses: @unchecked Sendable {
         client.urlProtocol(next.load, didLoad: data)
         client.urlProtocolDidFinishLoading(next.load)
         return true
+    }
+
+    /// With a drawn order, the answers that are due next, all at the same time.
+    private func together() -> [Load] {
+        lock.withLock {
+            guard draw != nil else { return [] }
+            let due = waiting.filter { $0.due <= horizon }
+            let first = due.map(\.due).min()
+            return due.filter { $0.due == first }.map(\.load)
+        }
     }
 
     private func pick(_ together: [Int]) -> Int {
@@ -156,8 +170,11 @@ private final class Responses: @unchecked Sendable {
             horizon = max(clock, origin + elapsed)
         }
         let changed = rest()
+        let group = together()
         if deliver() {
             _ = rest()
+            // eventually must not stop at a screen that only shows until the other answers of the same moment arrive.
+            while group.count > 1, deliver(among: group) { _ = rest() }
             return 3
         }
         lock.withLock { clock = horizon }
