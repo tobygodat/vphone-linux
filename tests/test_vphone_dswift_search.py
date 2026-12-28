@@ -109,6 +109,43 @@ class Search(unittest.TestCase):
         self.assertEqual(self.places(trees[2]), self.places(trees[0]))
         self.assertNotIn("Search", {node.get("title") for node, _ in leaves(trees[3])})
 
+    def test_search_in_a_tab_is_hidden_above_the_content(self):
+        """The places are those of the recording SearchTabs."""
+        _, trees = self.exercise(r"""
+            struct Root: View {
+                @State private var text = ""
+                @State private var isShown = false
+                var body: some View {
+                    TabView {
+                        Tab("Home", systemImage: "house") {
+                            NavigationStack {
+                                ScrollView {
+                                    VStack(spacing: 10) {
+                                        Button("Next") { isShown = true }
+                                        ForEach(0..<30) { row in Text("Row \(row)") }
+                                    }
+                                }
+                                .navigationTitle("Home")
+                                .searchable(text: $text, prompt: Text("Find a row"))
+                            }
+                            .sheet(isPresented: $isShown) {
+                                NavigationStack { Text("Sheet").searchable(text: $text, prompt: Text("Find here")) }
+                            }
+                        }
+                        Tab("Other", systemImage: "gear") { Text("Other page") }
+                    }
+                }
+            }
+        """, [["enter", "Find a row", "Pl"], ["tap", "Close"], ["tap", "Next"], ["expect", "Sheet"]])
+        for step in range(4):
+            self.named(trees[step])
+        for step in (0, 2):
+            places = self.places(trees[step])
+            self.assertEqual(places["Find a row"], [16, 168, 370, 0])
+            self.assertEqual(places["Next"][1], 168)
+        self.assertEqual(self.places(trees[1])["Find a row"], [16, 62, 315, 44])
+        self.assertGreater(self.places(trees[3])["Find here"][1], 700)
+
     def test_redacted_text_keeps_its_place_and_shows_no_words(self):
         source = r"""
             struct Root: View {
