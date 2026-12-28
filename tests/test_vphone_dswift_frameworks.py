@@ -160,10 +160,10 @@ struct Root: View {
         Button("Site") { view.load(URLRequest(url: URL(string: "https://a.example/x")!)); AudioServicesPlaySystemSound(1003) }
         Button("Blocked") { view.load(URLRequest(url: URL(string: "https://blocked.example")!)) }
         Button("HTML") { view.loadHTMLString("<title>Hello</title>", baseURL: nil) }
-        Button("Script") { view.evaluateJavaScript("1") { _, error in said = "error \\(error != nil)" } }
+        Button("Script") { view.evaluateJavaScript("1") { _, error in said += error != nil ? " error" : " ran" } }
     } }
-}""", [["tap", "Site"], ["expect", "https://a.example/x"], ["tap", "Script"], ["eventually", "error true", "5000"], ["tap", "Blocked"], ["tap", "HTML"],
-       ["tap", "Script"], ["expect", "about:blank"], ["eventually", "error true", "5000"]])
+}""", [["tap", "Site"], ["expect", "https://a.example/x"], ["tap", "Script"], ["eventually", "ready error", "5000"], ["tap", "Blocked"], ["tap", "HTML"],
+       ["tap", "Script"], ["expect", "about:blank"], ["eventually", "ready error error", "5000"]])
         self.assertEqual(log, ["policy https://a.example/x", "start", "fail -1009", "policy about:blank", "start", "finish Hello"])
         for line in ("WKWebView.load: the page was not loaded, as if offline", "WKWebView.loadHTMLString: the HTML was not drawn",
                      "WKWebView.evaluateJavaScript: no JavaScript ran", "AudioServicesPlaySystemSound: there is no sound or vibration"):
@@ -193,6 +193,46 @@ struct Root: View {
        ["tap", "Pending"], ["eventually", "Drink!", "5000"], ["tap", "Clear"], ["tap", "Pending"], ["eventually", "!", "5000"]])
         for line in ("requestAuthorization: permission was refused", "add: the notification is never shown"):
             self.assertIn("Not real: UNUserNotificationCenter." + line, output)
+
+    def test_sound_and_speech_end_at_once(self):
+        output, _ = self.run_app("""import SwiftUI
+import AVFoundation
+final class Sounds: NSObject, ObservableObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+    @Published var said = "ready"
+    let speech = AVSpeechSynthesizer()
+    var player: AVAudioPlayer?
+    func play() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        player = try? AVAudioPlayer(data: Data([1]))
+        player?.delegate = self
+        player?.play()
+        said = "playing \\(player!.isPlaying)"
+    }
+    func say() {
+        speech.delegate = self
+        speech.speak(AVSpeechUtterance(string: "Hello"))
+        speech.speak(AVSpeechUtterance(string: "you"))
+    }
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { said = "played \\(player.isPlaying)" }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { if !synthesizer.isSpeaking { said = "said \\(utterance.speechString)" } }
+}
+struct Root: View {
+    @StateObject private var sounds = Sounds()
+    @State private var player = AVPlayer(url: URL(string: "https://a.example/song.mp3")!)
+    @State private var camera = "camera?"
+    var body: some View { VStack {
+        Text(sounds.said)
+        Text(camera)
+        Button("Play") { sounds.play() }
+        Button("Say") { sounds.say() }
+        Button("Stream") { player.play(); camera = "rate \\(player.rate) \\(player.currentItem!.duration.seconds.isNaN)" }
+        Button("Camera") { AVCaptureDevice.requestAccess(for: .video) { camera = "camera \\($0)" } }
+    } }
+}""", [["tap", "Play"], ["expect", "playing true"], ["eventually", "played false", "5000"], ["tap", "Say"], ["eventually", "said you", "5000"],
+       ["tap", "Stream"], ["expect", "rate 1.0 true"], ["tap", "Camera"], ["eventually", "camera false", "5000"]])
+        for line in ("AVAudioPlayer.play: there is no sound, and it ended at once", "AVSpeechSynthesizer.speak: there is no sound, and the text ended at once",
+                     "AVPlayer.play: nothing plays and the time stands still", "AVCaptureDevice.requestAccess: there is no camera or microphone, so permission was refused"):
+            self.assertIn("Not real: " + line, output)
 
 
 if __name__ == "__main__":

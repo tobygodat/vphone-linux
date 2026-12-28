@@ -11,6 +11,7 @@ A check that reaches one prints `Not real:` with the call and what the app got i
 | `MapKit` | A placeholder with the place in the middle and the app's markers and annotations in a column. You can read and tap them. They are not where the map would show them, and lines, areas and controls are not drawn. `["did", "maps", name]` checks `MKMapItem.openInMaps`. |
 | `os`, `OSLog` | Messages and signposts go nowhere. iOS doesn't show them to the app either, so there is no `Not real:` line. |
 | `WebKit` | `WKWebView` is a placeholder that names the page. A page on the network fails with `URLError.notConnectedToInternet`, after the app's navigation delegate has allowed it. HTML that the app gives it finishes loading but is not drawn. No JavaScript runs. |
+| `AVFoundation` | **There is no sound, camera or microphone.** `AVAudioPlayer` and `AVSpeechSynthesizer` end a moment after they start and tell their delegate. `AVPlayer` never becomes ready and its time stands still. Permission for the camera and microphone is refused. Recording, capture sessions, audio engines and layers are missing. |
 | `AudioToolbox` | System sounds and vibration do nothing. |
 | `UserNotifications` | **Permission is refused.** Scheduled requests are kept, so that the app can list and remove them, and never shown. The delegate is never called. |
 | `SafariServices` | A placeholder that names the page. See [UIKit in SwiftUI apps](UIKIT.md). |
