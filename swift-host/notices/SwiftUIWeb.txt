@@ -30,12 +30,22 @@ Changed here:
 swift-host/frameworks/AVFAudio/AVAudioSession.swift is adapted from Sources/AVFAudio/AVAudio.swift of the same commit.
 Changed here: it does not ask a browser for the microphone, which is always refused, and it has one output and no inputs.
 
+The expansion of @Model in swift-host/frameworks/SwiftData/Macros/Macros.swift started from
+Sources/SwiftDataMacros/ModelMacro.swift of the same project, commit 483e97f18986.
+Changed here: properties read and write managed objects, constants and #Unique are kept, and @Query is a property wrapper.
+
 swift-host/frameworks/UniformTypeIdentifiers/UTType.swift and swift-host/frameworks/MobileCoreServices are adapted from
 Packages/WebGraphics and Packages/Shadows of the same commit. Changed here: they build on Foundation for Linux, without the
 engine's drag and drop, and Core Foundation's strings are Swift strings.
 
 swift-host/frameworks/HealthKit/Types.swift is adapted from Sources/HealthKit/HealthKit.swift of the same commit.
 Changed here: it has more quantity types and errors, the type of a series, divided units by name, and Fahrenheit and kelvin.
+
+swift-host/frameworks/Compression is adapted from Packages/WebGraphics and Packages/Shadows of commit cf16e9001b56.
+Changed here: it builds on Foundation for Linux, and only zlib works.
+
+swift-host/frameworks/CryptoKit is adapted from Sources/CryptoKit of commit cf16e9001b56.
+Changed here: it builds on Foundation for Linux and leaves out P384, P521, SHA-3, HPKE and the Secure Enclave.
 
 The project's NOTICE file:
 

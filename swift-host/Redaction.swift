@@ -6,6 +6,13 @@ public struct RedactionReasons: OptionSet, Hashable, Sendable {
     public static let invalidated = Self(rawValue: 4)
 }
 
+extension EnvironmentValues {
+    public var redactionReasons: RedactionReasons {
+        get { self[.redaction, default: []] }
+        set { self[.redaction, default: []] = newValue }
+    }
+}
+
 extension View {
     /// Draws a plain bar for each text and symbol. As in Apple's accessibility, checks don't find what is behind it.
     /// `.privacy` and `.invalidated` only reach the environment.

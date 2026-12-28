@@ -40,7 +40,36 @@ let names = [
     "gradient on a small path",
     "path of a shape",
     "path as a clip",
+    "custom shape",
+    "custom shape stroked",
+    "custom shape without fill",
+    "custom shape trimmed",
+    "custom shape as a clip",
+    "custom insettable shape",
+    "custom shape in a background",
+    "custom shape scaled",
+    "custom shape turned",
+    "custom shape offset",
+    "any shape",
 ]
+
+struct Wedge: Shape {
+    let part: Double
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * part, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.minY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+struct Slab: InsettableShape {
+    var inset: CGFloat = 0
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: inset, dy: inset)) }
+    func inset(by amount: CGFloat) -> Slab { Slab(inset: inset + amount) }
+}
 
 struct Sample: View {
     let name: String
@@ -116,6 +145,28 @@ struct Sample: View {
             Circle().path(in: CGRect(x: 20, y: 20, width: 60, height: 40)).fill(red)
         case "path as a clip":
             red.clipShape(Path { p in p.move(to: CGPoint(x: 50, y: 10)); p.addLine(to: CGPoint(x: 90, y: 90)); p.addLine(to: CGPoint(x: 10, y: 90)) })
+        case "custom shape":
+            Wedge(part: 0.5).fill(red).frame(width: 80, height: 60)
+        case "custom shape stroked":
+            Wedge(part: 0.5).stroke(red, lineWidth: 10).frame(width: 60, height: 80)
+        case "custom shape without fill":
+            Wedge(part: 1).foregroundStyle(red).padding(20)
+        case "custom shape trimmed":
+            Wedge(part: 1).trim(from: 0, to: 0.5).stroke(red, lineWidth: 10).frame(width: 60, height: 60)
+        case "custom shape as a clip":
+            red.frame(width: 80, height: 60).clipShape(Wedge(part: 0.5))
+        case "custom insettable shape":
+            Slab().strokeBorder(red, lineWidth: 10).frame(width: 80, height: 60)
+        case "custom shape in a background":
+            Color.clear.frame(width: 60, height: 40).background(red, in: Wedge(part: 1))
+        case "custom shape scaled":
+            Wedge(part: 1).scale(0.5).fill(red).frame(width: 80, height: 80)
+        case "custom shape turned":
+            Wedge(part: 1).rotation(.degrees(90)).fill(red).frame(width: 80, height: 40)
+        case "custom shape offset":
+            Wedge(part: 1).offset(x: 10, y: 20).fill(red).frame(width: 40, height: 40)
+        case "any shape":
+            AnyShape(Wedge(part: 1)).fill(red).frame(width: 60, height: 40)
         default: Color.clear
         }
     }

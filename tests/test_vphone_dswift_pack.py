@@ -53,7 +53,7 @@ class SwiftBundle(unittest.TestCase):
         (self.work / "vphone-check").rename(bundle)
         manifest = json.loads((bundle / "manifest.json").read_bytes())
         paths = {"app", "run", "README.txt", "LICENSE", "checks.json", "vphone_swift.py", "swift-host/run",
-                 "swift-host/render.py", "swift-host/layout.py", "swift-host/motion.py", "swift-host/lists.py", "swift-host/paint.py", "swift-host/live_pool.py", "notices/Swift.txt", "notices/Foundation.txt",
+                 "swift-host/render.py", "swift-host/layout.py", "swift-host/motion.py", "swift-host/lists.py", "swift-host/cells.py", "swift-host/gauges.py", "swift-host/mesh.py", "swift-host/paint.py", "swift-host/live_pool.py", "notices/Swift.txt", "notices/Foundation.txt",
                  "notices/ICU.txt", "notices/Inter.txt", "notices/SourceSerif.txt", "swift-host/text.py", "swift-host/shades.py", "swift-host/typeset.py", "swift-host/icons.py",
                  "swift-host/font/metrics.json", "swift-host/font/serif.json",
                  "swift-host/font/fitted.json", "swift-host/font/Inter.woff2",

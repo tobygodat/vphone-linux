@@ -545,6 +545,38 @@ TOGGLED_EDITS = {
     "body of a style": ('configuration.label; Text(configuration.isOn ? "yes" : "no")', 'Text(configuration.isOn ? "on" : "off"); configuration.label'),
     "style shows no label": ('configuration.label; Text', 'Text'),
 }
+GAUGED = '''import SwiftUI
+
+@main struct Gauged: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Bars: GaugeStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack { configuration.label; Text("at \\(configuration.value)") } }
+}
+
+struct Screen: View {
+    var body: some View {
+        VStack {
+            Gauge(value: 0.5) { Text("Plain") }
+            Gauge(value: 3, in: 0...4) { Text("Styled") }.gaugeStyle(Bars())
+            Counter()
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+GAUGED_EDITS = {
+    "value": ("value: 0.5", "value: 0.75"),
+    "range": ("in: 0...4", "in: 0...6"),
+    "label added": ('{ Text("Plain") }', '{ Text("Plain") } currentValueLabel: { Text("half") }'),
+    "style added": ('{ Text("Plain") }', '{ Text("Plain") }.gaugeStyle(.accessoryCircular)'),
+    "own style goes away": (".gaugeStyle(Bars())", ""),
+    "body of a style": ('configuration.label; Text("at', 'Text("now'),
+    "gradient": ('{ Text("Plain") }', '{ Text("Plain") }.tint(Gradient(colors: [.green, .red]))'),
+}
 PAGED = '''import SwiftUI
 
 @main struct Paged: App { var body: some Scene { WindowGroup { Screen() } } }
@@ -1080,6 +1112,9 @@ class HotTests(unittest.TestCase):
 
     def test_edits_of_toggles(self):
         self.check_edits(TOGGLED, TOGGLED_EDITS)
+
+    def test_edits_of_gauges(self):
+        self.check_edits(GAUGED, GAUGED_EDITS)
 
     def check_edits(self, source, edits):
         app, other = self.work / "Labeled.swift", self.work / "fresh" / "Labeled.swift"
