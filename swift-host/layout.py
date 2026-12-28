@@ -2962,7 +2962,9 @@ def content(canvas, nodes):
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
-    return max(0, ch - h, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
+    # A view as tall as the screen hangs out of the safe area on both sides, as recorded. Only a taller one makes the picture longer.
+    longer = 0 if (y, h) == (canvas.top, canvas.height - canvas.top - canvas.bottom) and ch <= canvas.screen else ch - h
+    return max(0, longer, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
 
 
 def look(tree, typefaces):
