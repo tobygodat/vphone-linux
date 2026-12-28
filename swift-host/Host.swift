@@ -430,7 +430,7 @@ extension Node {
                 #endif
                 case "swipe", "move": failure = root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
                 case "taps", "press", "touch", "drag", "pinch", "rotate", "pointer", "spread":
-                    #if VPHONE_EVENTUALLY
+                    #if VPHONE_TOUCHES
                     if op == "touch", root.touching == nil { root.touching = Toucher() }
                     #endif
                     var played = root.touching?.perform(step, in: tree, on: root)

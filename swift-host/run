@@ -148,7 +148,8 @@ class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan", "drag", "touch") for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan", "drag") for step in steps)
+        self.touches = any(step[0] == "touch" for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -410,6 +411,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_HOT"])
     if eventual:
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
+    if getattr(args, "touches", False):
+        host_flags.extend(["-D", "VPHONE_TOUCHES"])
     if flow:
         host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
@@ -1032,6 +1035,7 @@ def run(argv):
         app, build_state = build_app(args)
     else:
         eventual = args.flow or args.prepare is not None or any(steps.eventual for steps in suite.values())
+        args.touches = any(steps.touches for steps in suite.values())
         app, build_state = build(args, eventual=eventual, portable=args.portable, flow=args.flow)
     report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
     if args.web:

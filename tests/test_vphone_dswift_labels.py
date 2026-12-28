@@ -95,7 +95,7 @@ class Labels(unittest.TestCase):
                 var body: some View {
                     VStack {
                         Text("Log \\(log)")
-                        VStack { Text("Card"); Button("Inner") { log = "inner" }; HStack { Text("Deep") }.onTapGesture { log = "deep" } }
+                        VStack(spacing: 40) { Text("Card"); Button("Inner") { log = "inner" }; HStack { Text("Deep") }.onTapGesture { log = "deep" } }
                             .overlay(alignment: .top) { Text("Over") }
                             .onTapGesture { log = "card" }
                             .overlay(alignment: .bottom) { Text("After") }

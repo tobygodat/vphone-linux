@@ -34,8 +34,10 @@ class Host:
         self.build = runpy.run_path(str(host / "run"))["build"]
         self.sources = [path for path in sorted((host / "Combine").glob("*.swift")) if path.name != "Networking.swift"]
         self.library = folder / "library"
+        self.touches = False
 
     def app(self, args, pumped):
+        args.touches = self.touches
         return self.build(args, eventual=pumped)[0]
 
     def script(self, main, mode, module):
@@ -113,7 +115,7 @@ def main(host, folder, timeout, engine=None):
     results = {"compiler": next(line for line in execute(["swiftc", "--version"]).splitlines() if "Swift version" in line)}
     for name, case in json.loads((folder / "plan.json").read_text()).items():
         start = time.monotonic()
-        case["pumped"] |= any(step[0] == "touch" for steps in case["scenarios"].values() for step in steps)
+        builder.touches = any(step[0] == "touch" for steps in case["scenarios"].values() for step in steps)
         work = folder / name
         work.mkdir()
         source = work / ("main.swift" if case["script"] else f"{name}.swift")
