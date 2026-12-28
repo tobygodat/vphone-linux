@@ -83,6 +83,8 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
 | `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
 | `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
+| `modalPresentationStyle`, `modalTransitionStyle`, `isModalInPresentation`, `popoverPresentationController` | A controller keeps them, but `present` stops the app with a message. |
+| `preferredStatusBarStyle`, `prefersStatusBarHidden` | An app can override them. The host draws no status bar. |
 | `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
