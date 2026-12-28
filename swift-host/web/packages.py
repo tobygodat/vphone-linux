@@ -123,7 +123,7 @@ class Builder:
         return self.built[key]
 
     def compile(self, key):
-        folder, manifest = self.packages[key[0]]
+        manifest = self.packages[key[0]][1]
         target, name = self.targets[key], self.targets[key]["name"]
         if target["type"] in ("macro", "binary", "test", "plugin", "executable"):
             raise Unusable(f"{name} is a {target['type']} target")
@@ -131,8 +131,7 @@ class Builder:
         for dependency in self.dependencies(key):
             if self.targets[dependency]["type"] != "plugin":
                 result.add(self.build(dependency))
-        root = folder / (target.get("path") or next(
-            (path for path in (f"Sources/{name}", f"Source/{name}", f"src/{name}") if (folder / path).is_dir()), "Sources"))
+        root = self.root(key)
         files = self.files(root, target)
         swift = [path for path in files if path.suffix == ".swift"]
         native = [path for path in files if path.suffix in NATIVE]
@@ -163,6 +162,11 @@ class Builder:
             result.objects += [str(path) for path in sorted(out.glob("*.o"))]
         return result
 
+    def root(self, key):
+        folder, name = self.packages[key[0]][0], key[1]
+        return folder / (self.targets[key].get("path") or next(
+            (path for path in (f"Sources/{name}", f"Source/{name}", f"src/{name}") if (folder / path).is_dir()), "Sources"))
+
     def files(self, root, target):
         roots = [root / path for path in target.get("sources") or ["."]]
         excluded = {root / path for path in target.get("exclude", [])}
@@ -175,6 +179,14 @@ class Builder:
             if item["tool"] in tool and on_ios(item.get("condition")):
                 kind, value = next(iter(item["kind"].items()))
                 yield kind, value.get("_0") if isinstance(value, dict) else value
+
+    def options(self, target, manifest):
+        tools = manifest["toolsVersion"]["_version"].split(".")[0]
+        modes = manifest.get("swiftLanguageVersions") or manifest.get("swiftLanguageModes")
+        options = ["-swift-version", "6" if ("6" in modes if modes else tools == "6") else "5", "-D", "SWIFT_PACKAGE"]
+        names = {"define": "-D", "enableUpcomingFeature": "-enable-upcoming-feature",
+                 "enableExperimentalFeature": "-enable-experimental-feature"}
+        return options + [flag for kind, value in self.settings(target, ("swift",)) if kind in names for flag in (names[kind], value)]
 
     def native(self, out, files, headers, target, root):
         if any(path.suffix in (".m", ".mm") for path in files):
@@ -202,12 +214,7 @@ class Builder:
         if (out / "errors.json").exists():
             raise Unusable(json.loads((out / "errors.json").read_text()))
         name = module(target["name"])
-        tools = manifest["toolsVersion"]["_version"].split(".")[0]
-        modes = manifest.get("swiftLanguageVersions") or manifest.get("swiftLanguageModes")
-        options = ["-swift-version", "6" if ("6" in modes if modes else tools == "6") else "5", "-D", "SWIFT_PACKAGE"]
-        names = {"define": "-D", "enableUpcomingFeature": "-enable-upcoming-feature",
-                 "enableExperimentalFeature": "-enable-experimental-feature"}
-        options += [flag for kind, value in self.settings(target, ("swift",)) if kind in names for flag in (names[kind], value)]
+        options = self.options(target, manifest)
         texts = [path.read_text(encoding="utf-8", errors="replace") for path in files]
         fewest = None
         # Some packages support Linux themselves. Read their conditions that way if the iOS reading doesn't compile.
