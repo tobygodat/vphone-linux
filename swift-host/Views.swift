@@ -852,6 +852,7 @@ extension ViewTree {
             column.children = [row] + nodes
             column.navigationBar = mode ?? .automatic
             if row.ordered { column.ordered = true }
+            BarStyling.navigation?(&column)
         }
         if !slots.isEmpty { column.ordered = true }
         let bottom = nodes.contains { $0.hides(.bottomBar) } ? [] : Node.bar(items, [.bottom, .keyboard])

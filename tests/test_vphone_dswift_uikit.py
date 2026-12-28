@@ -315,8 +315,9 @@ struct Root: View {{ var body: some View {{ VStack {{
         self.fails(f"Text(\"\\(UIImage(data: {swift(png(1, 1))})!.jpegData(compressionQuality: 1) == nil)\")", "can't convert a PNG picture")
         self.fails("Text(\"a\").font(Font(UIFont(name: \"Helvetica-Bold\", size: 12)!))", "can only use the system font")
         self.fails("Text(\"\\(UIColor.red.getWhite(nil, alpha: nil))\")", "how Apple turns")
-        self.run_app("import SwiftUI\nstruct Root: View { var body: some View { Text(\"\\(UITableView())\") } }", [["expect", "x"]],
-                     status=2, error="cannot find 'UITableView' in scope")
+        for name, error in (("UICollectionView", "cannot find 'UICollectionView' in scope"), ("UITableView", "missing argument for parameter 'coder'")):
+            self.run_app(f"import SwiftUI\nstruct Root: View {{ var body: some View {{ Text(\"\\({name}())\") }} }}", [["expect", "x"]],
+                         status=2, error=error)
 
     def test_hot_edits_can_use_parts_of_uikit_that_the_app_did_not(self):
         work = Path(tempfile.mkdtemp(dir=self.base))

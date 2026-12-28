@@ -981,6 +981,23 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 - `SKCloudServiceController` answers as if the person refused access to Apple Music.
 - Without the older `SKProduct`, `SKPaymentQueue` and receipts.
 
+### Widgets
+
+An app that imports `WidgetKit` can ask for its widgets to be reloaded. Other apps don't compile or link it. The home screen has no widgets, so nothing happens and a check prints a `Not real:` line. `["did", "widgets", "all"]` checks a call to `reloadAllTimelines()`, and `["did", "widgets", "steps"]` one to `reloadTimelines(ofKind: "steps")`. There are no timelines, widget families or Live Activities, so a widget's own code doesn't compile here.
+
+### Link previews
+
+An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile or link it. `LPMetadataProvider` always fails with `metadataFetchFailed`, as on an iPhone without a network. `LPLinkView` shows a card with the title and site that the app gave it, without a picture. The card's look is a guess. A check that reaches either prints a `Not real:` line.
+
+### MediaPlayer and Compression
+
+- **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
+- **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
+
+### CryptoKit
+
+An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.

@@ -41,6 +41,12 @@ engine's drag and drop, and Core Foundation's strings are Swift strings.
 swift-host/frameworks/HealthKit/Types.swift is adapted from Sources/HealthKit/HealthKit.swift of the same commit.
 Changed here: it has more quantity types and errors, the type of a series, divided units by name, and Fahrenheit and kelvin.
 
+swift-host/frameworks/Compression is adapted from Packages/WebGraphics and Packages/Shadows of commit cf16e9001b56.
+Changed here: it builds on Foundation for Linux, and only zlib works.
+
+swift-host/frameworks/CryptoKit is adapted from Sources/CryptoKit of commit cf16e9001b56.
+Changed here: it builds on Foundation for Linux and leaves out P384, P521, SHA-3, HPKE and the Secure Enclave.
+
 The project's NOTICE file:
 
 SwiftUIWeb

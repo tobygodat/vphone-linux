@@ -47,6 +47,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
 | `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
 | `UIButton`, `UIStackView` | Titles, images, `UIAction` and `addTarget`. |
+| `UISlider` | SwiftUI's slider |
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
@@ -78,7 +79,11 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | Haptic generators | Recorded. |
 | `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, `SecItemDelete` | Generic and internet passwords, kept in memory. The keychain is empty when a run starts, and keys and certificates return `errSecUnimplemented`. |
 | `CALayer` | What [views](#show-uikit-views-in-swiftui) need |
-| `UIEdgeInsets`, `UITraitCollection` | Values only. |
+| `UIEdgeInsets`, `UITraitCollection`, `UIBackgroundFetchResult` | Values only. |
+| `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
+| `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
+| `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
+| `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 
 `UIApplication.shared.open` accepts web pages and the app's own settings, as a phone without other apps would. Another scheme gives `false`. Its completion handler arrives on the main queue, so [wait for it](README.md#check-a-delayed-update) with `eventually`. The app stays in front when Apple's would go to the background.
 
@@ -126,16 +131,36 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 - An app that starts through SwiftUI has one window, which is in `UIApplication.shared.windows` and its scene's `windows` and is the `keyWindow`. Setting its `overrideUserInterfaceStyle` switches the screen to light or dark. Its `rootViewController` is `nil`, where Apple has a hosting controller.
 - `tintColor` and `backgroundColor` on a window or controller are accepted and listed as ignored.
 
+## Appearance settings
+
+`appearance()` works on `UINavigationBar`, `UITabBar`, `UITableView`, `UITableViewCell`, `UISwitch` and `UITextField`. As recorded on iOS 27.2, these settings change SwiftUI's bars:
+
+| Setting | What it changes |
+| --- | --- |
+| `UINavigationBar` `scrollEdgeAppearance`: its `backgroundColor`, or white after `configureWithOpaqueBackground()` | The bar, the room of a large title and the area above it. The large title itself is hidden behind it. |
+| `UINavigationBar` `backgroundColor` | The same |
+| `UINavigationBar` `isTranslucent = false` | A white bar, with the large title on it |
+| `UINavigationBar` title attributes, its own and those of an appearance object | Color and system font of small and large titles |
+| `UITabBar` `backgroundColor` | A strip behind the tab bar |
+| `UITabBar` `stackedLayoutAppearance.selected.iconColor` | The chosen tab |
+
+Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
+
+Differences from Apple:
+
+- The background of `standardAppearance` alone shows on an iPhone once content is scrolled under the bar. The host never shows it.
+- A setting changes the bars from their next build on. On an iPhone it reaches only bars made later.
+- `UICollectionView.appearance()` does not exist.
+
 ## Differences from Apple
 
 - `UIColor(someColor)` can differ by 0.002 per channel, because the host keeps a SwiftUI `Color` in 8 bits per channel.
 - `getWhite` on a color that is not gray stops the app. Apple gives a gray, but we have not recorded which.
 - A `CGRect`, `CGSize` or `CGPoint` prints in the longer form of Foundation on Linux.
-- `UITabBar.appearance()` and the other appearance proxies do not exist, so that code does not compile.
 - `UIImage(systemName:)` never gives nil, because the host can't tell which symbols exist. Asking for its `size` stops the app.
 - `jpegData(compressionQuality:)` gives a JPEG's original bytes, whatever the quality, and `pngData()` a PNG's. Converting between the two stops the app.
 - `UIImage(data:)` for GIF, WebP, HEIC, BMP or TIFF stops the app.
 - In a SwiftUI app without a delegate, the host never posts notifications such as `UIApplication.didBecomeActiveNotification`.
 - A picture that the app draws [has no pixels](#draw-a-picture).
 
-The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v`, `python3 tests/test_vphone_dswift_uikit_views.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.
+The colors, font names and measurements, notification names and pasteboard results are the ones that [iOS 27.2 gave](https://github.com/tobygodat/swiftui-reference). Run `python3 tests/test_vphone_dswift_uikit.py -v`, `python3 tests/test_vphone_dswift_uikit_views.py -v`, `python3 tests/test_vphone_dswift_uikit_appearance.py -v` and `python3 tests/test_vphone_dswift_uikit_start.py -v` to check this page.

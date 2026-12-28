@@ -12,7 +12,16 @@
     open func appear() {}
     open func disappear() {}
 
-    public final func changed() { drawing.changed() }
+    public final func changed() {
+        Self.willChange()
+        drawing.changed()
+    }
+    /// What changes from here on moves as `withAnimation` around it says, and what changed before doesn't.
+    public static func willChange() {
+        #if VPHONE_EVENTUALLY
+        Motion.willChange()
+        #endif
+    }
     fileprivate var drawn: Group {
         drawing.read()
         return content
