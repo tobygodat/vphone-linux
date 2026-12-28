@@ -22,6 +22,7 @@ Only what the app imports is fetched and built. An app that imports no package b
 | Lottie | Not the package, but some of its names, also for a package that needs it, such as LottieUI. An animation keeps its room and draws nothing. |
 | FancyScrollView, Request, SnapKit | With [changes](adapted.py), because the host has no `TupleView`, no `UINavigationController` behind a stack and no Objective-C runtime. The host follows only constraints for fixed sizes and to the same edge of the superview. |
 | Reachability | Always reports Wi-Fi, and never a change. |
+| ZIPFoundation, Gzip, GRDB | zlib and SQLite are the real libraries of the computer. |
 | Other packages | Built as they are, with their C targets and resources. `#if os(iOS)` is true in a target that never mentions Linux, and false in one that does. C++ and Objective-C are refused. A package written for Swift 6 that fails is compiled once more as Swift 5, because the host lacks some of the annotations that Swift 6 checks. Most that use UIKit drawing, Core Image or Metal stop with the first error. |
 
 A package finds its own files, strings, colors and pictures in `Bundle.module`. Its fonts don't show, Xcode's generated names for its assets don't compile, and a Core Data model in a package is refused.
@@ -30,4 +31,6 @@ An app project's own frameworks are built the same way, with their resources and
 
 Requests get their answers from [`--responses`](RESOURCES.md#answer-requests-from-a-file).
 
-These stop with a message: binary packages, macros, and C++ and Objective-C sources. Apps with packages can't be packed with `--pack` yet, and plain Swift files can't name packages.
+A target that stands for a C library of the system works for zlib and SQLite only.
+
+These stop with a message: binary packages, macros, other system libraries, and C++ and Objective-C sources. Apps with packages can't be packed with `--pack` yet, and plain Swift files can't name packages.

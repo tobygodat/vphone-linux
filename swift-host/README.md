@@ -1113,9 +1113,17 @@ An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile
 - **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
 - **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
 
+### zlib and SQLite3
+
+`import zlib` and `import SQLite3` use the real libraries of the computer that builds the app, and other apps don't link them. Swift's Docker image has both. The names are those of SQLite 3.37, so later functions are missing. iOS has a newer SQLite, which may be built with other options. A packed app contains zlib, but needs SQLite (`libsqlite3-0`) on the computer that runs it.
+
 ### CryptoKit
 
 An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
+
+### CommonCrypto
+
+An app that imports `CommonCrypto` gets MD5, SHA-1, SHA-2, HMAC, PBKDF2, `CCRandomGenerateBytes` and AES in the ECB, CBC, CTR, CFB, CFB8 and OFB modes, all of which really compute. Results, lengths and errors are the same as Apple's in a comparison of 14,880 results, also where Apple is lenient: decrypting with a wrong key gives bytes and no error. DES, 3DES, RC4, Blowfish and CAST return `kCCUnimplemented`. The code is for checks: nobody has reviewed it for secrets that matter. Other apps don't compile or link it.
 
 ### Sheets, alerts and dialogs
 
