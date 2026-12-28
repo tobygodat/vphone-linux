@@ -1,20 +1,24 @@
 import FoundationEssentials
 
-/// Drawn as a flat translucent color, without blur.
+/// Drawn in the color that it gives to what is behind it, without blur. Where that is unknown, it is a translucent color.
 public struct Material: Sendable {
     let color: Color
-    private init(opacity: Double) {
+    fileprivate let name: String
+    private init(_ name: String, opacity: Double) {
+        self.name = name
         color = Color(light: Color(white: 0.97, opacity: opacity), dark: Color(white: 0.15, opacity: opacity))
     }
-    public static let ultraThinMaterial = Material(opacity: 0.6)
-    public static let thinMaterial = Material(opacity: 0.7)
-    public static let regularMaterial = Material(opacity: 0.8)
-    public static let thickMaterial = Material(opacity: 0.9)
-    public static let ultraThickMaterial = Material(opacity: 0.95)
-    public static let bar = Material(opacity: 0.9)
+    public static let ultraThinMaterial = Material("ultraThin", opacity: 0.6)
+    public static let thinMaterial = Material("thin", opacity: 0.7)
+    public static let regularMaterial = Material("regular", opacity: 0.8)
+    public static let thickMaterial = Material("thick", opacity: 0.9)
+    public static let ultraThickMaterial = Material("thick", opacity: 0.95)
+    public static let bar = Material("bar", opacity: 0.9)
 }
 
-extension Material: ShapeStyle { public var _paint: _Paint { .color(color) } }
+extension Material: ShapeStyle {
+    public var _paint: _Paint { .json("{\"kind\":\"material\",\"material\":\"\(name)\",\"color\":\"\(color.rawValue)\"}") }
+}
 
 extension ShapeStyle where Self == Material {
     @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThinMaterial }
