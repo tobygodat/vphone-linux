@@ -487,7 +487,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
 
     def module_folder(host, name, files, others, plugin_flags=()):
         names = [others[other].name for other in BUILT_ON.get(name, ())]
-        return cache / ("support-" + key(fingerprints(files), [name, *names, *map(str, plugin_flags)], host.name))
+        return cache / ("support-" + key(fingerprints(files), [name, support.kind, *names, *map(str, plugin_flags)], host.name))
 
     if host_only == "locate":
         return entries()[0]
