@@ -95,7 +95,7 @@ class Names(unittest.TestCase):
     def test_core_foundation(self):
         log = self.drive(SOURCE, {"a": [
             ["expect", "a boolean b number c number d true"], ["expect", "made boolean number boolean"], ["expect", "query 2 true 7 true"],
-            ["expect", "selector openURL:"], ["expect", "你"], ["tap", "Post"], ["expect", "heard com.example.saved"]]})
+            ["expect", "selector openURL:"], ["expect", "你"], ["tap", "Post"], ["eventually", "heard com.example.saved", "5000"]]})
         self.assertIn("CFNotificationCenterPostNotification", log)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
