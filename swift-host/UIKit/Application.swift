@@ -1,8 +1,8 @@
 @_spi(Resources) import SwiftUI
 
-open class UIResponder: NSObject {
+@preconcurrency @MainActor open class UIResponder: NSObject {
     /// The host shows no keyboard, so an app that waits for one never hears of it. The report says so.
-    private static func keyboard(_ name: String) -> Notification.Name {
+    private nonisolated static func keyboard(_ name: String) -> Notification.Name {
         onMain { SideEffects.ignore("Observing \(name): the host shows no keyboard and never sends it.") }
         return Notification.Name(name)
     }
@@ -17,6 +17,11 @@ open class UIResponder: NSObject {
     public nonisolated static let keyboardFrameEndUserInfoKey = "UIKeyboardFrameEndUserInfoKey"
     public nonisolated static let keyboardAnimationDurationUserInfoKey = "UIKeyboardAnimationDurationUserInfoKey"
     public nonisolated static let keyboardAnimationCurveUserInfoKey = "UIKeyboardAnimationCurveUserInfoKey"
+
+    @preconcurrency @MainActor open var isFirstResponder: Bool { false }
+    @preconcurrency @MainActor open var canBecomeFirstResponder: Bool { false }
+    @discardableResult @preconcurrency @MainActor open func becomeFirstResponder() -> Bool { false }
+    @discardableResult @preconcurrency @MainActor open func resignFirstResponder() -> Bool { Launch.endEditing() }
 }
 
 public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {

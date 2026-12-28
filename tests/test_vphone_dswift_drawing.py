@@ -134,6 +134,38 @@ class SwiftDrawing(unittest.TestCase):
     def test_gradients_have_apples_pixels(self):
         self.compare_pixels("GradientPixels")
 
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_paths_match_apple(self):
+        self.compare_pixels("PathPixels")
+
+    def test_scaling_the_outline_of_a_stroke_is_reported(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Demo: View {
+    var body: some View { Path(CGRect(x: 0, y: 0, width: 9, height: 9)).strokedPath(StrokeStyle(lineWidth: 2)).applying(CGAffineTransform(scaleX: 2, y: 2)) }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["expect", "x"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Scaling or turning the outline of a stroke is not supported.", result.stdout + result.stderr)
+
+    def test_what_a_path_says_about_itself_matches_apple(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        shutil.copy(CASES / "PathValues.swift", work)
+        (work / "check.json").write_text(json.dumps({"check": [["tap", "Print"], ["expect", "Print"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "PathValues.swift", "--view", "PathValues", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        log = next((work / "out/swift-host").glob("*/app.log")).read_text().splitlines()
+        # Apple's outline of a stroke is a path of its own. Ours is the line in the middle and a width.
+        outline = "stroked: 20 25 m"
+        lines = [line for line in APPLE["PathValues"] if not line.startswith(outline)]
+        ours = [line for line in log if line != "stroked: 20 20 m 80 20 l 80 60 l 20 60 l h"]
+        self.assertEqual([re.sub("at .*, holds", "holds", line) if line.startswith("stroked") else line for line in ours],
+                         [re.sub("at .*, holds", "holds", line) if line.startswith("stroked") else line for line in lines])
+
     def compare_frames(self, case, near=1):
         steps = APPLE[case]
         source = (CASES / f"{case}.swift").read_text()
@@ -459,6 +491,9 @@ class SwiftDrawing(unittest.TestCase):
             {"paint": {"kind": "radial", "stops": [[0, "red"]], "center": [0, 0]}}, {"paint": {"kind": []}},
             {"lines": [0, 2]}, {"underline": ["wave", None]}, {"underline": ["solid", "url(x)"]}, {"kerning": "1"}, {"weight": 450},
             {"textAlignment": []}, {"parts": [[], []]}, {"fraction": 2},
+            {"shape": "path"}, {"shape": "path", "path": [["L", 1, 1]]}, {"shape": "path", "path": [["M", 1, "1"]]},
+            {"shape": "path", "path": [["M", 1, 1], ["A", 1, 1]]}, {"even": 1}, {"outer": [-1]}, {"outer": [1, "round"]},
+            {"steps": [["clip", {"shape": "path"}]]},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 list(layout.checked([{**good, **change}]))
