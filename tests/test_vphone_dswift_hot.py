@@ -465,7 +465,7 @@ EDITED_EDITS = {
     "row": ('"Row ', '"Line ', "patched"),
     "mode": ('"Mode ', '"State ', "patched"),
     "delete goes away": (".onDelete { names.remove(atOffsets: $0) }", "", None),
-    "selection goes away": ("List(selection: $picked)", "List", "restarted"),
+    "selection goes away": ("List(selection: $picked)", "List", None),
     "button goes away": (".toolbar { EditButton() }", "", None),
 }
 LABELED = '''import SwiftUI
@@ -987,11 +987,16 @@ class HotTests(unittest.TestCase):
                 app.write_text(EDITED)
                 process, _ = self.start([app], "--hot")
                 for step in steps:
-                    self.send(process, *step)
+                    before = self.send(process, *step)["items"]
                 app.write_text(text := EDITED.replace(old, new))
                 reply = self.send(process, "reload")
                 self.finish(process)
                 self.assertIn(reply["reload"], (kind,) if kind else ("patched", "restarted"), reply)
+                if reply["reload"] == "patched" and name in ("selection goes away", "button goes away"):
+                    # A new app has nothing to tap that leads to this screen. The mode and the selection stay.
+                    left = [item["title"] for item in before if name[0] == "s" or item.get("target") != "Done"]
+                    self.assertEqual([item["title"] for item in reply["items"]], left)
+                    continue
                 other.write_text(text)
                 process, first = self.start([other])
                 items = first["items"]
