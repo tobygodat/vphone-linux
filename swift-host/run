@@ -364,7 +364,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         version = toolchain(compiler, clang)
         host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
-        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else [])]
+        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *support.identity()]
@@ -402,7 +402,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
         if pooled:
-            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], hot_host)
+            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], DEVICE, hot_host)
         if initial != entries():
             raise ValueError("Host changed during compilation; rerun")
         return staging
