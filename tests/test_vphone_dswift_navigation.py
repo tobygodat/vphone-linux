@@ -431,10 +431,14 @@ struct Leaf: View {
 }
 """)
         stack = "+root +stack +leaf -root -stack +root +stack -leaf"
-        logs = {"pushed": stack + " -root -stack", "old": "+root +leaf -root +root -leaf", "mixed": "+root +leaf -root +root -leaf -root"}
+        logs = {"old": "+root +leaf -root +root -leaf", "mixed": "+root +leaf -root +root -leaf -root"}
         for name, result in zip(cases, results, strict=True):
             with self.subTest(name):
-                self.assertEqual((self.host / result["directory"] / "app.log").read_text().split(), logs.get(name, stack).split())
+                log, expected = (self.host / result["directory"] / "app.log").read_text().split(), logs.get(name, stack).split()
+                # The recording ends before the last step of `pushed`, so the order in which that screen leaves is unknown.
+                self.assertEqual(log[:len(expected)] if name == "pushed" else log, expected)
+                if name == "pushed":
+                    self.assertCountEqual(log[len(expected):], ["-root", "-stack"])
 
     def test_a_stack_that_a_value_opened_leaves_at_once(self):
         """As in all variants of Apple's recording StackValues."""
