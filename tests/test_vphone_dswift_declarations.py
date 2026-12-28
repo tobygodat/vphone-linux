@@ -66,6 +66,51 @@ class SwiftDeclarations(unittest.TestCase):
         self.assertEqual(file.read_bytes(), source.encode())
         return json.loads(result.stdout)
 
+    def test_a_builder_with_only_an_empty_view_keeps_its_type(self):
+        source = """import SwiftUI
+struct Card<Content: View, Footer: View>: View {
+    let title: String
+    let content: Content
+    let footer: Footer
+    init(_ title: String, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.title = title
+        self.content = content()
+        self.footer = footer()
+    }
+    var body: some View {
+        VStack {
+            Text(title)
+            content
+            if Footer.self == EmptyView.self { Text("\\(title) has no footer") } else { footer }
+        }
+    }
+}
+extension Card where Footer == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.init(title, content: content) { EmptyView() }
+    }
+}
+extension Card where Content == EmptyView, Footer == EmptyView {
+    init(_ title: String) {
+        self.init(title, content: { EmptyView() }, footer: { EmptyView() })
+    }
+}
+struct Screen: View {
+    @State private var on = false
+    var body: some View {
+        VStack {
+            Card("Bare")
+            Card("Middle") { Text("Inside") }
+            Card("Full") { if on { Text("On") } else { EmptyView() } } footer: { Text("End"); EmptyView() }
+            Button("Switch") { on.toggle() }
+        }
+    }
+}
+"""
+        self.compile_screen(source, [
+            ["expect", "Bare has no footer"], ["expect", "Middle has no footer"], ["expect", "Inside"], ["expect", "End"],
+            ["absent", "Full has no footer"], ["absent", "On"], ["tap", "Switch"], ["expect", "On"]])
+
     def test_previews_do_not_run(self):
         steps = [["expect", "#Preview { literal }"], ["tap", "Next"], ["expect", "Page 1"]]
         self.assertEqual(self.compile_screen(SCREEN, steps)["build"], "built")
