@@ -128,6 +128,8 @@ class Label(View):
         self.type = draw.type(env)
         self.font, self.weight, self.line = self.type.size, self.type.weight, fonts.height(1, self.type)
         self.title = node.get("value") or node["title"] if node["kind"] == "field" else node["title"]
+        if node.get("fieldForm") == "secure" and node.get("value"):
+            self.title = "•" * len(node["value"])
         self.icon = symbol_size(node, env, self.type) if node.get("isSymbol") and node["kind"] == "text" else None
         end = TEXT if not node.get("isSymbol") else SYMBOL if self.icon is not None and "file" not in node.get("symbol", {}) else BOX
         self.ends = end, end
@@ -227,17 +229,34 @@ class Switch(View):
 class Input(View):
     def __init__(self, label, node):
         super().__init__()
-        self.label, self.pad = label, 7 if "textFieldStyle" in node else 0
+        self.label, self.pad, self.form = label, 7 if "textFieldStyle" in node else 0, node.get("fieldForm")
+        self.empty = not node.get("value")
 
     def measure(self, width, height):
         natural = self.label.size(None, None)[0] + 2 * self.pad
-        return natural if width is None else width, 22 + (12 if self.pad else 0)
+        w = natural if width is None else width
+        if self.form == "editor":
+            return w, self.label.size(max(1, w - 10), None)[1] + 16 if height is None else height
+        high = 22
+        if self.form == "secure" and not self.pad:
+            high = 21 if self.empty else self.label.line
+        elif self.form == "tall":
+            high = self.label.size(w - 2 * self.pad, None)[1] + 5 / 3
+        return w, high + (12 if self.pad else 0)
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
         if self.pad:
             draw.rect(Rect(x, y, w, h), draw.shade("#76768018"), 6)
         room = max(1, w - 2 * self.pad)
+        if self.form == "editor":
+            draw.rect(Rect(x, y, w, h), draw.shade("#ffffff"))
+            with draw.clip(Rect(x, y, w, h), 0):
+                self.label.place(x + 5, y + 8, max(1, w - 10), None, draw)
+            return
+        if self.form == "tall":
+            self.label.place(x + self.pad, y + (h - self.label.size(room, None)[1]) / 2, room, None, draw)
+            return
         self.label.place(x + self.pad, y + (h - self.label.line) / 2, room, self.label.line, draw)
 
     def baseline(self, width, height, last):
@@ -1094,6 +1113,64 @@ class Message(View):
                 draw.label(label, label.setting.set(box.w - 2 * pad, high), Rect(box.x + pad, box.y + (box.h - high) / 2, box.w - 2 * pad, high))
 
 
+class MenuPanel(View):
+    """The items of a menu, as recorded on iOS 27. One that opens upwards lists them from the bottom."""
+
+    WIDTH, EDGE, ITEM, PART, HEAD = 250, 10, 42, 21, 28.33
+
+    def __init__(self, nodes, up, draw):
+        super().__init__()
+        parts = [[]]
+        for node in nodes:
+            if node["kind"] == "divider":
+                parts.append([])
+            else:
+                parts[-1].append(node)
+        parts = [part for part in parts if part]
+        if up:
+            parts = [[n for n in part if n["kind"] == "text"] + [n for n in part[::-1] if n["kind"] != "text"] for part in parts[::-1]]
+        self.rows = []
+        for index, part in enumerate(parts):
+            for place, node in enumerate(part):
+                button = node["kind"] == "button"
+                color = "red" if node.get("role") == "destructive" else "primary" if button else "secondary"
+                env = {"foreground": color} if button else {"foreground": color, "font": "footnote"}
+                node = {key: value for key, value in node.items() if key != "parts" and key != "content"}
+                self.rows.append((node, Label(node, env, draw, lines=1), env, bool(index and not place)))
+
+    def layout(self):
+        y = self.EDGE
+        for node, label, env, parted in self.rows:
+            y += self.PART if parted else 0
+            high = self.ITEM if node["kind"] == "button" else self.HEAD
+            yield node, label, env, parted, Rect(0, y, self.WIDTH, high)
+            y += high
+
+    def measure(self, width, height):
+        *_, box = [*self.layout()][-1] if self.rows else (Rect(0, 0, 0, self.EDGE),)
+        return self.WIDTH, box.y + box.h + self.EDGE
+
+    def place(self, x, y, width, height, draw):
+        draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fbfbfd"), 30, 16)
+        for node, label, env, parted, box in self.layout():
+            box = Rect(x + box.x, y + box.y, box.w, box.h)
+            if parted:
+                draw.rect(Rect(box.x + 24, box.y - self.PART / 2, box.w - 48, 1 / 3), draw.shade("#c6c6c8"))
+            room = box.w - 43 - 40
+            if node["kind"] != "button":
+                draw.label(label, label.setting.set(room + 1, None), Rect(box.x + 43, box.y + 2, room, label.line))
+                continue
+            with draw.control(node, {"disabled": node.get("disabled")}, box, False):
+                draw.label(label, label.setting.set(room, None), Rect(box.x + 43, box.y + (box.h - label.line) / 2, label.size(room, None)[0], label.line))
+                sign = "checkmark" if node.get("selected") else node.get("value")
+                with draw.aside():
+                    for name, at in ((sign, box.x + 15), ("chevron.right" if node.get("submenu") else None, box.x + box.w - 30)):
+                        if name:
+                            icon = Label({"kind": "text", "title": name, "isSymbol": True}, env, draw)
+                            w, h = icon.size(None, None)
+                            draw.symbol(icon.node, icon.env, Rect(at + (20 - w) / 2, box.y + (box.h - h) / 2, w, h))
+
+
 class Tapped(Wrapper):
     """A text in a view with a tap gesture."""
 
@@ -1206,7 +1283,7 @@ class Builder:
             return views[0] if len(views) == 1 else Stack(0, views, None, 0.5)
         if node.get("isSymbol"):
             return Picture(node, env, self.draw) if "stretch" in node else Label({**node, "kind": "text"}, env, self.draw)
-        label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" else None)
+        label = Label(node, env, self.draw, lines=1 if node["kind"] == "field" and node.get("fieldForm") not in ("tall", "editor") else None)
         return Pair(label, node, env) if node["kind"] == "button" and "value" in node else label
 
     def plain(self, node, env, axis):
@@ -1316,6 +1393,8 @@ class Builder:
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
                 view = Control(view, item, {"disabled": own.get("disabled")})
+            if item.get("anchor"):
+                view = Anchor(view)
             view.titled = not is_symbol
             items.append(view)
         return Glass(items, node.get("prominent"))
@@ -1395,6 +1474,11 @@ def alone(draw):
             return draw(self, *args, **more)
 
     return drawn
+
+
+def unnamed(line):
+    """The line with texts that stand for no element of their own."""
+    return re.sub('<text (?!data-aside)', '<text data-aside="" ', line)
 
 
 class Canvas:
@@ -1759,7 +1843,7 @@ class Canvas:
         """Marks text that is no element of its own. The preview page expects one other `<text>` for each element."""
         start = len(self.lines)
         yield
-        self.lines[start:] = [line.replace("<text ", "<text data-aside=\"\" ") for line in self.lines[start:]]
+        self.lines[start:] = [unnamed(line) for line in self.lines[start:]]
 
     @contextmanager
     def untitled(self):
@@ -1771,7 +1855,7 @@ class Canvas:
             if title is None and depth == 0 and line.startswith("<text ") and 'xml:space="preserve"' in line:
                 title = index
             else:
-                self.lines[index] = line.replace("<text ", '<text data-aside="" ')
+                self.lines[index] = unnamed(line)
             depth += len(re.findall(r"<g[ >]", line)) - line.count("</g>")
         if title is None:
             self.lines.append("<text />")
@@ -1790,7 +1874,7 @@ class Canvas:
         yield
         found = [index for index in range(start, len(self.lines)) if "<text " in self.lines[index]]
         for index in found[titled:]:
-            self.lines[index] = self.lines[index].replace("<text ", '<text data-aside="" ')
+            self.lines[index] = unnamed(self.lines[index])
         if titled and not found:
             self.lines.append("<text />")
 
@@ -1953,9 +2037,10 @@ def scene(canvas, nodes):
         with canvas.scheme(top.get("dark", canvas.dark)):
             return content(canvas, top["children"])
     start = len(canvas.lines)
-    scene(canvas, top["backdrop"])
+    with canvas.aside():
+        scene(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
-    if style != "dialog":
+    if style not in ("dialog", "menu"):
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), "#0003")
     with canvas.scheme(top.get("dark", canvas.dark)):
         return over(canvas, top, style)
@@ -1967,6 +2052,15 @@ def over(canvas, top, style):
             return content(canvas, top["children"])
     anchor = canvas.anchor
     canvas.open()
+    if style == "menu":
+        anchor = anchor or Rect(canvas.width / 2, canvas.safe.y, 0, 0)
+        up = anchor.y + anchor.h / 2 > canvas.height / 2
+        panel = MenuPanel(top["children"], up, canvas)
+        w, h = panel.size(None, None)
+        x = max(16, min(anchor.x + (anchor.w - w) / 2, canvas.width - w - 16))
+        y = anchor.y + anchor.h - h if up else anchor.y
+        panel.place(x, max(canvas.safe.y, min(y, canvas.safe.y + canvas.safe.h - h)), None, None, canvas)
+        return 0
     message = Message(top["children"], style, canvas)
     safe = canvas.safe
     w, h = message.size(None, None)
@@ -2028,7 +2122,7 @@ def positions(tree):
                 node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
             if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
-                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "picker", "selected") if key in node},
+                found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm", "picker", "selected") if key in node},
                               "disabled": blocked, **({"kind": "text"} if node.get("gesture") else {})})
             result.append(node)
         return result
@@ -2040,11 +2134,11 @@ def positions(tree):
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "taps", "gesture", "labelHidden", "pages"}
+         "selected", "prominent", "taps", "gesture", "labelHidden", "pages", "link", "submenu"}
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip",
              "slider", "dots", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},

@@ -510,25 +510,6 @@ extension Node {
     var marks: [TouchMark] {
         steps.compactMap { if case .place(let mark) = $0 { mark as? TouchMark } else { nil } }
     }
-
-    fileprivate mutating func ignoreTaps() {
-        (tap, enter, adjust, turnPage) = (nil, nil, nil, nil)
-        func quiet(_ nodes: [Node]) -> [Node] {
-            nodes.map { node in
-                var node = node
-                node.ignoreTaps()
-                return node
-            }
-        }
-        children = children.map(quiet)
-        steps = steps.map { step in
-            switch step {
-            case .behind(let nodes, let alignment): .behind(quiet(nodes), alignment)
-            case .front(let nodes, let alignment): .front(quiet(nodes), alignment)
-            default: step
-            }
-        }
-    }
 }
 
 extension View {
@@ -584,9 +565,5 @@ extension View {
         minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, pressing: ((Bool) -> Void)?, perform action: @escaping () -> Void
     ) -> some View {
         onLongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance, perform: action, onPressingChanged: pressing)
-    }
-
-    public func allowsHitTesting(_ enabled: Bool) -> some View {
-        enabled ? group : modify { $0.ignoreTaps() }.touch(.blocks) { _Recognizer<Never>(steps: []) { _, _ in _Moments() } }
     }
 }
