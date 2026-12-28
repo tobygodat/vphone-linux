@@ -9,6 +9,7 @@ import math
 import os
 import plistlib
 import re
+import shutil
 import stat
 import struct
 from pathlib import Path
@@ -28,6 +29,7 @@ CODE = {
     ".swift", ".h", ".m", ".mm", ".c", ".cpp", ".metal", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel",
     ".entitlements", ".xcconfig", ".xcprivacy", ".mlmodel", ".intentdefinition",
 }
+MODELS = {".xcdatamodeld", ".xcdatamodel"}
 SYSTEM_COLORS = {
     **{f"system{name}Color": name.lower() for name in ("Blue", "Red", "Orange", "Green", "Purple", "Yellow", "Indigo", "Mint")},
     "labelColor": "primary", "secondaryLabelColor": "secondary", "darkTextColor": "black", "lightTextColor": "#ffffff99",
@@ -57,7 +59,7 @@ def entries_of(directory, prefix=""):
         if path.name.startswith("."):
             continue
         if path.is_dir():
-            if path.suffix == ".xcassets":
+            if path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, path.name
             elif path.suffix not in CODE:
                 yield from entries_of(path, f"{path.name}/" if path.suffix == ".lproj" else prefix)
@@ -85,7 +87,7 @@ def collect(paths):
         path = path.resolve(strict=True)
         if not path.is_dir():
             found.append((path, path.name))
-        elif path.suffix == ".xcassets":
+        elif path.suffix == ".xcassets" or path.suffix in MODELS:
             found.append((path, path.name))
         elif path.suffix == ".bundle":
             found.extend(folder(path, path.name))
@@ -596,12 +598,18 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
     bundle = out / "bundle"
     bundle.mkdir(parents=True)
     catalogs, strings = Catalogs(bundle, dark), Strings(language, source)
-    skipped, loose, seen, total = [], [], {}, 0
+    skipped, loose, seen, total, models = [], [], {}, 0, 0
     if len(entries) > COUNT_LIMIT:
         raise ValueError(f"More than {COUNT_LIMIT} resource files")
     for path, name in entries:
         if path.suffix == ".xcassets":
             catalogs.walk(path)
+            continue
+        if path.suffix in MODELS:
+            if any(part.is_symlink() for part in path.rglob("*")):
+                raise ValueError(f"symlink in resources: {path}")
+            shutil.copytree(path, out / "models" / path.name)
+            models += 1
             continue
         if name.split("/")[0] in OWN_FILES:
             raise ValueError(f"Rename the resource {name}. The host uses this name.")
@@ -648,6 +656,6 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
         (out / "AssetSymbols.swift").write_text(swift_symbols(catalogs, declared), encoding="utf-8")
     skipped += [f"{kind} {name}: {why}" for kind, found in problems.items() for name, why in found.items()]
     return {
-        "files": len(seen), "colors": len(catalogs.colors), "images": len(catalogs.images),
+        "files": len(seen), "models": models, "colors": len(catalogs.colors), "images": len(catalogs.images),
         "strings": strings.write(bundle), "skipped": skipped,
     }

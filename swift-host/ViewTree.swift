@@ -385,6 +385,8 @@ private final class ViewRecord<V: View>: Record {
 
     var nodes: [Node] {
         #if VPHONE_COMBINE
+        // What is told at the end of an action may send values.
+        Outside.lookAll()
         receivers.deliver()
         #endif
         mark()
