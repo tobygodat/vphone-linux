@@ -222,7 +222,7 @@ class Measured(unittest.TestCase):
 
     def test_probes_have_values_to_run_with(self):
         self.FORMS = ["LazyVGrid(columns:, spacing:) {}", ".strikethrough(_:, color:)", ".redacted(reason:)", ".clipShape(.rect(cornerRadius:))",
-                      ".environment(_: \\.layoutDirection, _:)", "TimelineView(.periodic(from:, by:))", "Text(_:)"]
+                      ".environment(_: \\.layoutDirection, _:)", "TimelineView(_:) {1}", "TimelineView(.periodic(from:, by:))"]
         for form, verdict in self.measure(ROOT / "swift-host")[0]["status"].items():
             self.assertNotEqual(verdict[0], "missing", (form, verdict))
 
