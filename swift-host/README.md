@@ -353,7 +353,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
-| [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No selection, `EditButton` or full swipe. |
+| [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
@@ -562,6 +562,10 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 - A swipe shows the row's actions as buttons until the next tap, text entry, swipe or move. It never runs one by itself. A row without actions on that side fails the step.
 - `onDelete` adds **Delete**, unless the row has trailing `swipeActions` or `deleteDisabled`.
 - `move` needs two rows of one `ForEach` with `onMove`. The first row takes the place of the second. A row with `moveDisabled` can't be moved.
+
+**In edit mode, each row shows what can be done with it.** `EditButton` switches between **Edit** and **Done**, or your code sets `.environment(\.editMode, $mode)`. A row that can be deleted then has the label `Remove, Bo`, and one that can be moved also has a button `Reorder Bo`, as on iOS. Checks still delete and move with `swipe` and `move`: tapping the handle does nothing. Without your own `.environment`, `@Environment(\.editMode)` is `nil` here.
+
+**Tapping a row of a `List(selection:)` selects it** by its `.tag`, or by its ID in the `ForEach`. The type must be exactly that of the selection. A tap on the only selected row leaves it selected. With a `Set`, a tap selects one row, and in edit mode it adds or removes one. **Edit** and **Done** empty the `Set`. A row that holds a button or link runs that instead. All this follows recordings from iOS 27.2. The round signs, the place of the text beside them and the gray of a selected row are estimates.
 
 Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
 
