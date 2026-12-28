@@ -294,7 +294,9 @@ protocol RowPlacement {}
         if presentation == nil || presentation!.style == .sheet || presentation!.style == .cover {
             let root = Measurer(isInSheet: presentation?.style == .sheet).stack(presentation == nil ? nodes : nodes[0].children ?? [], Typeface())
             if presentation?.style == .sheet {
-                roof = Self.screen.height - min(812, nodes[0].sheetOptions?.detent?.height ?? 812)
+                let below = presentation!.backdrop.first
+                let isOverSheet = below?.presentation?.style == .sheet && (below?.sheetOptions?.detent?.height ?? 812) >= 812
+                roof = Self.screen.height - min(isOverSheet ? 802 : 812, nodes[0].sheetOptions?.detent?.height ?? 812)
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
             (room, spaces) = (safe, [])
