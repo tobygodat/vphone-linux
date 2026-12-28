@@ -667,6 +667,15 @@ class RealEngine(WebEngine):
         self.assertIn("Out left Out right", rects)
         self.assertEqual(rects["In left"][1], rects["In right"][1])
 
+    def test_workouts_keep_their_values_but_health_queries_return_unavailable(self):
+        report = self.report(FIXTURE / "HealthQueries.swift", "--checks", FIXTURE / "health-queries.json")
+        self.assertIn("HealthKit", report["stand_ins"])
+        for call in ("HKHealthStore.execute", "HKHealthStore.statusForAuthorizationRequest",
+                     "HKHealthStore.enableBackgroundDelivery", "HKWorkoutRouteBuilder.insertRouteData",
+                     "HKWorkoutRouteBuilder.finishRoute"):
+            self.assertIn(f"{call}: there is no health data", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_stand_ins_say_when_they_are_used(self):
         report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")
         self.assertEqual([len(result.get("reached", [])) for result in report["results"]], [0, 6])
