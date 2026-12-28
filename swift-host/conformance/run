@@ -97,7 +97,8 @@ def plan(reference, recordings, record):
             "source": text, "swift": str(recording["swiftMode"]), "module": f"Case{name}",
             "script": not own_main and not record.is_view(text),
             "view": None if own_main or not roots else roots[-1], "scenarios": {}})
-        case["scenarios"][scenario] = steps[scenario]
+        # A finger on the middle of an element. Here a check finds the element by name, as `tap` does.
+        case["scenarios"][scenario] = [["tap", *step[1:]] if step[0] == "touch" and len(step) == 2 else step for step in steps[scenario]]
     if "Studio" in cases:
         (wrong,) = json.loads((reference / "checks/wrong/Studio.json").read_text()).values()
         cases["Studio"]["scenarios"]["wrong"] = wrong
@@ -158,6 +159,8 @@ def give_positions(frame):
     if frame["tree"] and frame["tree"][0].get("ordered"):
         frame["tree"], frame["placed"] = layout.positions(frame["tree"]), True
     for node in walk(frame["tree"]):
+        if node.get("link") or node.get("fieldForm") == "editor":
+            node["kind"] = "element"
         if node.get("picker") == "menu" and "value" in node:
             node["title"] = f'{node["title"]}, {node.pop("value")}'
         if "label" in node and "children" not in node:
