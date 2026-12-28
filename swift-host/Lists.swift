@@ -218,6 +218,13 @@ public struct List: View, Primitive {
 
     fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
         Group { tree in
+            let outer = tree.section
+            tree.section = { title, rows in
+                var title = title
+                title.changeRow { $0.part = .header }
+                return Node(kind: "column", children: [title] + rows, alignment: .leading, isSection: true, ordered: true)
+            }
+            defer { tree.section = outer }
             var rows = tree.render(content)
             if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
             var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true)
@@ -247,14 +254,22 @@ public struct Section: View, Primitive {
                 }
             }
             let header = part(header, .header)
-            let rows = tree.render(content, at: .position(0))
+            // An inline picker is a section of its own, unless it is in one already.
+            let rows = tree.render(content, at: .position(0)).flatMap { node in
+                guard node.isSection, let children = node.children else { return [node] }
+                return children.map { child in
+                    var child = child
+                    child.changeRow { $0.part = nil }
+                    return child
+                }
+            }
             return [Node(kind: "column", children: header + rows + part(footer, .footer), alignment: .leading, isSection: true, ordered: true)]
         }
     }
 
     public init(@ViewBuilder content: () -> Group) { self.init(content()) }
-    @_disfavoredOverload public init(_ title: String?, @ViewBuilder content: () -> Group) {
-        self.init(content(), title.map { Text($0).body })
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Group) {
+        self.init(content(), Text(String(title)).body)
     }
     public init(_ title: Text, @ViewBuilder content: () -> Group) { self.init(content(), title.body) }
     public init(@ViewBuilder content: () -> Group, @ViewBuilder header: () -> Group) { self.init(content(), header()) }
