@@ -632,6 +632,8 @@ def screen(tree):
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
+        if node["kind"] == "slider":
+            item["fraction"] = node["fraction"]
         if node.get("touch") == []:
             item["target"] = None
             continue
