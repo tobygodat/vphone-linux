@@ -2269,7 +2269,7 @@ class Canvas:
     def ink(self, env, box, default="primary", spill=0):
         """An SVG color or gradient for the style of a text or shape, defined for this box."""
         style = env.get("paint") or {"kind": "color", "color": env.get("foreground", default)}
-        if self.backing and style.get("color") == "background":
+        if self.backing and style.get("color") in ("background", "groupBox"):
             style = {**style, **self.backing, "opacity": style.get("opacity", 1) * self.backing.get("opacity", 1)}
         solid = self.solid(style, env)
         if style["kind"] == "mesh":

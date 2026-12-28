@@ -1074,7 +1074,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 ### Tabs and tool bars
 
-`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. When a tab is hidden or comes back, `onDisappear` and `onAppear` run from the innermost view outwards, as recorded. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. A tab with `role: .search` stands last in the bar, and is called `Search` unless it has a label. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. When a tab is hidden or comes back, `onDisappear` and `onAppear` run from the innermost view outwards, as recorded. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
 
 `.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
 

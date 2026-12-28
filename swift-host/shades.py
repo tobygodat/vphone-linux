@@ -6,7 +6,7 @@ DARK_COLORS = Palette({
     **PHONE_COLORS,
     "primary": "#fff", "secondary": "#ebebf599", "accentColor": "#0091ff", "red": "#ff4245", "orange": "#ff9230",
     "yellow": "#ffd600", "green": "#30d158", "mint": "#00dac3", "teal": "#00d2e0", "cyan": "#3cd3fe", "blue": "#0091ff",
-    "indigo": "#6d7cff", "purple": "#db34f2", "pink": "#ff375f", "brown": "#b78a66", "background": "#000",
+    "indigo": "#6d7cff", "purple": "#db34f2", "pink": "#ff375f", "brown": "#b78a66", "background": "#000", "groupBox": "#1c1c1e",
 }, dark=True)
 
 # What the drawing code writes for light mode, and what takes its place in the dark.

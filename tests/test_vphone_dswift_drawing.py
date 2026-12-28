@@ -216,6 +216,7 @@ struct Demo: View {
             }
             .backgroundStyle(.red)
             Text("Outside").frame(width: 205, height: 20).backgroundStyle(.red).background()
+            GroupBox { Color.clear }.backgroundStyle(.green).frame(width: 199, height: 20)
             Text("Fade").frame(width: 206, height: 20).background().backgroundStyle(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing))
         }
     }
@@ -227,10 +228,10 @@ struct Demo: View {
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         tree = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"][0]["tree"]
         def fills(tree):
-            return {int(width): color for width, color in re.findall(r'<rect [^>]*?width="(20[0-6])"[^>]*? fill="([^"]*)"', render(tree, phone=True))}
+            return {int(width): color for width, color in re.findall(r'<rect [^>]*?width="(199|20[0-6])"[^>]*? fill="([^"]*)"', render(tree, phone=True))}
         light = fills(tree)
         self.assertRegex(light.pop(206), r"^url\(#")
-        self.assertEqual(light, {200: "#ffffff", 201: "#ff383c", 202: "#0088ff", 203: "#ff383c80", 204: "#fff", 205: "#ffffff"})
+        self.assertEqual(light, {199: "#34c759", 200: "#ffffff", 201: "#ff383c", 202: "#0088ff", 203: "#ff383c80", 204: "#fff", 205: "#ffffff"})
 
     @unittest.skipUnless(CHROMIUM, "needs chromium")
     def test_canvases_match_apple(self):
