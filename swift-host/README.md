@@ -247,7 +247,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 }
 ```
 
-- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. `["submit", "Name"]` presses Return in a field: every `onSubmit` around it runs, the innermost first, and the field then loses its focus unless an action set it. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
@@ -353,7 +353,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
-| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
+| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and `UIHostingController` in a window. No UIKit views or representables. |
@@ -539,7 +539,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. Order, sizes and places are those recorded on iOS 27. Apple's recorder can't press an item, so what follows a press is from Apple's documentation. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
 
-`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` never runs, because checks don't press Return. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
+`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` runs when a check presses Return with `["submit", "Name"]`. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -547,7 +547,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `Label` takes any views as its title and icon. `.labelStyle` sets `.titleAndIcon`, `.titleOnly`, `.iconOnly` or a `LabelStyle` of the app for all labels inside. With `.iconOnly`, checks find the label by its title and by its symbol name. As the label of a button, a `Label` still needs one text and at most one image.
 
-`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` never runs, because a check types text but does not press Return. When iOS writes the value of a field with a formatter isn't recorded yet.
+`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` when a check presses Return with `["submit", "Name"]`. When iOS writes the value of a field with a formatter isn't recorded yet.
 
 `Text(date, style: .date)` and `.time` follow the locale. `.relative`, `.offset` and `.timer` count from the moment the view is built and stand still afterwards. Their English words follow Apple's documentation, not a recording.
 
@@ -688,6 +688,8 @@ struct Bill: View {
 ```
 
 `["enter", "Bill", "80"]` focuses the field, updates `amount` and shows **Done**. `["tap", "Bill"]` only focuses it. The field keeps the text you entered until focus moves or `amount` changes elsewhere, then shows the formatted value. Input that isn't one complete number or currency amount, such as `80x`, stays visible as a draft and leaves `amount` alone. Without `.focused`, the field reformats after each `enter`, so paste the whole amount in the recorder. Pushing a screen or removing the field clears its focus. Clicking a field in the recorder does not run a focus action until you type. The recorder joins consecutive edits into one `enter`, so typing `80` and then `80x` replays only `80x` against the earlier amount. `--live` keeps both edits.
+
+One `@FocusState` can name several fields: `@FocusState var focus: Field?` with `.focused($focus, equals: .name)` on each. Setting it moves the focus, `nil` leaves the field, and a child view can take `$focus` as `@FocusState.Binding`. A value whose field is not on screen goes back to `nil`.
 
 A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`; a segment can also be one `Image`. Use the option's text with `tap`. If two visible options share a title, neither can be tapped.
 
