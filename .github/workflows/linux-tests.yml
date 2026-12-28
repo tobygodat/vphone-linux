@@ -96,14 +96,14 @@ jobs:
       - name: Build the test image
         run: docker build -q --build-arg USER_ID="$(id -u)" -t linux-tests - < tools/.github/linux-tests/Dockerfile
       - name: Run the tests
-        run: bash tools/.github/linux-tests/run "$WHAT" "$GITHUB_WORKSPACE/vphone-linux" "$RUNNER_TEMP/out"
+        run: bash tools/.github/linux-tests/run "$WHAT" "$GITHUB_WORKSPACE/vphone-linux" "$RUNNER_TEMP/out/part-${{ matrix.part.part }}"
       - name: Disk left
         if: always()
         run: df -h /
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: part-${{ matrix.part.part }}
+          name: ${{ inputs.what }}-${{ matrix.part.part }}
           path: ${{ runner.temp }}/out
           retention-days: 14
 
@@ -122,8 +122,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: part-*
+          pattern: ${{ inputs.what }}-*
           path: parts
+          merge-multiple: true
       - name: Count every test
         run: |
           [ -n "$PARTS" ] || { echo "There is no plan"; exit 1; }
