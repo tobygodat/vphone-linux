@@ -172,7 +172,7 @@ final class Contents: SyntaxVisitor {
         // With the dot, an app's own value named `task` is not the modifier.
         names.insert("." + modifier)
         places.append(Place(name: "." + modifier, path: path, deciders: deciders.reduce(into: []) { $0.formUnion($1) }))
-        if ["onReceive", "onAppear", "onPreferenceChange", "task"].contains(modifier)
+        if ["onReceive", "onAppear", "onPreferenceChange", "onGeometryChange", "task"].contains(modifier)
             || modifier == "onChange" && node.arguments.contains(where: { $0.label?.text == "initial" }) {
             for part in [Syntax(node.arguments), node.trailingClosure.map(Syntax.init), Syntax(node.additionalTrailingClosures)] {
                 guard let part else { continue }
@@ -435,7 +435,8 @@ func launchNames(_ files: [String: File]) -> Set<String> {
 
 /// Names that draw a view with state of its own, directly or through other views.
 func statefulNames(_ files: [String: File]) -> Set<String> {
-    var found = files.values.reduce(into: Set([".onReceive", ".onAppear", ".onDisappear", ".onChange", ".onPreferenceChange", ".task", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
+    var found = files.values.reduce(into: Set([".onReceive", ".onAppear", ".onDisappear", ".onChange", ".onPreferenceChange", ".onGeometryChange",
+                                             ".task", "NavigationLink", "NavigationStack", "NavigationView"])) { $0.formUnion($1.stateful) }
     let units = files.values.flatMap(\.units)
     var grew = true
     while grew {
