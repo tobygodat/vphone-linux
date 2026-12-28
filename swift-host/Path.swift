@@ -29,7 +29,9 @@ extension Path: Equatable, LosslessStringConvertible {
     private var content: Content {
         get {
             if let later {
-                return later.outline.path(in: CGRect(x: later.x, y: later.y, width: later.width, height: later.height)).content
+                var content = later.outline.path(in: CGRect(x: later.x, y: later.y, width: later.width, height: later.height)).content
+                content.stroke = later.stroke ?? content.stroke
+                return content
             }
             return (made as! Kept?)?.content ?? Content()
         }
