@@ -970,6 +970,8 @@ Places follow recordings of Apple's simulator. Text sizes, the width of a segmen
 
 `DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
+`Measurement.formatted()`, `.measurement(width:usage:)` and `MeasurementFormatter` have English unit names. As on Apple, a length, temperature, speed, mass or volume is shown in the unit that the locale's region uses, unless you ask for `.asProvided`. They aren't compared with a recording from Apple.
+
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 
 ### Control labels and form metadata
