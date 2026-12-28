@@ -928,6 +928,33 @@ class Choice(View):
                 draw.arrows(end - 5, top + value[1] / 2, self.env)
 
 
+class Badged(Wrapper):
+    """A row with its badge at the end."""
+
+    def __init__(self, child, badge):
+        super().__init__(child)
+        self.badge = badge
+
+    def inner(self, width, height):
+        room = self.badge.size(None, None)[0] + 8
+        return None if width is None else max(0, width - room), height
+
+    def measure(self, width, height):
+        w, h = self.child.size(*self.inner(width, height))
+        bw, bh = self.badge.size(None, None)
+        return max(w + bw + 8, width or 0), max(h, bh)
+
+    def above(self, width, height):
+        return (self.size(width, height)[1] - self.child.size(*self.inner(width, height))[1]) / 2
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        bw, bh = self.badge.size(None, None)
+        self.child.place(x, y + self.above(width, height), *self.inner(width, height), draw)
+        with draw.aside():
+            draw.label(self.badge, self.badge.setting.set(None, None), Rect(x + w - bw, y + (h - bh) / 2, bw, bh))
+
+
 class Segments(View):
     """Segments share the width that the picker gets, and are a point higher than the room it takes, as recorded.
     The width without one, and the size of the text, are estimates."""
@@ -1009,9 +1036,9 @@ class PageView(View):
 class Glass(View):
     """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
 
-    def __init__(self, items, prominent):
+    def __init__(self, items):
         super().__init__()
-        self.items, self.prominent = items, prominent
+        self.items = items
         self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
 
     def measure(self, width, height):
@@ -1019,7 +1046,7 @@ class Glass(View):
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        draw.rect(box, draw.color("accentColor") if self.prominent else draw.shade("#fdfdfd"), 22, 6)
+        draw.rect(box, draw.shade("#fdfdfd"), 22, 6)
         at = x + 4
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
@@ -1059,7 +1086,7 @@ class TabBar(View):
 
     def place(self, x, y, width, height, draw):
         draw.rect(Rect(x, y, *self.size(width, height)), draw.shade("#fdfdfd"), 31, 8)
-        for index, (node, icon, name) in enumerate(self.tabs):
+        for index, (node, icon, name, badge) in enumerate(self.tabs):
             if node["kind"] != "button":
                 continue
             box = Rect(x + 4 + index * self.step(width), y + 4, self.TAB, self.HIGH)
@@ -1075,6 +1102,13 @@ class TabBar(View):
                 if name:
                     w = min(box.w - 8, name.size(None, None)[0])
                     draw.label(name, name.setting.set(None, None), Rect(box.x + (box.w - w) / 2, top, w, name.line))
+                if badge:
+                    with draw.aside():
+                        w, h = badge.size(None, None)
+                        wide = max(18, w + 10)
+                        at = Rect(box.x + box.w / 2 + 11, box.y + 1, wide, 18)
+                        draw.rect(at, draw.color("red"), 9)
+                        draw.label(badge, badge.setting.set(None, None), Rect(at.x + (wide - w) / 2, at.y + (18 - h) / 2, w, h))
 
 
 class Scroll(View):
@@ -1282,13 +1316,21 @@ class Builder:
             count = node.get("labelSteps", 0)
             inside = {**env, "taps": True}
             return self.steps(self.steps(self.tappable(node, inside, axis), steps[:count], inside), steps[count:], env)
+        if "badge" in node and env.get("row") and not node.get("navigationLink"):
+            return Badged(self.view({key: value for key, value in node.items() if key != "badge"}, env, axis), self.badge(node, env))
         if kind in ("button", "toggle", "field"):
             env = {key: value for key, value in env.items() if key != "taps"}
             count = node.get("labelSteps", 0)
             view = self.steps(self.label(node, env), steps[:count], env)
+            if "badge" in node and env.get("row"):
+                view = Badged(view, self.badge(node, env))
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env), steps[count:], env)
         return self.steps(self.tappable(node, env, axis), steps, env)
+
+    def badge(self, node, env):
+        env = {key: value for key, value in env.items() if key not in ("paint", "style")}
+        return Label({"kind": "text", "title": node["badge"]}, {**env, "foreground": "secondary"}, self.draw, lines=1)
 
     def tappable(self, node, env, axis):
         view = self.plain(node, env, axis)
@@ -1457,7 +1499,6 @@ class Builder:
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
         env = {key: value for key, value in env.items() if key not in ("style", "row")}
-        color = "white" if node.get("prominent") else "primary"
         env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
         shown = [item for item in node["children"] if item["kind"] != "spacer"]
         items = []
@@ -1465,7 +1506,7 @@ class Builder:
             is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
             own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
             if is_button:
-                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", color)))
+                own["foreground"] = item.get("foreground", item.get("tint", env.get("tint", "primary")))
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
             else:
                 view = self.view(item, env, 0)
@@ -1478,7 +1519,7 @@ class Builder:
                 view = Anchor(view)
             view.titled = not is_symbol
             items.append(view)
-        return Glass(items, node.get("prominent"))
+        return Glass(items)
 
     def bottom_bar(self, bar, env):
         """Spacers part the groups. Without one, everything is in the middle."""
@@ -1506,7 +1547,8 @@ class Builder:
                 if node.get("isSymbol") or "value" in node else None
             name = None if node.get("isSymbol") or not node.get("title") else Label(
                 node, {"foreground": color, "fontSize": 10, "fontWeight": 600}, self.draw, lines=1)
-            tabs.append((node, icon, name))
+            badge = Label({"kind": "text", "title": node["badge"]}, {"foreground": "white", "fontSize": 13}, self.draw, lines=1) if "badge" in node else None
+            tabs.append((node, icon, name, badge))
         return TabBar(tabs)
 
     def steps(self, view, steps, env):
@@ -2047,7 +2089,7 @@ class Canvas:
 
     @alone
     def back(self, node, x, y):
-        self.rect(Rect(x, y, 44, 44), "#fdfdfd", 22, 6)
+        self.rect(Rect(x, y, 44, 44), self.shade("#fdfdfd"), 22, 6)
         self.lines.append(f'<path d="M{x + 25:g} {y + 14:g}l-8 8 8 8" fill="none" stroke="{self.shade("#000")}" stroke-width="2.5" '
                           'stroke-linecap="round" stroke-linejoin="round"/>')
         self.lines.append(f'<text x="{x + 22:g}" y="{y + 22:g}" text-anchor="middle" fill="none">{printable(node["title"])}</text>')
@@ -2282,7 +2324,7 @@ def valid_node(node):
     for key, value in node.items():
         if key in CHOICES:
             good = isinstance(value, str) and value in CHOICES[key]
-        elif key in ("title", "value", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization", "fontName"):
+        elif key in ("title", "value", "badge", "identifier", "label", "navigationTitle", "keyboardType", "autocapitalization", "fontName"):
             good = isinstance(value, str)
         elif key in FLAGS:
             good = value is True
