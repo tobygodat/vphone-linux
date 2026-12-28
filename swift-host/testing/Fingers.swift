@@ -58,12 +58,11 @@ extension Flow {
             touch(leaf)
             return finish(nil)
         case "drag":
-            guard let failure = root.touching?.perform(["drag", called, request.way ?? "0 0"], in: tree, on: root) else {
-                guard let turn = tree.lazy.compactMap({ $0.page(showing: called) }).first else { return .done(note: "Nothing there takes a swipe") }
-                turn(request.way?.hasPrefix("-") == true ? 1 : -1)
-                return finish(nil)
-            }
+            guard let failure = root.touching?.perform(["drag", called, request.way ?? "0 0"], in: tree, on: root) else { return .done(note: "Nothing there takes a drag") }
             return finish(failure)
+        case "page":
+            guard let turn = tree.lazy.compactMap({ $0.page(showing: called) }).first else { return .done(note: "Nothing there takes a swipe") }
+            return finish(turn(["swipe", called, request.way ?? ""]) ?? nil)
         case "row":
             let names = [name.title, name.label, name.identifier].compactMap { $0 }
             return finish(names.contains { swipeRow($0, request.way ?? "") } ? nil : "The row has no actions there")

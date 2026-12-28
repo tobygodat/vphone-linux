@@ -28,8 +28,8 @@ TYPES = {name: number for number, name in enumerate(
 WIDTH, HEIGHT = 402, 874
 FIELDS = {"secure": "secureTextField", "editor": "textView", "search": "searchField"}
 SCROLLER = re.compile(r'<rect data-scroll="(\d+)" data-room="([^"]*)" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"')
-# What iOS says for a symbol without a label, as far as recorded. Others go by their own name here.
-SYMBOLS = {"gear": "Settings", "leaf": "Leaf", "star": "Favorite", "cart": "shopping cart", "ellipsis": "More", "plus": "Add"}
+# What iOS 27.2 calls each symbol that has no label. It gives the others their own name.
+SYMBOLS = json.loads(Path(__file__).with_name("symbols.json").read_text())
 # How much of an element's height or width a swipe scrolls, with the way it glides on. A guess.
 SWIPE = 0.75
 
@@ -557,5 +557,5 @@ class Phone:
             high, wide = min(box[3], place[3]) * SWIPE, min(box[2], place[2]) * SWIPE
             return self.ask(op="pan", place=number, way={"up": f"0 {high:g}", "down": f"0 {-high:g}", "left": f"{wide:g} 0", "right": f"{-wide:g} 0"}[way])
         if hit is not None and way in ("left", "right"):
-            return self.ask(op="drag", leaf=self.leaf(hit), way=f"{far[0]:g} {far[1]:g}")
+            return self.ask(op="page", leaf=self.leaf(hit), way=way)
         return None
