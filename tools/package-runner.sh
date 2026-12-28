@@ -13,7 +13,7 @@ if [[ $linux_only == 1 ]]; then
     extra+=($(cd "$root" && echo swift-host/*.swift))
     extra+=(swift-host/{UIKIT.md,CoreGraphics,UIKit,frameworks})
     extra+=(swift-host/{grid.py,GRID.md,recorder/grid.html,recorder/grid.css,recorder/grid.js})
-    extra+=(swift-host/{pack.py,LivePool.c,notices/Foundation.txt,notices/ICU.txt})
+    extra+=(swift-host/{pack.py,LivePool.c,notices/Foundation.txt,notices/ICU.txt,notices/SwiftUIWeb.txt,CoreData})
     extra+=(swift-host/{preview,PREVIEW.md,RESOURCES.md,recorder/index.html,recorder/preview.css,recorder/film.js,recorder/preview.js,recorder/screen.js,replay,replay.html})
     extra+=(swift-host/font/{README.md,OFL.txt,OFL-SourceSerif.txt,Inter.woff2,metrics.json,serif.json,fitted.json})
     extra+=(swift-host/icons/{README.md,LICENSE.txt,icons.json})

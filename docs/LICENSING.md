@@ -16,6 +16,7 @@ advice; each project's own license files are authoritative.
 | Inter font | `swift-host/font/`: `Inter.woff2` is a subset of Inter 4.1, and `metrics.json` has its measurements | **SIL Open Font License 1.1** (`swift-host/font/OFL.txt`) |
 | Source Serif 4 measurements | `swift-host/font/serif.json` has advances and kerning of the font, which is not included | **SIL Open Font License 1.1** (`swift-host/font/OFL-SourceSerif.txt`) |
 | Phosphor icons | `swift-host/icons/icons.json` has the paths of some of the icons, at a pinned commit | **MIT** (`swift-host/icons/LICENSE.txt`) |
+| Core Data for Linux | `swift-host/CoreData/`, adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web) at a pinned commit | **Apache-2.0** (`swift-host/notices/SwiftUIWeb.txt`, which lists the changes) |
 | vphone-cli | not included: used on the Mac, or linked from a checkout by `linux-create/sync-sources.sh` | MIT |
 | `linux-create/` | this repository (Linux build files, shims, overlays and edits for vphone-cli) | **MIT**; its overlays are modified vphone-cli files, also MIT |
 | OpenAVB, OpenSEP | not included: unzipped from vphone-cli's release by the user | See each one's `LICENSE` (OpenAVB includes APSL-2.0 parts) |
