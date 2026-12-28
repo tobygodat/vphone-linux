@@ -107,6 +107,8 @@ ADAPTED = {
         {"Parts.swift": "struct RequestView"}),
     # The host has no guides at the bars of a controller, and what Debugging.swift changes can't be changed on Linux.
     "SnapKit": Adaptation(r"LayoutSupport|^Debugging\.swift$", [], {"Associated.swift": "objc_setAssociatedObject("}),
+    # A banner in front of the whole app, which the host has no room for.
+    "NotificationBannerSwift": Adaptation(r"^(?!BannerStyle\.swift$)", [], {"Banner.swift": "enum BannerStyle"}),
     # A label that moves its text with Core Animation.
     "MarqueeLabel": Adaptation(r"(?!)", [("MarqueeLabel.swift", r"\A.*\Z", "// class MarqueeLabel\n")], {"Label.swift": "class MarqueeLabel"}),
     # It asks the linker for these, and an app here shows the linker none of its own names. A small text has them all.
