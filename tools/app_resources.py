@@ -40,12 +40,8 @@ class Selection:
         region = project.root.get("developmentRegion", "en")
         self.source = region if isinstance(region, str) else "en"
         plist = settings.get("INFOPLIST_FILE", "").replace("$(SRCROOT)/", "").replace("$(PROJECT_DIR)/", "")
-        groups = optional_refs(app, "fileSystemSynchronizedGroups")
-        if groups:
-            root = project.path_for(groups[0], SYNC_GROUP)
-            excluded = {root / name for ref in optional_refs(project.obj(groups[0]), "exceptions")
-                        for name in field(project.obj(ref), "membershipExceptions", list)}
-            self.entries += self.synchronized(root, excluded, project.observe)
+        for group in optional_refs(app, "fileSystemSynchronizedGroups"):
+            self.entries += self.synchronized(project.path_for(group, SYNC_GROUP), project.excluded(group, target), project.observe)
         self.entries += self.phase(project, app)
         for ref in project.models:
             path = project.path_for(project.obj(ref)["fileRef"], "XCVersionGroup")
@@ -77,7 +73,7 @@ class Selection:
         observe(directory)
         self.folders.append(directory)
         for path in sorted(directory.iterdir()):
-            if path in excluded or path.name.startswith(".") or path.suffix in CODE and path.suffix not in MODELS:
+            if path in excluded or path.name.startswith(".") or path.suffix == ".icon" or path.suffix in CODE and path.suffix not in MODELS:
                 continue
             if not path.is_dir() or path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, prefix + path.name
@@ -181,7 +177,8 @@ class Selection:
                 sys.path.insert(0, str(HOST))
             from thirdparty import prepare
 
-            self.packages = prepare(*self.project, sources, package_folder(), read_manifest)
+            self.packages = prepare(*self.project, sources, package_folder(), read_manifest,
+                                    update=getattr(self.args, "update_packages", False))
 
     def files(self):
         found = [*self.folders, *watched(self.entries)]

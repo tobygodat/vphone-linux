@@ -1,5 +1,7 @@
 """Swift packages on the default host: which version is built, what is refused, and an app that uses one."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -93,7 +95,8 @@ class PackageTests(unittest.TestCase):
 
     def test_an_old_alamofire_is_replaced_and_said(self):
         least, commit = thirdparty.LINUX["alamofire"]
-        for given, recorded in ((wanted(remote=[remote(minimumVersion="5.0.0")]), {}), (wanted(pods=[("Alamofire", "5.1", False)]), {}),
+        for given, recorded in ((wanted(remote=[remote(kind="upToNextMinorVersion", minimumVersion="5.0.0")]), {}),
+                                (wanted(pods=[("Alamofire", "5.1", "5.2")]), {}),
                                 (wanted(remote=[remote(minimumVersion="5.0.0")], pins={remote()["url"].lower(): "a" * 40}),
                                  {remote()["url"].lower(): "5.4.3"})):
             with self.subTest(given):
@@ -101,11 +104,47 @@ class PackageTests(unittest.TestCase):
                 item = chosen["remote"][0]
                 self.assertEqual(chosen["pins"].get(item["url"].lower()) or item["requirement"].get("revision"), commit)
                 self.assertRegex(notes[0], rf"^Alamofire {least} in place of 5\.")
-        kept = wanted(remote=[remote(minimumVersion="5.9.1")], pods=[("Other", "0.1", True)])
+        kept = wanted(remote=[remote(minimumVersion="5.0.0")], pods=[("Other", "0.1", "0.1"), ("Alamofire", "5.1", "6")])
         self.assertEqual(thirdparty.newer(kept, {}), (kept, []))
-        chosen, notes = thirdparty.newer(wanted(pods=[("Alamofire", "4.9.0", True)]), {})
+        chosen, notes = thirdparty.newer(wanted(pods=[("Alamofire", "4.9.0", "4.9.0")]), {})
         self.assertEqual((chosen["pods"], chosen["remote"], notes), ([], [], []))
         self.assertIn("4.9.0 does not compile on Linux", chosen["problems"]["Alamofire"])
+
+    def test_the_newest_allowed_version_is_chosen_once(self):
+        tags = {f"refs/tags/{tag}": f"{number:040x}" for number, tag in enumerate(
+            ["1.9.0", "v1.10.0", "1.11.0-beta.2", "1.11.0-beta.10", "2.0.0", "2.1.0", "nightly"], 1)}
+        listing = mock.Mock(returncode=0, stdout="".join(f"{commit}\t{ref}\n" for ref, commit in {**tags, "refs/heads/main": "f" * 40}.items()))
+        url, major = "https://example.com/Kit", {"kind": "upToNextMajorVersion", "minimumVersion": "1.2.0"}
+
+        def choose(requirement, record=None):
+            commit = fetch.revision(url, requirement, record)
+            return next((ref.removeprefix("refs/tags/") for ref, known in tags.items() if known == commit), commit)
+
+        with mock.patch.object(fetch, "git", return_value=listing) as git:
+            for requirement, expected in (
+                (major, "v1.10.0"), ({"kind": "upToNextMinorVersion", "minimumVersion": "1.9.0"}, "1.9.0"),
+                ({"kind": "upToNextMajorVersion", "minimumVersion": "1.11.0-beta.1"}, "1.11.0-beta.10"),
+                ({"kind": "versionRange", "minimumVersion": "1.0.0", "maximumVersion": "2.1.0"}, "2.0.0"),
+                (fetch.between("1.0"), "2.1.0"), ({"range": [{"lowerBound": "1.0.0", "upperBound": "2.0.0"}]}, "v1.10.0"),
+                ({"kind": "exactVersion", "version": "1.10.0"}, "v1.10.0"), ({"exact": ["2.0.0"]}, "2.0.0"),
+                ({"kind": "branch", "branch": "main"}, "f" * 40), ({"kind": "upToNextMajorVersion", "minimumVersion": "3.0.0"}, None),
+            ):
+                with self.subTest(requirement):
+                    self.assertEqual(choose(requirement), expected)
+            cache, said = self.work / "cache", io.StringIO()
+            with contextlib.redirect_stderr(said):
+                choose(major, fetch.Record(cache, "/apps/one"))
+                choose({"kind": "exactVersion", "version": "2.0.0"}, fetch.Record(cache, "/apps/two"))
+            self.assertRegex(said.getvalue(), r"\APackage: Kit 1\.10\.0 is the newest from 1\.2\.0 up to 2, 0{12}\. Later runs keep it\..*\n\Z")
+            tags["refs/tags/1.12.0"] = "e" * 40
+            listing.stdout += f"{'e' * 40}\trefs/tags/1.12.0\n"
+            git.reset_mock()
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "v1.10.0")
+                git.assert_not_called()
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/three")), "1.12.0")
+                fetch.Record(cache, "/apps/one").forget()
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "1.12.0")
 
     def test_an_app_without_packages_fetches_nothing(self):
         (self.work / "Podfile").write_text("pod 'Alamofire', '~> 5.1'\n")
@@ -119,21 +158,104 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package Alamofire 4.9.0 does not compile on Linux"):
             thirdparty.prepare(self.work, [], [self.source], self.work / "cache", None)
 
+    def test_a_license_in_the_readme_counts_only_in_full(self):
+        grant = "Permission is hereby granted, free of\ncharge, to any person"
+        for files, good in (({"LICENSE": grant}, True), ({"README.md": f"# Kit\n{grant}"}, True), ({"README.md": "MIT, Apache License"}, False),
+                            ({"README.md": grant, "LICENSE": "All rights reserved"}, False), ({}, False)):
+            with self.subTest(files), tempfile.TemporaryDirectory() as tmp:
+                for name, text in files.items():
+                    Path(tmp, name).write_text(text)
+                with contextlib.nullcontext() if good else self.assertRaisesRegex(fetch.Unusable, "no permissive license"):
+                    fetch.check_license(Path(tmp))
+
     def test_the_project_reader_accepts_packages_and_cocoapods(self):
         bundle = self.work / "Hello.xcodeproj"
         bundle.mkdir()
         seen = []
         (bundle / "project.pbxproj").write_text(PROJECT)
-        sources, _ = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
+        sources, project = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
         self.assertEqual(sources, [self.source])
         self.assertEqual(fetch.named(self.work, seen)["remote"], [remote(kind="upToNextMajorVersion", minimumVersion="5.4.0")])
-        for old, new, message in (("[CP] Check", "Check", "PBXShellScript"), ("Pods-Hello.release", "Mine", "baseConfiguration"),
-                                  ("Pods_Hello.framework", "Closed.framework", "linked frameworks"),
-                                  ("XCRemoteSwift", "Other", "packageReferences")):
+        self.assertNotIn("left_out", project)
+        for old, new, left_out in (("[CP] Check", "Check", "script Check Pods Manifest.lock"), ("Pods-Hello.release", "Mine", "settings in Mine.xcconfig"),
+                                   ("Pods_Hello.framework", "Closed.framework", "linked Closed.framework")):
             with self.subTest(new):
                 (bundle / "project.pbxproj").write_text(PROJECT.replace(old, new))
-                with self.assertRaisesRegex(ValueError, message):
-                    xcode_sources.resolve(bundle)
+                self.assertEqual(xcode_sources.resolve(bundle)[1]["left_out"], [left_out])
+        (bundle / "project.pbxproj").write_text(PROJECT.replace("XCRemoteSwift", "Other"))
+        with self.assertRaisesRegex(ValueError, "packageReferences"):
+            xcode_sources.resolve(bundle)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_gets_what_only_it_asks_for(self):
+        """The app itself uses neither Combine nor SystemConfiguration."""
+        plan = self.package(**{"Sources/Words/Delegate.swift": """import Foundation
+final class URLSessionDelegate: NSObject {}
+extension URLSessionDelegate: Foundation.URLSessionDelegate {}
+""", "Sources/Words/Locks.swift": """#if canImport(Darwin)
+import Darwin
+typealias FastLock = os_unfair_lock_t
+extension UnsafeMutablePointer where Pointee == os_unfair_lock_s {
+    init() {
+        self = .allocate(capacity: 1)
+        initialize(to: os_unfair_lock())
+    }
+    func isFree() -> Bool {
+        guard os_unfair_lock_trylock(self) else { return false }
+        defer { os_unfair_lock_unlock(self) }
+        return !os_unfair_lock_trylock(self)
+    }
+}
+#endif
+""", "Sources/Words/Words.swift": """import Combine
+import SwiftUI
+import SystemConfiguration
+
+final class Counter: ObservableObject {
+    let changes = PassthroughSubject<Int, Never>()
+    @objc func send(_ n: Int) { changes.send(n) }
+}
+final class Lock {
+    var attributes = pthread_mutexattr_t()
+    init() {
+        pthread_mutexattr_init(&attributes)
+        pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE)
+    }
+}
+struct Pair<Content: View>: View {
+    let spacing: CGFloat?
+    let content: Content
+    var body: some View { VStack(spacing: spacing) { HStack(spacing: spacing) { content; Spacer(minLength: spacing) } } }
+}
+func isOnline() -> Bool {
+    var address = sockaddr()
+    address.sa_len = UInt8(MemoryLayout<sockaddr>.size)
+    address.sa_family = sa_family_t(AF_INET)
+    guard let target = SCNetworkReachabilityCreateWithAddress(nil, &address) else { return false }
+    var context = SCNetworkReachabilityContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: { (_: UnsafeRawPointer) -> Unmanaged<CFString> in
+        let name = "words"
+        return Unmanaged.passRetained(name as CFString)
+    })
+    let callback: SCNetworkReachabilityCallBack = { _, _, info in _ = info }
+    guard SCNetworkReachabilitySetCallback(target, callback, &context) else { return false }
+    var flags = SCNetworkReachabilityFlags()
+    return SCNetworkReachabilityGetFlags(target, &flags) && flags.contains(.reachable) && !flags.contains(.isWWAN)
+}
+public func word(_ n: Int) -> String {
+    let counter = Counter()
+    var last = -1
+    let watch = counter.changes.sink { last = $0 }
+    counter.send(n)
+    watch.cancel()
+    _ = (Lock(), Pair(spacing: nil, content: EmptyView()), URLSessionDelegate())
+    let text = NSMutableString()
+    text.append("Hello \\(last)")
+    guard FastLock().isFree() else { return "locked" }
+    return isOnline() ? text as String : "offline"
+}
+"""})
+        built = self.run_app(plan, "asked")
+        self.assertTrue(built["ok"], built)
 
     def test_what_is_not_swift_is_refused(self):
         with self.assertRaisesRegex(ValueError, "package Words is not only Swift: words.c"):

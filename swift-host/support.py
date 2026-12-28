@@ -34,7 +34,7 @@ NEEDS = {
     "CoreLocation": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocation\b"),
     "MapKit": re.compile(r"\bimport\s+(?:\w+\s+)?MapKit\b"),
     "CoreLocationUI": re.compile(r"\bimport\s+(?:\w+\s+)?CoreLocationUI\b"),
-    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b"),
+    "os": re.compile(r"\bimport\s+(?:\w+\s+)?os\b|\bos_unfair_lock"),
     "OSLog": re.compile(r"\bimport\s+(?:\w+\s+)?OSLog\b"),
     "AVFAudio": re.compile(r"\bimport\s+(?:\w+\s+)?AVFAudio\b"),
     "AudioToolbox": re.compile(r"\bimport\s+(?:\w+\s+)?AudioToolbox\b"),
@@ -102,6 +102,8 @@ REWRITES = [
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+NEEDS.update({'SystemConfiguration': re.compile('\\bimport\\s+(?:\\w+\\s+)?SystemConfiguration\\b', re.NOFLAG)})
+SOURCES.update({'SystemConfiguration': 'frameworks/SystemConfiguration/*.swift'})
 NEEDS.update({'Security': re.compile('\\bimport\\s+(?:\\w+\\s+)?Security\\b|\\bkSec[A-Z]\\w+|\\bSec(?:Item|Random)[A-Z]\\w+', re.NOFLAG)})
 
 

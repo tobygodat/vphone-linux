@@ -268,7 +268,14 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     if flow:
         module.append(HERE / "maestro/Flow.swift")
     texts = [p.read_bytes() for p in sources]
-    combine = combine_sources(b"\n".join(texts))
+    packages = None
+    if plan := getattr(args, "packages", None):
+        from thirdparty import Packages
+
+        packages = Packages(plan)
+    # The app and its packages share one host.
+    shared_texts = [*texts, *(packages.texts() if packages else ())]
+    combine = combine_sources(b"\n".join(shared_texts))
     names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
     models = [names, "Observation" if any(map(needs_observation, texts)) else None]
     batch = HERE / "Batch.c"
@@ -286,11 +293,6 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import Support
 
-    packages = None
-    if plan := getattr(args, "packages", None):
-        from thirdparty import Packages
-
-        packages = Packages(plan)
     support = Support(sources, getattr(args, "resources", None), packages.support.modules if packages else ())
     app_flags = ["-swift-version", args.swift_version, "-O"]
     if args.default_isolation != "nonisolated":
@@ -327,7 +329,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
-    if any(map(observes, texts)):
+    if any(map(observes, shared_texts)):
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])

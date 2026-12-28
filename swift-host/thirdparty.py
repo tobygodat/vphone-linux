@@ -16,13 +16,32 @@ if str(HERE / "web") not in sys.path:
 
 import source  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
-from fetch import first, named, normal, numbers, resolve  # noqa: E402
+from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, module  # noqa: E402
-from support import APPLE, SOURCES, Support  # noqa: E402
+from support import APPLE, SOURCES, Support, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
 OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE, *SOURCES}
+
+# Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
+RETYPED = [
+    (re.compile(r"\bpthread_mutexattr_settype\((&\w+), *(PTHREAD_MUTEX_\w+)\)"), r"pthread_mutexattr_settype(\1, Int32(\2))"),
+    (re.compile(r"\bUnmanaged<CFString>"), "Unmanaged<NSString>"),
+    (re.compile(r"\bNSMutableString\(\)"), "NSMutableString(capacity: 0)"),
+    (re.compile(r"\bFoundation\.(?=URLSession|URLRequest\b|HTTPURLResponse\b)"), "FoundationNetworking."),
+    (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
+]
+
+
+def portable(path):
+    """The text of a package's file as Linux can compile it. No edit moves a line."""
+    text = rewrite(path.read_text(encoding="utf-8", errors="replace"))
+    for pattern, new in RETYPED:
+        text = pattern.sub(new, text)
+    if "os_unfair_lock" in text and not re.search(r"#else|\b(Linux|Glibc)\b", text):  # Only for Darwin, but the host has these locks.
+        text = text.replace("canImport(Darwin)", "canImport(Glibc)").replace("import Darwin", "import Glibc")
+    return text
 
 
 def versions(root):
@@ -43,11 +62,13 @@ def newer(wanted, recorded):
     """Take a release that compiles on Linux in place of an older one of the same major version. Return what to say about it."""
     notes, remote, pods, problems, pins = [], [], [], dict(wanted["problems"]), dict(wanted["pins"])
 
-    def swap(name, version):
+    def swap(name, version, limit):
         """The commit to use instead, None to keep the project's own, or False if nothing fits."""
         if name.lower() not in LINUX or not version or not re.search(r"\d", version):
             return None
         least, commit = LINUX[name.lower()]
+        if limit != version and (not limit or numbers(least) < numbers(limit)):
+            return None  # The newest it allows is no older.
         if numbers(version) >= numbers(least):
             return None
         if numbers(version)[0] != numbers(least)[0]:
@@ -58,21 +79,22 @@ def newer(wanted, recorded):
 
     for item in wanted["remote"]:
         asked, url = item["requirement"], item["url"].lower()
-        commit = swap(item["url"].rsplit("/", 1)[-1], recorded.get(url) or asked.get("minimumVersion") or first(asked.get("version")))
+        exact = recorded.get(url) or asked.get("version")
+        commit = swap(item["url"].rsplit("/", 1)[-1], *((exact, exact) if exact or url in pins else span(asked) or (None, None)))
         if commit:
             pins[url] = commit
         if commit is not False:
             remote.append(item)
-    for name, version, exact in wanted["pods"]:
-        commit = swap(name, version)
+    for name, version, limit in wanted["pods"]:
+        commit = swap(name, version, limit)
         if commit:
             remote.append({"url": f"https://github.com/{name}/{name}", "requirement": {"revision": commit}})
         elif commit is None:
-            pods.append((name, version, exact))
+            pods.append((name, version, limit))
     return dict(wanted, remote=remote, pods=pods, pins=pins, problems=problems), notes
 
 
-def prepare(root, references, sources, cache, container):
+def prepare(root, references, sources, cache, container, update=False):
     """Fetch the packages behind what the app imports. Return the file that `Packages` reads, or None if there are none."""
     names = {name for path in sources for name in source.imports(path.read_text(encoding="utf-8", errors="replace"))} - OURS
     if not names:
@@ -81,9 +103,17 @@ def prepare(root, references, sources, cache, container):
     if not any(wanted[kind] for kind in ("remote", "local", "pods", "problems")):
         return None
     wanted, notes = newer(wanted, versions(root))
+    if update:
+        Record(cache, wanted["root"]).forget()
     asked = [sorted(names), wanted["remote"], wanted["pods"], sorted(wanted["pins"].items()), sorted(wanted["problems"].items()), notes,
              [(str(path), (path / "Package.swift").read_text()) for path in wanted["local"]], Path(__file__).read_text()]
-    plan = cache / f"plan-{hashlib.sha256(json.dumps(asked).encode()).hexdigest()[:24]}.json"
+
+    def place():
+        """The plan for these questions and the versions chosen so far."""
+        text = json.dumps([asked, Record(cache, wanted["root"]).chosen])
+        return cache / f"plan-{hashlib.sha256(text.encode()).hexdigest()[:24]}.json"
+
+    plan = place()
     if plan.exists():
         return plan
     try:
@@ -97,6 +127,7 @@ def prepare(root, references, sources, cache, container):
             raise ValueError(f"package {name} {why}")
     text = json.dumps({"modules": modules, "problems": problems, "notes": notes,
                        "packages": {name: (str(folder), manifest) for name, (folder, manifest) in found.items()}})
+    plan = place()
     if not problems:  # What failed may work next time.
         plan.write_text(text)
         return plan
@@ -147,6 +178,9 @@ class Packages(Builder):
             raise ValueError(f"package {key[1]} has no sources")
         return files
 
+    def texts(self):
+        return [path.read_bytes() for files in self.sources.values() for path in files]
+
     def identity(self):
         return [(*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files]
 
@@ -158,7 +192,7 @@ class Packages(Builder):
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
-            contents = [(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]
+            contents = [(path.name, hashlib.sha256(portable(path).encode()).hexdigest()) for path in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
@@ -169,7 +203,7 @@ class Packages(Builder):
         copies = []
         for number, path in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
-            shutil.copyfile(path, copies[-1])
+            copies[-1].write_text(portable(path), encoding="utf-8")
         try:
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])

@@ -134,7 +134,7 @@ class WebEngine(unittest.TestCase):
         refused = subprocess.run([sys.executable, ROOT / "tools/vphone_swift.py", bundle, "--checks", FIXTURE / "orders.json"],
                                  capture_output=True, text=True, check=False)
         self.assertEqual(refused.returncode, 2)
-        self.assertIn("unsupported", refused.stderr)
+        self.assertIn("package Prices has resources", refused.stderr)
 
     def test_prepares_sources_for_linux(self):
         text = """import UIKit
@@ -237,10 +237,16 @@ let b = 2
   pod "Exact/Core", '1.2.3'
   # pod 'Off', '1.0'
   pod 'Loose'
+  pod 'Two', '>= 1.2', '< 3'
+  pod 'Up', '<= 2.1.0'
+  pod 'Patch', '~> 1.6.5'
+  pod 'Major', '~> 2'
+  pod 'Own', :git => 'https://example.com/Own.git', :tag => '1.0'
 end
 """)
-        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.1", False), ("Exact", "1.2.3", True)],
-                                                   {"Loose": "has no version in the Podfile, and there is no Podfile.lock"}))
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.1", "4"), ("Exact", "1.2.3", "1.2.3"), ("Loose", "0", None),
+                                                    ("Two", "1.2", "3"), ("Up", "0", "2.1.0.1"), ("Patch", "1.6.5", "1.7"), ("Major", "2", "3")],
+                                                   {"Own": "comes from outside the CocoaPods list"}))
         (self.work / "Podfile.lock").write_text("""PODS:
   - Lottie (3.4.0)
   - Own (1.0)
@@ -255,7 +261,7 @@ DEPENDENCIES:
 
 COCOAPODS: 1.16.2
 """)
-        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.4.0", True), ("Plus+One", "2.0", True)],
+        self.assertEqual(fetch.pods(self.work), ([("Lottie", "3.4.0", "3.4.0"), ("Plus+One", "2.0", "2.0")],
                                                    {"Own": "comes from outside the CocoaPods list"}))
         (self.work / "Cartfile").write_text("""github "One/Two" ~> 1.2 # why
 github "One/Three" "main"
@@ -264,10 +270,11 @@ binary "https://example.com/Five.json" ~> 5.0
 github "One/Six"
 """)
         found, problems = fetch.carthage(self.work)
-        self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": {"version": "1.2"}},
+        self.assertEqual(found, [{"url": "https://github.com/One/Two", "requirement": fetch.between("1.2", "2")},
                                  {"url": "https://github.com/One/Three", "requirement": {"branch": "main"}},
-                                 {"url": "https://example.com/Four", "requirement": {"version": "4.0"}}])
-        self.assertEqual(sorted(problems), ["five", "six"])
+                                 {"url": "https://example.com/Four", "requirement": {"version": "4.0"}},
+                                 {"url": "https://github.com/One/Six", "requirement": fetch.between("0")}])
+        self.assertEqual(sorted(problems), ["five"])
 
     def test_pods_come_from_their_repositories(self):
         cache, folder = self.work / "cache", self.work / "small"
@@ -277,8 +284,8 @@ github "One/Six"
             (folder / "Sources" / name).write_text("")
         spec = {"name": "Small-Kit", "version": "1.4.0", "source": {"git": "https://example.com/Small.git", "tag": "1.4.0"},
                 "source_files": "Sources/**/*.{swift,h}"}
-        pages = {"all_pods_versions": "Small-Kit/1.2.0/1.4.0/1.10.0/2.0.0-beta\n", "Small-Kit/1.4.0/Small-Kit.podspec.json": json.dumps(spec)}
-        wanted = {"remote": [], "local": [], "pins": {}, "problems": {}, "pods": [("Small-Kit", "1.3", False), ("FirebaseAuth", "1.0", True)]}
+        pages = {"all_pods_versions": "Small-Kit/1.2.0/1.3.1/1.4.0/1.5.0-beta/1.10.0/2.0.0-beta\n", "Small-Kit/1.4.0/Small-Kit.podspec.json": json.dumps(spec)}
+        wanted = {"remote": [], "local": [], "pins": {}, "problems": {}, "pods": [("Small-Kit", "1.3", "1.5"), ("FirebaseAuth", "1.0", "1.0")]}
 
         def read(url):
             return next(text for part, text in pages.items() if part in url)
@@ -332,7 +339,7 @@ github "One/Six"
                     fetch.checkout(self.work, good, wrong)
             for name, version in (("Kit", "../../1"), ("-Kit", "1.0"), ("../Kit", "1.0")):
                 with self.subTest(name), self.assertRaisesRegex(fetch.Unusable, "name or version"):
-                    fetch.pod(name, version, True, self.work)
+                    fetch.pod(name, version, version, self.work)
         for url in bad[:3]:  # Git itself refuses too, as it must after a redirect.
             self.assertIn("not allowed", fetch.git("ls-remote", "--", url).stderr)
         self.assertFalse(marker.exists())
