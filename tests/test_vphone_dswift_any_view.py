@@ -145,7 +145,7 @@ class AnyViews(unittest.TestCase):
                 }
                 var body: some View { Text("Room \\(kept)") }
             }
-        """, [["expect", "Room 1024"]])
+        """, [["expect", "Room 1,024"]])
 
 
 if __name__ == "__main__":
