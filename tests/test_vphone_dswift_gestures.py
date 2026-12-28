@@ -82,6 +82,33 @@ class Gestures(unittest.TestCase):
         self.assertEqual([next(render.leaves(f["tree"]))[0]["title"] for f in frames[:5]], ["up", "down", "down", "down", "up"])
         subprocess.run([ROOT / "swift-host/replay", out.parent, "--output", out / "replay.html"], check=True, capture_output=True)
 
+    def test_cancelling_a_finished_hold_does_not_end_it_again(self):
+        down = ["pointer", "1", "begin 10 10 0"]
+        out = self.run_host("", r"""
+            Text("Hold").onLongPressGesture(minimumDuration: 0.3) { print("held") }
+                onPressingChanged: { print("pressing \($0)") }
+        """, {"check": [down, ["pointer", "1", "move 10 10 320"], ["pointer", "1", "cancel 10 10 350"],
+                        down, ["pointer", "1", "cancel 10 10 150"], ["expect", "Hold"]]}) / "0001"
+        self.assertEqual((out / "app.log").read_text().splitlines(), [
+            "pressing true", "held", "pressing false", "pressing true", "pressing false",
+        ])
+
+    def test_rejects_invalid_pointer_steps(self):
+        down = ["pointer", "1", "begin 10 10 0"]
+        move = ["pointer", "1", "move 11 12 40"]
+        invalid = {
+            "missing": [move], "negative": [["pointer", "1", "begin 10 10 -1"]],
+            "nonfinite": [["pointer", "1", "begin nan 2 0"]], "target": [["pointer", "2", "begin 1 1 0"]],
+            "phase": [down, ["pointer", "1", "other 2 2 10"]],
+            "backwards": [down, move, ["pointer", "1", "move 12 13 39"]],
+        }
+        checks = {name: [["expect", "Hold"], *steps] for name, steps in invalid.items()}
+        out = self.run_host("", 'Text("Hold").onLongPressGesture { print("held") }', checks, status=1)
+        errors = {r["name"]: r["error"] for r in json.loads((out / "report.json").read_text())["results"]}
+        for name, reason in (("missing", "No pointer down"), ("negative", "milliseconds"), ("nonfinite", "milliseconds"),
+                             ("target", "No gesture"), ("phase", "Unknown pointer phase"), ("backwards", "backwards")):
+            self.assertIn(reason, errors[name])
+
     def test_explore_does_not_count_controls_that_ignore_touches(self):
         screen = runpy.run_path(str(ROOT / "swift-host/run"))["screen"]
         button = {"kind": "button", "title": "Add"}

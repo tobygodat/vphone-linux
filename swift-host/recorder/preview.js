@@ -226,7 +226,10 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
 
 function follow(frame) {
   stopFilm();
-  $("#picture").replaceChildren(parsePicture(phone.checked ? frame.phone : frame.svg));
+  const picture = parsePicture(phone.checked ? frame.phone : frame.svg);
+  const previous = $("#picture").firstElementChild;
+  if (previous && moving(steps.at(-1))) morph(previous, picture);
+  else $("#picture").replaceChildren(picture);
 }
 
 function checks() {

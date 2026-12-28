@@ -179,11 +179,12 @@ function show({sessions: states, drawings, film}, tracking = false) {
     if (!state.drawing || state.revision !== session.revision) continue;
     const drawing = drawings[state.drawing];
     if (!pictures.has(state.drawing)) pictures.set(state.drawing, parsePicture(drawing.svg));
-    const picture = pictures.get(state.drawing).cloneNode(true);
+    const drawingNode = pictures.get(state.drawing);
+    const picture = drawingNode.cloneNode(true);
     picture.style.cssText = "display:block;width:100%;height:auto";
     session.picture.shadowRoot.replaceChildren(picture);
     session.drawn = state.revision;
-    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items, film, tracking);
+    if (session === current) showCurrent(tracking ? drawingNode : drawingNode.cloneNode(true), drawing.items, film, tracking);
   }
   count();
 }
@@ -291,7 +292,9 @@ async function play({number, revision}, picture) {
 function showCurrent(picture, items, film, tracking) {
   stopFilm();
   if (tracking) {
-    $("#picture").replaceChildren(picture);
+    const previous = $("#picture").firstElementChild;
+    if (previous) morph(previous, picture);
+    else $("#picture").replaceChildren(picture);
     return;
   }
   const labels = picture.querySelectorAll("text:not([data-aside])");

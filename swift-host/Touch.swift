@@ -64,9 +64,11 @@ public struct _Recognizer<Value> {
     func with<New>(_ recognize: @escaping (Play, Double) -> _Moments<New>) -> _Recognizer<New> {
         _Recognizer<New>(steps: steps, waits: waits, locate: locate, recognize: recognize)
     }
-    func with<Other, New>(_ other: _Recognizer<Other>, _ recognize: @escaping (Play, Double) -> _Moments<New>) -> _Recognizer<New> {
-        _Recognizer<New>(steps: steps + other.steps.filter { !steps.contains($0) }, waits: waits + other.waits,
-                         locate: locate ?? other.locate, recognize: recognize)
+    func with<Other, New>(_ other: _Recognizer<Other>, sequenced: Bool = false,
+                          _ recognize: @escaping (Play, Double) -> _Moments<New>) -> _Recognizer<New> {
+        let delay = sequenced ? waits.max() ?? 0 : 0
+        return _Recognizer<New>(steps: steps + other.steps.filter { !steps.contains($0) }, waits: waits + other.waits.map { delay + $0 },
+                                locate: locate ?? other.locate, recognize: recognize)
     }
     func adding(first: Bool = false, _ action: @escaping (_Moments<Value>.Moment) -> (() -> Void)?) -> Self {
         with { play, start in recognize(play, start).adding(first: first, action) }
@@ -163,7 +165,9 @@ public struct LongPressGesture: Gesture {
             guard let touch = play.touch(from: start) else { return _Moments() }
             let start = max(start, touch.down), end = touch.leaves(maximumDistance, after: start), due = start + minimumDuration
             let pressed = _Moments<Bool>.Moment(time: start, kind: .changed, value: true)
-            guard !touch.cancelled, end - due > -0.0001 else { return _Moments(moments: [pressed, .init(time: end, kind: .cancelled, value: nil)]) }
+            guard touch.cancelled ? end > due : end - due > -0.0001 else {
+                return _Moments(moments: [pressed, .init(time: end, kind: .cancelled, value: nil)])
+            }
             return _Moments(moments: [pressed, .init(time: due, kind: .ended, value: true)], success: (due, due))
         }
     }
@@ -210,7 +214,7 @@ public struct SequenceGesture<First: Gesture, Second: Gesture>: Gesture {
 
     public func _recognizer() -> _Recognizer<Value> {
         let (first, second) = (first._recognizer(), second._recognizer())
-        return first.with(second) { play, start in
+        return first.with(second, sequenced: true) { play, start in
             let one = first.recognize(play, start)
             guard let success = one.success, let value = one.moments.last(where: { $0.kind == .ended })?.value else { return one.map { .first($0) } }
             var all = _Moments<Value>()

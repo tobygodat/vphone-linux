@@ -27,6 +27,7 @@ struct Card: View {
     @State var holds = 0
     @State var pressing = false
     @State var drops = 0
+    @State var finished = false
     @GestureState var delta = 0
     var body: some View {
         VStack(spacing: 12) {
@@ -51,6 +52,10 @@ struct Card: View {
             }.gesture(DragGesture().onEnded { _ in drops += 1 })
             Button("Add") { taps += 1 }
             Text("Process \(getpid())")
+            Text(finished ? "Both held" : "Sequence")
+                .gesture(LongPressGesture(minimumDuration: 0.15)
+                    .sequenced(before: LongPressGesture(minimumDuration: 0.2))
+                    .onEnded { _ in finished = true })
         }
     }
 }
@@ -163,6 +168,13 @@ class PointerTests(unittest.TestCase):
 
     def test_live(self):
         self.exercise("live")
+
+    def test_both_holds_finish_before_release(self):
+        self.open_page("live")
+        self.picture.locator("text").filter(has_text="Sequence").hover()
+        self.mouse.down()
+        expect(self.picture).to_contain_text("Both held")
+        self.mouse.up()
 
     def test_preview(self):
         self.exercise("preview")
