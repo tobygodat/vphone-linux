@@ -17,6 +17,18 @@ public struct GeometryReader: View, Primitive {
 }
 
 extension ViewTree {
+    /// What the closure renders, with a mark that knows where it is.
+    func located(_ content: (Located) -> [Node]) -> [Node] {
+        _ = Geometry.of(self)
+        return keep({ $0 ?? Located() }) { (spot: Located) in
+            content(spot).map { node in
+                var node = node
+                node.steps.append(.place(spot))
+                return node
+            }
+        }
+    }
+
     /// A view whose content is built once its place is known, and again when it reads a place that changed. The size of
     /// `around` must not depend on that content.
     func placed(_ content: @escaping (GeometryProxy) -> Group, in around: ([Node]) -> Node) -> [Node] {
@@ -38,6 +50,19 @@ private struct ReaderContent: View {
 
 public struct GeometryProxy: Sendable {
     let spot: Located
+
+    public subscript<Value>(anchor: Anchor<Value>) -> Value {
+        MainThread.require(for: "Geometry was read")
+        let box = MainActor.assumeIsolated {
+            for spot in [spot, anchor.spot] {
+                spot.read()
+                spot.moves.read()
+            }
+            let (own, other) = (spot.box, anchor.spot.box)
+            return Box(x: other.x - own.x, y: other.y - own.y, width: other.width, height: other.height)
+        }
+        return anchor.source.find(box)
+    }
 
     public var size: CGSize { frame(.local).size }
     public var safeAreaInsets: EdgeInsets {
@@ -97,11 +122,11 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 
 /// Where a view is, and the named views around it.
 final class Located: Placing {
-    fileprivate var box = Box(x: 0, y: 0, width: 0, height: 0)
+    fileprivate(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     fileprivate var spaces: [(name: AnyHashable, box: Box)] = []
     fileprivate var insets = (top: 0.0, bottom: 0.0)
-    fileprivate let moves = Source()
-    fileprivate var isPlaced = false
+    let moves = Source()
+    fileprivate(set) var isPlaced = false
     /// Whether the last look at the screen came across it.
     fileprivate var isFound = false
 

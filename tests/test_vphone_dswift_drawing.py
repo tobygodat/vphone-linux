@@ -423,6 +423,19 @@ struct Demo: View {
             self.assertTrue(across[0] < left / far < across[1], left / far)
             self.assertTrue(down[0] < top / far < down[1], top / far)
 
+    def test_a_projection_counts_from_the_views_corner(self):
+        box = layout.Rect(100, 200, 120, 80)
+        rows = paint.mapped([2, 0, 5, 0, 3, 6, 0, 0, 1], box)
+        self.assertEqual(paint.strips(rows, box), [])
+        a, b, c, d, e, f = paint.flat(rows, 160, 240)
+        self.assertEqual((a * 100 + c * 200 + e, b * 100 + d * 200 + f), (105, 206))
+        self.assertEqual((a * 220 + c * 280 + e, b * 220 + d * 280 + f), (345, 446))
+        # The far side of the box shows at half the size, so its width ends at 60.
+        rows = paint.mapped([1, 0, 0, 0, 1, 0, 1 / 120, 0, 1], box)
+        left, top, far = (a * 220 + b * 280 + c for a, b, c in rows)
+        self.assertAlmostEqual(left / far, 160)
+        self.assertAlmostEqual(top / far, 240)
+
     def test_a_card_that_is_turned_over_is_mirrored_and_works(self):
         trees = self.exercise("""
             VStack {

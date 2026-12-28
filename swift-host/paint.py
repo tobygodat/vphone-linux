@@ -406,6 +406,13 @@ def turn(values, box):
     return [(a, b, c - a * px - b * py) for a, b, c in (*rows, far)]
 
 
+def mapped(values, box):
+    """The rows of a 3 by 3 matrix that counts from the box's corner, for points on the screen."""
+    *rows, (g, h, i) = (values[n:n + 3] for n in (0, 3, 6))
+    rows = [(a + place * g, b + place * h, c + place * i) for (a, b, c), place in zip(rows, (box.x, box.y))]
+    return [(a, b, c - a * box.x - b * box.y) for a, b, c in (*rows, (g, h, i))]
+
+
 def flat(map, x, y):
     """The affine map closest to a projective one around a point. They agree along the line where all is as far away as the point."""
     (a, c, e), (b, d, f), (g, h, i) = map
