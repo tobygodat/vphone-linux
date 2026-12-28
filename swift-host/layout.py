@@ -1354,7 +1354,7 @@ class Wheel(View):
             vw, vh = view.size(max(0, w - 36), None)
             middle = y + h / 2 + (self.AWAY[far] if index > chosen else -self.AWAY[far])
             with draw.control(node, {"disabled": view.env.get("disabled")}, Rect(x + (w - vw) / 2, middle - vh / 2, vw, vh), False):
-                with draw.faded((1, 0.5, 0.3, 0.15)[far]):
+                with draw.faded((1, 0.5, 0.3, 0.15)[far]), draw.untitled() if "content" in node else nullcontext():
                     view.place(x + (w - vw) / 2, middle - vh / 2, max(0, w - 36), None, draw)
         for _ in range(sum(abs(i - chosen) >= len(self.AWAY) for i in range(len(self.options)))):
             draw.lines.append(f'<g data-hit="{x:g} {y + h:g} 0 0"><text/></g>')
@@ -2700,7 +2700,7 @@ class Canvas:
         """Counts everything drawn inside as one element with a title, or as none."""
         start = len(self.lines)
         yield
-        found = [index for index in range(start, len(self.lines)) if "<text " in self.lines[index]]
+        found = [index for index in range(start, len(self.lines)) if "<text " in self.lines[index] and "<text data-aside" not in self.lines[index]]
         for index in found[titled:]:
             self.lines[index] = unnamed(self.lines[index])
         if titled and not found:
