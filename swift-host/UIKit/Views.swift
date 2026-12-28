@@ -76,6 +76,9 @@
         layer.view = self
         return layer
     }()
+    /// Of its scale, rotation and offset. The view keeps its room.
+    open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
+    open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
 
     // MARK: Subviews
@@ -148,6 +151,50 @@
     open func layoutIfNeeded() {}
     open func setNeedsDisplay() { changed() }
     open func layoutSubviews() {}
+    /// Runs before the view is drawn for the first time and after `setNeedsUpdateConstraints`.
+    open func updateConstraints() {}
+    private var needsConstraints = true
+    open func setNeedsUpdateConstraints() {
+        needsConstraints = true
+        changed()
+    }
+    open func needsUpdateConstraints() -> Bool { needsConstraints }
+    open func updateConstraintsIfNeeded() {
+        guard needsConstraints else { return }
+        needsConstraints = false
+        updateConstraints()
+    }
+    open class var requiresConstraintBasedLayout: Bool { false }
+    /// The host calls none of these three. A view that draws itself stays empty.
+    open func draw(_ rect: CGRect) {}
+    open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    open func tintColorDidChange() {}
+    open func setNeedsDisplay(_ rect: CGRect) { changed() }
+
+    // MARK: Points
+
+    /// Where the view is in its window, by the frames that the app has set.
+    private var origin: CGPoint {
+        var (x, y, view) = (CGFloat(0), CGFloat(0), self)
+        while let above = view.superview { (x, y, view) = (x + view.frame.minX, y + view.frame.minY, above) }
+        return CGPoint(x: x, y: y)
+    }
+    open func convert(_ point: CGPoint, from view: UIView?) -> CGPoint {
+        let (there, here) = (view?.origin ?? .zero, origin)
+        return CGPoint(x: point.x + there.x - here.x, y: point.y + there.y - here.y)
+    }
+    open func convert(_ point: CGPoint, to view: UIView?) -> CGPoint {
+        let (there, here) = (view?.origin ?? .zero, origin)
+        return CGPoint(x: point.x + here.x - there.x, y: point.y + here.y - there.y)
+    }
+    open func convert(_ rect: CGRect, from view: UIView?) -> CGRect { CGRect(origin: convert(rect.origin, from: view), size: rect.size) }
+    open func convert(_ rect: CGRect, to view: UIView?) -> CGRect { CGRect(origin: convert(rect.origin, to: view), size: rect.size) }
+    open func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(point) }
+    /// The host doesn't ask it where a tap goes.
+    open func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event) else { return nil }
+        return subviews.reversed().lazy.compactMap { $0.hitTest($0.convert(point, from: self), with: event) }.first ?? self
+    }
 
     // MARK: Interaction and accessibility
 
@@ -201,6 +248,7 @@
 
     /// `fills` says along which axes the superview chooses the size. The view's own priorities decide without it.
     final func drawn(fills: (width: Bool, height: Bool)? = nil) -> Group {
+        updateConstraintsIfNeeded()
         let size = intrinsicSize
         let owns = (width: hasOwnSize.width || size.width != nil, height: hasOwnSize.height || size.height != nil)
         var shown = content ?? Group(any: Color.clear)
@@ -280,6 +328,14 @@
     open func viewDidDisappear(_ animated: Bool) {}
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
+    /// The host calls none of these.
+    open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    open func updateViewConstraints() {}
+    open func didReceiveMemoryWarning() {}
+    /// They change nothing here.
+    open var preferredContentSize = CGSize.zero
+    open var definesPresentationContext = false
+    open var prefersHomeIndicatorAutoHidden: Bool { false }
     open func loadViewIfNeeded() { _ = view }
 
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }

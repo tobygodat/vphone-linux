@@ -201,7 +201,8 @@ class TimerSourceTests(unittest.TestCase):
         self.assertFalse(jumps([b"Text(\"asleep\")"], False, [], []))
         self.assertFalse(jumps([b"Just(1).delay(for: 1, scheduler: queue)"], False, [], []))
         for own in (b"Thread.sleep(forTimeInterval: 1)", b"sleep(1)", b"DispatchSource.makeTimerSource()", b"group.wait(timeout: .now() + 1)",
-                    b"Timer.scheduledTimer(timeInterval: 1, target: self,\n    selector: #selector(tick), userInfo: nil, repeats: true)"):
+                    b"Timer.scheduledTimer(timeInterval: 1, target: self,\n    selector: #selector(tick), userInfo: nil, repeats: true)",
+                    b"CADisplayLink(target: self, selector: #selector(tick))"):
             self.assertFalse(jumps([sleep, own], False, [], []), own)
         self.assertFalse(jumps([sleep], False, [(RUN.parent / "frameworks/AVFAudio/Playhead.swift").read_bytes()], []))
         self.assertFalse(jumps([sleep], False, [], [sleep]))

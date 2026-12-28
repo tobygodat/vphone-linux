@@ -157,6 +157,9 @@ extension Node {
                     guard item.isDone else { return item }
                     var item = item
                     (item.title, item.label, item.isSymbol) = ("checkmark", "Done", true)
+                    // As recorded in EditInks, it has none of the room beside the symbols of other buttons. A label with steps of its own gets none.
+                    item.steps.insert(.padding([0, 0, 0, 0]), at: 0)
+                    item.labelSteps = (item.labelSteps ?? 0) + 1
                     return item
                 })
                 node.slot = slot.rawValue

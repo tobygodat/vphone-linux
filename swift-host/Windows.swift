@@ -131,7 +131,7 @@ struct Spot {
         case node(Node)
         /// A row that is not built, by its place in `ids`.
         case skipped(Rows, Int)
-        case run(Run)
+        case run(RowRun)
     }
     let content: Content
     /// Its place in the content of the list or stack. In a grid, that of its whole line.
@@ -170,7 +170,7 @@ struct Spot {
 }
 
 /// Rows out of view that follow each other. They are placed as one, since a long list has thousands of them.
-final class Run {
+final class RowRun {
     let rows: Rows, offsets: Range<Int>
     /// Where each of them starts.
     let starts: ArraySlice<Double>
@@ -186,7 +186,7 @@ final class Run {
         func part(_ part: Range<Int>) -> [Spot] {
             guard let first = part.first, let last = part.last else { return [] }
             let from = starts.startIndex - offsets.lowerBound
-            let run = Run(rows, part, starts: starts[from + part.lowerBound..<from + part.upperBound])
+            let run = RowRun(rows, part, starts: starts[from + part.lowerBound..<from + part.upperBound])
             return [Spot(content: .run(run), start: start(at: first), end: end(last))]
         }
         guard let first = offsets.first(where: isShown), let last = offsets.last(where: isShown) else { return part(offsets) }
@@ -248,7 +248,12 @@ struct Holding: RowPlacement {
         }
     }
     /// Whether it is a list whose rows are all as long as the ones not seen yet count.
-    var hasEqualRows: Bool { isList && spots.allSatisfy { abs($0.end - $0.start - ListBox.row) < 0.01 } }
+    @MainActor var hasEqualRows: Bool {
+        func isUsual(_ length: Double) -> Bool { abs(length - ListBox.row) < 0.01 }
+        return isList && spots.allSatisfy { spot in
+            if case .run(let run) = spot.content { run.offsets.allSatisfy { isUsual(run.rows.length(at: $0)) } } else { isUsual(spot.end - spot.start) }
+        }
+    }
     func shows(_ spot: Spot, from first: Double? = nil) -> Bool {
         Self.shows(first ?? spot.start, spot.end, in: (start, end))
     }
@@ -446,7 +451,7 @@ extension Node {
         passes += 1
         guard !isMissing, !isNested else {
             // Later passes and rows of other lengths could still bring a row back.
-            if passes == 1, !isNested, hiding.values.allSatisfy(\.hasEqualRows) {
+            if passes == 1, !isNested, hiding.values.allSatisfy({ $0.hasEqualRows }) {
                 var (hidden, kept): (Set<[Identity]>, Set<[Identity]>) = ([], [])
                 _ = Self.prune(nodes, hiding, &hidden, &kept)
                 left = hidden.subtracting(kept)
