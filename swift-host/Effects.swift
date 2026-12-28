@@ -67,7 +67,7 @@ extension View {
     public func clipShape(_ shape: some Shape, style: FillStyle = FillStyle()) -> some View {
         let outline = shape.outline
         let radius = outline.radius > 0 ? ",\"radius\":\(outline.radius)" : ""
-        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)}")
+        return effect("clip", [], ",{\"shape\":\"\(outline.kind.rawValue)\"\(radius)\(outline.detail)\(style.detail)}")
     }
     public func clipped(antialiased: Bool = false) -> some View { effect("clip", [], ",{\"shape\":\"rectangle\"}") }
 

@@ -132,13 +132,15 @@ def play(cases, folder, args):
 def convert(trace):
     """Give each node the kind, and each element with a position the place, that the reference's recorder would give it."""
     for frame in trace["frames"]:
+        titles = [item for node in walk(frame["tree"]) if "navigationBar" in node and node.get("children")
+                  for item in node["children"][0].get("children", ()) if item["kind"] == "text"]
         if not trace.get("drawn"):
             give_positions(frame)
-        for node in walk(frame["tree"]):
-            bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
-            for item in bar.get("children", ()):
-                if item["kind"] == "text":
-                    item["kind"] = "title"
+        if frame.get("placed"):
+            texts = [node for node in frame["tree"] if node["kind"] == "text"]
+            titles = [next((node for node in texts if node["title"] == title["title"]), title) for title in titles]
+        for title in titles:
+            title["kind"] = "title"
         if trace.get("drawn"):
             frame["placed"] = True
             frame["tree"] = [node for node in frame["tree"] if node.get("role") != "drawn"]
