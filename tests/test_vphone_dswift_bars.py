@@ -223,6 +223,42 @@ class Bars(unittest.TestCase):
         self.assertGreater(gap(first, "B1", "B2"), 200)
         self.assertAlmostEqual(gap(second, "B1", "B2"), 20, delta=0.7)
 
+    def test_a_subtitle_stands_under_the_title(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var isInline = false
+                var body: some View {
+                    NavigationStack {
+                        List { Button("Turn") { isInline = true } }
+                            .navigationTitle("Title").navigationSubtitle(isInline ? "" : "First").navigationSubtitle("Second")
+                            .navigationBarTitleDisplayMode(isInline ? .inline : .large)
+                    }
+                }
+            }
+            """, [["expect", "First"], ["absent", "Second"], ["tap", "Turn"], ["absent", "First"]])
+        places = self.places(trees[0])
+        self.assertEqual(places["First"][0], places["Title"][0])
+        self.assertGreater(places["First"][1], places["Title"][1])
+        self.assertGreater(places["Turn"][1], places["First"][1] + places["First"][3])
+        self.assertNotIn("Second", self.places(list(trees.values())[-1]))
+
+    def test_an_inline_subtitle_shares_the_bar(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").navigationTitle("Title").navigationSubtitle(Text("Below")).navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Save") {} } }
+                    }
+                }
+            }
+        """, [["expect", "Below"]])
+        places = self.places(trees[0])
+        title, below = places["Title"], places["Below"]
+        self.assertAlmostEqual(title[0] + title[2] / 2, below[0] + below[2] / 2, delta=0.7)
+        self.assertGreaterEqual(below[1] + 0.5, title[1] + title[3])
+        self.assertLess(below[1] + below[3], 116)
+
     def test_a_bare_bar_item_reaches_the_margin(self):
         """The places are those of ToolbarGroups."""
         _, trees = self.exercise("""

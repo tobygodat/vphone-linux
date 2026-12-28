@@ -1973,7 +1973,7 @@ class Builder:
             return [Limits(Padding(row, 0, 16, 0, 16), [None, None, math.inf, 44, None, None], ("center", "center"))]
         back = [Back(n) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
-        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "trailing", "search", "scopes")}
+        groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "subtitle", "trailing", "search", "scopes")}
         if not back and not title and not any(groups.values()):
             return []
         inline = node["navigationBar"] == "inline"
@@ -1991,6 +1991,11 @@ class Builder:
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
             middle = Label(title[0], {**env, "font": "headline", **self.titled(title[0])}, self.draw, lines=1)
+        # The sizes of a subtitle are estimates until they are recorded.
+        under = [Label(item, {**env, "font": "caption" if inline or not title else "subheadline", "foreground": "secondary"}, self.draw, lines=1)
+                 for group in groups["subtitle"][:1] for item in group["children"][:1] if item.get("title")]
+        if under and (inline or not title) and not groups["title"]:
+            middle = Stack(1, [middle, *under], 0, 0.5) if middle else under[0]
         leading = back + [part for n in groups["leading"] for part in self.glasses(n, env)]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [part for n in trailing for part in self.glasses(n, env)], 16 if self.draw.roof else 0)]
@@ -2002,6 +2007,8 @@ class Builder:
             (_, tall), (_, high) = usual.size(None, None), name.size(None, None)
             drop = usual.baseline(None, None, False) - name.baseline(None, None, False)
             bars.append(Limits(Padding(name, 11 / 3 + drop, 16, 23 / 3 + tall - high - drop, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
+            if under:
+                bars[-1] = Stack(1, [bars[-1], Limits(Padding(under[0], 0, 16, 8, 16), [None, None, math.inf, None, None, None], ("leading", "center"))], -6, 0)
         bars += search
         if "paint" in bar:
             behind = bars[1] if bar.get("hidesTitle") and title and not inline else None
@@ -3225,7 +3232,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch", "scopes", "accessory"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu", "popover"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "subtitle", "trailing", "bottom", "keyboard", "search", "lowSearch", "scopes", "accessory"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
