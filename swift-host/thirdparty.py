@@ -37,6 +37,8 @@ RETYPED = [
     (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
     # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
     (re.compile(r"\bcanImport\(Security\)"), "false"),
+    # The host's modules bring in Foundation without this word, and Swift 6 then refuses these C variables.
+    (re.compile(r"(?=@preconcurrency import Foundation\b(?s:.*)\bstd(?:err|out)\b)"), "@preconcurrency import SwiftGlibc; "),
 ]
 
 
@@ -220,7 +222,7 @@ class Packages(Builder):
     def swift(self, key):
         change = self.adaptation(key)
         files = [path for path in self.files(self.root(key), self.targets[key]) if (not change or change.keeps(path)) and path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
-        if files and all(path.suffix == ".c" for path in files):
+        if files and (all(path.suffix == ".c" for path in files) or all(path.suffix == ".m" for path in files)):
             return files
         if other := next((path for path in files if path.suffix != ".swift"), None):
             raise ValueError(f"package {key[1]} is not only Swift: {other.name}")
@@ -303,7 +305,7 @@ class Packages(Builder):
     def changed(self, key):
         """Each file of a package with the text that is compiled, and the files this host adds."""
         name, change = self.packages[key[0]][1]["name"], self.adaptation(key)
-        if self.sources[key][0].suffix == ".c":
+        if self.sources[key][0].suffix in (".c", ".m"):
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
         found = [(path, portable(path)) for path in self.sources[key]]
@@ -338,7 +340,7 @@ class Packages(Builder):
         for key in self.sources:
             files = self.changed(key)
             name, manifest = module(key[1]), self.packages[key[0]][1]
-            if self.sources[key][0].suffix == ".c":
+            if self.sources[key][0].suffix in (".c", ".m"):
                 found.append(self.build_c(run, once, clang, key, files, [folder for folder in found if (folder / "module.modulemap").exists()], cache, tmp))
                 continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
@@ -372,6 +374,14 @@ class Packages(Builder):
                 (work / "module.modulemap").write_text(f"module {name} {{\n    {umbrella}\n    export *\n}}\n")
             objects = []
             for number, path in enumerate(self.sources[key]):
+                if path.suffix == ".m":  # Some have nothing left without Apple's headers.
+                    left = tmp / f"{name}-{number}.i"
+                    try:
+                        run([clang, *options, f"-I{headers}", "-E", "-P", path, "-o", left])
+                    except ValueError as error:
+                        raise ValueError(f"package {key[1]} is Objective-C: {path.name}") from error
+                    if left.read_text().strip():
+                        raise ValueError(f"package {key[1]} is Objective-C: {path.name}")
                 objects.append(tmp / f"{name}-{number}.o")
                 run([clang, *options, f"-I{headers}", "-c", path, "-o", objects[-1]])
             run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *objects])
