@@ -17,7 +17,7 @@ public final class WeatherService: Sendable {
 
     /// Every data set for a place: current conditions, forecasts, alerts and availability.
     public func weather(for location: CLLocation) async throws -> Weather {
-throw WeatherError.unknown
+        throw await unreachable()
     }
 
     /// One data set for a place, such as `.current` or `.hourly`.
