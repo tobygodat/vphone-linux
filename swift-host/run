@@ -296,6 +296,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             combine.append(HERE / "Combine/Clock.swift")
         combine.append(HERE / "support/CheckClock.swift")
         sources.append(HERE / "support/VPhoneTimerCalls.swift")
+        texts.append(sources[-1].read_bytes())
     app_flags = ["-swift-version", args.swift_version, "-O"]
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
