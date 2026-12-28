@@ -275,8 +275,9 @@ public final class Store {
     public func finish() throws -> [Lap] {
         let laps = NSFetchRequest<Lap>(entityName: "Lap")
         laps.sortDescriptors = [NSSortDescriptor(keyPath: \\Lap.name, ascending: true)]
+        let before = try container.viewContext.count(for: laps)
         let lap = Lap(context: container.viewContext)
-        lap.name = title(try container.viewContext.count(for: laps))
+        lap.name = title(before)
         try container.viewContext.save()
         return try container.viewContext.fetch(laps)
     }
