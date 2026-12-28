@@ -104,7 +104,7 @@ Pans, pinches, rotations, swipes, hovering, gestures with more fingers, and an a
 - `CALayer.render(in:)` and `drawHierarchy` leave the picture without the view, because the host draws views after the app has run.
 - A symbol is left out. The blend modes `sourceOut`, `destinationAtop`, `xor` and `plusDarker` draw as `normal`.
 
-`ImageRenderer` makes a picture of a SwiftUI view. It needs no `import UIKit`, and has `cgImage`, `uiImage`, `render`, `scale`, `proposedSize` and `isOpaque`. The picture holds the view's layout, which the host draws where the picture shows, so it looks like the same view on the screen. As with drawings, nothing can read its pixels. The view in it has state of its own, is always light, and none of its actions run. That it is light and runs no `onAppear` was not compared with a recording. The web engine can't draw these pictures yet.
+`ImageRenderer` makes a picture of a SwiftUI view. It needs no `import UIKit`, and has `cgImage`, `uiImage`, `render`, `scale`, `proposedSize` and `isOpaque`. The picture holds the view's layout, which the host draws where the picture shows, so it looks like the same view on the screen. As with drawings, nothing can read its pixels. The view in it has state of its own. It is light even in a dark app, unless it sets its own `colorScheme`. Its `onAppear` and `task` run once, after the action that made the picture. All this is as recorded on iOS, and so are the sizes. The web engine can't draw these pictures yet.
 
 There is no drawing of text into a picture, no `CGLayer`, no PDF and no pattern colors. The pixels are not compared with a recording from iOS.
 

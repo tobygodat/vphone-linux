@@ -88,7 +88,7 @@ class ImageRenderer(unittest.TestCase):
                 cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             run = work / "out/swift-host/0001"
-            self.assertNotIn("appeared", (run / "app.log").read_text())
+            self.assertEqual((run / "app.log").read_text().count("appeared"), 1)
             files = list(dict.fromkeys(re.findall(r'"file":\s*"([0-9a-f]{24}\.svg)"', (run / "trace.json").read_text())))
             self.assertEqual(len(files), 3)
             pictures = [subprocess.check_output(["base64", "-w0", run.parent / "assets" / file], text=True) for file in files]
@@ -101,6 +101,75 @@ class ImageRenderer(unittest.TestCase):
         red, blue, green, black, clear = "ff0000ff", "0000ffff", "00ff00ff", "000000ff", "00000000"
         expected = [[red, blue, red, clear, red], [green, green, green, green, black], [blue, clear, clear, clear, red]]
         self.assertEqual([part.split() for part in pixels[1].split("|")], expected)
+
+    def test_rendered_views_act_after_the_action(self):
+        """The lines and sizes are those of the RendererFacts recording."""
+        source = r"""import SwiftUI
+struct Told: View {
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let _ = print("\(name): body, \(scheme == .dark ? "dark" : "light")")
+        Text("Hello").padding(20)
+            .onAppear { print("\(name): appears") }
+            .onDisappear { print("\(name): disappears") }
+            .task { print("\(name): task") }
+    }
+}
+struct Root: View {
+    @State private var kept: ImageRenderer<Told>?
+    var body: some View {
+        Button("Twice") {
+            let renderer = ImageRenderer(content: Told(name: "local"))
+            print("first \(size(renderer.uiImage))")
+            print("second \(size(renderer.uiImage))")
+        }
+        Button("Keep") {
+            let renderer = ImageRenderer(content: Told(name: "kept"))
+            kept = renderer
+            print("kept \(size(renderer.uiImage))")
+        }
+        Button("Told dark") {
+            _ = ImageRenderer(content: Told(name: "told").environment(\.colorScheme, .dark)).uiImage
+            print("action ends")
+        }
+        Button("Sizes") {
+            let hundred = ProposedViewSize(width: 100, height: nil)
+            say(Text("Hello"))
+            say(Text("Hello").environment(\.displayScale, 3))
+            say(Color.red)
+            say(Color.red, in: hundred)
+            say(GeometryReader { _ in Color.red })
+            say(GeometryReader { _ in Color.red }, in: hundred)
+            say(VStack { Color.red; Text("Hello") })
+            say(VStack { Color.red; Text("Hello") }, in: hundred)
+            say(Text("Hello there, this is a longer text"), in: hundred)
+            say(EmptyView())
+            say(Color.clear.frame(width: 0, height: 0))
+        }
+    }
+    private func size(_ image: UIImage?) -> String { image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "nil" }
+    private func say(_ view: some View, in proposal: ProposedViewSize = .unspecified) {
+        let renderer = ImageRenderer(content: view)
+        renderer.proposedSize = proposal
+        print("size \(size(renderer.uiImage))")
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(source)
+            (work / "check.json").write_text(json.dumps({"a": [["appearance", "dark"], *(["tap", name] for name in ("Twice", "Keep", "Told dark", "Sizes")), ["expect", "Sizes"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            lines = [line for line in (work / "out/swift-host/0001/app.log").read_text().splitlines() if re.match(r"(first|second|kept|action|size|local|told)\b", line)]
+        self.assertEqual(lines, [
+            "local: body, light", "first 79x61", "second 79x61", "local: appears", "local: task",
+            "kept: body, light", "kept 79x61", "kept: appears", "kept: task",
+            "told: body, dark", "action ends", "told: appears", "told: task",
+            *(f"size {size}" for size in ("39x21", "39x21", "10x10", "100x10", "10x10", "100x10", "39x39", "100x39", "92x65", "nil", "nil"))])
 
 
 if __name__ == "__main__":

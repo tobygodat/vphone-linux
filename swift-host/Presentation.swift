@@ -86,7 +86,7 @@ extension ViewTree {
             cancel?()
             close()
         }
-        let style = style == .popover ? options.adaptation ?? .sheet : style
+        let style = style == .popover ? options.adaptation ?? .sheet : style == .sheet && options.adaptation == .cover ? .cover : style
         let canDismiss = style == .dialog || style == .menu || (style == .sheet || style == .popover) && !options.staysOpen
         // Read from the storage, so that a sheet alone does not link Environment.swift.
         if style == .sheet || style == .cover || style == .popover, let size = environment.storage.values[.builtIn(.dynamicTypeSize)] {
