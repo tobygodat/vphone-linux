@@ -66,10 +66,10 @@ public enum RecognizedItem: Identifiable {
     public var isScanning: Bool { false }
     public weak var delegate: (any DataScannerViewControllerDelegate)?
 
-    public init(recognizedDataTypes: Set<RecognizedDataType>, qualityLevel: QualityLevel = .balanced,
-                recognizesMultipleItems: Bool = false, isHighFrameRateTrackingEnabled: Bool = true,
-                isPinchToZoomEnabled: Bool = true, isGuidanceEnabled: Bool = true, isHighlightingEnabled: Bool = false) {
-        super.init()
+    public convenience init(recognizedDataTypes: Set<RecognizedDataType>, qualityLevel: QualityLevel = .balanced,
+                            recognizesMultipleItems: Bool = false, isHighFrameRateTrackingEnabled: Bool = true,
+                            isPinchToZoomEnabled: Bool = true, isGuidanceEnabled: Bool = true, isHighlightingEnabled: Bool = false) {
+        self.init()
     }
 
     public func startScanning() throws {
