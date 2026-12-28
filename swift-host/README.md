@@ -1130,6 +1130,8 @@ Nobody is signed in to iCloud: `ubiquityIdentityToken` and `url(forUbiquityConta
 
 `import Darwin` gives Linux's C library, also as `Darwin.close(file)`. Inside a text, as in `"\(Darwin.close(file))"`, that name isn't found.
 
+Of what Darwin's library has and Linux's lacks, these work: `mach_absolute_time`, `clock_gettime_nsec_np`, `renamex_np`, `getxattr`, `setxattr` and `removexattr`, `memset_s`, `sysctlbyname` for a few names of the hardware and system, `task_info` with `TASK_VM_INFO`, the lengths in socket addresses, and `SOCK_STREAM` and `IPPROTO_TCP` as numbers. `SO_NOSIGPIPE` turns the signal off for the whole app. These don't tell the truth: `os_proc_available_memory` is always 1 GB, `kern.osversion` is `0A000`, and `task_threads` fails.
+
 ### CryptoKit
 
 An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
