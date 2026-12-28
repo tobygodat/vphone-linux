@@ -1398,18 +1398,20 @@ class PageView(View):
 class Glass(View):
     """The shared background of neighboring bar items, recorded for titles. Gaps next to symbols are an estimate."""
 
-    def __init__(self, items):
+    def __init__(self, items, is_bare=False):
         super().__init__()
-        self.items = items
+        # Without glass, as recorded in ToolbarGroups, an item reaches the margin.
+        self.items, self.is_bare, self.edge = items, is_bare, 0 if is_bare else 4
         self.gaps = [16 if a.titled and b.titled else 8 for a, b in zip(items, items[1:])]
 
     def measure(self, width, height):
-        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 8, 44
+        return sum(item.size(None, None)[0] for item in self.items) + sum(self.gaps) + 2 * self.edge, 44
 
     def place(self, x, y, width, height, draw):
         box = Rect(x, y, *self.size(width, height))
-        draw.glass(box, 22, 6)
-        at = x + 4
+        if not self.is_bare:
+            draw.glass(box, 22, 6)
+        at = x + self.edge
         for item, gap in zip(self.items, [*self.gaps, 0]):
             w, h = item.size(None, None)
             item.place(at, y + (44 - h) / 2, None, None, draw)
@@ -1931,9 +1933,9 @@ class Builder:
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
             middle = Label(title[0], {**env, "font": "headline", **self.titled(title[0])}, self.draw, lines=1)
-        leading = back + [self.glass(n, env) for n in groups["leading"]]
+        leading = back + [part for n in groups["leading"] for part in self.glasses(n, env)]
         trailing = groups["trailing"]
-        bars = [TopBar(leading, middle, [self.glass(n, env) for n in trailing], 16 if self.draw.roof else 0)]
+        bars = [TopBar(leading, middle, [part for n in trailing for part in self.glasses(n, env)], 16 if self.draw.roof else 0)]
         if title and not inline:
             usual = Label(title[0], {**env, "font": "largeTitle", "weight": 700}, self.draw, lines=1)
             own = self.titled(title[0])
@@ -1964,6 +1966,15 @@ class Builder:
         cross = Label({"kind": "text", "title": "xmark", "isSymbol": True}, {**env, "foreground": "primary"}, self.draw)
         return Control(Middle(cross), item, {})
 
+    def glasses(self, node, env):
+        """The items that share a glass, and those that asked for none, each on its own."""
+        runs = []
+        for item in node["children"]:
+            if "isBare" in item or not runs or "isBare" in runs[-1][0]:
+                runs.append([])
+            runs[-1].append(item)
+        return [self.glass({**node, "children": run}, env) for run in runs]
+
     def glass(self, node, env):
         """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
         env = {key: value for key, value in env.items() if key not in ("style", "row")}
@@ -1977,10 +1988,13 @@ class Builder:
                 tint = DISABLED_BAR if own.get("disabled") else item.get("tint", env.get("tint", "primary"))
                 own["foreground"] = item.get("foreground", tint)
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
+                # How far the glass is from a label with a size or a background of its own is an estimate.
+                view = self.steps(view, item.get("steps", [])[:item.get("labelSteps", 0)], own)
             else:
                 view = self.view(item, env, 0)
             if not is_symbol:
-                view = Padding(view, 0, 12 if index == 0 else 2.25, 0, 12 if index == len(shown) - 1 else 2.25)
+                end = 16 if "isBare" in item else 12
+                view = Padding(view, 0, end if index == 0 else 2.25, 0, end if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
             if is_button:
                 view = Control(view, item, {})
@@ -1988,7 +2002,7 @@ class Builder:
                 view = Anchor(view)
             view.titled = not is_symbol
             items.append(view)
-        return Glass(items)
+        return Glass(items, any("isBare" in item for item in shown))
 
     def bottom_bar(self, bar, env):
         """Spacers part the groups. Without one, everything is in the middle."""
@@ -1998,7 +2012,7 @@ class Builder:
             for item in [*group["children"], None]:
                 if item is None or item["kind"] == "spacer":
                     if run:
-                        parts.append(self.glass({**group, "children": run}, env))
+                        parts += self.glasses({**group, "children": run}, env)
                     if item:
                         parts.append(Spacer(0))
                     run = []
@@ -3117,7 +3131,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "isBare"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {

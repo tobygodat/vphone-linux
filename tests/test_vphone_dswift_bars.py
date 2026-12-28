@@ -42,6 +42,99 @@ class Bars(unittest.TestCase):
         list(layout.checked(tree))
         return {item["title"]: item["rect"] for item in layout.positions(tree)}
 
+    def test_tabs_take_their_values_from_the_type_of_the_selection(self):
+        self.exercise("""
+            enum Place: String, CaseIterable { case home, search, more }
+            struct Root: View {
+                @State private var place = Place.search
+                @State private var other: Place? = .home
+                @State private var isOptional = false
+                @AppStorage("tabs") private var customization: TabViewCustomization
+                var body: some View {
+                    if isOptional {
+                        TabView(selection: $other) {
+                            Tab("Home", systemImage: "house", value: .home) { Text("other \\(other?.rawValue ?? "none")") }
+                            Tab("More", systemImage: "gear", value: Place.more) { Text("more \\(other?.rawValue ?? "none")") }
+                        }
+                    } else {
+                        TabView(selection: $place) {
+                            Tab("Home", systemImage: "house", value: .home) { Button("Turn") { isOptional = true } }.customizationID("home")
+                            Tab(value: .search, role: .search) { Text("at \\(place.rawValue)") }
+                            ForEach(Place.allCases.suffix(1), id: \\.self) { place in Tab("Last", systemImage: "gear", value: place) { Text("last") } }
+                        }.tabViewCustomization($customization)
+                    }
+                }
+            }
+        """, [["expect", "at search"], ["tap", "Last"], ["expect", "last"], ["tap", "Home"], ["tap", "Turn"], ["expect", "other home"],
+              ["tap", "More"], ["expect", "more more"]])
+
+    def test_an_overflow_menu_stands_in_the_bar(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var isOn = false
+                var body: some View {
+                    NavigationStack {
+                        Text(isOn ? "on" : "off").toolbar {
+                            ToolbarItem { Button("Add") {} }.visibilityPriority(.high)
+                            ToolbarOverflowMenu { Toggle("Totals", isOn: $isOn) }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "More"], ["tap", "Totals"], ["expect", "on"]])
+
+    def test_a_bar_item_without_the_shared_background_has_no_glass(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var isShown = true
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar {
+                            ToolbarItem(placement: .topBarLeading) { Button("One") {} }
+                            ToolbarItem(placement: .topBarLeading) { Button("Two") {} }
+                                .sharedBackgroundVisibility(isShown ? .visible : .hidden)
+                            ToolbarItem(placement: .topBarTrailing) { Button("Turn") { isShown.toggle() } }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Turn"], ["tap", "Two"], ["expect", "Two"]])
+        before, after = (render(trees[step], phone=True) for step in (0, 1))
+        places = self.places(trees[1])
+        self.assertGreater(places["Two"][0], places["One"][0] + places["One"][2])
+        glasses = [re.findall(r'<rect x="[-0-9.]+" y="[-0-9.]+" width="[-0-9.]+" height="44"', picture) for picture in (before, after)]
+        self.assertEqual([len(found) for found in glasses], [2, 2])
+        self.assertNotEqual(*glasses)
+
+    def test_the_label_of_a_bar_button_keeps_its_background(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar {
+                            Button {} label: { Text("Save").foregroundColor(.white).padding(10).background(Color.green).frame(height: 30).cornerRadius(15) }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "Page"]])
+        self.assertEqual(self.places(trees[0])["Save"][3], 36)
+        self.assertIn("#34c759", render(trees[0], phone=True))
+
+    def test_a_bare_bar_item_reaches_the_margin(self):
+        """The places are those of ToolbarGroups."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Bare") {} }.sharedBackgroundVisibility(.hidden) }
+                    }
+                }
+            }
+        """, [["expect", "Bare"]])
+        for ours, apples in zip(self.places(trees[0])["Bare"], (318, 66, 68, 36)):
+            self.assertAlmostEqual(ours, apples, delta=0.7)
+
     def test_an_item_that_shows_nothing_gets_no_glass(self):
         _, trees = self.exercise("""
             struct Root: View {

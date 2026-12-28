@@ -76,6 +76,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch, background }
     let slot: Slot
     let name: String
+    var isSecondary: Bool { name == "secondaryAction" }
 
     public static let automatic = Self(slot: .trailing, name: "automatic")
     public static let principal = Self(slot: .title, name: "principal")
@@ -130,6 +131,8 @@ struct BarItem {
 /// What changes the look of every bar. BarStyles.swift sets it, so that only apps with such a setting link that file.
 @MainActor enum BarStyling {
     static var navigation: ((inout Node) -> Void)?, tabs: ((inout Node) -> Void)?
+    /// The menu for secondary items. OverflowMenu.swift sets it.
+    static var overflow: ((Group) -> Group)?
 }
 
 extension Node {
@@ -145,8 +148,10 @@ extension Node {
             // Items without a placement stand left of the other trailing ones.
             let all = items.filter { $0.placement.slot == slot }
             let here = all.filter { !$0.isInner } + all.filter(\.isInner)
-            let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where group.contains(where: { !$0.nodes.isEmpty }) {
+            let apart = here.filter { $0.placement.isSecondary }
+            let shared = here.filter { $0.placement == .automatic }
+                + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction && !$0.placement.isSecondary }
+            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true), (apart, false)] where group.contains(where: { !$0.nodes.isEmpty }) {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
                     guard item.isDone else { return item }
                     var item = item
