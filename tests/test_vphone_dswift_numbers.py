@@ -76,6 +76,30 @@ class SwiftNumbers(unittest.TestCase):
     def test_texts_and_titles(self):
         self.assertEqual(self.shown(), SHOWN)
 
+    def test_numeric_literals_do_not_link_full_foundation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(r'''
+                import SwiftUI
+                struct Root: View {
+                    var body: some View {
+                        Text("count \(1234)")
+                        Text("percent \(0.5, format: .percent)")
+                        Text("price \(1234.5, format: .currency(code: "EUR"))")
+                        Text("fixed \(1234.5, specifier: "%.2f")")
+                    }
+                }
+            ''')
+            labels = ["count 1,234", "percent 50%", "price €1,234.50", "fixed 1,234.50"]
+            (work / "check.json").write_text(json.dumps({"check": [["expect", label] for label in labels]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "check.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=180,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            app, = (work / "cache/vphone-swift-host").glob("*/app")
+            self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-d", app], text=True))
+
     def test_the_module_for_translations_writes_the_same(self):
         self.assertEqual(self.shown('Text("**bold**")'), [SHOWN[0], "bold", *SHOWN[1:]])
 
@@ -106,9 +130,13 @@ class SwiftNumbers(unittest.TestCase):
             Text("\(42, specifier: "%x") \(42, specifier: "%+d")")
             Text("\(slider, specifier: "%'.2f") \(count, specifier: "%'d")")
             Text("\(count, specifier: "%s") \(count, specifier: "%d %d")")
-            Text("\(slider, specifier: "%d") \(slider, specifier: "%.999999999f")")
+            Text("\(slider, specifier: "%d") \(slider, specifier: "%.129f")")
+            Text("\(count, specifier: "%513d") \(count, specifier: "%n")")
         '''
-        self.assertEqual(self.shown(extra), [SHOWN[0], "2a +42", "'.2f 'd", "1,234,567 1,234,567", "0.250000 0.250000", *SHOWN[1:]])
+        expected = ["2a +42", "'.2f 'd", "1,234,567 1,234,567", "0.250000 0.250000", "1,234,567 1,234,567"]
+        self.assertEqual(self.shown(extra), [SHOWN[0], *expected, *SHOWN[1:]])
+        self.assertEqual(self.shown('Text("**bold**")' + extra), [SHOWN[0], "bold", *expected, *SHOWN[1:]])
+        self.assertEqual(self.shown(r'Text("\(slider, specifier: "%.999999999f")")'), [SHOWN[0], "0.250000", *SHOWN[1:]])
 
     def test_only_values_in_literals_need_the_module(self):
         self.assertEqual(needed('Text("plain")'), [])

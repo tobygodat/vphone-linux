@@ -54,17 +54,26 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
             arguments.append(argument)
         }
 
+        private mutating func appendNumber(_ argument: Argument, _ specifier: String?, or fallback: String) {
+            guard let specifier else { return append(argument, fallback) }
+            if specifier.hasPrefix("%'") { return appendLiteral(String(specifier.dropFirst())) }
+            let integer = if case .real = argument { false } else { true }
+            append(argument, NumberSpecifier(specifier, integer: integer) == nil ? fallback : specifier)
+        }
+
         public mutating func appendInterpolation(_ value: String) { append(.text(value), "%@") }
         public mutating func appendInterpolation(_ value: LocalizedStringKey) { append(.key(value), "%@") }
         @_disfavoredOverload public mutating func appendInterpolation<T>(_ value: T) { append(.text(String(describing: value)), "%@") }
         public mutating func appendInterpolation<T: SignedInteger & FixedWidthInteger>(_ value: T, specifier: String? = nil) {
-            append(.integer(Int64(value)), specifier ?? (T.bitWidth > 32 ? "%lld" : "%d"))
+            guard let number = Int64(exactly: value) else { return appendLiteral(String(value)) }
+            appendNumber(.integer(number), specifier, or: T.bitWidth > 32 ? "%lld" : "%d")
         }
         public mutating func appendInterpolation<T: UnsignedInteger & FixedWidthInteger>(_ value: T, specifier: String? = nil) {
-            append(.unsigned(UInt64(value)), specifier ?? (T.bitWidth > 32 ? "%llu" : "%u"))
+            guard let number = UInt64(exactly: value) else { return appendLiteral(String(value)) }
+            appendNumber(.unsigned(number), specifier, or: T.bitWidth > 32 ? "%llu" : "%u")
         }
         public mutating func appendInterpolation<T: BinaryFloatingPoint>(_ value: T, specifier: String = "%lf") {
-            append(.real(Double(value)), specifier)
+            appendNumber(.real(Double(value)), specifier, or: "%lf")
         }
         public mutating func appendInterpolation<F: FormatStyle & Sendable>(_ value: F.FormatInput, format: F)
             where F.FormatInput: Sendable, F.FormatOutput == String {
@@ -182,7 +191,7 @@ struct StringTables: Decodable, Sendable {
     }
 
     func format(_ text: String, _ arguments: [LocalizedStringKey.Argument], _ counts: [String: Variation.Count] = [:]) -> String {
-        let specifier = #/%(?:(?<percent>%)|(?:(?<index>[1-9])\$)?(?:\#@(?<count>\w+)@|(?<flags>[-+ 0#]*[0-9]*(?:\.[0-9]+)?)(?:hh|h|ll|l|q|z|t|j)?(?<kind>[@dDiuUxXofFeEgGs])))/#
+        let specifier = #/%(?:(?<percent>%)|(?:(?<index>[1-9])\$)?(?:\#@(?<count>\w+)@|(?<flags>[-+ 0#]{0,8}[0-9]{0,3}(?:\.[0-9]{1,3})?)(?:hh|h|ll|l|q|z|t|j)?(?<kind>[@dDiuUxXofFeEgGs])))/#
         var result = ""
         var rest = text[...]
         var next = 0

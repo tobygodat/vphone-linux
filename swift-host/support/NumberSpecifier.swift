@@ -1,20 +1,4 @@
-extension LocalizedStringKey.StringInterpolation {
-    public mutating func appendInterpolation<T: FixedWidthInteger>(_ value: T, specifier: String) {
-        if specifier.hasPrefix("%'") { return appendLiteral(String(specifier.dropFirst())) }
-        guard let spec = Specifier(specifier, integer: true) else { return appendInterpolation(value) }
-        let output = written(spec.format, UInt64(truncatingIfNeeded: value))
-        if spec.decimal { appendNumber(output) } else { appendLiteral(output) }
-    }
-
-    public mutating func appendInterpolation<T: BinaryFloatingPoint>(_ value: T, specifier: String) {
-        if specifier.hasPrefix("%'") { return appendLiteral(String(specifier.dropFirst())) }
-        guard value.isFinite, let spec = Specifier(specifier, integer: false) else { return appendInterpolation(value) }
-        let output = written(spec.format, Double(value))
-        if spec.decimal { appendNumber(output, width: spec.width) } else { appendLiteral(output) }
-    }
-}
-
-private struct Specifier {
+struct NumberSpecifier {
     let format: String
     let decimal: Bool
     let width: Int
@@ -33,7 +17,7 @@ private struct Specifier {
               (integer ? ["", "hh", "h", "l", "ll", "q", "z", "t", "j"] : ["", "l"]).contains(String(rest)) else { return nil }
         decimal = "diufFeEgG".contains(kind)
         if !integer, decimal {
-            self.width = (flags.contains("-") ? -1 : 1) * (Int(width) ?? 0)
+            self.width = (flags.contains("-" as Character) ? -1 : 1) * (Int(width) ?? 0)
             let fraction = precision.isEmpty ? "" : "." + precision
             format = "%" + flags.filter { "+ #".contains($0) } + fraction + String(kind).uppercased()
         } else {

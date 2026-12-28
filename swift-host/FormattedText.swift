@@ -19,7 +19,7 @@ extension Text {
 
 extension Locale {
     @_spi(Resources) public func numberText(_ text: String) -> String {
-        guard region?.identifier == "CH", groupingSeparator == "’", text.contains("’") else { return text }
+        guard region?.identifier == "CH", groupingSeparator == "’" else { return text }
         return String(text.map { $0 == "’" ? "'" : $0 })
     }
 }
