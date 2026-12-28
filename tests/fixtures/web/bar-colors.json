@@ -1,0 +1,9 @@
+{
+    "bars": [
+        ["expect", "Open parcel"],
+        ["tap", "Open parcel"],
+        ["expect", "Blue vase"],
+        ["tap", "Archive"],
+        ["expect", "No deliveries"]
+    ]
+}
