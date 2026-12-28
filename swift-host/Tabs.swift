@@ -188,8 +188,8 @@ extension View {
         return result
     }
 
-    public func tag(_ tag: some Hashable) -> some View {
-        let value = AnyHashable(tag)
+    public func tag<Value: Hashable>(_ tag: Value) -> some View {
+        let value = AnyHashable(tag), isOptional = Value.self is ExpressibleByNilLiteral.Type
         let inner = group
         var result: Group
         if case .ready = inner.content {
@@ -205,7 +205,7 @@ extension View {
         result = result.map { nodes in
             nodes.map { node in
                 var node = node
-                node.tag = node.tag ?? value
+                if node.tag == nil { (node.tag, node.hasOptionalTag) = (value, isOptional) }
                 return node
             }
         }
