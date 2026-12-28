@@ -347,6 +347,8 @@ private final class ViewRecord<V: View>: Record {
     let focusChange = Source()
     var screen: NavigationScreen?
     var rowActions: RowActing?
+    /// Set once a view is a slider, stepper or picker.
+    var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
     /// Set whenever the app says where the focus goes, also if it stays.
