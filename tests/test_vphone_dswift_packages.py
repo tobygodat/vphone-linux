@@ -386,8 +386,16 @@ struct Root: View {
                      "sys.exit(vphone_swift.main())")
             process = subprocess.Popen([sys.executable, "-c", start, ROOT / "tools", ROOT / "swift-host", plan, self.source],
                                        text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.addCleanup(process.communicate)
-            self.addCleanup(process.kill)
+
+            def stop():
+                # Killed, it would leave behind the compiler it keeps ready, which then still writes into the test's folder.
+                try:
+                    process.communicate(timeout=60)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+
+            self.addCleanup(stop)
 
             def send(*step):
                 process.stdin.write(json.dumps(step) + "\n")
