@@ -194,7 +194,7 @@ class Rows(View):
         elif self.style.cards:
             radius = 26 if self.style.margin else 0
             corners = [radius * first, radius * first, radius * last, radius * last]
-            draw.note(card, draw.shade("#fff"))
+            draw.painted(card, draw.shade("#fff"))
             draw.lines.append(f'<path d="{paint.path({"shape": "uneven", "corners": corners}, card)}" fill="{draw.shade("#fff")}"/>')
 
     def line(self, row, card, place, starts, draw):
