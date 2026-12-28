@@ -383,6 +383,12 @@ struct Demo: View {
         self.assertFalse(layout.valid_step(["blend", "none"]))
         self.assertFalse(layout.valid_step(["blend"]))
 
+    def test_the_chosen_tab_does_not_cover_the_names_beside_it(self):
+        tabs = [{"kind": "button", "title": f"Long name {n}", "value": "star", "selected": n == 5} for n in range(1, 6)]
+        svg = render([{"kind": "column", "ordered": True, "tabs": True, "children": [
+            {"kind": "text", "title": "Page"}, {"kind": "row", "children": tabs}]}], phone=True)
+        self.assertLess(svg.index('rx="27"'), svg.index("Long name 1"))
+
     def test_bordered_buttons_take_a_shape(self):
         (tree,) = self.exercise("""
             VStack {
