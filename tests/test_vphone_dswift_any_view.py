@@ -1,14 +1,20 @@
-"""`AnyView`, the modifiers of previews, and colors that UIKit names too."""
+"""Small gaps that apps need: `AnyView`, modifiers of previews, formatted texts, lines of sections and more."""
 
 import json
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as xml
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+from render import render
+
 
 class AnyViews(unittest.TestCase):
     @classmethod
@@ -89,6 +95,57 @@ class AnyViews(unittest.TestCase):
                 }
             }
         """, [["expect", "Same"]])
+
+    def test_texts_take_any_format_and_parts_of_strings(self):
+        self.exercise("""
+            struct Root: View {
+                private let half: Float = 0.5
+                private let english = Locale(identifier: "en_US")
+                var body: some View {
+                    VStack {
+                        Text(1234567, format: .number.locale(english))
+                        Text(0.256, format: .number.precision(.fractionLength(1)).locale(english))
+                        Text(half, format: .percent.locale(english))
+                        Text(3, format: .currency(code: "USD").locale(english))
+                        Text(["a", "b", "c"], format: .list(type: .and).locale(english))
+                        Text(Date(timeIntervalSince1970: 0), format: .iso8601)
+                        ForEach("x,y".split(separator: ","), id: \\.self) { Text($0) }
+                    }
+                }
+            }
+        """, [["expect", text] for text in ("1,234,567", "0.3", "50%", "$3.00", "a, b, and c", "1970-01-01T00:00:00Z", "x", "y")])
+
+    def test_sections_hide_their_lines_and_headers_set_their_insets(self):
+        def lines(modifier, header=""):
+            _, trees = self.exercise(f"""
+                struct Root: View {{
+                    var body: some View {{
+                        List {{
+                            Section {{ Text("One"){modifier}; Text("Two") }} header: {{ Text("Title"){header} }}
+                        }}.listStyle(.plain)
+                    }}
+                }}
+            """, [["expect", "One"]])
+            picture = render(trees[0], phone=True)
+            return picture.count('height="0.333'), float(re.search(r'<tspan x="([\d.]+)"[^>]*>Title<', picture)[1])
+
+        everywhere, margin = lines("")
+        self.assertEqual(everywhere, 3)
+        self.assertEqual([lines(f".listSectionSeparator(.hidden{edges})")[0] for edges in ("", ", edges: .top")], [1, 2])
+        self.assertEqual((margin, lines("", ".listRowInsets(EdgeInsets())")[1]), (16, 0))
+
+    def test_a_session_can_wait_for_a_network(self):
+        self.exercise("""
+            struct Root: View {
+                private var kept: Int {
+                    let configuration = URLSessionConfiguration.default
+                    configuration.waitsForConnectivity = true
+                    configuration.urlCache = URLCache(memoryCapacity: 1024, diskCapacity: 0)
+                    return configuration.urlCache?.memoryCapacity ?? 0
+                }
+                var body: some View { Text("Room \\(kept)") }
+            }
+        """, [["expect", "Room 1024"]])
 
 
 if __name__ == "__main__":

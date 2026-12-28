@@ -16,7 +16,7 @@ STYLES = {
     "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
 }
 ROW, ABOVE = 52, 15
-FLAGS = {"prominent", "moves", "top", "bottom"}
+FLAGS = {"prominent", "moves", "top", "bottom", "sectionTop", "sectionBottom"}
 
 Row = namedtuple("Row", "view insets traits single", defaults=(False,))
 Section = namedtuple("Section", "header rows footer traits")
@@ -34,8 +34,7 @@ class Rows(View):
 
     def row(self, node):
         traits = node.get("row", {})
-        usual = (ABOVE, self.style.inset) * 2
-        insets = [own if given is None else given for given, own in zip(traits.get("insets", (None,) * 4), usual)]
+        insets = self.inset(node, (ABOVE, self.style.inset) * 2)
         if "opened" in traits:
             leads = traits["opened"] == "leading"
             *actions, content = node["children"] if leads else node["children"][1:] + node["children"][:1]
@@ -45,6 +44,10 @@ class Rows(View):
             return Row(Opened(self.builder.view(content, self.env, 0), list(zip(views, colors)), leads), insets, traits)
         return Row(self.builder.view(node, self.env), insets, traits, self.names([node]) == 1)
 
+    def inset(self, node, usual):
+        """The space around a row, header or footer: what it asks for, or else the usual."""
+        return [own if given is None else given for given, own in zip(node.get("row", {}).get("insets", (None,) * 4), usual)]
+
     def read(self, nodes):
         sections, loose = [], []
         for node in [*self.flat(nodes), None]:
@@ -52,14 +55,23 @@ class Rows(View):
                 loose.append(node)
                 continue
             if loose:
-                sections.append(Section([], loose, [], {}))
+                sections.append(Section([], self.edged(loose), [], {}))
                 loose = []
             if node:
                 parts = {"header": [], None: [], "footer": []}
                 for child in self.flat(node["children"]):
                     parts[child.get("row", {}).get("part")].append(child)
-                sections.append(Section(parts["header"], parts[None], parts["footer"], node.get("row", {})))
+                sections.append(Section(parts["header"], self.edged(parts[None]), parts["footer"], node.get("row", {})))
         return sections
+
+    def edged(self, rows):
+        """Give the first and last row the lines that any row asked for around its section. Cards have none."""
+        for edge, index in (("top", 0), ("bottom", -1)):
+            given = [row["row"]["section" + edge.title()] for row in rows if "section" + edge.title() in row.get("row", {})]
+            if given and not self.style.cards:
+                rows = [*rows]
+                rows[index] = {**rows[index], "row": {edge: given[0], **rows[index].get("row", {})}}
+        return rows
 
     def flat(self, nodes):
         """The button and the views of a disclosure group are rows of their own."""
@@ -87,7 +99,7 @@ class Rows(View):
             insets = 7, beside, 8 + 1 / 3, beside
         else:
             insets = ABOVE, beside, ABOVE, beside
-        return Row(self.builder.view(node, env), insets, {}, self.names([node]) == 1)
+        return Row(self.builder.view(node, env), self.inset(node, insets), {}, self.names([node]) == 1)
 
     def layout(self, width):
         """Every view with its place in the content, and the height of it all. A picture never needs more than `MAX_HEIGHT`."""

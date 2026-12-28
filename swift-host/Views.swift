@@ -872,7 +872,7 @@ public struct NavigationLink: View, Primitive {
     }
 }
 
-private extension Locale {
+extension Locale {
     func resolved(for category: String) -> Locale {
         guard self == .autoupdatingCurrent else { return self }
         for key in ["LC_ALL", category, "LANG"] {
