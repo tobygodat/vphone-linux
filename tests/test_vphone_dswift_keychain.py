@@ -50,7 +50,7 @@ class Keychain(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="vphone-keychain-") as temp:
             work = Path(temp)
             (work / "Root.swift").write_text(SOURCE)
-            (work / "checks.json").write_text('{"check": [["tap", "Run"]]}')
+            (work / "checks.json").write_text('{"check": [["tap", "Run"], ["expect", "Run"]]}')
             result = subprocess.run([ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"], cwd=work,
                                     env={**os.environ, "XDG_CACHE_HOME": str(work / "cache")}, capture_output=True, text=True, timeout=240, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
