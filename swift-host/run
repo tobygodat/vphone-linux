@@ -16,7 +16,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from html import unescape
 from pathlib import Path
 
-from render import leaves, render
+from render import app_fonts, leaves, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
@@ -562,11 +562,7 @@ def capture(app, directory, result):
         from support import copy_images
 
         copy_images(app, data, directory)
-    typefaces = None
-    if b'"fontName":"' in data:
-        from appfont import Typefaces
-
-        typefaces = Typefaces(Path(app).resolve().parent / "vphone-assets")
+    typefaces = app_fonts(Path(app).resolve().parent / "vphone-assets") if b'"fontName":"' in data else None
     trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []

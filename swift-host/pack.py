@@ -39,7 +39,7 @@ host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "appfont.py", "font/metrics.json", "font/serif.json",
+    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
     "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
 )
 README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
@@ -171,6 +171,8 @@ def write_bundle(app, args, inputs):
             files["swift-host/support.py"] = HERE / "support.py"
         if app.is_symlink():
             contents = app.resolve().parent
+            if (contents / "vphone-assets/vphone-fonts.json").is_file():
+                files["swift-host/appfont.py"] = HERE / "appfont.py"
             files["App.app/app"] = files.pop("app")
             folders.append("vphone-check/App.app")
             for path in sorted(contents.rglob("*")):

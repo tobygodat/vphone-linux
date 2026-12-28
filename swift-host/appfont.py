@@ -14,10 +14,13 @@ class Face:
 
     def __init__(self, data):
         self.data = data
+        self.remaining = 262144
         try:
             if data[:4] not in (b"\0\1\0\0", b"OTTO", b"true"):
                 raise ValueError("expected a TrueType or OpenType font")
             self.tables = {data[at : at + 4]: self.unpack(">II", at + 8) for at in range(12, 12 + 16 * self.short(4), 16)}
+            if any(start + length > len(data) for start, length in self.tables.values()):
+                raise ValueError("truncated font table")
             head, hhea, post = (self.table(name) for name in (b"head", b"hhea", b"post"))
             self.em = self.short(head + 18)
             if not self.em:
@@ -39,6 +42,13 @@ class Face:
         """What the list of an app's fonts says about this one."""
         return {"file": file, "full": self.full, "family": self.family, "weight": self.weight, "italic": self.italic}
 
+    def account(self, count):
+        """Bound the work of expanding ranges and following repeated references in an app's font."""
+        if not 0 <= count <= self.remaining:
+            raise ValueError("invalid or oversized font table")
+        self.remaining -= count
+        return count
+
     def unpack(self, form, at):
         return struct.unpack_from(form, self.data, at)
 
@@ -59,7 +69,7 @@ class Face:
         found = {}
         for at in range(base + 6, base + 6 + 12 * count, 12):
             platform, _, language, name, length, offset = self.shorts(at, 6)
-            if name in (1, 4, 6, 16) and platform in (1, 3) and (platform, language) in ((1, 0), (3, 0x409)):
+            if name in (1, 4, 6, 16) and name not in found and (platform, language) in ((1, 0), (3, 0x409)):
                 raw = self.data[base + strings + offset : base + strings + offset + length]
                 found.setdefault(name, raw.decode("utf-16-be" if platform == 3 else "mac-roman"))
         if 6 not in found:
@@ -80,14 +90,16 @@ class Face:
         if form == 12:
             for group in range(at + 16, at + 16 + 12 * self.unpack(">I", at + 12)[0], 12):
                 first, last, glyph = self.unpack(">III", group)
-                if last > 0x10FFFF or last - first > 0xFFFF:
+                if last > 0x10FFFF or last < first or glyph + last - first > 0xFFFF:
                     raise ValueError("damaged character list")
+                self.account(last - first + 1)
                 glyphs.update(zip(range(first, last + 1), range(glyph, glyph + last - first + 1)))
             return glyphs
         count = self.short(at + 6) // 2
         ends, starts = self.shorts(at + 14, count), self.shorts(at + 16 + 2 * count, count)
         deltas, ranges = self.shorts(at + 16 + 4 * count, count), self.shorts(at + 16 + 6 * count, count)
         for index, (first, last, delta, place) in enumerate(zip(starts, ends, deltas, ranges)):
+            self.account(last - first + 1)
             for code in range(first, min(last, 0xFFFE) + 1):
                 glyph = self.short(at + 16 + 6 * count + 2 * index + place + 2 * (code - first)) if place else code
                 if glyph:
@@ -130,7 +142,7 @@ class Face:
                     at = features + 2 + 6 * index
                     if self.data[at : at + 4] == b"kern":
                         feature = features + self.short(at + 4)
-                        chosen.update(self.shorts(feature + 4, self.short(feature + 2)))
+                        chosen.update(self.shorts(feature + 4, self.account(self.short(feature + 2))))
                 found = [self.subtables(lookups + self.short(lookups + 2 + 2 * index)) for index in sorted(chosen)]
                 if any(found):
                     return found
@@ -142,16 +154,18 @@ class Face:
             for _ in range(count if version == 0 else 0):
                 _, length, coverage = self.shorts(at, 3)
                 if coverage & 0xFF07 == 1:
-                    for pair in range(at + 14, at + 14 + 6 * self.short(at + 6), 6):
+                    for pair in range(at + 14, at + 14 + 6 * self.account(self.short(at + 6)), 6):
                         first, second, value = self.unpack(">HHh", pair)
                         pairs[first, second] = value
+                if length < 6:
+                    raise ValueError("damaged kerning table")
                 at += length
         return pairs
 
     def subtables(self, lookup):
         kind, _, count = self.shorts(lookup, 3)
         result = []
-        for offset in self.shorts(lookup + 6, count):
+        for offset in self.shorts(lookup + 6, self.account(count)):
             at, own = lookup + offset, kind
             if kind == 9:
                 own, far = self.unpack(">HI", at + 2)
@@ -163,10 +177,13 @@ class Face:
     def coverage(self, at):
         form, count = self.shorts(at, 2)
         if form == 1:
-            return {glyph: index for index, glyph in enumerate(self.shorts(at + 4, count))}
+            return {glyph: index for index, glyph in enumerate(self.shorts(at + 4, self.account(count)))}
+        if form != 2:
+            raise ValueError("unknown coverage format")
         found = {}
         for place in range(at + 4, at + 4 + 6 * count, 6):
             first, last, start = self.shorts(place, 3)
+            self.account(last - first + 1)
             found.update(zip(range(first, last + 1), range(start, start + last - first + 1)))
         return found
 
@@ -238,8 +255,10 @@ class Typefaces:
         name = name.casefold()
         fonts = list(self.known.items())
         entry = next((entry for own, entry in fonts if name in (own.casefold(), str(entry.get("full")).casefold())), None)
-        family = [other for _, other in fonts if str(other.get("family")).casefold() == (
-            str(entry["family"]).casefold() if entry else name)]
+        family_name = entry.get("family") if entry else name
+        if not family_name:
+            return entry
+        family = [other for _, other in fonts if str(other.get("family")).casefold() == str(family_name).casefold()]
         if entry and weight == 400:
             weight = entry["weight"]
         slanted = italic or bool(entry and entry.get("italic"))

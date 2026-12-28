@@ -7,7 +7,7 @@ dest=${1:?usage: tools/package-runner.sh [--linux-only] FILE.tar.gz}
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo "Already exists: $dest" >&2; exit 1; }
 if [[ $linux_only == 1 ]]; then
-    extra=(tools/{vphone_swift,xcode_sources,app_resources}.py swift-host/{resources,responses,support}.py swift-host/support/{Assets.swift,Strings.swift,ScreenStrings.swift,Storage.swift,Responses.swift,Offline.c}
+    extra=(tools/{vphone_swift,xcode_sources,app_resources}.py swift-host/{resources,responses,support,appfont}.py swift-host/support/{Assets.swift,Strings.swift,ScreenStrings.swift,Storage.swift,Responses.swift,Offline.c}
            swift-host/{README.md,run,live_pool.py,render.py,layout.py,lists.py,paint.py,shades.py,typeset.py,text.py,icons.py,preview_macro.py,Combine,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
     extra+=($(cd "$root" && echo swift-host/*.swift))

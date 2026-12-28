@@ -163,7 +163,7 @@ class Selection:
 
     def finish(self, sources):
         """Keep Info.plist only for apps that read it, so others build as they did."""
-        if self.info:
+        if self.info is not None:
             listed = self.info.get("UIAppFonts")
             self.fonts = [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
         if self.info and not any(INFO.search(p.read_text(encoding="utf-8", errors="replace")) for p in sources):

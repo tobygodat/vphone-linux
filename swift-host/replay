@@ -13,8 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from layout import checked
-from appfont import Typefaces
-from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, has_navigation_bar, render, valid_gradient
+from render import FAMILIES, IMAGE_FILE, PHONE_COLORS, PHONE_TYPE, app_fonts, has_navigation_bar, render, valid_gradient
 
 MIB = 1024 * 1024
 FONT_LIMIT = 32 * MIB
@@ -360,7 +359,7 @@ class Replay:
             with directory("assets", root) as folder:
                 return read(folder, name, FONT_LIMIT)
 
-        return Typefaces(None, load)
+        return app_fonts(None, load)
 
     def collect_fonts(self, typefaces):
         """Keep each font of the app's own that fits. Without its file, a text keeps its places but not its look."""

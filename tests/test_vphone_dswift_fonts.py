@@ -81,6 +81,13 @@ class Faces(unittest.TestCase):
         for names, source in (([], 'Font.custom("Boxes", size: 9)'), (None, 'Text("a")')):
             self.assertFalse(compiled(self.work, names, source)[0].exists())
 
+    def test_a_table_cannot_extend_past_the_file(self):
+        data = bytearray(REGULAR.read_bytes())
+        index = data.index(b"hmtx")
+        data[index + 12 : index + 16] = b"\xff" * 4
+        with self.assertRaises(ValueError):
+            appfont.Face(bytes(data))
+
     def test_sizes_match_recorded_rules(self):
         """The rules that swiftui-reference recorded in CustomFonts: the font's own line height, and spacing only between lines."""
         folder, _ = compiled(self.work)
@@ -106,6 +113,26 @@ class Faces(unittest.TestCase):
 
 @unittest.skipUnless(HAS_SWIFT, "needs Swift on PATH")
 class AppFonts(Case):
+    def test_pack_uses_its_own_fonts_and_still_falls_back_without_resources(self):
+        for own in (False, True):
+            with self.subTest(own=own):
+                work = self.work / str(own)
+                work.mkdir()
+                (work / "Root.swift").write_text("import SwiftUI\nstruct Root: View {var body: some View {VStack {\n" + BODY + "\n}}}")
+                (work / "check.json").write_text('{"draw": [["expect", "ab AV"]]}')
+                args = ["--resources", REGULAR] if own else []
+                self.swift("Root.swift", "--view", "Root", *args, "--pack", "app.tar.xz", checks="check.json", cwd=work)
+                subprocess.run(["tar", "xf", "app.tar.xz"], cwd=work, check=True)
+                pack = work / "vphone-check"
+                self.assertEqual((pack / "swift-host/appfont.py").exists(), own)
+                subprocess.run([pack / "run", "--repeat", "3", "--output", "out"], cwd=work, check=True, capture_output=True)
+                run = work / "out/swift-host"
+                for i in range(1, 4):
+                    svg = (run / f"{i:04}/000.svg").read_text()
+                    self.assertEqual("@font-face" in svg, own)
+                subprocess.run([pack / "replay", run.parent], cwd=work, check=True, capture_output=True)
+                self.assertEqual("data:font/ttf;base64," in (work / "out/replay.html").read_text(), own)
+
     def test_a_run_its_drawing_and_its_replay(self):
         files = self.work / "files"
         files.mkdir()

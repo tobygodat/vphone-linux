@@ -21,8 +21,7 @@ from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from appfont import Typefaces
-from render import leaves, render
+from render import app_fonts, leaves, render
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -107,7 +106,7 @@ def frame(app, steps, timeout):
 
 
 def screen(trace, app):
-    tree, typefaces = trace["frames"][-1]["tree"], Typefaces(app.resolve().parent / "vphone-assets")
+    tree, typefaces = trace["frames"][-1]["tree"], app_fonts(app.resolve().parent / "vphone-assets")
     result = {"items": [item(*leaf) for leaf in leaves(tree)], "svg": render(tree, typefaces=typefaces),
               "phone": render(tree, phone=True, typefaces=typefaces)}
     result["waited"] = {f["step"]: f["waited_ms"] for f in trace["frames"] if "waited_ms" in f}

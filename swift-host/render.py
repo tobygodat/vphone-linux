@@ -3,8 +3,18 @@
 import re
 from functools import lru_cache
 from html import escape
+from pathlib import Path
 
 import text as fonts
+
+
+def app_fonts(folder, load=None):
+    """Packs without fonts don't carry the font reader."""
+    if not Path(__file__).with_name("appfont.py").is_file():
+        return None
+    from appfont import Typefaces
+
+    return Typefaces(folder, load)
 
 
 class Palette(dict):
