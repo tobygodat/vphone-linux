@@ -25,6 +25,8 @@ from support import APPLE, BUILT_ON, NEEDS, SOURCES, Support, managed_names, rew
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
 COMPILER_PLUGIN = HERE / "packages/CompilerPlugin.swift"
+# Most of what it extends isn't in the host. SwiftUI apps have it only because other packages name it.
+WITHOUT_UIKIT = {"UIKitNavigation"}
 BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift", "Glibc"}
 OURS = {*BUILTIN, *APPLE, *SOURCES}
 NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Another package that needs one gets those.
@@ -214,7 +216,9 @@ def remarks(builder, modules):
             except Unusable:  # Building it says why.
                 pass
     macros = sorted(f"{name} ({builder.packages[package][0].name})" for package, name in found if builder.targets[package, name]["type"] == "macro")
-    return [f"Code of packages that runs during the build: {', '.join(macros)}"] if macros else []
+    said = [f"Code of packages that runs during the build: {', '.join(macros)}"] if macros else []
+    return said + [f"{name} is built empty, so an app that uses its types, such as NavigationStackController, does not compile"
+                   for _, name in sorted(found) if name in WITHOUT_UIKIT]
 
 
 class Packages(Builder):
@@ -404,6 +408,11 @@ class Packages(Builder):
         if "InternalImportsByDefault" in self.options(self.targets[key], self.packages[key[0]][1]):
             # What Dispatch itself gives a public declaration on iOS comes from the host's Combine.
             found = [(path, re.sub(r"^([ \t]*)(?=import Combine\b)", r"\1public ", text, flags=re.M)) for path, text in found]
+        if key[1] in WITHOUT_UIKIT:
+            found = [(path, text.replace("canImport(UIKit)", "false")) for path, text in found]
+        elif any("NavigationStackController" in text for _, text in found):  # It adds to what one of those would have.
+            found = [(path, re.sub(r"canImport\(UIKit\)", "false", text) if re.search(r"\b(?:NavigationStack|UIAlert)Controller\b", text) else text)
+                     for path, text in found]
         if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
             found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
         if change:

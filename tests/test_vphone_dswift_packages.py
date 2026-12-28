@@ -631,6 +631,28 @@ public func word(_ n: Int) -> String {
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_uikit_navigation_is_built_empty_and_said(self):
+        plan = self.package(**{"Sources/UIKitNavigation/Stack.swift": """#if canImport(UIKit) && !os(watchOS)
+import UIKit
+open class NavigationStackController: UINavigationController { let missing: UIPresentationControllerOfNoHost }
+#endif
+""", "Sources/Words/Stack.swift": """#if canImport(UIKit)
+import UIKitNavigation
+extension NavigationStackController {}
+#endif
+"""})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": ["UIKitNavigation", None]}]
+        targets.append({"name": "UIKitNavigation", "type": "regular"})
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "empty")
+        self.assertTrue(built["ok"], built)
+        packages = {name: (Path(folder), manifest) for name, (folder, manifest) in data["packages"].items()}
+        self.assertEqual(thirdparty.remarks(thirdparty.Builder(packages, {}, None, [], []), ["Greetings"]),
+                         ["UIKitNavigation is built empty, so an app that uses its types, such as NavigationStackController, does not compile"])
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_may_have_objective_c_that_is_only_for_apple(self):
         shim = "#if __has_include(<UIKit/UIKit.h>)\n@import UIKit;\n@implementation Shim\n@end\n#endif\n"
         for name, more, error in (("empty", "", None), ("code", "int n;\n", "package Shim is Objective-C: shim.m"),
