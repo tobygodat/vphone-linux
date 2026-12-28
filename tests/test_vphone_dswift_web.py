@@ -558,6 +558,12 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_looping_layer_does_not_count_as_an_unfinished_request(self):
+        report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json",
+                             "--responses", EXAMPLES / "Ferries/responses.json")
+        self.assertNotIn("lenient_steps", report)
+        self.assertNotIn("unanswered", report)
+
     def test_soft_shadows_blur_the_mask_but_leave_the_foreground_sharp(self):
         report = self.report(FIXTURE / "Shadows.swift", "--checks", FIXTURE / "shadows.json")
         svg = Path(report["output"], "0001/000.svg").read_text()
