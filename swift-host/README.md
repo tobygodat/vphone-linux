@@ -399,6 +399,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
+| [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -818,6 +819,15 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox` or `Core
 - There is no `AVAudioEngine`, `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Notifications
+
+An app that imports `UserNotifications` gets a stand-in. Other apps don't compile or link it. A check that reaches it prints a `Not real:` line.
+
+- **Permission is refused**, as if the person had tapped Don't Allow. The answer comes on the main thread after the call has returned, so wait for what it changes with [`eventually`](#check-your-own-code).
+- **`["did", "notification", "Drink water"]` checks that an app scheduled one**, by its title, or by its text if it has no title. No notification is shown, so the delegate is never called.
+- Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
+- `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
 
 ### Sheets, alerts and dialogs
 
