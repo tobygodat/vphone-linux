@@ -351,6 +351,12 @@ class SwiftDrawing(unittest.TestCase):
         # The far side is on the right for a turn about the y axis, and at the top for one about the x axis.
         self.assertGreater(paint.turn([50, 0, 1, 0, 0.5, 0.5, 0, 1], box)[2][0], 0)
         self.assertLess(paint.turn([50, 1, 0, 0, 0.5, 0.5, 0, 1], box)[2][1], 0)
+        # Apple's TurnPixels recording, "anchor z near": between which sampled pixels the corners lie.
+        rows = paint.turn([60, 0, 1, 0, 0.5, 0.5, 20, 1], layout.Rect(20, 20, 60, 60))
+        for x, y, across, down in ((20, 20, (2.5, 7.5), (7.5, 12.5)), (80, 20, (47.5, 52.5), (27.5, 32.5))):
+            left, top, far = (a * x + b * y + c for a, b, c in rows)
+            self.assertTrue(across[0] < left / far < across[1], left / far)
+            self.assertTrue(down[0] < top / far < down[1], top / far)
 
     def test_a_card_that_is_turned_over_is_mirrored_and_works(self):
         trees = self.exercise("""

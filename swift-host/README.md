@@ -413,7 +413,7 @@ The Phone layout agrees with 118 samples drawn by SwiftUI on iOS 27.2: every fif
 - An effect never changes layout. An `offset` view leaves its old place empty.
 - Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
 
-An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.rotation3DEffect` draws a view that is not parallel to the screen in up to 150 thin strips. Its frame is an estimate, and so are the color effects until they are recorded. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid.
+An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. The color effects give Apple's colors at every sampled pixel of 23 recorded samples. `.rotation3DEffect` draws a view that is not parallel to the screen in up to 150 thin strips. In 16 recorded samples only pixels on a slanted edge differ, which are blended a little differently. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid.
 
 ### Text and progress
 

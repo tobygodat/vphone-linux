@@ -340,7 +340,7 @@ def turn(values, box):
     # From the anchor, with the view at -depth before it turns and the axis at 0.
     across, down, (a, b, c) = [(a, b, -depth * c) for a, b, c in turned]
     near = -perspective / max(box.w, box.h, 1e-6)
-    far = near * a, near * b, near * (c + depth) + 1
+    far = near * a, near * b, near * c + 1
     rows = [[value + place * share for value, share in zip(row, far)] for row, place in ((across, px), (down, py))]
     return [(a, b, c - a * px - b * py) for a, b, c in (*rows, far)]
 
