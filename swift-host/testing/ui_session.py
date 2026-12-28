@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "maestro"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maestro"))
 
 import layout  # noqa: E402
 from flow import Fatal, Session  # noqa: E402
