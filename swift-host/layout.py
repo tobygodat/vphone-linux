@@ -26,6 +26,10 @@ SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
 CHROME = {"bordered", "borderedProminent"}
+# The room beside and above the label of a bordered button by its control size, from the recording ControlSizes. Small ones also have
+# smaller text.
+ROOM = {"mini": (10, 5), "small": (10, 5), "large": (20, 15), "extraLarge": (20, 15)}
+SPINNERS = {"mini": 14, "small": 14, "large": 37, "extraLarge": 37}
 # The titles of disabled buttons, as recorded: on their own, on a gray button, in a row of a list and in a tool bar.
 DISABLED, DISABLED_CHROME, DISABLED_ROW = "#3c3c434d|#ebebf54d", "#3c3c4339|#ebebf539", "#00000040|#ffffff40"
 DISABLED_BAR = "#3c3c4370|#ffffff3a"
@@ -416,7 +420,12 @@ class Control(Wrapper):
     def __init__(self, child, node, env):
         super().__init__(child)
         self.node, self.env = node, env
-        self.chrome = (12, 7) if node["kind"] == "button" and not node.keys() & {"gesture", "picker"} and env.get("style") in CHROME else (0, 0)
+        self.chrome = (0, 0)
+        if node["kind"] == "button" and not node.keys() & {"gesture", "picker"} and env.get("style") in CHROME:
+            self.chrome = ROOM.get(env.get("controlSize"), (12, 7))
+        self.round = self.chrome[0] and env.get("buttonShape") == "circle"
+        if self.round:
+            self.chrome = (self.chrome[1],) * 2
         if self.chrome[1]:
             self.ends = BOX, BOX
         self.full = env.get("row") and not self.chrome[0] and (node.get("navigationLink") or node.get("picker") == "row")
@@ -432,8 +441,6 @@ class Control(Wrapper):
     def measure(self, width, height):
         w, h = self.child.size(*self.inner(width, height))
         w, h = w + 2 * self.chrome[0], h + 2 * self.chrome[1]
-        if self.chrome[0] and self.env.get("buttonShape") == "circle":
-            w = h = max(w, h)
         return max(w + 20, width or 0) if self.full else w, h
 
     def place(self, x, y, width, height, draw):
@@ -442,7 +449,10 @@ class Control(Wrapper):
             # The button is a little higher than its value, and it does not fill the row.
             high = max(box.h, self.child.value.size(None, None)[1] + 14) if isinstance(self.child, Choice) else box.h + 14
             draw.cell, box = None, Rect(x, y - (high - box.h) / 2, box.w, high)
-        with draw.control(self.node, self.env, box, bool(self.chrome[0])):
+        around, side = box, min(box.w, box.h)
+        if self.round:
+            around = Rect(box.x + (box.w - side) / 2, box.y + (box.h - side) / 2, side, side)
+        with draw.control(self.node, self.env, around, bool(self.chrome[0])):
             with draw.untitled("holdsOthers" in self.node) if "content" in self.node else nullcontext():
                 inner = self.inner(width, height)
                 w, h = self.child.size(*inner)
@@ -1068,7 +1078,7 @@ class Slide(View):
 class Spinner(View):
     def __init__(self, node, env):
         super().__init__()
-        self.node, self.env, self.side = node, env, 37 if env.get("controlSize") in ("large", "extraLarge") else 20
+        self.node, self.env, self.side = node, env, SPINNERS.get(env.get("controlSize"), 20)
 
     def measure(self, width, height):
         return self.side, self.side
@@ -1786,6 +1796,8 @@ class Builder:
             off = env.get("disabled") and (chrome or not self.fades(node, env))
             if off:
                 tint = DISABLED_CHROME if chrome else DISABLED_ROW if env.get("row") else DISABLED
+            if chrome and env.get("controlSize") in ("mini", "small") and not env.keys() & {"font", "fontSize", "fontName"}:
+                env = {**env, "font": "subheadline"}
             if env.get("style") == "borderedProminent":
                 env = {**env, "foreground": tint if off else "white", "paint": None}
             elif env.get("style") == "plain" or env.get("row") and (node.get("navigationLink") or node.get("disclosure")):
