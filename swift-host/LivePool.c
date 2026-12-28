@@ -14,6 +14,13 @@
 typedef void (*initializer)(int, char **, char **);
 extern initializer __init_array_start[], __preinit_array_start[], __preinit_array_end[];
 
+/* The id that Swift keeps for its locks. Batch.c says why Dispatch's id stays. */
+extern __thread pid_t swift_id __asm__("_ZZN5swift14threading_impl5linux13ulock_get_tidEvE3tid") __attribute__((visibility("hidden")));
+
+void swift_host_forked(pid_t parent) {
+    if (swift_id == parent) swift_id = getpid();
+}
+
 static void follow(pid_t parent) {
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
 }
