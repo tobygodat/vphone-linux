@@ -563,8 +563,8 @@ public struct TextField: View, Primitive {
         let title = String(title)
         node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
     }
-    init(_ title: String, shown: @escaping () -> String, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter) }
+    init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
+        node = { Node(kind: "field", title: title, value: shown(), enter: enter, submit: submit) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }

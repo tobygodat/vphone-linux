@@ -107,7 +107,7 @@ struct Root: View {
 """, [
             ["value", "Cost", "1,204.5"], ["value", "Maybe", ""], ["enter", "Cost", "2,000.25"], ["value", "Cost", "2,000.25"],
             ["enter", "Cost", "many"], ["value", "Cost", "2,000.25"], ["enter", "Count", "7"], ["enter", "Maybe", "0.5"],
-            ["expect", "2000.25 7 0.5 1"],
+            ["expect", "2000.25 7 0.5 1"], ["submit", "Maybe"], ["expect", "2000.25 7 0.5 101"], ["submit", "Cost"],
         ])
 
     def test_field_actions(self):
@@ -124,7 +124,8 @@ struct Root: View {
     }
 }
 """, [["enter", "Both", "a"], ["expect", "Name a ()"], ["enter", "Editing", "b"], ["enter", "Commit", "c"],
-              ["enter", "Trailing", "d"], ["expect", "Name d ()<>"]])
+              ["enter", "Trailing", "d"], ["expect", "Name d ()<>"],
+              ["submit", "Both"], ["submit", "Editing"], ["submit", "Commit"], ["submit", "Trailing"], ["expect", "Name d ()<>!!!"]])
 
     def test_dates(self):
         self.run_form(r"""
