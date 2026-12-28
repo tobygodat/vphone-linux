@@ -1,16 +1,7 @@
 import Foundation
 import SwiftUI
 
-// Localized titles of alerts, dialogs and tabs. In a file of their own, so that other apps don't link those.
-
-extension Button {
-    public init(_ key: LocalizedStringKey, role: ButtonRole?, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { Text(key) }
-    }
-    public init(_ key: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { Label(key, systemImage: systemImage) }
-    }
-}
+// Localized titles of alerts and dialogs. In a file of their own, so that other apps don't link those.
 
 extension View {
     public func alert(_ key: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> Group) -> some View {
@@ -58,14 +49,5 @@ extension View {
     ) -> some View {
         confirmationDialog(
             Text(key), isPresented: isPresented, titleVisibility: titleVisibility, presenting: data, actions: actions, message: message)
-    }
-}
-
-extension Tab {
-    public init(_ key: LocalizedStringKey, systemImage: String, @ViewBuilder content: @escaping () -> Group) {
-        self.init(content: content) { Label(key, systemImage: systemImage) }
-    }
-    public init(_ key: LocalizedStringKey, systemImage: String, value: some Hashable, @ViewBuilder content: @escaping () -> Group) {
-        self.init(value: value, content: content) { Label(key, systemImage: systemImage) }
     }
 }
