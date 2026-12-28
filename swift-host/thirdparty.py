@@ -23,7 +23,8 @@ from support import APPLE, SOURCES, Support  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
-OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE, *SOURCES}
+BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift"}
+OURS = {*BUILTIN, *APPLE, *SOURCES}
 
 
 def versions(root):
@@ -183,7 +184,7 @@ class Packages(Builder):
         if change := self.adaptation(key):
             texts = [path.read_text(encoding="utf-8", errors="replace") for path in files]
             self.copy(work / "changed", self.root(key), files, texts, name, True)
-            files = change.apply(work / "changed", self.packages[key[0]][1]["name"], {*OURS, "Glibc", *self.order_names()})
+            files = change.apply(work / "changed", self.packages[key[0]][1]["name"], {*BUILTIN, *SOURCES, "Glibc", *self.order_names()})
         for number, path in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
             shutil.copyfile(path, copies[-1])
