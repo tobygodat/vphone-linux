@@ -301,6 +301,20 @@ final class Ring: UIView {
     }
     required init?(coder: NSCoder) { nil }
 }
+final class Late: UIView {
+    let label = UILabel()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        label.text = "Late"
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+    }
+    required init?(coder: NSCoder) { nil }
+    override func updateConstraints() {
+        super.updateConstraints()
+        NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 30), label.topAnchor.constraint(equalTo: topAnchor, constant: 5)])
+    }
+}
 func turned() -> UIView {
     let label = UILabel()
     label.text = "Big"
@@ -345,6 +359,7 @@ struct Root: View {
     var body: some View { VStack(spacing: 0) {
         Show { Ring() }.frame(width: 100, height: 100)
         Show(make: turned).frame(width: 300, height: 100)
+        Show { Late() }.frame(width: 300, height: 40)
         Button("Go") { work.go() }
         Text(work.log.joined(separator: ", "))
         Text("\\(work.ticks) ticks")
@@ -356,6 +371,7 @@ struct Root: View {
         self.near(found["Big"][2:], [120, 40])
         # The label's middle is at 70, 50, and the offset is doubled too.
         self.assertAlmostEqual(found["Big"][0] + 60, 51 + 70 + 20, delta=1)
+        self.assertAlmostEqual(found["Late"][0], 51 + 30, delta=1)
         shown = json.dumps(trace["frames"][0])
         self.assertIn('"mask"', shown)
         self.assertIn("CALayer.add(_:forKey:)", self.output)

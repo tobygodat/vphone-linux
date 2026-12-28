@@ -229,7 +229,7 @@ public let kCATransactionDisableActions = "disableActions", kCATransactionAnimat
 public let kCATransition = "transition", kCAOnOrderIn = "onOrderIn", kCAOnOrderOut = "onOrderOut"
 
 /// The animations of one layer until they are over.
-final class RunningAnimations {
+final class RunningAnimations: @unchecked Sendable {
     private var all: [(key: String, animation: CAAnimation)] = []
     var keys: [String]? { all.isEmpty ? nil : all.map(\.key) }
     subscript(key: String) -> CAAnimation? { all.last { $0.key == key }?.animation }

@@ -83,6 +83,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `CATransaction` | Its completion block runs when the animations added in it are over. |
 | `CADisplayLink` | A timer calls it up to 60 times a second. [Checks](README.md#check-a-delayed-update) of such an app keep real time. |
 | `UIView.transform`, `transform3D` | Scale, rotation and offset, also in `UIView.animate`. |
+| `UIView.draw(_:)`, `hitTest`, `traitCollectionDidChange` | An app can override them, but the host never calls them, so a view that draws itself stays empty. |
 | `UIEdgeInsets`, `UITraitCollection`, `UIBackgroundFetchResult` | Values only. |
 | `UIView.animate`, `UIView.transition` | They run the changes in `withAnimation`. The completion comes after the duration. A constraint changed before the call jumps. |
 | `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
