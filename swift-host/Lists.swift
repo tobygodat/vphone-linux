@@ -44,6 +44,7 @@ struct RowTraits {
     /// The round sign before a row that is being edited: `remove`, `picked` or `open`.
     var mark: String?
     var isPicked = false
+    var hasHandle = false
 }
 
 struct ListTraits {
@@ -496,6 +497,7 @@ private extension RowTraits {
         }
         if let spacing { parts.append("\"spacing\":\(spacing)") }
         if let mark { parts.append("\"mark\":\"\(mark)\"") }
+        if hasHandle { parts.append("\"handle\":true") }
         if isPicked { parts.append("\"picked\":true") }
         if let edge = opened { parts.append("\"opened\":\"\(edge == .leading ? "leading" : "trailing")\"") }
         if edits?.rows.move != nil, !staysPut { parts.append("\"moves\":true") }

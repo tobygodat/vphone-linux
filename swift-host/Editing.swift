@@ -35,7 +35,11 @@ public struct EditButton: View, Primitive {
             return tree.render(Button(isEditing ? "Done" : "Edit") {
                 state.clear?()
                 mode.wrappedValue = isEditing ? .inactive : .active
-            }.group)
+            }.group).map { button in
+                var button = button
+                button.isDone = isEditing
+                return button
+            }
         }
     }
 }
@@ -95,15 +99,19 @@ extension Node {
         }
         if canDelete, row.children == nil { row.label = "Remove, " + names.joined(separator: ", ") }
         if canMove {
-            var handle = Node(kind: "button", title: "line.3.horizontal", label: "Reorder " + names.joined(separator: ", "), tap: {}, ordered: true)
-            (handle.isSymbol, handle.foreground) = (true, .gray)
+            var sign = Node(kind: "text", title: "line.3.horizontal", ordered: true)
+            (sign.isSymbol, sign.foreground, sign.steps) = (true, .gray, [.frame(27, 44, .center)])
+            var handle = Node.control("button", holding: [sign])!
+            (handle.label, handle.tap) = ("Reorder " + names.joined(separator: ", "), {})
+            // It reaches past the insets of the row, and doesn't make the row higher.
+            handle.steps = [.padding([-12, 0, -12, -1.5])]
             row.row = nil
             row = Node(kind: "row", children: [row, Node(kind: "spacer"), handle], ordered: true)
         }
         (row.cell, row.appears, row.row) = (cell, appears, self.row)
         let isPicked = value.map { picks!.has($0) } ?? false
         row.changeRow {
-            $0.isPicked = isPicked
+            ($0.isPicked, $0.hasHandle) = (isPicked, canMove)
             if canDelete { $0.mark = "remove" } else if isEditing, picks?.clear != nil, value != nil { $0.mark = isPicked ? "picked" : "open" }
         }
         return row

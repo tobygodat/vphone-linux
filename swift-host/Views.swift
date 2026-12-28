@@ -180,6 +180,8 @@ struct Node {
     var tag: AnyHashable?
     /// `AnyHashable` drops the optional around a tag, but a list doesn't.
     var hasOptionalTag = false
+    /// The Done of an `EditButton`. In a bar, iOS shows it as a checkmark.
+    var isDone = false
     var isTabs = false
     /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
     var picker: String?

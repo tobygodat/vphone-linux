@@ -17,7 +17,7 @@ STYLES = {
     "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
 }
 ROW, ABOVE, END = 52, 15, 20
-FLAGS = {"prominent", "moves", "top", "bottom", "picked"}
+FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle"}
 # The room for the round sign before a row in edit mode, an estimate: the recordings have only the frames of the rows.
 MARK, ROUND = 38, 22
 
@@ -49,7 +49,7 @@ class Rows(View):
             actions = [{**{k: v for k, v in n.items() if k != "paint"}, "foreground": "white"} for n in actions]
             views = self.builder.views(actions, self.env)
             return Row(Opened(self.builder.view(content, self.env, 0), list(zip(views, colors)), leads), insets, traits)
-        return Row(self.builder.view(node, self.env), insets, traits, self.names([node]) == 1)
+        return Row(self.builder.view(node, self.env), insets, traits, self.names(node["children"][:1] if traits.get("handle") else [node]) == 1)
 
     def read(self, nodes):
         sections, loose = [], []

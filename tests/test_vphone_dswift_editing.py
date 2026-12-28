@@ -65,7 +65,11 @@ struct Root: View {
         self.assertEqual(titles[-1], ["Edit", "Cy", "Ada", "Di", "plain"])
         rects = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(trees[1])}
         plain = {item["title"]: item["rect"] for item in layout.positions(trees[0])}
-        self.assertEqual(rects["Remove, Di"], plain["Di"])
+        for name in ("Bo", "Di"):
+            self.assertEqual(rects["Remove, " + name], plain[name])
+        self.assertEqual(rects["Done"], [346, 66, 36, 36])
+        x, y, width, height = rects["Remove, Bo"]
+        self.assertEqual(rects["Reorder Bo"], [340.5, y + 4, 27, 44])
 
     def test_rows_are_selected_by_id_or_tag(self):
         titles, trees = self.run_app("""

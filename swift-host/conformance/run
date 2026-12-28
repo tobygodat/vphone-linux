@@ -97,12 +97,18 @@ def plan(reference, recordings, record):
             "source": text, "swift": str(recording["swiftMode"]), "module": f"Case{name}",
             "script": not own_main and not record.is_view(text),
             "view": None if own_main or not roots else roots[-1], "scenarios": {}})
-        # A finger on the middle of an element. Here a check finds the element by name, as `tap` does.
-        case["scenarios"][scenario] = [["tap", *step[1:]] if step[0] == "touch" and len(step) == 2 else step for step in steps[scenario]]
+        case["scenarios"][scenario] = [translated(step, *recording["steps"][index:index + 2]) for index, step in enumerate(steps[scenario])]
     if "Studio" in cases:
         (wrong,) = json.loads((reference / "checks/wrong/Studio.json").read_text()).values()
         cases["Studio"]["scenarios"]["wrong"] = wrong
     return cases
+
+
+def translated(step, before, after):
+    """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped."""
+    if step[0] == "select" and before["nodes"] == after["nodes"]:
+        return ["expect", step[1]]
+    return ["tap", *step[1:]] if step[0] in ("touch", "select") and len(step) == 2 else step
 
 
 def play(cases, folder, args):
