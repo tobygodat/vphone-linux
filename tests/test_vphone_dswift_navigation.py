@@ -229,32 +229,38 @@ struct Editor: View {
 """, app=True)
 
     def test_unsupported_navigation_does_not_fall_back_to_buttons(self):
-        outside, nested, removed = self.check({
-            "outside": [["expect", "Show"], ["tap", "Show"]],
+        nested, removed = self.check({
             "nested": [["expect", "Nested"], ["tap", "Nested"]],
             "removed": [["expect", "Open"], ["tap", "Open"], ["tap", "Delete"]],
         }, """
 struct Root: View {
-    @State private var show = false
     @State private var deleted = false
     var body: some View {
-        if show {
-            NavigationLink("Orphan") { Text("Unreachable") }
-        } else {
-            NavigationStack {
-                Button("Show") { show = true }
-                NavigationLink("Nested") { NavigationSplitView { Text("Inner") } detail: { Text("Detail") } }
-                if !deleted {
-                    NavigationLink("Open") { Button("Delete") { deleted = true } }
-                }
+        NavigationStack {
+            NavigationLink("Nested") { NavigationSplitView { Text("Inner") } detail: { Text("Detail") } }
+            if !deleted {
+                NavigationLink("Open") { Button("Delete") { deleted = true } }
             }
         }
     }
 }
 """, status=1)
-        self.assertIn("needs a NavigationStack", outside["error"])
         self.assertIn("NavigationSplitView inside another", nested["error"])
         self.assertIn("disappeared", removed["error"])
+
+    def test_a_link_outside_a_stack_is_disabled(self):
+        """As the row Trash in Apple's recording Badges."""
+        closed, = self.check({"closed": [["expect", "Trash"], ["expect", "Value"], ["tap", "Trash"]]}, """
+struct Root: View {
+    var body: some View {
+        List {
+            NavigationLink("Trash") { Text("Trash page") }.badge(3)
+            NavigationLink("Value", value: 1)
+        }
+    }
+}
+""", status=1)
+        self.assertIn("disabled", closed["error"])
 
     def test_the_first_and_innermost_title_counts(self):
         """As in Apple's recording NavTitles. A NavigationView without links has a title too."""

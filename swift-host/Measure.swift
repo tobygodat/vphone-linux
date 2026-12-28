@@ -361,19 +361,31 @@ protocol RowPlacement {}
     /// The scroll view being placed, if it is one to look in.
     var seeker: ScrollBox? { scrolls.last { $0.isPlacing }.flatMap { within == nil || $0.spot === within ? $0 : nil } }
 
-    /// Places a popover by the view it points at, above it if there is room. `layout.py` does the same.
+    /// Places a popover above the view it points at, or else below or beside it. `pop` in `layout.py` does the same.
     private func pop(_ nodes: [Node]) {
         let root = Measurer(isInSheet: false).stack(nodes, Typeface()), screen = Box(x: 0, y: 62, width: 402, height: 778)
         let anchor = anchor ?? Box(x: screen.width / 2, y: screen.y, width: 0, height: 0)
         let above = anchor.y - 13 - screen.y, below = screen.y + screen.height - anchor.y - anchor.height - 13
         var size = root.size(nil, nil)
-        if size.width > screen.width - 16 { size = root.size(screen.width - 16, nil) }
-        let isAbove = above >= size.height || above >= below
-        size.height = min(size.height, max(isAbove ? above : below, 0))
-        let x = max(8, min(anchor.x + (anchor.width - size.width) / 2, screen.width - size.width - 8))
-        safe = Box(x: x, y: isAbove ? anchor.y - 13 - size.height : anchor.y + anchor.height + 13, width: size.width, height: size.height)
+        if size.width > screen.width - 20 { size = root.size(screen.width - 20, nil) }
+        let own = size.height
+        size.height = max(own, 68)
+        let middle = anchor.x + anchor.width / 2, edge = screen.width - 10
+        var x = max(10, min(middle - size.width / 2, edge - size.width)), y: Double
+        let right = anchor.x + anchor.width + 13, left = anchor.x - 13 - size.width
+        let points = min(middle - x, x + size.width - middle) >= min(34, size.width / 2) - 0.01
+        if !(points && max(above, below) >= size.height), size.height <= screen.height, right + size.width <= edge || left >= 10 {
+            x = right + size.width <= edge ? right : left
+            y = max(screen.y, min(anchor.y + (anchor.height - size.height) / 2, screen.y + screen.height - size.height))
+        } else {
+            let isAbove = above >= size.height || above >= below
+            size.height = min(size.height, max(isAbove ? above : below, 0))
+            y = isAbove ? anchor.y - 13 - size.height : anchor.y + anchor.height + 13
+        }
+        safe = Box(x: x, y: y, width: size.width, height: size.height)
         (roof, room, spaces, clip, length) = (safe.y, safe, [], Self.screen, (Self.screen.width, Self.screen.height))
-        root.put(safe.x, safe.y, size.width, size.height, in: self)
+        let high = min(own, size.height)
+        root.put(safe.x, safe.y + (size.height - high) / 2, size.width, high, in: self)
     }
 
     /// The box, continued to the edge of the screen where it touches the safe area.

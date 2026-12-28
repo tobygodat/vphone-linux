@@ -17,7 +17,7 @@ import Combine
 @preconcurrency @MainActor public protocol App {
     associatedtype Body: Scene
     init()
-    var body: Body { get }
+    @SceneBuilder var body: Body { get }
 }
 
 extension App {
@@ -156,7 +156,7 @@ extension Node {
     }
 
     /// What turns the innermost page that shows this text.
-    func page(showing text: String) -> ((Int) -> Void)? {
+    func page(showing text: String) -> (([String]) -> String??)? {
         guard !isHidden else { return nil }
         return children?.lazy.compactMap { $0.page(showing: text) }.first
             ?? (turnPage != nil && leaves().contains { $0.shows(text) } ? turnPage : nil)
@@ -366,7 +366,7 @@ extension Node {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
-            if op != "pointer", root.touching?.cancel(on: root) == true { tree = settled(root) }
+            if op != "pointer", op != "spread", root.touching?.cancel(on: root) == true { tree = settled(root) }
             #if VPHONE_EVENTUALLY
             if let motion = Motion.current {
                 if op == "pump" {
@@ -377,7 +377,7 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
-                if Motion.films, op == "eventually" || op == "pointer" && !step[2].hasPrefix("end ") && !step[2].hasPrefix("cancel ")
+                if Motion.films, op == "eventually" || ["pointer", "spread"].contains(op) && !step[2].hasPrefix("end ") && !step[2].hasPrefix("cancel ")
                     || op == "pan" && !step[2].hasPrefix("end") {
                     motion.hold(false)
                     motion.finish()
@@ -420,7 +420,7 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pointer", "pan"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure: String?
                 switch op {
@@ -429,17 +429,16 @@ extension Node {
                 case "pan": failure = root.panning.map { $0.perform(step, in: tree, on: root) } ?? "Nothing to pan: this screen has no list or scroll view"
                 #endif
                 case "swipe", "move": failure = root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
-                case "taps", "press", "drag", "pointer":
-                    failure = root.touching.map { $0.perform(step, in: tree, on: root) ?? "No view named \(target.debugDescription)" }
-                        ?? "Nothing to \(op): this screen has no view with a gesture"
+                case "taps", "press", "drag", "pinch", "rotate", "pointer", "spread":
+                    failure = root.touching?.perform(step, in: tree, on: root) ?? "Nothing to \(op): this screen has no view with a gesture"
                 default: failure = root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
                 }
                 if let failure {
-                    guard op == "swipe", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first else {
+                    let turned = op == "swipe" || root.touching == nil ? tree.lazy.compactMap { $0.page(showing: target) }.first?(step) : nil
+                    if let failure = turned ?? failure {
                         trace.failure = failure
                         break
                     }
-                    turn(step[2] == "left" ? 1 : -1)
                 }
                 tree = settled(root)
                 trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
@@ -488,11 +487,14 @@ extension Node {
                     trace.completed += 1
                     continue
                 }
-                guard matches.count == 1, let control = matches.first else {
+                // The comparison with Apple's recordings taps the second of two equal names with ["tap", name, "2"].
+                let place = op == "tap" && step.count == 3 ? Int(step[2]) ?? 0 : matches.count == 1 ? 1 : 0
+                guard matches.indices.contains(place - 1) else {
                     let kind = enabledOnly ? "enabled control" : "control"
                     trace.failure = "Expected one \(kind) named \(target.debugDescription), found \(matches.count)" + (matches.isEmpty ? root.lostItems : "")
                     break
                 }
+                let control = matches[place - 1]
                 if op == "value" {
                     let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {
@@ -584,7 +586,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pointer", "pan"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

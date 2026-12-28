@@ -75,6 +75,8 @@ COLORS = Palette({
     "pink": "#c72c5b",
     "brown": "#8a6a45",
     "clear": "#00000000",
+    "background": "#fff",
+    "groupBox": "#f2f2f7",
 })
 SIZES = {
     "caption": 12,

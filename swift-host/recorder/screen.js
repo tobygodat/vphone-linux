@@ -33,29 +33,32 @@ function position(control, label, kind, box) {
   control.style.height = `${100 * height / box.height}%`;
 }
 
-const moving = step => step?.[0] === "pointer" && step[2].startsWith("move ");
+const touches = step => step?.[0] === "pointer" || step?.[0] === "spread";
+const moving = step => touches(step) && step[2].startsWith("move ");
 const panning = step => step?.[0] === "pan" && !step[2].startsWith("end");
-const following = step => panning(step) || step?.[0] === "pointer" && (moving(step) || step[2].startsWith("begin "));
+const following = step => panning(step) || touches(step) && (moving(step) || step[2].startsWith("begin "));
+const joins = step => panning(step) || step?.[0] === "spread" && moving(step);
 
 /**
  * Adds a movement to the step before it, so that one touch or turn of the wheel is one step. `sent` is what the app has
  * already got of that step. The movements after it go together, so that the app keeps up. Returns undefined for other steps.
  */
 function join(last, step, sent) {
-  const kind = step[2]?.slice(0, 3);
-  if (!panning(last) || !panning(step) || last[1] !== step[1] || last[2].slice(0, 3) !== kind) return;
+  const kind = step[2]?.split(" ")[0];
+  if (!joins(last) || !joins(step) || last[0] !== step[0] || last[1] !== step[1] || last[2].split(" ")[0] !== kind) return;
+  const size = kind === "move" ? 3 : 2;
   const points = last[2].split(" ").slice(1).map(Number);
   let next = step[2].split(" ").slice(1).map(Number);
   const done = sent ? sent[2].split(" ").length - 1 : 0;
-  if (points.length > done && next.length === 2) {
+  if (points.length > done && next.length === size) {
     const [x, y] = points.slice(-2);
-    if (kind === "to ") points.length -= 2;
+    if (kind !== "by") points.length -= size;
     else if (x * next[0] >= 0 && y * next[1] >= 0) {
       points.length -= 2;
       next = [x + next[0], y + next[1]].map(rounded);
     }
   }
-  return [...last.slice(0, 2), kind + [...points, ...next].join(" ")];
+  return [...last.slice(0, 2), [kind, ...points, ...next].join(" ")];
 }
 
 const rounded = value => Math.round(value * 100) / 100 || 0;
@@ -81,7 +84,7 @@ function trackPointer(screen, ready, send) {
     send(["pointer", touch.number, `${phase} ${touch.x} ${touch.y} ${ms}`]);
   }
   screen.addEventListener("pointerdown", event => {
-    if (active || !event.isPrimary || event.button !== 0 || event.target.closest("input") || !ready()) return;
+    if (event.altKey || active || !event.isPrimary || event.button !== 0 || event.target.closest("input") || !ready()) return;
     for (const zone of [...screen.querySelectorAll("#picture [data-pointer]")].reverse()) {
       const inverse = zone.getScreenCTM().inverse();
       const {x, y} = point(event, inverse);
@@ -173,7 +176,7 @@ function trackScroll(screen, ready, send, pointer) {
     send(["pan", number, `end${speed}`]);
   }
   screen.addEventListener("pointerdown", event => {
-    if (finger || pointer.active || !event.isPrimary || event.button !== 0 || event.target.closest("input") || !ready()) return;
+    if (event.altKey || finger || pointer.active || !event.isPrimary || event.button !== 0 || event.target.closest("input") || !ready()) return;
     const zones = under(event);
     if (!zones.length) return;
     rest();
@@ -211,4 +214,93 @@ function trackScroll(screen, ready, send, pointer) {
   };
   window.addEventListener("blur", cancel);
   return {cancel, get active() { return !!(finger?.moves || wheel); }};
+}
+
+/**
+ * Plays two fingers: hold Alt (Option) and drag, with the second finger on the other side of the view's middle, or pinch on
+ * a trackpad, which browsers report as a wheel with Ctrl.
+ */
+function trackPinch(screen, ready, send) {
+  let active;
+  const dots = [0, 1].map(() => {
+    const dot = document.createElement("div");
+    dot.style.cssText = "position:fixed;width:28px;height:28px;margin:-14px;border-radius:50%;background:#8888;border:1px solid #fffc;pointer-events:none;z-index:9";
+    return dot;
+  });
+  const under = event => [...screen.querySelectorAll("#picture [data-pinch]")].reverse().find(zone => {
+    const {x, y} = new DOMPoint(event.clientX, event.clientY).matrixTransform(zone.getScreenCTM().inverse());
+    const box = zone.getBBox();
+    return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+  });
+  function begin(zone, x, y, event) {
+    active = {number: zone.dataset.pinch, start: event.timeStamp, scale: 1, degrees: 0};
+    const box = zone.getBBox();
+    const place = new DOMPoint(x, y).matrixTransform(zone.getScreenCTM().inverse());
+    send(["spread", active.number, `begin ${rounded(place.x - box.x)} ${rounded(place.y - box.y)} 0`]);
+  }
+  function sample(phase, event) {
+    const {number, scale, degrees, start, timer} = active;
+    if (phase !== "move") {
+      clearTimeout(timer);
+      dots.forEach(dot => dot.remove());
+      active = null;
+    }
+    send(["spread", number, `${phase} ${Math.round(scale * 1000) / 1000} ${rounded(degrees)} ${Math.max(0, Math.round((event?.timeStamp ?? performance.now()) - start))}`]);
+  }
+  screen.addEventListener("wheel", event => {
+    if (!event.ctrlKey || active?.pointer !== undefined) return;
+    if (!active) {
+      const zone = under(event);
+      if (!zone || !ready()) return;
+      begin(zone, event.clientX, event.clientY, event);
+    }
+    event.preventDefault();
+    const way = event.deltaY * (event.deltaMode === 0 ? 1 : 16);
+    // One notch of a mouse's wheel is far more than one movement of the fingers.
+    active.scale = Math.min(100, Math.max(0.01, active.scale * Math.exp(-Math.max(-25, Math.min(25, way)) / 100)));
+    sample("move", event);
+    clearTimeout(active.timer);
+    active.timer = setTimeout(() => sample("end"), 250);
+  }, {passive: false});
+  const angle = (x, y) => Math.atan2(y, x) * 180 / Math.PI;
+  screen.addEventListener("pointerdown", event => {
+    if (!event.altKey || active || event.button !== 0 || event.target.closest("input") || !ready()) return;
+    const zone = under(event);
+    if (!zone) return;
+    event.preventDefault();
+    const box = zone.getBoundingClientRect();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    begin(zone, x, y, event);
+    const [across, down] = [event.clientX - x, event.clientY - y];
+    Object.assign(active, {pointer: event.pointerId, x, y, length: Math.max(8, Math.hypot(across, down)), last: angle(across, down)});
+    screen.setPointerCapture(event.pointerId);
+    show(event);
+  }, true);
+  function show(event) {
+    const [across, down] = [event.clientX - active.x, event.clientY - active.y];
+    dots.forEach((dot, i) => {
+      dot.style.left = `${active.x + (i ? -across : across)}px`;
+      dot.style.top = `${active.y + (i ? -down : down)}px`;
+      // An open dialog hides what is outside of it.
+      if (!dot.parentNode) screen.append(dot);
+    });
+    return [across, down];
+  }
+  screen.addEventListener("pointermove", event => {
+    if (!active || event.pointerId !== active.pointer) return;
+    const [across, down] = show(event);
+    active.scale = Math.min(100, Math.max(0.01, Math.hypot(across, down) / active.length));
+    const now = angle(across, down);
+    // The short way, so that the fingers can turn more than once.
+    active.degrees += ((now - active.last + 540) % 360) - 180;
+    active.last = now;
+    sample("move", event);
+  });
+  screen.addEventListener("pointerup", event => event.pointerId === active?.pointer && sample("end", event));
+  const cancel = () => active && sample("cancel");
+  for (const type of ["pointercancel", "lostpointercapture"]) screen.addEventListener(type, event => {
+    if (event.target === screen && event.pointerId === active?.pointer) cancel();
+  });
+  window.addEventListener("blur", cancel);
+  return {cancel, get active() { return !!active; }};
 }

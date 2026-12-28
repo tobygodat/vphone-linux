@@ -35,7 +35,7 @@ public struct TintShapeStyle: ShapeStyle {
 }
 public struct BackgroundStyle: ShapeStyle {
     public init() {}
-    public var _paint: _Paint { .color(Color(light: .white, dark: .black)) }
+    public var _paint: _Paint { .color(Color(hex: "background")) }
 }
 public struct ForegroundStyle: ShapeStyle {
     public init() {}
@@ -118,6 +118,14 @@ extension View {
     public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
     public func background(_ style: ShadowShapeStyle) -> some View { background(BackgroundStyle().shadow(style.shadow)) }
     public func background(_ style: ShadowShapeStyle, in shape: some Shape) -> some View { background(BackgroundStyle().shadow(style.shadow), in: shape) }
+}
+
+extension View {
+    /// What `.background` means inside this view. The inner style wins.
+    public func backgroundStyle(_ style: some ShapeStyle) -> some View {
+        let paint = style._paint.json
+        return modify { $0.order(.effect("[\"back\",\(paint)]")) }
+    }
 }
 
 // Not in Paint.swift, which every app links.

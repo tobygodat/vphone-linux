@@ -305,11 +305,11 @@ class Live:
         phase, more = "", None
         if layout in ("follow-phone", "follow-plain") and steps:
             kind, *_, value = steps[-1]
-            phase = value.partition(" ")[0] if kind == "pointer" else "begin" if kind == "pan" else ""
-            if kind == "pan" and same:
+            phase = value.partition(" ")[0] if kind in ("pointer", "spread") else "begin" if kind == "pan" else ""
+            if kind in ("pan", "spread") and same:
                 before = self.prefix[-1]
                 if self.prefix[:-1] == steps[:-1] and before[:2] == steps[-1][:2] and value.startswith(before[2] + " "):
-                    more = [kind, steps[-1][1], value[:2] + value[len(before[2]):]]
+                    more = [kind, steps[-1][1], value.partition(" ")[0] + value[len(before[2]):]]
         if more:
             batch = [more]
         elif phase == "begin" and not any(s[0] in ("eventually", "pump") for s in steps):
