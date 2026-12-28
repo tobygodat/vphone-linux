@@ -91,3 +91,11 @@ extension View {
         background(alignment: .center) { Rectangle().fill(style) }
     }
 }
+
+// Not in Paint.swift, which every app links.
+extension ShapeStyle {
+    public var secondary: some ShapeStyle { opacity(0.5) }
+    public var tertiary: some ShapeStyle { opacity(0.25) }
+    public var quaternary: some ShapeStyle { opacity(0.18) }
+    public var quinary: some ShapeStyle { opacity(0.18) }
+}
