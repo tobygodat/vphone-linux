@@ -23,7 +23,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BUILD = runpy.run_path(str(HERE / "run"))["build"]
 VARIANTS = {"plain": False, "waits": True}
-NOTICES = ("LICENSE", "notices/Swift.txt", "notices/Foundation.txt", "notices/ICU.txt")
+NOTICES = {
+    "LICENSE": HERE.parent / "LICENSE",
+    "notices/Swift.txt": Path("/usr/share/swift/LICENSE.txt"),
+    "notices/Foundation.txt": HERE / "notices/Foundation.txt",
+    "notices/ICU.txt": HERE / "notices/ICU.txt",
+    "notices/Inter.txt": HERE / "font/OFL.txt",
+}
 RELEASES = "https://github.com/tobygodat/vphone-linux/releases/download"
 
 
@@ -86,10 +92,8 @@ def export(path, *, release=False):
                     checksums[member] = digest(folder / name)
                     z.write(folder / name, member)
             if release:
-                z.write(HERE.parent / "LICENSE", "LICENSE")
-                z.write("/usr/share/swift/LICENSE.txt", "notices/Swift.txt")
-                for name in NOTICES[2:]:
-                    z.write(HERE / name, name)
+                for name, source in NOTICES.items():
+                    z.write(source, name)
             z.writestr("manifest.json", json.dumps(dict(manifest, files=checksums)))
         if manifest != identity():
             raise ValueError("host or compiler changed during export")
