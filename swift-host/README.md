@@ -378,7 +378,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
-| [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording or camera. |
+| [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
@@ -810,7 +810,8 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMe
 - `AVAudioPCMBuffer` holds real samples, `AVAudioConverter` changes their rate, channels and type, and `AVAudioFile` reads and writes WAV. Other files read as silence. A converter to or from AAC is nil.
 - There are no audio units: no `AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ` or `AVAudioSourceNode`.
 - **Speech recognition is refused.** `SFSpeechRecognizer` answers `denied`, isn't available, and its tasks fail. There is no `SpeechAnalyzer` or `SpeechTranscriber`.
-- There is no `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
+- **There is no camera.** `AVCaptureDevice` refuses permission and has no device. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
+- There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 

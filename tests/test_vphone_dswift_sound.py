@@ -197,6 +197,52 @@ struct Root: View {
         for line in ("SFSpeechRecognizer.requestAuthorization: speech recognition is refused", "SFSpeechRecognizer.recognitionTask: nothing is recognized, and the task fails"):
             self.assertIn("Not real: " + line, self.output)
 
+    def test_there_is_no_camera(self):
+        log = self.run_app("""import SwiftUI
+import AVFoundation
+final class Scanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate {
+    private let session = AVCaptureSession()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        if let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) { session.addInput(input) }
+        let output = AVCaptureMetadataOutput()
+        if session.canAddOutput(output) { session.addOutput(output) }
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        output.metadataObjectTypes = [.qr, .ean13]
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        view.layer.addSublayer(layer)
+        session.startRunning()
+        print(session.inputs.count, session.outputs.count, session.isRunning, output.availableMetadataObjectTypes.isEmpty)
+    }
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
+        if let code = metadataObjects.first as? AVMetadataMachineReadableCodeObject { print(code.stringValue ?? "", code.type == .qr) }
+    }
+}
+struct Camera: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Scanner { Scanner() }
+    func updateUIViewController(_ controller: Scanner, context: Context) {}
+}
+struct Root: View {
+    @State private var state = "unasked"
+    var body: some View { VStack {
+        Text(state)
+        Camera().frame(width: 100, height: 100)
+        Button("Ask") {
+            print(AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined)
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                let status = AVCaptureDevice.authorizationStatus(for: .video), sound = AVCaptureDevice.authorizationStatus(for: .audio)
+                DispatchQueue.main.async { state = "\\(granted) \\(status == .denied) \\(sound == .notDetermined)" }
+            }
+        }
+    } }
+}""", [["expect", "unasked"], ["tap", "Ask"], ["eventually", "false true true", "10000"]])
+        self.assertEqual(log, ["0 1 true true", "true"])
+        for line in ("AVCaptureDevice.default: there is no camera or microphone", "AVCaptureDevice.requestAccess: the camera and the microphone are refused",
+                     "AVCaptureSession: there is no camera, so no picture or code ever comes"):
+            self.assertIn("Not real: " + line, self.output)
+
     def test_a_film_from_the_web_waits(self):
         log = self.run_app("""import SwiftUI
 import AVKit
