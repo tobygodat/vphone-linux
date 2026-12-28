@@ -449,6 +449,10 @@ The closure after `completion:` runs after the action and the screen it leads to
 
 This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, links, entities, lists (which stay as written) and values. The recording holds no styles, so those are checked only by text and width. Fields, pickers and navigation titles show their text without styles. A link has the accent color and does nothing when tapped. Of the named entities, the common ones of HTML 4 work; others, such as `&bigstar;`, stay as written. `&#9733;` always works.
 
+### Numbers in string literals
+
+`Text("\(count) \(price)")` writes 1234567 and 0.25 as "1,234,567 0.250000", as on iOS. So do the titles of buttons, toggles, fields, links, sections and other controls. `specifier:` and `format:` choose another form. A `String` variable and `Text(verbatim:)` keep Swift's own form, "1234567 0.25". In an app with string tables, the separators follow its language.
+
 ### Scrolling and appearing
 
 `ScrollView(_:showsIndicators:)` shows the start of its content and clips the rest. Nothing scrolls, so checks see and tap all of the content, on or off the screen. When a vertical `ScrollView` or a `List` reaches the bottom of the screen, the picture grows to show all of it.

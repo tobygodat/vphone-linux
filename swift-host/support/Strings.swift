@@ -225,6 +225,9 @@ private extension LocalizedStringKey.Argument {
             if flags.isEmpty, "@dDiuU".contains(kind) { return value.formatted(.number.locale(locale)) }
             return String(format: "%\(flags)llu", locale: locale, value)
         case .real(let value):
+            if flags.isEmpty, value.isFinite, "@fF".contains(kind) {
+                return value.formatted(.number.precision(.fractionLength(6)).locale(locale))
+            }
             return String(format: "%\(flags)\("fFeEgG".contains(kind) ? kind : "f")", locale: locale, value)
         }
     }
