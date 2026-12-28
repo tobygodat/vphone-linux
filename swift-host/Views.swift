@@ -221,6 +221,14 @@ struct Node {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    #if VPHONE_EVENTUALLY
+    /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
+    var place: [Int]?
+    var transit: Transit?
+    var scopes: [Scope] = []
+    #endif
+    /// How a check changes the value of a slider, stepper or picker.
+    var adjust: Note?
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
@@ -230,6 +238,11 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Adjusting: AnyObject {
+    func perform(_ step: [String], in tree: [Node]) -> String?
+    /// The value of a control, or nil if there isn't exactly one with that name.
+    func value(of target: String, in tree: [Node]) -> String??
+}
 @MainActor protocol RowActing: AnyObject {
     func close()
     func perform(_ step: [String], in tree: [Node]) -> String?
@@ -327,8 +340,9 @@ extension View {
     }
     /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
     public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
-    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
-        if let color { tint(color) } else { self }
+    /// What `Color.accentColor` and controls without a tint are drawn in. The inner one wins, and nil is blue again.
+    public func accentColor(_ color: Color?) -> some View {
+        modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }

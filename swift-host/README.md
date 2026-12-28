@@ -177,7 +177,7 @@ PY
 
 For a newly packed Market worker, use `["./vphone-check/run", "explore", "--live", "--sessions", "2", "--record", "buyers.json"]` and verify with `./vphone-check/run --checks buyers.json`.
 
-To save memory on a newly packed x86-64 Linux worker, add `--compact`. For example:
+To save memory on a newly packed Linux worker, add `--compact`. For example:
 
 ```sh
 ./vphone-check/run explore --live --sessions 128 --compact --record orders.json
@@ -253,8 +253,9 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 - An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
+- `["slide", "Volume", "0.5"]` moves a slider to a place on its track, from 0 to 1. `["adjust", "Guests", "up"]` presses a stepper or moves a slider that has a step, and `"down"` goes back. `["pick", "Due", "2026-09-25"]` sets a date picker, and `["pick", "Color", "#ff8000"]` a color picker. See [Sliders, steppers and pickers](#sliders-steppers-and-pickers).
 - `["appearance", "dark"]` switches the phone to [dark mode](#dark-mode), and `"light"` back.
-- `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), or the symbol name on a text-and-image button.
+- `expect` and `absent` check exact visible strings, including control titles and text field content or placeholders. `value` checks a field, a switch (`on` or `off`), a slider, stepper or picker, or the symbol name on a text-and-image button.
 - `--repeat 32 --jobs 2` runs the suite 32 times, at most two app workers at once. The defaults are one run, one worker, and `--timeout 10` seconds per app process. The limits are 64 workers and 10,000 scenarios including repeats.
 
 The command prints a JSON summary. Exit `0` means all checks passed. Exit `1` means a scenario failed. Exit `2` means a usage, input, build, or host error. `report.json` indexes the steps, outcomes, and captures. Each numbered directory has `app.log`, a `trace.json` tree after startup, actions, and eventual assertions, and SVGs named by step. Crashes and process timeouts may leave only the log.
@@ -266,6 +267,19 @@ When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows 
 After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
 
 Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
+
+### Start a fresh Linux worker with a compiled host
+
+On the build machine, run `./swift-host/cache export hosts.zip`. This builds any missing modules for ordinary checks and for preview or `eventually`. Keep the archive private. It contains native code, not your app, app sources, Swift toolchain or a complete build cache.
+
+Copy the archive to a trusted worker. **Import only archives you built and kept under your control.** The compatibility checks do not authenticate code.
+
+```sh
+./swift-host/cache import hosts.zip
+./vphone swift --demo
+```
+
+Use the same host sources, target, Swift toolchain and CPU mode (one or multiple CPUs). The checkout, compiler and cache paths may differ. The first run still compiles your app. Other variants, such as Combine publishers, `@Observable`, `--hot`, packed workers and Maestro, build as usual. This does not populate the Docker or web engine caches.
 
 ### Language mode
 
@@ -352,8 +366,10 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
-| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
+| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. [`preview --live`](PREVIEW.md#watch-animations) plays them. No symbol effects. |
+| [`TimelineView`, `matchedGeometryEffect`, `KeyframeAnimator`, `PhaseAnimator`](#timelines-keyframes-and-phases) | They move with the clock of `pump`, and in `preview --live`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
+| [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
@@ -459,13 +475,44 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 
 `ProgressView` is one element, as for UI tests on iOS. Its name joins its labels: `["value", "Boarding", "40%"]`. A spinner has the value `1`. `expect` also finds each label alone. The sizes are Apple's. The spinner always shows the same position, and its colors are not checked against Apple.
 
-`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners. `accentColor` sets only the tint: unlike on Apple, `Color.accentColor` stays blue, and `accentColor(nil)` keeps the color from outside.
+`baselineOffset`, the thickness of underlines and the widths of joined texts over several lines are not checked against Apple either. `controlSize` changes only spinners.
 
 ### Animation
 
-**Nothing moves.** `withAnimation`, `.animation`, `.transition` and `$value.animation()` compile in their usual forms, and the next screen is the final one. There are no frames in between, so checks can't catch a view halfway. Durations, delays and curves have no effect. An animation with `repeatForever` is drawn in the state it moves to.
+Without `pump`, every change goes straight to its final screen, and a check costs what it did before. The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. With `repeatForever` it never runs. If each end starts another animation, the scenario fails.
 
-The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. Prints and state then match a recording from iOS 27.2. It doesn't wait for the duration, so work that your app times against an animation can come in another order than on iOS. If each end starts another animation, the scenario fails.
+**`["pump", 250]` moves a clock by 250 milliseconds and shows that moment.** The clock stands still otherwise, so every run gives the same picture. A change keeps its start if `pump` comes before any other action:
+
+```json
+[["tap", "Open"], ["pump", 250], ["expect", "25 %"], ["pump", 750], ["expect", "100 %"]]
+```
+
+The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
+
+**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
+
+**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here; the cards of a list; and a spring that interrupts another animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+
+### Timelines, keyframes and phases
+
+These follow the clock of [`pump`](#animation). Without it:
+
+| View | What a check sees without `pump` |
+| --- | --- |
+| `TimelineView` | The first date of its schedule. `eventually` waits in real time, and the dates go on with it |
+| `KeyframeAnimator`, `keyframeAnimator` | The end of its keyframes after `trigger` changes. Without a trigger, the initial value |
+| `PhaseAnimator`, `phaseAnimator` | Its first phase. After `trigger` changes, one whole round has gone by |
+| `matchedGeometryEffect` | Views with `isSource: false` stand where their source does. Nothing moves |
+
+```json
+[["tap", "Shake"], ["pump", 200], ["expect", "angle 45"], ["tap", "Open"], ["pump", 125], ["expect", "Details"]]
+```
+
+`TimelineView` takes `.animation`, `.periodic`, `.everyMinute`, `.explicit` and schedules of your own. `.animation` gives 60 dates a second, or fewer with `minimumInterval`.
+
+**What matches iOS 27.2:** the values of linear, cubic, spring and move keyframes in `KeyframeTimeline`, to four decimals; where matched views are half way, and the views that follow them; and the order of phases. A `KeyframeAnimator` that starts again starts from its initial value, as there.
+
+**What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Whether the two views of a pair fade into each other just as here hasn't been compared.
 
 ### Markdown in string literals
 
@@ -505,7 +552,7 @@ NavigationStack {
 
 `NavigationLink` also accepts `destination: SomeView()` with a title or a button-style label. Links and Back are ordinary buttons in the trace. Use `["tap", "Frames"]`, `["tap", "Back"]`, or `["tap", "vphone.back"]` if your app has another **Back** control. Only the top screen participates in actions and assertions.
 
-Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `NavigationView` supports one root. Without links it keeps its previous title metadata only.
+Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `NavigationView` supports one root.
 
 In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height unless `.frame(height:)` sets its own. This approximates the initial layout, not scrolling or title collapse.
 
@@ -576,6 +623,8 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
 Symbols draw as open icons that stand in for Apple's, which this project does not have: they show what is meant, not how it looks on an iPhone. The size of the font, its weight, the color, `.resizable()`, `.imageScale`, `.symbolVariant` and `.symbolRenderingMode` apply to them. A name without an icon draws as a plate with the name on it, and `symbols_without_icon` in the report lists these names. That does not say whether Apple has the symbol. `symbols_missing_on_ios` lists names that iOS 27.2 is known to lack; they draw nothing, as there. [icons/README.md](icons/README.md) has the source of the icons and how to add one.
+
+`.symbolEffect`, `.contentTransition(.symbolEffect(...))` and `.transition(.symbolEffect(...))` compile, but nothing moves: the symbol draws as it looks at rest. While `.symbolEffect(.disappear)` is active the symbol is invisible and keeps its place. An active `.scale` does not change the size.
 
 `Label` takes any views as its title and icon. `.labelStyle` sets `.titleAndIcon`, `.titleOnly`, `.iconOnly` or a `LabelStyle` of the app for all labels inside. With `.iconOnly`, checks find the label by its title and by its symbol name. As the label of a button, a `Label` still needs one text and at most one image.
 
@@ -779,7 +828,7 @@ Text("Sold out")
     .foregroundColor(Color(red: 0.8, green: 0.2, blue: 0.1).opacity(0.9))
 ```
 
-Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color.
+Custom colors are stored as 8-bit sRGB, such as `#cc331ae6` in `trace.json`. Named colors keep their name, so each layout draws its own shade: `red@80` is `Color.red.opacity(0.5)`. In Phone layout the shades are Apple's own. A color with a light and a dark shade is stored as both, such as `#2f6b4f|#9ae0b8`. `Color.accentColor` ignores an `AccentColor` in the asset catalog. The inner of two `.tint`s wins, and `.tint(nil)` goes back to the control's own color. `.accentColor(...)` changes `Color.accentColor` and every control without a tint, and `.accentColor(nil)` makes them blue again.
 
 ### Dark mode
 
@@ -798,6 +847,22 @@ What views read matches [Apple's recordings](conformance/README.md). So do the s
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
 
 When two `.font` or `.foregroundColor` calls apply to the same view, the inner one wins, as on Apple platforms.
+
+### Sliders, steppers and pickers
+
+```json
+[["slide", "Volume", "0.5"], ["value", "Volume", "50%"],
+ ["adjust", "Guests", "up"], ["value", "Guests", "3"],
+ ["pick", "Due", "2026-09-25 14:30"], ["value", "Due", "Sep 25, 2026 2:30\u202fPM"]]
+```
+
+These controls follow [Apple's recordings](conformance/README.md) in values, order of actions, sizes and places. Name a control by its label, accessibility label or identifier. One without any goes by its type: `Slider`, `Stepper`, `DatePicker` or `ColorPicker`, with a number such as `Slider 2` if there are several.
+
+- **`Slider`** reads as a percentage from 0 to 1, and as a number in any other range. A drag is one jump: `onEditingChanged` runs with `true`, the value changes, and it runs with `false`. A value outside the range stays until someone moves the slider. The look of the track and knob is an estimate, and steps have no marks.
+- **`Stepper`** has two buttons, so `["tap", "Guests, Increment"]` works too. A step past the range stops at its end.
+- **`DatePicker`** takes a day, a time, both, or seconds since 1970. What you leave out stays as it was. A date outside the range becomes the nearest one inside. In the graphical style you can also tap `Friday, September 25`, `Next Month` and `Previous Month`. **A compact picker does not open its calendar.** Dates are written in English, whatever the language.
+- **`ColorPicker`** takes `#rrggbb` or `#rrggbbaa`. Its panel does not open.
+- `.labelsHidden()` leaves out the label. Checks still find the control by it.
 
 ### Preview declarations
 

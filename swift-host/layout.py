@@ -552,6 +552,32 @@ class Mask(Behind):
             self.child.place(x, y, width, height, draw)
 
 
+class Match(Wrapper):
+    """A view that shares its place with others of the same name. Those that are no source stand where the source does and take no
+    other room than before."""
+
+    def __init__(self, child, name, position, size, across, down, is_source):
+        super().__init__(child)
+        self.name, self.position, self.sized, self.anchor, self.is_source = name, position, size, (across, down), is_source
+
+    def place(self, x, y, width, height, draw):
+        w, h = self.size(width, height)
+        if self.is_source:
+            draw.shared.setdefault(self.name, (Rect(x, y, w, h), self.anchor))
+            self.child.place(x, y, width, height, draw)
+            return
+        if self.name not in draw.shared and self.name not in draw.places:
+            draw.places[self.name] = None  # Another pass finds a source that comes later.
+        source, anchor = draw.shared.get(self.name) or draw.places[self.name] or (None, None)
+        if source:
+            if self.sized:
+                width, height = source.w, source.h
+                w, h = self.child.size(width, height)
+            if self.position:
+                x, y = source.x + source.w * anchor[0] - w * self.anchor[0], source.y + source.h * anchor[1] - h * self.anchor[1]
+        self.child.place(x, y, width, height, draw)
+
+
 class Position(Wrapper):
     """Takes all the room there is and centers its child on a point."""
 
@@ -621,6 +647,19 @@ class Scheme(Wrapper):
             self.child.place(x, y, width, height, draw)
 
 
+class Accent(Wrapper):
+    """Draws its child with another accent color."""
+
+    def __init__(self, child, color):
+        super().__init__(child)
+        self.accent = color
+
+    def place(self, x, y, width, height, draw):
+        before, draw.accent = draw.accent, self.accent
+        self.child.place(x, y, width, height, draw)
+        draw.accent = before
+
+
 class SafeArea(Wrapper):
     """Lets its child grow to the screen's edges where it already reaches the safe area."""
 
@@ -648,7 +687,7 @@ class Stack(View):
         self.axis, self.children, self.alignment = axis, children, alignment
         self.last = {"firstTextBaseline": False, "lastTextBaseline": True}.get(alignment)
         self.gaps = [self.spacing(a, b) if gap is None else gap for a, b in zip(children, children[1:])]
-        self.plan = {}
+        self.plan, self.order = {}, {}
         if children:
             self.ends = (children[0].ends[0], children[-1].ends[1]) if axis else together(children)
 
@@ -665,35 +704,47 @@ class Stack(View):
         return size if self.axis == 0 else size[::-1]
 
     def ask(self, child, along, across):
-        return self.split(child.size(*self.split((along, across))))
+        return child.size(across, along)[::-1] if self.axis else child.size(along, across)
+
+    def groups(self, across):
+        """At a given cross size, priority and flexibility decide the same order for every length."""
+        if across not in self.order:
+            least = [self.ask(child, 0, across)[0] for child in self.children]
+            spread = [self.ask(child, math.inf, across)[0] - low for child, low in zip(self.children, least)]
+            waiting = sum(least)
+            groups = []
+            for priority in sorted({child.priority for child in self.children}, reverse=True):
+                group = [i for i, child in enumerate(self.children) if child.priority == priority]
+                waiting -= sum(least[i] for i in group)
+                groups.append((sorted(group, key=spread.__getitem__), waiting))
+            self.order[across] = groups
+        return self.order[across]
 
     def proposals(self, along, across):
-        """Least flexible views choose first, and each may take an equal share of what is left."""
+        """Keep both the shares offered to the children and the sizes they chose for this proposal."""
         key = along, across
         if key in self.plan:
             return self.plan[key]
         if along is None or along == math.inf:
-            result = [along] * len(self.children)
+            shares = [along] * len(self.children)
+            sizes = [self.ask(child, along, across) for child in self.children]
         else:
             left = along - sum(self.gaps)
-            least = [self.ask(child, 0, across)[0] for child in self.children]
-            spread = [self.ask(child, math.inf, across)[0] - low for child, low in zip(self.children, least)]
-            result = [0] * len(self.children)
-            waiting = sum(least)
-            for priority in sorted({child.priority for child in self.children}, reverse=True):
-                group = [i for i, child in enumerate(self.children) if child.priority == priority]
-                waiting -= sum(least[i] for i in group)
+            shares = [0] * len(self.children)
+            sizes = [None] * len(self.children)
+            for group, waiting in self.groups(across):
                 left -= waiting
-                for done, i in enumerate(sorted(group, key=lambda i: spread[i])):
-                    result[i] = max(0, left / (len(group) - done))
-                    left -= self.ask(self.children[i], result[i], across)[0]
+                for done, i in enumerate(group):
+                    shares[i] = max(0, left / (len(group) - done))
+                    sizes[i] = self.ask(self.children[i], shares[i], across)
+                    left -= sizes[i][0]
                 left += waiting
-        self.plan[key] = result
-        return result
+        self.plan[key] = shares, sizes
+        return shares, sizes
 
     def measure(self, width, height):
         along, across = self.split((width, height))
-        sizes = [self.ask(c, p, across) for c, p in zip(self.children, self.proposals(along, across))]
+        _, sizes = self.proposals(along, across)
         most = max((s[1] for s in sizes), default=0)
         if self.last is not None and sizes:
             bases = self.bases(width, height, self.last)
@@ -703,9 +754,10 @@ class Stack(View):
     def bases(self, width, height, last):
         """The baseline of each child in a row, or its lower edge if it has no text."""
         result = []
-        for child, share in zip(self.children, self.proposals(width, height)):
+        shares, sizes = self.proposals(width, height)
+        for child, share, size in zip(self.children, shares, sizes):
             base = child.baseline(share, height, last)
-            result.append(child.size(share, height)[1] if base is None else base)
+            result.append(size[1] if base is None else base)
         return result
 
     def tops(self, width, height, sizes):
@@ -719,8 +771,7 @@ class Stack(View):
     def baseline(self, width, height, last):
         """The highest first baseline, or the lowest last one."""
         along, across = self.split((width, height))
-        shares = self.proposals(along, across)
-        sizes = [self.ask(c, p, across) for c, p in zip(self.children, shares)]
+        shares, sizes = self.proposals(along, across)
         starts, at = [], 0
         for size, gap in zip(sizes, [*self.gaps, 0]):
             starts.append(at)
@@ -734,8 +785,7 @@ class Stack(View):
     def place(self, x, y, width, height, draw):
         along, across = self.split((width, height))
         at, start = self.split((x, y))
-        shares = self.proposals(along, across)
-        sizes = [self.ask(child, share, across) for child, share in zip(self.children, shares)]
+        shares, sizes = self.proposals(along, across)
         spots = []
         for child, share, size, top, gap in zip(self.children, shares, sizes, self.tops(width, height, sizes), [*self.gaps, 0]):
             spots.append((child, self.split((at, start + top)), self.split((share, across))))
@@ -793,6 +843,22 @@ class Bar(View):
 
     def place(self, x, y, width, height, draw):
         draw.bar(self.fraction, self.env, Rect(x, y, *self.size(width, height)))
+
+
+class Slide(View):
+    """The track and knob of a slider."""
+
+    def __init__(self, node, env):
+        super().__init__()
+        self.node, self.env = node, env
+
+    def measure(self, width, height):
+        return width or 0, 31
+
+    def place(self, x, y, width, height, draw):
+        box = Rect(x, y, *self.size(width, height))
+        with draw.control(self.node, self.env, box, False):
+            draw.slide(self.node["fraction"], self.env, box)
 
 
 class Spinner(View):
@@ -1313,6 +1379,11 @@ class Builder:
     def __init__(self, draw):
         self.draw = draw
 
+    @staticmethod
+    def haunted(view, nodes):
+        """For motion.py, which adds the views that are on their way out."""
+        return view
+
     def views(self, nodes, env, axis=None):
         """Outside of a list, a section is only the views in it."""
         return [view for node in nodes for view in
@@ -1436,6 +1507,12 @@ class Builder:
             return Fill(node, env)
         if kind == "progress":
             return Mark(self.progress(node, env), node)
+        if kind == "slider":
+            track = Slide(node, env)
+            if "parts" not in node:
+                return track
+            before, after = node["parts"]
+            return Stack(0, [*self.views(before, env, 0), track, *self.views(after, env, 0)], 8, 0.5)
         if kind == "spacer":
             return Spacer(axis, node.get("gap", 8))
         if kind == "divider":
@@ -1612,11 +1689,15 @@ class Builder:
                 view = (Front if kind == "front" else Mask)(view, over, values[0])
             elif kind == "safeArea":
                 view = SafeArea(view, values)
+            elif kind == "accent":
+                view = Accent(view, *values)
             elif kind == "scheme":
                 view = Scheme(view, *values)
             elif kind == "priority":
                 view = Wrapper(view)
                 view.priority = values[0]
+            elif kind == "match":
+                view = Match(view, *values)
             elif kind == "position":
                 view = Position(view, *values)
             elif kind == "z":
@@ -1668,7 +1749,8 @@ class Canvas:
 
     def __init__(self, phone, dark=False, typefaces=None):
         self.phone, self.typefaces = phone, typefaces
-        self.dark = dark
+        self.builder = lambda: Builder(self)
+        self.dark, self.accent = dark, "accentColor"
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
         self.width, self.height = (402, 874) if phone else (390, 680)
@@ -1678,6 +1760,7 @@ class Canvas:
         self.cell = None
         self.boxes = {}
         self.shrink = None
+        self.places = {}
         self.start()
 
     def start(self):
@@ -1686,6 +1769,7 @@ class Canvas:
         self.around = []
         self.matrix = 1, 0, 0, 1, 0, 0
         self.names = 0
+        self.shared = {}
         self.open()
 
     def open(self):
@@ -1743,6 +1827,8 @@ class Canvas:
         return f"o{self.names}"
 
     def color(self, name):
+        if name.partition("@")[0] == "accentColor" and self.accent != "accentColor":
+            return paint.fade(self.palette[self.accent], int(name[12:] or "ff", 16) / 255)
         return self.palette[name]
 
     def shade(self, light):
@@ -2177,6 +2263,18 @@ class Canvas:
             self.rect(box._replace(w=max(box.h, box.w * fraction)), self.color(env.get("tint", "accentColor")), 2)
 
     @alone
+    def slide(self, fraction, env, box):
+        """The knob stays inside the ends. The text without words is there for the preview page."""
+        track, at = box._replace(y=box.y + box.h / 2 - 3, h=6), box.x + max(0, box.w - 38) * fraction
+        self.lines.append("<text />")
+        if not box.w:
+            return
+        self.rect(track, self.shade("#78788033"), 3)
+        if fraction:
+            self.rect(track._replace(w=at - box.x + 19), self.color(env.get("tint", "accentColor")), 3)
+        self.rect(Rect(at, box.y + box.h / 2 - 12, 38, 24), "#fff", 12, 4)
+
+    @alone
     def spinner(self, env, box):
         """Eight spokes, the brightest at the top."""
         color = self.color(env["tint"]) if "tint" in env else "#8e8e93"
@@ -2253,6 +2351,18 @@ class Canvas:
 
 
 def scene(canvas, nodes):
+    """Draws a screen, and again if a view needs to know where a later one stands."""
+    extra = layers(canvas, nodes)
+    if None in canvas.places.values():
+        canvas.places = {name: canvas.shared.get(name) for name in canvas.places} | canvas.shared
+        canvas.boxes = {}
+        canvas.start()
+        extra = layers(canvas, nodes)
+        canvas.places = {}
+    return extra
+
+
+def layers(canvas, nodes):
     """Draws a screen over those behind it. Returns how much taller the picture must be to show all of it."""
     top = nodes[0] if nodes and nodes[0]["kind"] == "presentation" else None
     if top is None:
@@ -2265,7 +2375,7 @@ def scene(canvas, nodes):
             return content(canvas, top["children"])
     start = len(canvas.lines)
     with canvas.aside():
-        scene(canvas, top["backdrop"])
+        layers(canvas, top["backdrop"])
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu"):
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
@@ -2305,8 +2415,10 @@ def over(canvas, top, style):
 
 def content(canvas, nodes):
     canvas.open()
-    views = Builder(canvas).views(nodes, {}, 1)
+    builder = canvas.builder()
+    views = builder.views(nodes, {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    root = builder.haunted(root, nodes)
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
@@ -2343,6 +2455,8 @@ def positions(tree, typefaces=None):
                 if node.get("picker") == "wheel":
                     for child in node["children"]:
                         found[child["place"]]["kind"] = "text"
+            if node["kind"] == "slider" and "parts" in node:
+                node["parts"] = [number(part, blocked) for part in node["parts"]]
             if "background" in node.get("row", {}):
                 node["row"] = {**node["row"], "background": number(node["row"]["background"], blocked)}
             if "children" not in node and ("title" in node or "label" in node):
@@ -2363,7 +2477,7 @@ FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", 
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {
-    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "presentation"},
+    "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "dots", "slider", "presentation"},
     "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontScale": {*PHONE_TYPE, "fixed"}, "typeSize": set(fonts.TYPE_SIZES), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
@@ -2417,6 +2531,8 @@ def valid_step(step):
         return len(values) == 2 and (values[0] is None or real(values[0], 1e-6)) and values[1] in ("fit", "fill")
     if kind == "fixed":
         return len(values) == 2 and all(type(v) is bool for v in values)
+    if kind == "match":
+        return len(values) == 6 and isinstance(values[0], str) and all(type(v) is bool for v in (*values[1:3], values[5])) and paint.reals(values[3:5], 2)
     if kind == "own":
         return len(values) == 5 and all(type(v) is bool for v in values)
     if kind == "clip":
@@ -2431,6 +2547,10 @@ def valid_step(step):
         return paint.reals(values[:-1] if colored else values, count, low, high) and (kind != "shadow" or values[0] >= 0)
     if kind in ("behind", "front", "mask"):
         return len(values) == 2 and valid_places(values[0]) and isinstance(values[1], list)
+    if kind == "scheme":
+        return values in (["dark"], ["light"])
+    if kind == "accent":
+        return len(values) == 1 and valid_color(values[0])
     if kind == "priority":
         return len(values) == 1 and real(values[0], -100_000)
     return kind == "safeArea" and set(values) <= {"top", "bottom", "leading", "trailing"}
@@ -2459,11 +2579,11 @@ def valid_node(node):
         elif key in typeset.KEYS:
             good = typeset.valid(key, value, PHONE_COLORS)
         elif key == "parts":
-            count = {"progress": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
+            count = {"progress": 2, "slider": 2, "text": 1, "button": 1, "toggle": 1}.get(node["kind"])
             good = isinstance(value, list) and len(value) == count and all(isinstance(part, list) for part in value) and (
                 count == 2 or all(isinstance(run, dict) and run.get("kind") == "text" and "title" in run for run in value[0]))
         elif key == "fraction":
-            good = node["kind"] == "progress" and real(value, 0, 1)
+            good = node["kind"] in ("progress", "slider") and real(value, 0, 1)
         elif key == "labelSteps":
             good = type(value) is int and 0 <= value <= len(node.get("steps", []))
         elif key == "alignment":
@@ -2507,6 +2627,8 @@ def valid_node(node):
         return "children" in node and (not barred or bool(node["children"]))
     if node["kind"] == "progress":
         return "parts" in node
+    if node["kind"] == "slider":
+        return "fraction" in node and "title" in node
     if node.get("shape") == "path":
         return "path" in node
     if node["kind"] == "dots":

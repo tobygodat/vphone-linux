@@ -18,7 +18,10 @@ HERE = Path(__file__).resolve().parent
 HOST = HERE.parent
 ROOT = HOST.parent
 URL = "https://github.com/tobygodat/swiftui-reference.git"
-COMMIT = "39326a5ae4730d8a005785c501b99ed643e95b19"
+COMMIT = "c98b824158465d891eee14cf38c256b0145f4ac4"
+# These cases stop an animation part of the way with an animation of their own, which the recorder then waited for.
+HELD = re.compile(r": CustomAnimation\b")
+PUMP = 700
 TOLERANCE = 1.0
 MATCH, DIFFERS, MISSING, CRASHED, TIMED_OUT, UNKNOWN = (
     "match", "differs", "does not compile", "crashed", "timed out", "not comparable")
@@ -30,6 +33,7 @@ sys.dont_write_bytecode = True
 sys.path[:0] = [str(HOST), str(HOST / "web"), str(ROOT / "tools")]
 
 import layout  # noqa: E402
+import motion  # noqa: E402
 
 
 def git(folder, *arguments):
@@ -86,7 +90,7 @@ def load(reference, names):
     return recordings
 
 
-def plan(reference, recordings, record):
+def plan(reference, recordings, record, pumps):
     cases = {}
     for (name, scenario), recording in recordings.items():
         text = (reference / "cases" / f"{name}.swift").read_text()
@@ -96,9 +100,11 @@ def plan(reference, recordings, record):
         case = cases.setdefault(name, {
             "source": text, "swift": str(recording["swiftMode"]), "module": f"Case{name}",
             "script": not own_main and not record.is_view(text),
-            "view": None if own_main or not roots else roots[-1], "scenarios": {}})
+            "view": None if own_main or not roots else roots[-1], "scenarios": {}, "pumped": pumps and bool(HELD.search(text))})
         # A finger on the middle of an element. Here a check finds the element by name, as `tap` does.
         case["scenarios"][scenario] = [["tap", *step[1:]] if step[0] == "touch" and len(step) == 2 else step for step in steps[scenario]]
+        if case["pumped"]:
+            case["scenarios"][scenario] = [part for step in case["scenarios"][scenario] for part in (step, ["pump", str(PUMP)])]
     if "Studio" in cases:
         (wrong,) = json.loads((reference / "checks/wrong/Studio.json").read_text()).values()
         cases["Studio"]["scenarios"]["wrong"] = wrong
@@ -152,10 +158,27 @@ def convert(trace):
     return trace
 
 
+def unpump(trace):
+    """Leave out the screens before each `pump`, as if it belonged to the step before it."""
+    trace["frames"] = [dict(frame, step=frame["step"] // 2) for frame in trace["frames"] if frame["step"] % 2 == 0]
+    if "completed" in trace:
+        trace["completed"] //= 2
+
+
+def between(frame):
+    """Put the elements of a moment where they are then. Those that are on their way out are none."""
+    spots = defaultdict(list)
+    for name, box in motion.positions(frame["motion"]):
+        spots[name].append(box)
+    frame["tree"] = [dict(node, rect=spots[name].pop(0)) for node in frame["tree"] if spots[name := node.get("label", node.get("title"))]]
+
+
 def give_positions(frame):
     """Name the default host's elements as Apple does and, on screens that layout.py places, give them their places."""
     if frame["tree"] and frame["tree"][0].get("ordered"):
         frame["tree"], frame["placed"] = layout.positions(frame["tree"]), True
+        if "motion" in frame:
+            between(frame)
     for node in walk(frame["tree"]):
         if node.get("link") or node.get("fieldForm") == "editor":
             node["kind"] = "element"
@@ -210,7 +233,7 @@ def explain(text):
     return result
 
 
-def judge(outcome, folder, recording, compare):
+def judge(outcome, folder, recording, compare, pumped=False):
     result = {"seconds": outcome["seconds"]}
     if outcome["status"] == "build":
         errors = re.findall(r"error: (.*)", outcome["error"])
@@ -223,7 +246,10 @@ def judge(outcome, folder, recording, compare):
     if recording["window"]:
         if not (folder / "trace.json").is_file():
             return dict(result, status=CRASHED, error="The app wrote no trace")
-        trace = convert(json.loads((folder / "trace.json").read_text()))
+        trace = json.loads((folder / "trace.json").read_text())
+        if pumped:
+            unpump(trace)
+        convert(trace)
         result["frames"] = frames(trace, recording)
         result["screens"] = {"unplaced": sum(not frame.get("placed") for frame in trace["frames"]), "of": len(trace["frames"])}
         difference, _ = compare.compare_trace(trace, recording)
@@ -262,11 +288,12 @@ def measure(args):
     recordings = load(reference, args.cases)
     with tempfile.TemporaryDirectory(prefix="swift-conformance-") as temp:
         folder = Path(temp).resolve()
-        played = play(plan(reference, recordings, record), folder, args)
+        cases = plan(reference, recordings, record, args.engine == "default")
+        played = play(cases, folder, args)
         results = {}
         for (name, scenario), recording in recordings.items():
             key = f"{name}.{scenario}"
-            results[key] = judge(played[key], folder / key, recording, compare)
+            results[key] = judge(played[key], folder / key, recording, compare, cases[name]["pumped"])
         wrong = check_wrong_step(played, folder) if "Studio.wrong" in played else "not run"
         if args.keep:
             shutil.copytree(folder, args.keep)

@@ -17,10 +17,10 @@ from contextlib import ExitStack, contextmanager, suppress
 from html import unescape
 from pathlib import Path
 
-from render import app_fonts, leaves, render
+from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -62,13 +62,21 @@ def validate_step(name, i, step):
         re.fullmatch(r"[1-9][0-9]{0,4}", step[2]) and int(step[2]) <= 60000
     ):
         raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
+    if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
+        raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
+
+
+def plain(steps):
+    """The steps with the time of a pump as a string, like every other argument."""
+    return [["pump", f"{step[1]:g}"] if isinstance(step, list) and len(step) == 2 and step[0] == "pump"
+            and type(step[1]) in (int, float) else step for step in steps]
 
 
 class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] == "eventually" for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -110,6 +118,7 @@ def scenarios(pairs, *, compact=False):
             raise ValueError(f"Missing or duplicate scenario name: {name!r}")
         if not isinstance(steps, list) or not steps:
             raise ValueError(f"{name}: expected a list of steps")
+        steps = plain(steps)
         for i, step in enumerate(steps, 1):
             validate_step(name, i, step)
         if not any(s[0] in ("expect", "value", "eventually", "did") for s in steps):
@@ -205,7 +214,7 @@ def make_once(target, make):
     return made
 
 
-def build(args, *, eventual=False, portable=False, flow=False):
+def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     import hashlib
 
     compiler = shutil.which("swiftc")
@@ -214,7 +223,7 @@ def build(args, *, eventual=False, portable=False, flow=False):
     clang = shutil.which("clang")
     if not clang:
         raise ValueError("Put the Swift toolchain's clang on PATH")
-    if not args.sources:
+    if not args.sources and not host_only:
         raise ValueError("Provide one or more Swift source files")
     if args.view and not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", args.view):
         raise ValueError("--view requires a type name, e.g. ContentView")
@@ -325,11 +334,15 @@ def build(args, *, eventual=False, portable=False, flow=False):
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
             raise ValueError("Source changed before compilation; rerun")
-        if (target / "app").is_file():
+        if host_only == "locate":
+            return library
+        if not host_only and (target / "app").is_file():
             return target / "app", "hit"
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
             library = make_once(library, lambda: compile_host(tmp / "module"))
+            if host_only == "prepare":
+                return library
             inputs = sources.copy()
             generated = []
             if args.view:
@@ -435,7 +448,7 @@ def screen(tree):
     for node, disabled in leaves(tree):
         item = {"kind": node["kind"], "title": node["title"]}
         items.append(item)
-        if node["kind"] not in ("button", "toggle", "field"):
+        if node["kind"] not in ("button", "toggle", "field", "slider"):
             continue
         item["disabled"] = disabled
         if "value" in node:
@@ -448,12 +461,16 @@ def screen(tree):
         if not disabled:
             enabled.update(aliases)
 
+    unnamed = 0
     for item, candidates in controls:
         target = next((key for key, alias in candidates.items() if matches[alias] == 1), None)
-        action = "enter" if item["kind"] == "field" else "tap"
+        action = {"field": "enter", "slider": "slide"}.get(item["kind"], "tap")
         if target is None and not item["disabled"] and action == "enter":
             target = next((key for key, alias in candidates.items() if enabled[alias] == 1), None)
             action = "enterEnabled"
+        if action == "slide" and not any(candidates):
+            unnamed += 1
+            target = f"Slider {unnamed}"
         item["target"] = target
         if target is not None and not item["disabled"]:
             item["action"] = action
@@ -496,7 +513,7 @@ def describe(trace, count, previous):
 
 
 @contextmanager
-def live_app(app):
+def live_app(app, **settings):
     with ExitStack() as stack:
         def pipe():
             read, write = os.pipe()
@@ -508,7 +525,7 @@ def live_app(app):
         fds = requests.fileno(), replies.fileno()
         process = subprocess.Popen(
             [app, "--swift-host-live", *map(str, fds), str(os.getpid())], pass_fds=fds, cwd=directory,
-            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory),
+            env=dict(os.environ, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory, **settings),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
@@ -543,6 +560,8 @@ def exploration(app, timeout, live):
         def replay(steps):
             nonlocal previous
             trace = inspect_prefix(app, steps, timeout)
+            if steps and steps[-1][0] == "pump":
+                previous = []  # The action before it now stays at its start.
             reply, previous = describe(trace, len(steps), previous)
             return reply
 
@@ -624,8 +643,11 @@ def capture(app, directory, result, drawings=None):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            tree = frame["tree"]
-            data = drawings.draw(tree, typefaces) if drawings else render(tree, typefaces=typefaces).encode()
+            # Two moments of an animation can share a tree.
+            if drawings and "motion" not in frame:
+                data = drawings.draw(frame["tree"], typefaces)
+            else:
+                data = picture(frame, typefaces=typefaces).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):
