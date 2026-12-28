@@ -31,6 +31,8 @@ DISABLED, DISABLED_CHROME, DISABLED_ROW = "#3c3c434d|#ebebf54d", "#3c3c4339|#ebe
 DISABLED_BAR = "#3c3c4370|#ffffff3a"
 PLACES = {"leading": 0, "top": 0, "center": 0.5, "trailing": 1, "bottom": 1}
 MAX_HEIGHT = 20000
+# How much of the screen the keyboard takes, as recorded in KeyboardScrolls and KeyboardToolbar, and how much more a bar above it.
+KEYBOARD, KEYBOARD_BAR = 328, 14
 
 Rect = namedtuple("Rect", "x y w h")
 
@@ -1214,14 +1216,21 @@ class LowSearch(View):
 
 
 class Dock(View):
-    """A bar at the bottom of the screen, over what is left for the content."""
+    """A bar at the bottom of the screen, over what is left for the content. The keyboard covers it, and has a bar of its own above."""
 
-    def __init__(self, content, bar, tabs, free):
+    def __init__(self, content, bar, tabs, free, over=None):
         super().__init__()
-        self.content, self.bar, self.tabs, self.free = content, bar, tabs, free
+        self.content, self.bar, self.tabs, self.free, self.over = content, bar, tabs, free, over
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
+        if draw.typing:
+            cw, ch = self.content.size(w, h)
+            self.content.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, draw)
+            if self.over:
+                bw = self.over.size(w - 32, None)[0]
+                self.over.place(x + (w - bw) / 2, y + h - 32, w - 32, None, draw)
+            return
         close = self.free or not self.tabs and draw.bottom > 34
         room = 48 if close else (49 if self.tabs else 52) if draw.bottom else 66
         draw.bottom += room
@@ -1732,6 +1741,8 @@ class Builder:
             view = self.steps(self.label(node, env), steps[:count], env)
             if "badge" in node and env.get("row"):
                 view = Badged(view, self.badge(node, env))
+            if "keyboard" in node:
+                self.draw.typing = True
             view = Switch(view, node, env) if kind == "toggle" else Input(view, node) if kind == "field" else view
             return self.steps(Control(view, node, env if self.fades(node, env) else {**env, "disabled": False}), steps[count:], env)
         return self.steps(self.tappable(node, env, axis), steps, env)
@@ -1870,7 +1881,11 @@ class Builder:
             low = [item for group in bar["children"] if group.get("slot") == "lowSearch" for item in group["children"]]
             if low:
                 return LowSearch(content, [self.search_part(item, env) for item in low])
-            return Dock(content, self.tab_bar(bar, env) if node.get("tabs") else self.bottom_bar(bar, env), node.get("tabs"), node.get("free"))
+            above = [group for group in bar["children"] if group.get("slot") == "keyboard"]
+            if above:
+                self.draw.typing_bar = True
+            return Dock(content, self.tab_bar(bar, env) if node.get("tabs") else self.bottom_bar(bar, env), node.get("tabs"), node.get("free"),
+                        self.bottom_bar({**bar, "children": above}, env) if above else None)
         if "navigationBar" in node or node.get("toolbar"):
             bar, *content = nodes
             content = self.views(content, env, 1)
@@ -2153,6 +2168,7 @@ class Canvas:
     def open(self):
         self.lists = []
         self.covers, self.kept = False, None
+        self.typing = self.typing_bar = False
         self.edge = self.top
         self.texts = []
         self.under = None
@@ -3045,9 +3061,15 @@ def content(canvas, nodes):
     views = builder.views(nodes, {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
     root = builder.haunted(root, nodes)
+    before = canvas.bottom
+    typing = canvas.typing = canvas.typing and before > 0
+    if typing:
+        canvas.bottom = KEYBOARD + (KEYBOARD_BAR if canvas.typing_bar else 0)
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)
+    if typing:
+        canvas.lines.append(f'<rect data-keyboard="" y="{canvas.height - KEYBOARD:g}" width="{canvas.width:g}" height="{KEYBOARD}" fill="{canvas.shade("#d5d7dd")}"/>')
     # A view as tall as the screen hangs out of the safe area on both sides, as recorded. Only a taller one makes the picture longer.
     longer = 0 if (y, h) == (canvas.top, canvas.height - canvas.top - canvas.bottom) and ch <= canvas.screen else ch - h
     return max(0, longer, *(more(view, canvas.phone) for view in canvas.lists if canvas.ends(view.shown)))
@@ -3111,7 +3133,7 @@ NAME = re.compile(r"[A-Za-z]{1,24}")
 ANSWERS = re.compile(r"(\|(-?[0-9.]+(e[-+]?[0-9]+)?( |(?=\||$))){3}){0,64}")
 LINE = re.compile(r"@[0-9]{1,6}" + ANSWERS.pattern)
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "unspoken", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle", "holdsOthers", "keyboard"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {

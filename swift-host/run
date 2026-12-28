@@ -127,7 +127,7 @@ def validate_step(name, i, step):
     if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
         raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
 
-    if step[0] == "pan" and not re.fullmatch(fr"(by|to)( {POINTS} {POINTS})+|end( {POINTS} {POINTS})?", step[2]):
+    if step[0] == "pan" and not re.fullmatch(fr"(by|to)( {POINTS} {POINTS})+|end( {POINTS} {POINTS})?( keyboard)?", step[2]):
         raise ValueError(f'{name} step {i}: pan needs "by" or "to" with distances right and down, or "end"')
 
 
