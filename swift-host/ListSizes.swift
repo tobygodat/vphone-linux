@@ -20,6 +20,11 @@ final class ListBox: ScrollBox {
     }
 
     nonisolated static let row = 52.0
+    /// The least height of a row. The larger sizes for accessibility need more anyway.
+    private var least: Double {
+        guard let size = face.typeSize, !size.hasPrefix("accessibility") else { return Self.row }
+        return Self.row + Font.TextStyle.body.scaled(size).pitch - Font.TextStyle.body.lines[3]
+    }
     /// What the round sign of a row in edit mode takes from its text.
     static let markRoom = 38.0
     /// How much further in the views of a disclosure group start than its button.
@@ -158,14 +163,14 @@ final class ListBox: ScrollBox {
             var inner = face
             inner.isInRow = true
             for (offset, (node, depth)) in part.rows.enumerated() {
-                add(node, inner, [15, style.inset, 15, style.inset], least: traits.minRow ?? Self.row, depth: depth)
+                add(node, inner, [15, style.inset, 15, style.inset], least: traits.minRow ?? least, depth: depth)
                 // A footer that looks like a row keeps its distance like one.
                 if offset < part.rows.count - 1 || !style.hasNotes && !part.footer.isEmpty { y += traits.rowSpacing ?? 0 }
             }
             for node in part.footer {
                 var face = face
                 if style.hasNotes { face.font = .caption }
-                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: traits.minHeader ?? (style.hasNotes ? 0 : traits.minRow ?? Self.row))
+                add(node, face, style.hasNotes ? [7, style.inset, 25.0 / 3, style.inset] : [15, style.inset, 15, style.inset], least: traits.minHeader ?? (style.hasNotes ? 0 : traits.minRow ?? least))
             }
             isFooted = !part.footer.isEmpty
             gap = own

@@ -88,6 +88,10 @@ extension ViewTree {
         }
         let style = style == .popover ? options.adaptation ?? .sheet : style
         let canDismiss = style == .dialog || style == .menu || (style == .sheet || style == .popover) && !options.staysOpen
+        // Read from the storage, so that a sheet alone does not link Environment.swift.
+        if style == .sheet || style == .cover || style == .popover, let size = environment.storage.values[.builtIn(.dynamicTypeSize)] {
+            for index in children.indices where children[index].typeSize == nil { children[index].typeSize = "\(size)" }
+        }
         var node = Node(kind: "presentation", children: children)
         node.ordered = true
         if !environment.isEnabled, style == .sheet || style == .cover || style == .popover { node.disabled = true }
@@ -196,7 +200,10 @@ extension View {
     }
     public func presentationBackground(_ color: Color) -> some View { sheetOption { $0.background = $0.background ?? color } }
     public func presentationBackground(_ material: Material) -> some View { presentationBackground(material.color) }
-    public func presentationCornerRadius(_ radius: Double?) -> some View { sheetOption { $0.cornerRadius = $0.cornerRadius ?? radius } }
+    public func presentationCornerRadius(_ radius: CGFloat?) -> some View {
+        let radius = radius.map { Double($0) }
+        return sheetOption { $0.cornerRadius = $0.cornerRadius ?? radius }
+    }
     public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
         sheetOption { $0.staysOpen = $0.staysOpen || isDisabled }
     }

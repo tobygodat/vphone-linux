@@ -121,3 +121,17 @@ extension NavigationLink {
         self.init(label(), .anyViews, Self.isOn(tag, selection), opens: { destination.group })
     }
 }
+
+extension Picker {
+    public init(selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder label: () -> Group) {
+        self.init(label(), .anyViews, selection, content())
+    }
+    @_disfavoredOverload public init(selection: Binding<Selection>, label: some View, @ViewBuilder content: () -> Group) {
+        self.init(label.group, .anyViews, selection, content())
+    }
+    public init(
+        selection: Binding<Selection>, @ViewBuilder content: () -> Group, @ViewBuilder label: () -> Group, @ViewBuilder currentValueLabel: () -> Group
+    ) {
+        self.init(label(), .anyViews, selection, content(), current: currentValueLabel())
+    }
+}

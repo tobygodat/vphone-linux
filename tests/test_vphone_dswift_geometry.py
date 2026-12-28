@@ -122,6 +122,46 @@ class Geometry(unittest.TestCase):
         self.assertIn("rows 1000 0 0 0 1000 0 0 0 1000", log)
         self.assertIn("kinds false true false", log)
 
+    def test_anchors_become_places_in_the_reader(self):
+        log, _ = self.play("""
+            struct Marks: PreferenceKey {
+                static let defaultValue: [Anchor<CGRect>] = []
+                static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
+            }
+            struct Dots: PreferenceKey {
+                static let defaultValue: Anchor<[CGPoint]>? = nil
+                static func reduce(value: inout Anchor<[CGPoint]>?, nextValue: () -> Anchor<[CGPoint]>?) { value = value ?? nextValue() }
+            }
+            struct Root: View {
+                @State private var gap = 0.0
+                var body: some View {
+                    VStack(spacing: gap) {
+                        Box("wide").frame(width: 100, height: 40).anchorPreference(key: Marks.self, value: .bounds) { [$0] }
+                        Box("small").frame(width: 60, height: 20)
+                            .anchorPreference(key: Marks.self, value: .bounds) { [$0] }
+                            .transformAnchorPreference(key: Marks.self, value: .rect(CGRect(x: 1, y: 2, width: 3, height: 4))) { $0.append($1) }
+                            .anchorPreference(key: Dots.self, value: .init([.center, .bottomTrailing, .point(CGPoint(x: 3, y: 4))])) { $0 }
+                    }
+                    .overlayPreferenceValue(Marks.self) { marks in
+                        GeometryReader { proxy in
+                            let _ = print("marks", marks.map { [proxy[$0].minX, proxy[$0].minY, proxy[$0].width, proxy[$0].height] })
+                        }
+                    }
+                    .backgroundPreferenceValue(Dots.self) { dots in
+                        GeometryReader { proxy in
+                            if let dots { let _ = print("dots", proxy[dots].map { [$0.x, $0.y] }) }
+                        }
+                    }
+                    Button("Spread") { gap = 10 }
+                }
+            }
+        """, [["expect", "Spread"], ["tap", "Spread"]])
+        first, last = "marks [[0.0, 0.0, 100.0, 40.0], [20.0, {}, 60.0, 20.0], [21.0, {}, 3.0, 4.0]]", "dots [[50.0, {}], [80.0, {}], [23.0, {}]]"
+        self.assertIn(first.format("40.0", "42.0"), log)
+        self.assertIn(last.format("50.0", "60.0", "44.0"), log)
+        self.assertEqual([line for line in log if line.startswith("marks")][-1], first.format("50.0", "52.0"))
+        self.assertEqual([line for line in log if line.startswith("dots")][-1], last.format("60.0", "70.0", "54.0"))
+
     def test_scroll_transitions_move_the_views_that_apple_moves(self):
         """The places are from ScrollTransitions in swiftui-reference: x, or y for the cards, of views near an edge."""
         _, trees = self.play("""

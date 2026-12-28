@@ -28,6 +28,27 @@ private struct Searchable: View {
         if let isPresented, isPresented.wrappedValue != active { isPresented.wrappedValue = active }
     }
 
+    private static func low(_ nodes: [Node], _ items: [BarItem], _ usual: ([BarItem]) -> Node) -> Node {
+        let field = Node.bar(items, [.lowSearch])
+        let others = items.filter { $0.placement != .lowSearch }
+        if !Node.bar(others, [.bottom]).isEmpty {
+            Host.unsupported = "A bottom bar next to a search field is unsupported. Use the placement .navigationBarDrawer(displayMode: .always)."
+        }
+        let isOpen = field.contains { $0.children?.count == 2 }
+        var column = Node(kind: "column", children: (isOpen ? nodes : [usual(others)]) + [Node(kind: "row", children: field)])
+        (column.isDocked, column.ordered) = (true, true)
+        return column
+    }
+
+    /// An open search takes the whole bar.
+    private static func drawer(_ nodes: [Node], _ items: [BarItem], _ usual: ([BarItem]) -> Node) -> Node {
+        let field = Node.bar(items, [.search])
+        guard field.contains(where: { $0.children?.count == 2 }), !nodes.contains(where: { $0.hides(.navigationBar) }) else { return usual(items) }
+        var column = Node(kind: "column", children: [Node(kind: "row", children: field)] + nodes, gap: 18, alignment: .leading, ordered: true)
+        column.navigationBar = .inline
+        return column
+    }
+
     var body: Group {
         Group { tree in
             let isActive = isPresented?.wrappedValue ?? isActive
@@ -42,7 +63,7 @@ private struct Searchable: View {
             field.fieldForm = .search
             var nodes = [field]
             if isActive { nodes.append(Node(kind: "button", title: isDrawer ? "Close" : "close", tap: close, ordered: true)) }
-            let bar = BarItem(placement: isDrawer ? .search : .lowSearch, nodes: nodes)
+            let bar = BarItem(placement: isDrawer ? .search : .lowSearch, nodes: nodes, search: isDrawer ? Self.drawer : Self.low)
             let inside = content.environment {
                 $0.search = (isActive, close)
                 if !tree.hasBars { $0.searchBar = SearchBar(item: bar) }
@@ -74,6 +95,10 @@ extension View {
 }
 
 extension EnvironmentValues {
+    fileprivate var search: (isActive: Bool, close: () -> Void)? {
+        get { self[.search, default: nil] }
+        set { self[.search, default: nil] = newValue }
+    }
     public var isSearching: Bool { search?.isActive ?? false }
     @MainActor public var dismissSearch: DismissSearchAction { DismissSearchAction(action: search?.close) }
 }

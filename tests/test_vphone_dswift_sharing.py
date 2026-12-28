@@ -3,11 +3,15 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import layout
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
@@ -57,6 +61,43 @@ struct Root: View {
             ["tap", "Rate"], ["did", "review", "request"],
         ], "--view", "Root")
 
+    def test_empty_states_have_the_places_apple_recorded(self):
+        """Within a point of the EmptyStates recording. The width of long texts differs less than that."""
+        trace = self.run_app(r"""
+struct Root: View {
+    @State private var page = 0
+    var body: some View {
+        VStack(spacing: 20) {
+            Button("Next") { page += 1 }
+            switch page {
+            case 0:
+                ContentUnavailableView {
+                    Label("Offline", systemImage: "wifi.slash")
+                } description: {
+                    Text("Check the connection and try again, or read what is saved on this phone.")
+                } actions: {
+                    Button("Retry") {}
+                    Button("Saved") {}
+                }
+            default: ContentUnavailableView.search
+            }
+        }
+    }
+}
+""", [["expect", "Offline"], ["tap", "Next"], ["expect", "No Results"]], "--view", "Root")
+        # Apple's title and picture are one element, so only its bottom edge is compared.
+        for frame, title, places in (
+            (0, ("Offline", 450.67), {"Check the connection and try again, or read what is saved on this phone.": (32, 453.67, 338, 49),
+                                      "Retry": (182.67, 532.67, 36.67, 18), "Saved": (180, 565.67, 42, 18)}),
+            (-1, ("No Results", 487.33), {"Check the spelling or try a new search.": (32, 490.33, 338, 24)}),
+        ):
+            ours = {item["title"]: item["rect"] for item in layout.positions(trace["frames"][frame]["tree"])}
+            _, y, _, height = ours[title[0]]
+            self.assertAlmostEqual(y + height, title[1], delta=1)
+            for name, place in places.items():
+                for found, apple in zip(ours[name], place):
+                    self.assertAlmostEqual(found, apple, delta=1.01, msg=name)
+
     def test_modifiers_on_a_scene(self):
         self.run_app(r"""
 @Observable final class Store { var count = 1; var seen = 0 }
@@ -67,7 +108,7 @@ struct Root: View {
         WindowGroup { Screen() }
             .onChange(of: store.count) { old, new in store.seen += new * 10 + old }
             .onChange(of: store.count, initial: true) { store.seen += 1000 }
-            .onChange(of: phase) { _, _ in store.seen = -1 }
+            .onChange(of: phase) { _, new in store.seen += new == .active ? 10000 : 50000 }
             .environment(store)
             .environment(\.lineLimit, 7)
     }
@@ -83,7 +124,7 @@ struct Screen: View {
         ContentUnavailableView("Nothing for \(name)", systemImage: "tray")
     }
 }
-""", [["expect", "Seen 1,000, limit 7"], ["tap", "Add"], ["expect", "Seen 2,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
+""", [["expect", "Seen 11,000, limit 7"], ["tap", "Add"], ["expect", "Seen 12,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
 
     def test_values_that_apple_converts(self):
