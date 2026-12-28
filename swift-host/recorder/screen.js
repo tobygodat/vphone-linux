@@ -125,7 +125,7 @@ function trackScroll(screen, ready, send, pointer) {
   const under = event => document.elementsFromPoint(event.clientX, event.clientY).filter(node => node.dataset.scroll && screen.contains(node));
   const scale = zone => zone.getScreenCTM().a;
   function room(zones, x, y) {
-    const side = Math.abs(x) > Math.abs(y) ? (x < 0 ? 0 : 2) : y < 0 ? 1 : 3;
+    const side = Math.abs(x) >= Math.abs(y) ? (x < 0 ? 0 : 2) : y < 0 ? 1 : 3;
     return zones.some(zone => Number(zone.dataset.room.split(" ")[side]) > 0.5);
   }
   function rest() {
@@ -187,7 +187,7 @@ function trackScroll(screen, ready, send, pointer) {
     // Content goes with the finger, so the scroll view goes the other way.
     const [x, y] = [(finger.x - event.clientX) / finger.scale, (finger.y - event.clientY) / finger.scale];
     if (!finger.moves) {
-      const distance = Math.hypot(x, y);
+      const distance = Math.max(Math.abs(x), Math.abs(y));
       if (distance < slack) return;
       if (!room(finger.zones, x, y)) {
         finger = null;
