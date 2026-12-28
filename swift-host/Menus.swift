@@ -1,9 +1,3 @@
-/// Turns a menu's parts into its views. Without a `menuStyle`, apps don't link that code.
-@MainActor final class MenuMaker {
-    let make: (_ label: Group, _ items: Group, _ primary: (() -> Void)?) -> Group
-    init(_ make: @escaping (_ label: Group, _ items: Group, _ primary: (() -> Void)?) -> Group) { self.make = make }
-}
-
 /// A button that shows its items over the screen. Tapping one closes the menu, and `vphone.dismiss` closes it without a choice.
 public struct Menu: View {
     @State private var isOpen = false
