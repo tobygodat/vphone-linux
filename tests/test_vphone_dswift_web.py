@@ -328,6 +328,23 @@ class RealEngine(WebEngine):
         self.assertEqual(report["engine"], engine.NAME)
         self.assertNotIn("lenient_steps", report)
 
+    def test_bar_colors_follow_appearance_unless_the_active_tab_overrides_it(self):
+        report = self.report(FIXTURE / "BarColors.swift", "--checks", FIXTURE / "bar-colors.json")
+        folder = Path(report["output"], "0001")
+        first, detail, archive = [path.read_text() for path in sorted(folder.glob("*.svg"))]
+        for colors in first, detail:
+            self.assertRegex(colors, r'fill="rgb\(0%, 20%, 40%\)"[^>]*d="M 0 0 L ')
+            self.assertIn("rgb(40%, 0%, 20%)", colors)
+            self.assertIn("rgb(80%, 60%, 100%)", colors)
+            self.assertIn("rgb(60%, 80%, 100%)", colors)
+            self.assertIn("rgb(60%, 100%, 80%)", colors)
+            self.assertNotIn("rgb(40%, 20%, 0%)", colors)
+        self.assertIn("rgb(80%, 100%, 60%)", first)
+        self.assertIn("rgb(100%, 80%, 60%)", detail)
+        self.assertIn("rgb(40%, 20%, 0%)", archive)
+        self.assertNotIn("rgb(0%, 20%, 40%)", archive)
+        self.assertNotIn("rgb(40%, 0%, 20%)", archive)
+
     def test_symbols_use_open_icons_and_report_missing_names(self):
         report = self.report(FIXTURE / "Symbols.swift", "--checks", FIXTURE / "symbols.json")
         self.assertEqual(report["symbols_without_icon"], ["applelogo"])

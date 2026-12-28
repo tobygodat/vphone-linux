@@ -793,6 +793,8 @@ Before each check, the engine finishes animations, such as a navigation push, an
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
 
+SwiftUI navigation and tab bars use the colors set through `UINavigationBar.appearance()` and `UITabBar.appearance()`. A background set by the active tab with `toolbarBackground` takes precedence. Only the standard appearance and explicit colors are read, not a separate scroll-edge appearance, a transparent-background preset or settings limited to a particular container.
+
 | | Default host | `--engine web` |
 |---|---|---|
 | `Mixer` example | Passes. The row is `Vocals` and its value is the symbol name | Fails at step 1. The row is `Speaker Vocals`, with no value |
