@@ -376,6 +376,10 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | --- | --- |
 | Custom `View` bodies, `if`, `if let`, `Group`, `List`, `ForEach`, `VStack`, `HStack`, `Spacer`, `Divider` | One window. Views rebuild synchronously after actions. |
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
+| [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
+| `Grid`, `GridRow`, `ViewThatFits` | Places as recorded from Apple. |
+| `alignmentGuide`, `AlignmentID` | In stacks, `ZStack`, frames, overlays and backgrounds. Not in `Grid`, lazy stacks or list rows. |
+| `Layout`, `LayoutValueKey`, `AnyLayout`, `HStackLayout`, `VStackLayout`, `ZStackLayout`, `GridLayout` | The app's code runs while the app does. `sizeThatFits` is also asked for a width or height of 0, where iOS doesn't always ask. The cache is made anew after each change. No `explicitAlignment`. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`](#paths). No shapes of your own or safe-area insets. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
@@ -543,6 +547,23 @@ These follow the clock of [`pump`](#animation). Without it:
 **What matches iOS 27.2:** the values of linear, cubic, spring and move keyframes in `KeyframeTimeline`, to four decimals; where matched views are half way, and the views that follow them; and the order of phases. A `KeyframeAnimator` that starts again starts from its initial value, as there.
 
 **What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Whether the two views of a pair fade into each other just as here hasn't been compared.
+
+### Read a view's size and position
+
+```swift
+GeometryReader { proxy in
+    Rectangle().fill(.blue).frame(width: proxy.size.width / 2)
+}
+.frame(height: 12)
+```
+
+The reader takes all the space its parent offers. When the parent leaves one dimension open, the reader takes 10 points along that axis. This happens inside a `ScrollView` in the direction it scrolls. The reader puts its children on top of each other at the top leading corner.
+
+`proxy.frame(in:)` takes `.local`, `.global`, `.scrollView`, or `.named("deck")`. Put `.coordinateSpace(name: "deck")` on an enclosing view to measure from its origin. A missing name means the whole screen. `proxy.safeAreaInsets` reports the space above and below the safe area for a reader that touches those edges.
+
+To watch a size without taking more space, use `.onGeometryChange(for: CGSize.self, of: { $0.size }) { size in ... }`. The action runs on arrival and when the value changes. The two-argument form gets the old and new values. They start equal.
+
+The app uses the same Swift layout pass as [visible rows](#scrolling-and-appearing). It builds the reader's content after it knows the size, before appearance actions. Nested readers take another pass per level. Sizes always refer to the 402 × 874 point phone. The Swift text measurements omit kerning, so a reader beside text can disagree with the drawing. Rotation and scale do not change the reported frame.
 
 ### Markdown in string literals
 

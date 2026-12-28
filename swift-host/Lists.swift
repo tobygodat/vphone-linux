@@ -14,14 +14,6 @@ public enum HorizontalEdge: Int8, Hashable, Sendable, CaseIterable { case leadin
 public enum Visibility: Hashable, Sendable, CaseIterable { case automatic, visible, hidden }
 public enum Prominence: Hashable, Sendable { case standard, increased }
 
-public struct EdgeInsets: Equatable, Sendable {
-    public var top, leading, bottom, trailing: Double
-    public init(top: Double, leading: Double, bottom: Double, trailing: Double) {
-        (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing)
-    }
-    public init() { self.init(top: 0, leading: 0, bottom: 0, trailing: 0) }
-}
-
 /// What a view asks of the list row that it is in. The innermost request wins.
 struct RowTraits {
     enum Part: String { case header, footer }
@@ -63,10 +55,13 @@ private final class RowNote: Note {
     override func json() throws -> String { try traits.json() }
 }
 
-private final class ListNote: Note {
+private final class ListNote: Note, RowMeasuring {
     let traits: ListTraits
     init(_ traits: ListTraits) { self.traits = traits }
     override func json() -> String { traits.json }
+    @MainActor func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized {
+        ListBox(node, face, in: measurer)
+    }
 }
 
 /// What a `ForEach` can do with its rows. Rows can move only among those that share this object.

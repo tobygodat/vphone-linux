@@ -1,10 +1,13 @@
 import CoreFoundation
 
 /// A lazy stack or grid: how it places its views.
-final class LazyNote: Note {
+final class LazyNote: Note, RowMeasuring {
     let tracks: [GridItem]?
     let key: ScrollSpot
     init(_ tracks: [GridItem]?, key: ScrollSpot) { (self.tracks, self.key) = (tracks, key) }
+    @MainActor func box(_ node: Node, _ face: Typeface, in measurer: Measurer) -> Sized {
+        LazyBox(node, self, face, in: measurer)
+    }
     override func json() -> String {
         guard let tracks else { return ",\"lazy\":true" }
         return ",\"lazy\":true,\"tracks\":[" + tracks.map(\.json).joined(separator: ",") + "]"
@@ -34,7 +37,7 @@ public struct GridItem: Sendable {
 
     fileprivate var json: String {
         let (kind, least, most) = parts
-        let place = alignment.map { "[\"\($0.horizontal.rawValue)\",\"\($0.vertical.rawValue)\"]" } ?? "null"
+        let place = alignment.map { "[\"\($0.horizontal.line.told)\",\"\($0.vertical.line.told)\"]" } ?? "null"
         return "[\"\(kind)\",\(Double(least)),\(most == .infinity ? "\"infinity\"" : "\(Double(most))"),\(Double(spacing ?? 8)),\(place)]"
     }
 
@@ -188,7 +191,7 @@ final class LazyBox: Sized {
                     line.spots = index..<line.spots.upperBound + 1
                 }
                 for (item, track) in zip(items[line.spots], tracks.tracks) {
-                    let part = track.alignment.map { isRow ? $0.part.1 : $0.part.0 } ?? 0.5
+                    let part = track.alignment.map { isRow ? $0.part.1 : $0.part.0 } ?? aside
                     if let view = item.view { line.views.append((view, track.start, track.width, part)) }
                 }
             } else if let view = items[index].view { line.views = [(view, 0, room, aside)] }
