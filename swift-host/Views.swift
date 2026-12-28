@@ -401,6 +401,7 @@ public struct Image: View, Primitive {
     fileprivate let name: String
     fileprivate var picture: SymbolBox?
     fileprivate var look: SymbolLook?
+    private var isResizable = false
     public init(systemName: String) { name = systemName }
 
     @_spi(Resources) public init(name: String, file: String, width: Double, height: Double, template: Bool) {
@@ -408,7 +409,11 @@ public struct Image: View, Primitive {
         picture = SymbolBox(width: width, height: height, file: file, template: template ? true : nil)
     }
 
-    public func resizable() -> ResizableImage { ResizableImage(image: self) }
+    public func resizable() -> Image {
+        var image = self
+        image.isResizable = true
+        return image
+    }
     public func renderingMode(_ mode: TemplateRenderingMode?) -> Image {
         var image = self
         if let mode {
@@ -418,8 +423,14 @@ public struct Image: View, Primitive {
         return image
     }
     public var body: Group {
-        if name.isEmpty { return Group([Node.noImage([.frame(0, 0, .center)])]) }
-        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)])
+        if name.isEmpty { return Group([Node.noImage([isResizable ? .limits([nil, 0, nil, nil, 0, nil], .center) : .frame(0, 0, .center)])]) }
+        var node = Node(kind: "text", title: name, isSymbol: true, symbol: picture, look: look, ordered: picture == nil)
+        if isResizable {
+            node.symbol?.fit = .stretch
+            node.stretch = picture.map { ($0.width, $0.height) } ?? (0, 0)
+            node.sizePicture(nil, nil)
+        }
+        return Group([node])
     }
 }
 
@@ -435,74 +446,31 @@ struct SymbolBox: Encodable {
     enum Fit: String, Encodable { case fill, stretch }
 }
 
-public struct ResizableImage: View, Primitive {
-    fileprivate let image: Image
-    fileprivate var fit: ContentMode?
-
-    public func aspectRatio(contentMode: ContentMode) -> Self { ResizableImage(image: image, fit: contentMode) }
-    public func scaledToFit() -> Self { aspectRatio(contentMode: .fit) }
-    public func scaledToFill() -> Self { aspectRatio(contentMode: .fill) }
-    public func renderingMode(_ mode: Image.TemplateRenderingMode?) -> Self {
-        ResizableImage(image: image.renderingMode(mode), fit: fit)
-    }
-
-    public func frame(width: Double? = nil, height: Double? = nil) -> SizedImage {
-        guard var box = image.picture else {
-            var symbol = SizedImage(name: image.name, box: SymbolBox(width: width ?? height ?? 0, height: height ?? width ?? 0))
-            symbol.steps = (fit.map { [.aspect(nil, $0)] } ?? []) + [.frame(width, height, .center)]
-            if image.name.isEmpty { symbol.steps = [.limits([nil, 0, nil, nil, 0, nil], .center), .frame(width, height, .center)] }
-            symbol.look = image.look
-            return symbol
-        }
-        let ratio = fit == nil ? nil : box.width / box.height
-        box.fit = fit == nil ? .stretch : fit == .fill ? .fill : nil
-        (box.width, box.height) = (
-            width ?? height.flatMap { h in ratio.map { h * $0 } } ?? box.width,
-            height ?? width.flatMap { w in ratio.map { w / $0 } } ?? box.height
-        )
-        return SizedImage(name: image.name, box: box)
-    }
-
-    public var body: Group {
-        if image.name.isEmpty { return Group([Node.noImage([.limits([nil, 0, nil, nil, 0, nil], .center)])]) }
-        let steps: [LayoutStep] = fit.map { [.aspect(nil, $0)] } ?? []
-        guard let box = image.picture else {
-            return Group([Node(kind: "text", title: image.name, isSymbol: true, look: image.look, steps: steps, ordered: true, extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
-        }
-        return frame(width: 390, height: fit == nil ? nil : 390 * box.height / box.width).body.map { nodes in
-            nodes.map { node in
-                var node = node
-                node.stretch = (box.width, box.height)
-                node.steps = steps
-                return node
-            }
-        }
-    }
-}
-
 private extension Node {
     /// As on iOS, an image without a name takes its room and shows nothing.
     static func noImage(_ steps: [LayoutStep]) -> Node { Node(kind: "fill", foreground: .clear, steps: steps, ordered: true) }
 }
 
-public struct SizedImage: View, Primitive {
-    fileprivate let name: String
-    fileprivate var box: SymbolBox
-    fileprivate var steps: [LayoutStep]?
-    fileprivate var look: SymbolLook?
+extension Node {
+    /// Whether this is a picture with a fixed size and nothing else, which can stand beside the text of a control.
+    fileprivate var isSizedPicture: Bool {
+        guard stretch != nil, symbol?.file != nil, !ordered, case .frame? = steps.last else { return false }
+        return steps.dropLast().allSatisfy { if case .aspect(nil, _) = $0 { true } else { false } }
+    }
 
-    public var body: Group {
-        if name.isEmpty { return Group([Node.noImage(steps ?? [.frame(box.width, box.height, .center)])]) }
-        guard box.width > 0, box.height > 0, box.width <= 100_000, box.height <= 100_000 else {
-            Host.unsupported = "Use a positive \(box.file == nil ? "symbol" : "image") frame up to 100000."
-            return Group([])
+    /// The flat drawing needs the size of a resizable image itself. Without a frame the image is as wide as the screen.
+    mutating func sizePicture(_ width: Double?, _ height: Double?) {
+        guard let own = stretch, steps.dropLast().allSatisfy({ if case .aspect(nil, _) = $0 { true } else { false } }) else { return }
+        guard var box = symbol, box.file != nil else {
+            if let width = width ?? height { symbol = SymbolBox(width: width, height: height ?? width) }
+            return
         }
-        if let steps {
-            return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box, look: look, steps: steps, ordered: true,
-                               extras: NodeExtrasBox(NodeExtras(stretch: (0, 0))))])
-        }
-        return Group([Node(kind: "text", title: name, isSymbol: true, symbol: box,
-                           extras: NodeExtrasBox(NodeExtras(frameWidth: box.width, frameHeight: box.height)))])
+        let ratio = box.fit == .stretch ? nil : own.width / own.height, given = width == nil && height == nil ? 390 : width
+        (box.width, box.height) = (
+            given ?? height.flatMap { h in ratio.map { h * $0 } } ?? own.width,
+            height ?? given.flatMap { w in ratio.map { w / $0 } } ?? own.height
+        )
+        (symbol, frameWidth, frameHeight) = (box, box.width, box.height)
     }
 }
 
@@ -515,7 +483,7 @@ extension Node {
         var symbolFont: Font?
         var text: Node?
         for child in children {
-            guard child.kind == "text", child.steps.isEmpty, child.tap == nil else { return nil }
+            guard child.kind == "text", child.steps.isEmpty || child.isSizedPicture, child.tap == nil else { return nil }
             if child.isSymbol {
                 guard symbol == nil, text == nil else { return nil }
                 (symbol, symbolFont) = (child.title, child.font)

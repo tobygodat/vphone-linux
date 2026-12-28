@@ -383,6 +383,114 @@ struct Page: View {
 }
 """)
 
+    def test_split_columns_are_one_stack(self):
+        """The order of the log is that of the NavSplit recordings in swiftui-reference, except where a button selects."""
+        self.check({
+            "selection": [
+                ["expect", "Items"], ["expect", "log +Nothing"], ["absent", "Nothing 0"], ["absent", "Back"],
+                ["tap", "item 1"], ["expect", "Item 1 0"], ["absent", "Items"], ["expect", "log +Nothing item1 +Item 1 -Nothing"],
+                ["tap", "Add"], ["expect", "Item 1 1"], ["tap", "Clear log"],
+                ["tap", "Back"], ["expect", "Items"], ["expect", "picked 0"], ["expect", "log item0 +Nothing -Item 1 -Nothing"],
+                ["tap", "Clear log"], ["tap", "Pick 2"], ["expect", "Item 2 0"], ["expect", "log item2 +Item 2"],
+                ["tap", "Pick none"], ["expect", "Items"], ["absent", "Item 2 0"]],
+        }, """
+struct Counter: View {
+    let name: String
+    let log: (String) -> Void
+    @State private var count = 0
+    var body: some View {
+        VStack { Text("\\(name) \\(count)"); Button("Add") { count += 1 } }.onAppear { log("+" + name) }.onDisappear { log("-" + name) }
+    }
+}
+struct Root: View {
+    @State private var item: Int?
+    @State private var log: [String] = []
+    var body: some View {
+        VStack {
+            Text("picked \\(item ?? 0)"); Text("log " + log.joined(separator: " "))
+            Button("Pick 2") { item = 2 }; Button("Pick none") { item = nil }; Button("Clear log") { log = [] }
+            NavigationSplitView {
+                List(1..<4, id: \\.self, selection: $item) { Text("item \\($0)") }.navigationTitle("Items")
+            } detail: {
+                if let item { Counter(name: "Item \\(item)") { log.append($0) } } else { Counter(name: "Nothing") { log.append($0) } }
+            }
+        }
+        .onChange(of: item) { log.append("item\\(item ?? 0)") }
+    }
+}
+""")
+
+    def test_links_and_stacks_in_split_columns(self):
+        """As in Apple's food truck app: value links in a list with a selection, and a stack of its own in the detail column."""
+        self.check({
+            "links select": [
+                ["tap", "Orders"], ["expect", "Orders list"], ["expect", "panel orders"], ["absent", "Menu"],
+                ["tap", "Order 7"], ["expect", "Order 7 here"], ["absent", "Orders list"], ["expect", "path 1"],
+                ["tap", "Back"], ["expect", "Orders list"], ["expect", "path 0"], ["expect", "panel orders"],
+                ["tap", "Back"], ["expect", "Menu"], ["expect", "panel none"],
+                ["tap", "Donuts"], ["expect", "Donuts list"], ["tap", "Order 8"], ["expect", "Order 8 here"]],
+            "other links": [
+                ["tap", "About"], ["expect", "About us"], ["expect", "panel none"], ["tap", "Back"], ["expect", "Menu"],
+                ["tap", "Number"], ["expect", "Number 5"], ["tap", "Back"], ["expect", "Menu"]],
+        }, """
+enum Panel: String { case orders, donuts }
+struct Root: View {
+    @State private var panel: Panel?
+    @State private var path: [Int] = []
+    var body: some View {
+        VStack {
+            Text("panel \\(panel?.rawValue ?? "none")"); Text("path \\(path.count)")
+            NavigationSplitView {
+                List(selection: $panel) {
+                    NavigationLink("Orders", value: Panel.orders)
+                    Section { NavigationLink(value: Panel.donuts) { Label("Donuts", systemImage: "star") } }
+                    NavigationLink("About") { Text("About us") }
+                    NavigationLink("Number", value: 5)
+                }
+                .navigationTitle("Menu")
+                .navigationDestination(for: Int.self) { Text("Number \\($0)") }
+            } detail: {
+                NavigationStack(path: $path) {
+                    List { Text("\\(panel == .donuts ? "Donuts" : "Orders") list"); ForEach(7..<9) { NavigationLink("Order \\($0)", value: $0) } }
+                        .navigationDestination(for: Int.self) { Text("Order \\($0) here") }
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
+        }
+    }
+}
+""")
+
+    def test_the_preferred_column_of_a_split_view(self):
+        self.check({
+            "three": [
+                ["expect", "Main"], ["expect", "column detail"], ["tap", "Back"], ["expect", "Middle"], ["expect", "column content"],
+                ["tap", "Back"], ["expect", "Side"], ["expect", "column sidebar"], ["absent", "Back"],
+                ["tap", "Show content"], ["expect", "Middle"], ["tap", "Close"], ["expect", "Side"], ["expect", "column sidebar"]],
+        }, """
+struct Closing: View {
+    @Environment(\\.dismiss) private var dismiss
+    var body: some View { VStack { Text("Middle"); Button("Close") { dismiss() } } }
+}
+struct Root: View {
+    @State private var column = NavigationSplitViewColumn.detail
+    @State private var columns = NavigationSplitViewVisibility.all
+    var body: some View {
+        VStack {
+            Text("column \\(column == .detail ? "detail" : column == .content ? "content" : "sidebar")")
+            Button("Show content") { column = .content }
+            NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $column) {
+                Text("Side").navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+            } content: {
+                Closing().navigationSplitViewColumnWidth(300)
+            } detail: {
+                Text("Main")
+            }
+        }
+    }
+}
+""")
+
     def test_a_path_can_be_saved(self):
         self.check({"saved": [["expect", "2 true Letter b"], ["tap", "Back"], ["expect", "Number 5"]]}, """
 struct Odd: Hashable {}
