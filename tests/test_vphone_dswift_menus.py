@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as xml
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,8 @@ class Menus(unittest.TestCase):
         )
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         trace = json.loads((work / "out/swift-host/0001/trace.json").read_text())
+        for picture in (work / "out/swift-host/0001").glob("*.svg"):
+            xml.parse(picture)
         return trace.get("failure"), {frame["step"]: frame["tree"] for frame in trace["frames"]}
 
     def named(self, tree):
@@ -148,6 +151,20 @@ class Menus(unittest.TestCase):
         found = self.places(trees[0])
         self.assertEqual([found["Password"][3], found["Tall"][3], found["Notes"][2:]], [21, 44, [402, 120]])
         self.assertEqual(self.places(trees[4])["Tall"][3], 66)
+
+    def test_a_menu_over_labels_of_several_views(self):
+        """A picture with a mistake in it does not open."""
+        self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    VStack {
+                        Button {} label: { VStack { Text("Top"); Text("under") } }
+                        VStack { Text("Card"); Text("inside") }.onTapGesture {}
+                        Menu("More") { Button("Item") {} }
+                    }
+                }
+            }
+        """, [["tap", "More"], ["expect", "Item"]])
 
     def test_a_view_that_ignores_touches_has_no_controls(self):
         failure, _ = self.exercise(r"""
