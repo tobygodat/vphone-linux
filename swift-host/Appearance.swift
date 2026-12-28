@@ -14,6 +14,17 @@ public enum ColorScheme: Hashable, Sendable, CaseIterable { case light, dark }
     /// What the screen shows now. UIKit's colors read it from anywhere.
     public nonisolated(unsafe) private(set) static var isDark = false
 
+    /// The app-wide accent color that Xcode's build settings name. resources.py writes it beside the executable.
+    static let accent: String? = {
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard readlink("/proc/self/exe", &path, path.count - 1) > 0, let slash = strrchr(&path, 47) else { return nil }
+        slash[1] = 0
+        guard let file = fopen(String(cString: path) + "vphone-accent", "r") else { return nil }
+        defer { fclose(file) }
+        var text = [CChar](repeating: 0, count: 64)
+        return fgets(&text, Int32(text.count), file).map { String(cString: $0) }
+    }()
+
     @MainActor static var scheme: ColorScheme { preferred ?? window ?? device }
 
     @MainActor static func apply(to tree: ViewTree) {

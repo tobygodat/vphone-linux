@@ -270,8 +270,8 @@ def ghostly(line):
 class Still(Canvas):
     """Notes where everything stands in one of the screens, without drawing it."""
 
-    def __init__(self, phone, dark, typefaces=None):
-        super().__init__(phone, dark, typefaces)
+    def __init__(self, phone, dark, typefaces=None, accent="accentColor"):
+        super().__init__(phone, dark, typefaces, accent)
         self.shift, self.row, self.is_leaving = (0, 0), None, False
 
     def start(self):
@@ -487,8 +487,8 @@ def pairs(old, new):
 class Between(Still):
     """Draws the views of the last screen where they are at this moment."""
 
-    def __init__(self, phone, dark, updates, typefaces=None):
-        super().__init__(phone, dark, typefaces)
+    def __init__(self, phone, updates, dark, typefaces=None, accent="accentColor"):
+        super().__init__(phone, dark, typefaces, accent)
         self.updates = updates
         for index, update in enumerate(updates):
             update.stops = {later.build: later.earlier[update.build] for later in updates[index + 1:] if update.build in later.earlier}
@@ -760,7 +760,7 @@ class Screen(Still):
     """One screen of a change, laid out."""
 
     def __init__(self, tree, phone, outside, build, typefaces):
-        super().__init__(phone, bool(tree) and tree[0].get("dark", False) is True, typefaces)
+        super().__init__(phone, *layout.look(tree, typefaces))
         self.members = {}
         self.tree = annotate(tree, (), outside, build, self.members)
 
@@ -863,7 +863,7 @@ def moment(tree, members, updates, watched, phone, kind=Between, typefaces=None)
             gone.add(place)
             ghosts.setdefault(place[:-1], []).append(update.before.stands[place])
     haunt(tree, ghosts)
-    drawn = kind(phone, bool(tree) and tree[0].get("dark", False) is True, updates, typefaces)
+    drawn = kind(phone, updates, *layout.look(tree, typefaces))
     for _ in range(3):
         extra = show(drawn, tree, watched)
         if extra < 1 or drawn.height + extra > layout.MAX_HEIGHT:
