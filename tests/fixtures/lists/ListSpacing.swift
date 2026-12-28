@@ -18,10 +18,11 @@ struct ListSpacing: View {
             case 1: List { rows }.listStyle(.plain).listRowSpacing(12)
             case 2: List { rows }.listRowSpacing(0)
             case 3: List { rows }.listSectionSpacing(.custom(40))
-            case 4: List { rows }.contentMargins(.horizontal, 50, for: .scrollContent)
-            case 5: List { rows }.contentMargins(.top, 0, for: .scrollContent)
-            case 6: List { rows }.contentMargins(.top, 70, for: .automatic)
-            case 7: List { rows }.environment(\.defaultMinListRowHeight, 80)
+            case 4: List { Section { Box("a") }.listSectionSpacing(60); Section { Box("b") }.listSectionSpacing(.compact); Section { Box("c") } }
+            case 5: List { rows }.contentMargins(.horizontal, 50, for: .scrollContent)
+            case 6: List { rows }.contentMargins(.top, 0, for: .scrollContent)
+            case 7: List { rows }.contentMargins(.top, 70, for: .automatic)
+            case 8: List { rows }.environment(\.defaultMinListRowHeight, 80)
             default: List { rows }.environment(\.defaultMinListHeaderHeight, 90)
             }
         }

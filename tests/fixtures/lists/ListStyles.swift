@@ -14,7 +14,7 @@ struct ListStyles: View {
             case 4: List { rows }.listStyle(.insetGrouped)
             case 5: List { rows }.listStyle(.sidebar)
             case 6: Form { rows }
-            case 7: Text("Needs an environment value")
+            case 7: List { rows }.listStyle(.plain).environment(\.defaultMinListRowHeight, 20)
             case 8: List { Section("Compact") { Text("a") }; Section { Text("b") } }.listSectionSpacing(.compact)
             case 9: List { Section("Ten") { Text("a") }; Section { Text("b") } }.listSectionSpacing(10)
             case 10: List { Section { Text("a") }; Section { Text("b") } }
