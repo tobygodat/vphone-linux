@@ -11,6 +11,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stderr
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
@@ -72,6 +73,33 @@ class PrebuiltHost(unittest.TestCase):
                          + "swift-host-" + "3" * 40 + "/aarch64-unknown-linux-gnu.zip")
         for path, data in self.products.items():
             self.assertEqual((self.root / path).read_bytes(), data)
+
+    def test_build_links_both_variants_and_only_fetches_once(self):
+        source = self.root / "Probe.swift"
+        source.write_text("import SwiftUI\n")
+        args = SimpleNamespace(sources=[source], view=None, swift_version="6", default_isolation="nonisolated")
+
+        def compile_app(command, **kwargs):
+            self.assertNotIn("-module-name", command)
+            self.assertIn("--wrap=main", command)
+            self.assertIn(Path(command[command.index("-I") + 1]).parent, self.folders.values())
+            Path(command[-1]).write_bytes(b"app")
+
+        with (patch.dict(os.environ, XDG_CACHE_HOME=str(self.root), VPHONE_HOST_STORE=""),
+              patch.object(sys, "path", [str(HOST), *sys.path]),
+              patch("os.sched_getaffinity", return_value={0, 1}, create=True),
+              patch("shutil.which", return_value="/usr/bin/true"),
+              patch("runpy.run_path", return_value=cache),
+              patch.dict(cache["prebuilt"].__globals__, libraries=cache["libraries"]),
+              patch.dict(cache["BUILD"].__globals__, compile_source=compile_app),
+              patch("urllib.request.urlopen", return_value=io.BytesIO(self.archive.read_bytes())) as get):
+            self.folders.update(cache["libraries"]("locate"))
+            for waits in (False, True):
+                for expected in ("built", "hit"):
+                    app, result = cache["BUILD"](args, eventual=waits)
+                    self.assertEqual(result, expected)
+                    self.assertEqual(app.read_bytes(), b"app")
+            get.assert_called_once()
 
     def test_wrong_pin_never_opens_the_archive(self):
         self.pin["sha256"] = "0" * 64
