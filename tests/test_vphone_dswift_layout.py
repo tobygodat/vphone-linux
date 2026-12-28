@@ -161,7 +161,7 @@ class SwiftLayout(unittest.TestCase):
                         Text("Hi")
                     }
                 """.replace("IGNORES", ignores), [["expect", "Hi"]])
-                tree = frames[0]["tree"]
+                tree = frames[0]
                 found = {item.get("label") or item.get("title"): item["rect"] for item in layout.positions(tree)}
                 self.assertEqual(found["back"], [0, y, 402, 874])
                 self.assertAlmostEqual(found["Hi"][1], 440.83, delta=0.5)
