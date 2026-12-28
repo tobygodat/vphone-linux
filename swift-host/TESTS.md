@@ -47,5 +47,5 @@ These come from XCTest on Linux:
 And these from this host:
 
 - The screen isn't redrawn while a test runs. Models, timers, Combine and tasks work in real time.
-- `Bundle.main.localizations` is empty, and there are no `.lproj` folders to look up. Strings come in one [language](RESOURCES.md).
+- Texts come in one [language](RESOURCES.md) per run. In another language's folder, tests find its strings but no other files.
 - Test targets that belong only to a Swift package don't run, nor do tests in Objective-C.
