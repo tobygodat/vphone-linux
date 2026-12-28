@@ -74,6 +74,13 @@ class Case(unittest.TestCase):
 
 @unittest.skipUnless(HAS_SWIFT, "needs Swift on PATH")
 class SwiftResources(Case):
+    def test_local_names_do_not_hide_asset_colors_but_static_colors_do(self):
+        (self.root / "palette.json").write_text(json.dumps({"check": [["expect", "Marsh"], ["expect", "Paper"]]}))
+        report = self.swift("CatalogNames.swift", "--view", "CatalogNames", "--resources", CATALOG, checks="palette.json")
+        first = self.trace(report)["frames"][0]["tree"]
+        colors = {node["title"]: node["foreground"] for node in titles(first)}
+        self.assertEqual(colors, {"Marsh": "#2f6b4f|#9ae0b8", "Paper": "#f4efe1", "Reed": "orange", "Signal": "purple"})
+
     def test_every_file_kind_in_an_unedited_project(self):
         summary = self.swift(PROJECT, "--repeat", "3")
         self.assertEqual(summary["resources"], {"files": 2, "images": 3, "colors": 5, "strings": 5, "skipped": []})
