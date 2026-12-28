@@ -1,4 +1,4 @@
-"""Numbers in string literals. The two Doubles are from Apple's SliderForms and DateForms recordings."""
+"""Numbers in string literals. The forms are those of Apple's NumberText recording."""
 
 import json
 import os
@@ -27,7 +27,7 @@ struct Root: View {
                 Text("\\(slider)")
                 Text("\\(date)")
                 Text("\\(count) \\(below) \\(999)")
-                Text("\\(slider, specifier: "%.1f") \\(count, format: .number)")
+                Text("\\(slider, specifier: "%.1f") \\(count, specifier: "%05d") \\(42, specifier: "%05d") \\(count, format: .number) \\(-Double.infinity)")
                 Text("\\(maybe)")
                 Text(verbatim: "\\(count) \\(slider)")
                 Text("\\(count) \\(slider)" as String)
@@ -40,7 +40,7 @@ struct Root: View {
     }
 }
 """
-SHOWN = ["title 1,234,567", "0.250000", "1,790,000,000.000000", "1,234,567 -98,765 999", "0.2 1,234,567", "Optional(1500)", "1234567 0.25",
+SHOWN = ["title 1,234,567", "0.250000", "1,790,000,000.000000", "1,234,567 -98,765 999", "0.2 1,234,567 00,042 1,234,567 -∞", "Optional(1500)", "1234567 0.25",
          "1234567 0.25", "button 1,234,567", "toggle 0.250000", "field 1,234,567"]
 
 
