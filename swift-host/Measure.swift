@@ -492,10 +492,18 @@ private final class ToggleBox: Sized {
 }
 
 private final class FieldBox: Sized {
-    let label: Sized, pad: Double
-    init(_ label: Sized, _ pad: Double) { (self.label, self.pad) = (label, pad) }
+    let label: Sized, pad: Double, form: FieldForm?, isEmpty: Bool
+    init(_ label: Sized, _ pad: Double, _ form: FieldForm?, isEmpty: Bool) { (self.label, self.pad, self.form, self.isEmpty) = (label, pad, form, isEmpty) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
-        Size(width: width ?? label.size(nil, nil).width + 2 * pad, height: pad == 0 ? 22 : 34)
+        let wide = width ?? label.size(nil, nil).width + 2 * pad
+        var high = 22.0
+        switch form {
+        case .editor: return Size(width: wide, height: height ?? label.size(max(1, wide - 10), nil).height + 16)
+        case .secure: if pad == 0 { high = isEmpty ? 21 : label.size(nil, nil).height }
+        case .tall: high = label.size(wide - 2 * pad, nil).height + 5.0 / 3
+        case nil: break
+        }
+        return Size(width: wide, height: high + (pad == 0 ? 0 : 12))
     }
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
         label.baseline(nil, nil, last: false).map { (size(width, height).height - label.size(nil, nil).height) / 2 + $0 }
@@ -993,7 +1001,7 @@ extension Alignment {
         let control: Sized = switch node.kind {
         case "toggle" where node.text.contains { $0.key == "labelHidden" }: ImageBox(Size(width: 62, height: 28), stretches: false)
         case "toggle": ToggleBox(label)
-        case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7)
+        case "field": FieldBox(label, node.textFieldStyle == nil ? 0 : 7, node.fieldForm, isEmpty: node.value?.isEmpty != false)
         default: ButtonBox(label, isBordered: isBordered, isFull: (node.isNavigationLink || node.picker == "row") && face.isInRow && !isBordered)
         }
         return steps(control, node.steps[count...], face)
@@ -1048,7 +1056,9 @@ extension Alignment {
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"
         let title = isField ? node.value.flatMap { $0.isEmpty ? nil : $0 } ?? node.title : node.title
-        let text = TextBox(runs(title, isField ? nil : node.parts, face), face, limit: isField ? 1 : nil, in: self)
+        let isLong = node.fieldForm == .tall || node.fieldForm == .editor
+        let shown = node.fieldForm == .secure && node.value?.isEmpty == false ? String(repeating: "•", count: title!.unicodeScalars.count) : title
+        let text = TextBox(runs(shown, isField ? nil : node.parts, face), face, limit: isField && !isLong ? 1 : nil, in: self)
         return node.kind == "button" && node.value != nil ? PairBox(text, icon(node, node.value, face)) : text
     }
 

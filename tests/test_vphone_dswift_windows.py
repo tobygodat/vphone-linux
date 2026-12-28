@@ -124,11 +124,13 @@ struct Root: View {
 PICKERS = """import SwiftUI
 struct Root: View {
     @State private var pick = 1
+    @State private var long = "A long note that takes more than one line in a field that grows with its text, or in an editor."
+    @State private var empty = ""
     var body: some View {
         NavigationStack { List {
             Text("Short")
             ForEach(0..<60, id: \\.self) { n in
-                VStack { Text("Row \\(n)"); sample(n % 6) }
+                VStack { Text("Row \\(n)"); sample(n % 13) }
             }
         } }
     }
@@ -139,7 +141,14 @@ struct Root: View {
         case 2: Picker("Kind", selection: $pick) { options }.pickerStyle(.wheel)
         case 3: Picker("Kind", selection: $pick) { options }.pickerStyle(.navigationLink).font(.title)
         case 4: TabView { Text("one").tag(1); Text("two").tag(2) }.tabViewStyle(.page).frame(height: 90)
-        default: HStack { Picker("Kind", selection: $pick) { options }.pickerStyle(.menu); Text("a") }
+        case 5: HStack { Picker("Kind", selection: $pick) { options }.pickerStyle(.menu); Text("a") }
+        case 6: SecureField("Password", text: $long)
+        case 7: SecureField("Password", text: $empty)
+        case 8: SecureField("Password", text: $empty).textFieldStyle(.roundedBorder)
+        case 9: TextField("Note", text: $long, axis: .vertical)
+        case 10: TextEditor(text: $long)
+        case 11: TextEditor(text: $long).frame(height: 70)
+        default: HStack { Menu("More") { Button("One") {} }; Link("Site", destination: URL(string: "https://example.com")!) }
         }
     }
     @ViewBuilder var options: some View { Text("First").tag(1); Text("Second one").tag(2) }
@@ -368,7 +377,7 @@ struct Root: View {
     def test_gaps_between_mixed_views_match_those_that_are_drawn(self):
         self.places_match(EDGES)
 
-    def test_places_of_pickers_and_pages_match_those_that_are_drawn(self):
+    def test_places_of_pickers_pages_and_fields_match_those_that_are_drawn(self):
         self.places_match(PICKERS)
 
     def places_match(self, source):
