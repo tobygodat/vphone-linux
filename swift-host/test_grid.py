@@ -340,6 +340,25 @@ class GridTests(unittest.TestCase):
         self.assertEqual([self.titles(self.request(f"/screens/{number}"))[0] for number in (1, 2)], ["Count 1,234,567", "Count 1.234.567"])
         self.finish()
 
+    def test_apps_with_web_views_a_store_or_health_data_share_the_library(self):
+        uses = {"WebKit": "WKWebView(frame: .zero).url == nil", "StoreKit": "AppStore.canMakePayments",
+                "HealthKit": "HKHealthStore.isHealthDataAvailable()"}
+        apps = []
+        for module, use in uses.items():
+            apps.append(self.root / f"{module}Radio.swift")
+            apps[-1].write_text(f"import {module}\n" + RADIO.replace("Text(heard)", f'Text(heard)\n        Text("{module} \\({use})")'))
+        self.serve(*apps, "--sessions", "3")
+        self.settled()
+        with socket.create_server(("127.0.0.1", 0)) as station:
+            port = station.getsockname()[1]
+            for number, module in enumerate(uses, 1):
+                heard, name, *_ = self.titles(self.step(number, "enter", "Address", f"http://localhost:{port}/"))
+                self.assertEqual((heard, name.split()[0]), ("Nothing", module))
+                self.assertEqual(self.titles(self.step(number, "tap", "Call", revision=2))[0], "-1")
+        self.server.send_signal(signal.SIGINT)
+        self.assertEqual(self.server.wait(10), 0)
+        self.assertNotIn("shared library", self.server.stderr.read())
+
     def test_a_new_launcher_takes_over(self):
         self.serve(self.source, self.folder, "--sessions", "3")
         self.settled()

@@ -327,8 +327,9 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             for name in ASKS_ICU:
                 app_flags.extend(["-Xlinker", f"--trace-symbol={name}"])
     hot = getattr(args, "hot_build", None)
+    hot_host = getattr(args, "hot_host", None)
     if hot:
-        app_flags.extend(hot.flags)
+        app_flags.extend(hot.app_flags if pooled else hot.flags)
     elif parallel and not pooled:
         app_flags.extend(["-Xlinker", "--gc-sections"])
         if not portable and not hot_host and shutil.which("ld.lld"):
@@ -360,7 +361,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         version = toolchain(compiler, clang)
         host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
-        config = ["SwiftUI", host_flags, object_flags, host_objects, exported]
+        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *support.identity()]
@@ -398,7 +399,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
         if pooled:
-            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")])
+            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], hot_host)
         if initial != entries():
             raise ValueError("Host changed during compilation; rerun")
         return staging
@@ -455,12 +456,14 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 modules = support.link(built, whole=bool(hot))
             if hot:
                 includes = [library / "include", *([built] if shared else [])]
-                objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
+                emitted = hot.describe(tmp, includes, [*models, *support.modules])
+                objects.extend(["-emit-executable", *emitted])
             command = flags + macros + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = ["-I", library / "include", *(["-I", built] if shared else [])]
-                compile_source(flags + macros + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", "-o", tmp / "app.o"])
-                one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules)
+                compile_source(flags + macros + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
+                                 program=bool(hot_host), hot=bool(hot))
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *shared], library.name))
                 work = compile_incrementally(command, tmp, previous, files)
