@@ -6,6 +6,8 @@ To [discover controls from the shell](#explore-a-screen-without-a-browser), run 
 
 To [record checks in a local browser](PREVIEW.md), run `./swift-host/preview` and open the printed URL.
 
+To [watch and drive many live apps in one page](GRID.md), run `./vphone swift grid --demo` and open the printed URL.
+
 To [inspect a finished run offline](#inspect-a-finished-run-offline), run `./swift-host/replay` with its output directory.
 
 ## Try the examples
