@@ -531,6 +531,24 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_unbounded_stack_ribbons_fill_their_tiles(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "Ribbon.swift", "--checks", FIXTURE / "ribbon.json")
+        self.assertNotIn("lenient_steps", report)
+        folder = Path(report["output"], "0001")
+        picture = (folder / "000.svg").read_text()
+        ribbons = re.findall(r'fill="url\(#linear-pattern-\d+\)" d="M ([\d.]+) [\d.]+ L ([\d.]+)', picture)
+        self.assertEqual([float(end) - float(start) for start, end in ribbons], [160, 134])
+        for frame in json.loads((folder / "trace.json").read_text())["frames"]:
+            tree = frame["tree"]
+            stops = [item["rect"][0] for item in tree if item["title"] == "Stop"]
+            for name, left, width in zip(("East", "West"), stops, (160, 134), strict=True):
+                x, _, w, _ = next(item["rect"] for item in tree if item["title"] == name)
+                self.assertAlmostEqual(x + w - left, width, delta=0.1)
+            self.assertAlmostEqual(stops[1] - stops[0], 172, delta=0.1)
+            x, _, w, _ = next(item["rect"] for item in tree if item["title"] == "A")
+            self.assertAlmostEqual(x + w / 2 - stops[1], 178, delta=0.1)
+
     def test_forms_space_sections_wrap_footers_and_align_fields(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "390x844,0,0"}):
             self.check_form(390)
