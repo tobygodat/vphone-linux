@@ -67,6 +67,33 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
+    def test_scroll_transitions_change_the_views_at_the_edges(self):
+        steps = [["expect", "Top"], ["scroll", "30"], ["expect", "Top"], ["scroll", "3000"], ["expect", "Top"]]
+        for configuration, moves in (("", True), (".animated, ", False), (".identity, ", False)):
+            call = f"scrollTransition({configuration[:-2]})" if configuration else "scrollTransition"
+            _, trees = self.play("""
+                struct Root: View {
+                    var body: some View {
+                        VStack(spacing: 0) {
+                            Text("Top")
+                            ScrollView {
+                                VStack(spacing: 10) {
+                                    ForEach(0..<12) { row in
+                                        Box("row \\(row)").frame(width: 200, height: 100).CALL { content, phase in content.offset(x: phase.value * 100) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            """.replace("CALL", call), steps)
+            left = {step: {item["label"]: item["rect"][0] for item in layout.positions(tree) if "label" in item} for step, tree in trees.items()}
+            with self.subTest(configuration):
+                self.assertAlmostEqual(left[0]["row 0"], 101, delta=0.5)
+                self.assertAlmostEqual(left[1]["row 3"], 101, delta=0.5)
+                self.assertEqual(left[1]["row 0"] < 100, moves)
+                self.assertAlmostEqual(left[3]["row 11"], 101, delta=0.5)
+
     def test_a_coordinate_space_is_not_a_transition_step(self):
         self.play("""
             struct Fade: ViewModifier, Sendable {
