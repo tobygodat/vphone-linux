@@ -14,6 +14,23 @@ Each source is one app: a Swift file, a folder of Swift files, or an `.xcodeproj
 - **Select a tile** to open it full size, then tap its controls and type in its fields. Each edit runs once in that app. The address, such as `…/#3`, opens the same session in another tab. Several tabs can drive one session. A step that was meant for an older screen is refused.
 - **Stop app** ends one session. The others go on.
 
+## Find the app that behaves differently
+
+Pass versions of one app, because every tile is compared with every other. Offer recorded [checks](README.md) in the page with `--checks`:
+
+```sh
+./vphone swift grid Before.swift After.swift --checks swift-host/examples/market.json
+```
+
+- **Run in all apps** starts every app again and runs the chosen steps in all of them, one step at a time. The run stops at the first step after which the screens differ, or an app fails. It marks the sessions that differ from what most show and says how. If no screen is in the majority, the earliest one counts. The apps stay at that step, so you can open and drive them.
+- **Run these steps in all apps** does the same with the steps you ran in the open session.
+- **Restart** replaces one app with a fresh one, also after a crash. The others go on.
+- **Steps** lists what ran in the open session. Select one to start the app again and run the steps up to there. The later steps stay in the list until you do something else.
+
+A step can't be undone, so each of these runs the steps again from the start, including their effects outside the app. A recording has up to 128 steps. Content that is different in each run, such as the time or a random number, counts as a difference. So does a list in the order of a `Set` or `Dictionary`, because each session has its own order, as on an iPhone.
+
+## What runs when
+
 Apps run only during a step, as with [`preview --live`](PREVIEW.md#run-each-action-once), so a timer doesn't change a tile by itself. Text or controls that share a title can't always be told apart. Those without a unique name can't be tapped here.
 
 ## Memory

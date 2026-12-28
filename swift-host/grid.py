@@ -16,6 +16,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, suppress
+from difflib import SequenceMatcher
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -28,6 +29,7 @@ PREVIEW = runpy.run_path(str(HERE / "preview"))
 MAX_SESSIONS = 256
 BAD_REPLY = (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError, EOFError)
 SCREENS = re.compile(r"/screens/(\d{1,3}(?:,\d{1,3})*)")
+STEPS = re.compile(r"/steps/(\d{1,3})")
 ASSETS = {
     "/": ("recorder/grid.html", "text/html"),
     "/grid.css": ("recorder/grid.css", "text/css"),
@@ -87,7 +89,7 @@ class Session:
         self.error = app.error
         self.revision = 0
         self.change = 0
-        self.count = 0
+        self.steps = []
         self.tree = None
         self.process = None
         self.stopping = False
@@ -96,8 +98,10 @@ class Session:
 
     def start(self):
         with self.lock:
-            if self.stopping or self.app.error:
+            if self.stopping or self.app.error or self.grid.closing:
                 return
+            self.steps = []
+            self.update("starting")
             try:
                 with self.app.lock:
                     self.process, self.send, self.receive = self.resources.enter_context(self.app.launch(self.number))
@@ -129,7 +133,7 @@ class Session:
             elif events:
                 pending = pending[os.write(self.send.fileno(), pending):]
         trace = json.loads(line)
-        reply, trees = RUN["describe"](trace, self.count, [])
+        reply, trees = RUN["describe"](trace, len(self.steps), [])
         if b'"file":"' in line:
             PREVIEW["collect_images"](Path(self.process.folder))
         self.tree = marshal.dumps(trees[-1], 2)
@@ -137,20 +141,37 @@ class Session:
         if reply["ok"]:
             self.update("running")
         else:
-            self.fail(f"Step {self.count}: {reply['error']}")
+            self.fail(f"Step {len(self.steps)}: {reply['error']}")
 
     def step(self, revision, step):
         """Run one step on the screen that the page showed. Return why it did not run, if so."""
+        if self.grid.comparing:
+            return "All apps are running the same steps. Wait for the result or stop the run."
         with self.lock:
             if self.state != "running":
                 return "This session is not running."
             if revision != self.revision:
                 return "The screen changed. Check it and try again."
-            self.count += 1
+            self.advance(step)
+
+    def advance(self, step):
+        with self.lock:
+            if self.state != "running":
+                return
+            self.steps.append(step)
             try:
                 self.exchange(json.dumps(step, ensure_ascii=False).encode() + b"\n")
             except BAD_REPLY as error:
                 self.fail(error)
+
+    def open(self, steps=()):
+        """Replace the app with a fresh one, and bring that to the screen after these steps."""
+        self.stop()
+        with self.lock:
+            self.stopping = False
+            self.start()
+            for step in steps:
+                self.advance(step)
 
     def fail(self, error):
         """End the session and keep its last screen. An app that ended by itself says why."""
@@ -199,7 +220,8 @@ class Session:
             self.grid.changed.notify_all()
 
     def summary(self):
-        return {"session": self.number, "change": self.change, "revision": self.revision, "state": self.state, "error": self.error}
+        return {"session": self.number, "change": self.change, "revision": self.revision, "state": self.state,
+                "error": self.error, "step": len(self.steps)}
 
     def memory(self):
         """Measured KiB of this app, counting its share of the pages that it has in common with others."""
@@ -223,9 +245,93 @@ def pss(pid):
                 return int(line.split()[1])
 
 
+def differences(usual, other):
+    """What one screen says instead of another, as a short text."""
+    def lines(drawing):
+        shown = (" = ".join(filter(None, (item["title"], item.get("value")))) for item in drawing["items"])
+        return [line for line in shown if line]
+
+    before, after = lines(usual), lines(other)
+    for kind, a, b, c, d in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        if kind != "equal":
+            shown, expected = (", ".join(f"“{line}”" for line in part[:3]) or "nothing" for part in (after[c:d], before[a:b]))
+            return f"Shows {shown} instead of {expected}."[:512]
+    return "Shows the same text and controls, but draws them differently."
+
+
+class Comparison:
+    """Run the same steps in every session, from a fresh start, until their screens differ."""
+
+    def __init__(self, grid, steps):
+        self.grid = grid
+        self.steps = steps
+        self.cancelled = False
+        self.result = {"state": "running", "step": 0, "steps": len(steps), "different": {}}
+
+    def run(self):
+        sessions = [session for session in self.grid.sessions.values() if not session.app.error]
+        result, number = {"state": "same"}, 0
+        try:
+            with ThreadPoolExecutor(min(8, len(sessions))) as pool:
+                list(pool.map(Session.open, sessions))
+                for number in range(len(self.steps) + 1):
+                    if number:
+                        list(pool.map(lambda session: session.advance(self.steps[number - 1]), sessions))
+                    if found := self.judge(sessions):
+                        result = found
+                        break
+                    self.show(step=number)
+        except Exception as error:
+            result = {"state": "failed", "error": str(error)}
+            raise
+        finally:
+            self.grid.comparing = False
+            self.show(step=number, **result)
+
+    def judge(self, sessions):
+        """Why the run ends at this step, or None."""
+        if self.cancelled or any(session.state == "stopped" for session in sessions):
+            return {"state": "cancelled"}
+        if different := self.compare(sessions):
+            return {"state": "different", "different": different}
+        if sessions[0].state == "failed":
+            return {"state": "failed", "error": sessions[0].error}
+
+    def compare(self, sessions):
+        """The sessions that differ from what most show, or from the first of them if there is no most."""
+        groups = OrderedDict()
+        for session in sessions:
+            drawing = self.grid.drawings.draw(session.app, session.tree)[1] if session.tree else b"{}"
+            groups.setdefault((session.state, drawing), []).append(session)
+        if len(groups) == 1:
+            return None
+        usual = max(groups, key=lambda key: len(groups[key]))
+        found = {}
+        for (state, drawing), members in groups.items():
+            if (state, drawing) == usual:
+                continue
+            reason = members[0].error if state != usual[0] and state == "failed" else None
+            if not reason:
+                reason = differences(json.loads(usual[1]), json.loads(drawing)) if drawing != usual[1] else "Goes on where most fail."
+            found.update((session.number, reason) for session in members)
+        return found
+
+    def show(self, **changes):
+        self.result = dict(self.result, **changes)
+        with self.grid.changed:
+            self.grid.change += 1
+            self.grid.compared = self.grid.change
+            self.grid.changed.notify_all()
+
+
 class Grid:
-    def __init__(self, apps, count, timeout):
+    def __init__(self, apps, count, timeout, recordings):
         self.timeout = timeout
+        self.recordings = recordings
+        self.comparison = None
+        self.comparing = False
+        self.comparison_lock = threading.Lock()
+        self.compared = 0
         self.apps = apps
         self.drawings = Drawings()
         self.changed = threading.Condition()
@@ -254,8 +360,20 @@ class Grid:
         body = b",".join(b'"%s":%s' % (key.encode(), data) for key, data in drawings.items())
         return b'{"sessions":%s,"drawings":{%s}}' % (json.dumps(states).encode(), body)
 
+    def compare(self, steps):
+        """Start a run in the background. Return why it did not start, if so."""
+        with self.comparison_lock:
+            if self.comparing:
+                return "Another run is going on."
+            self.comparing = True
+            self.comparison = Comparison(self, steps)
+        self.comparison.show()
+        threading.Thread(target=self.comparison.run, daemon=True).start()
+
     def close(self):
         self.closing = True
+        if self.comparison:
+            self.comparison.cancelled = True
         for session in self.sessions.values():
             session.stop()
 
@@ -278,6 +396,11 @@ class Page(PREVIEW["Preview"]):
             return self.refuse(403, "Only same-origin requests are allowed.")
         if self.path == "/sessions":
             return self.reply(200, [dict(s.summary(), app=s.app.name) for s in grid.sessions.values()])
+        if self.path == "/recordings":
+            return self.reply(200, grid.recordings)
+        if match := STEPS.fullmatch(self.path):
+            if session := grid.sessions.get(int(match[1])):
+                return self.reply(200, session.steps)
         if self.path == "/memory":
             return self.reply(200, grid.memory())
         if self.path == "/events":
@@ -302,22 +425,44 @@ class Page(PREVIEW["Preview"]):
                 now = grid.change
             if now > seen:
                 rows = [s.summary() for s in grid.sessions.values() if s.change > seen]
-                self.wfile.write(f"data: {json.dumps(rows, separators=(',', ':'))}\n\n".encode())
+                message = {"sessions": rows}
+                if grid.comparison and grid.compared > seen:
+                    message["comparison"] = grid.comparison.result
+                self.wfile.write(f"data: {json.dumps(message, separators=(',', ':'))}\n\n".encode())
                 seen = now
             if select.select([self.connection], [], [], 0)[0]:
                 return
 
     def do_POST(self):
-        body = self.posted(("/step", "/stop"))
+        body = self.posted(("/step", "/stop", "/open", "/compare", "/cancel"))
         if body is None:
             return
         grid = self.server.grid
-        number = body.get("session") if isinstance(body, dict) else None
+        if not isinstance(body, dict):
+            return self.refuse(400, "Expected a JSON object.")
+        if self.path in ("/open", "/compare"):
+            try:
+                PREVIEW["validate"](body.get("steps"))
+            except (ValueError, RecursionError) as error:
+                return self.refuse(400, str(error))
+        if self.path == "/cancel":
+            if grid.comparison:
+                grid.comparison.cancelled = True
+            return self.reply(200, {})
+        if self.path == "/compare":
+            if problem := grid.compare(body["steps"]):
+                return self.refuse(409, problem)
+            return self.reply(200, {})
+        number = body.get("session")
         if type(number) is not int or number not in grid.sessions:
             return self.refuse(400, "Expected an existing session number.")
         session = grid.sessions[number]
         if self.path == "/stop":
             session.stop()
+        elif self.path == "/open":
+            if grid.comparing:
+                return self.refuse(409, "All apps are running the same steps.")
+            session.open(body["steps"])
         else:
             try:
                 PREVIEW["validate"]([body.get("step")])
@@ -371,6 +516,7 @@ def options(arguments):
     parser.add_argument("--demo", action="store_true", help="show the Market app")
     parser.add_argument("--sessions", type=int, metavar="N",
                         help=f"live sessions in total, up to {MAX_SESSIONS} (default 8, or one per app if that is more)")
+    parser.add_argument("--checks", type=Path, metavar="JSON", help="recorded steps to offer for a run in all sessions")
     parser.add_argument("--port", type=int, default=0, help="loopback port (default: choose a free port)")
     parser.add_argument("--timeout", type=int, default=10, help="seconds per step, and for the start (default 10)")
     dark_option(parser)
@@ -391,6 +537,11 @@ def options(arguments):
 
 
 def serve(args):
+    recordings = {}
+    if args.checks:
+        recordings = RUN["scenarios"](RUN["scenario_pairs"](args.checks.read_text()))
+        for steps in recordings.values():
+            PREVIEW["validate"](steps)
     apps = build_apps(args)
     with (
         ExitStack() as stack,
@@ -403,7 +554,7 @@ def serve(args):
         for app in apps:
             if app.path:
                 app.start(stack, args.timeout, args.sessions)
-        grid = server.grid = Grid(apps, args.sessions, args.timeout)
+        grid = server.grid = Grid(apps, args.sessions, args.timeout, recordings)
         try:
             for session in grid.sessions.values():
                 pool.submit(session.start)

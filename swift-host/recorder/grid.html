@@ -15,6 +15,12 @@
     <p id="states" role="status">Connecting…</p>
     <dl id="memory" title="Measured now. Each app counts its share of the memory that it has in common with others."></dl>
   </header>
+  <form id="run" hidden>
+    <label id="choice" hidden>Steps <select id="recording"></select></label>
+    <button id="compare" hidden>Run in all apps</button>
+    <button id="cancel" type="button" hidden>Stop run</button>
+    <p id="result" role="status"></p>
+  </form>
   <ol id="tiles"></ol>
   <dialog id="open" aria-labelledby="name">
     <div id="screen">
@@ -25,11 +31,17 @@
       <h2 id="name"></h2>
       <p id="state"></p>
       <pre id="error" hidden></pre>
+      <p id="difference" hidden></p>
       <p id="message" role="status"></p>
       <div class="tools">
+        <button id="restart">Restart</button>
         <button id="stop">Stop app</button>
         <button id="close" autofocus>Back to all apps</button>
       </div>
+      <h3>Steps</h3>
+      <p>Select a step to start the app again and bring it there.</p>
+      <ol id="steps"></ol>
+      <button id="share">Run these steps in all apps</button>
     </section>
   </dialog>
 </body>
