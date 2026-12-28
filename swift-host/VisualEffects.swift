@@ -50,6 +50,7 @@ private struct PlacedEffects: View {
     var body: some View {
         Group { tree in
             _ = Geometry.of(tree)
+            _ = Windows.of(tree)  // Without a list, only these views let a check scroll the screen.
             return tree.keep({ $0 ?? Located() }) { (spot: Located) in
                 let changes = changes(spot)
                 return tree.render(content).map { node in
