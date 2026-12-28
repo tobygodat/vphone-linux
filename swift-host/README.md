@@ -269,6 +269,26 @@ After an edit to an app with two or more files, Swift recompiles the changed fil
 
 Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
 
+### Download a verified Linux host
+
+On a fresh Linux cache, `./vphone swift` and `./swift-host/run` can download the compiled host from [this fork’s GitHub releases](https://github.com/tobygodat/vphone-linux/releases). Your app still compiles locally. No app file or name goes into the request. To skip the network and compile everything locally:
+
+```sh
+VPHONE_HOST_DOWNLOAD=0 ./vphone swift --demo
+```
+
+The runner looks for an exact match in [prebuilt.json](prebuilt.json): host sources and build script, compiler version and executable hashes, Linux target and CPU mode. An empty file list means no release is pinned. Each release covers the pinned Swift 6.4.4 Linux toolchain on x86-64 and Arm64 with two or more CPUs. A single CPU or another build variant still works from source. Docker keeps its network disabled. The web engine uses its own build.
+
+Before opening the archive, the runner checks its SHA-256 against the checkout. The cache importer checks the module set, identity and individual files before installing either host. A missing match, failed download or failed check prints one line on standard error and the runner builds locally. A cached host needs no connection.
+
+#### Refresh the release
+
+Use a clean Linux checkout of a commit already on the fork. Docker needs two CPUs and support for both `linux/amd64` and `linux/arm64` (native or emulated). Run `./tools/release-swift-host --check /tmp/host-check` with a new directory to build and test both archives locally without publishing.
+
+For a release, sign in to GitHub CLI and run `./tools/release-swift-host --publish`. It builds from the committed files with the pinned Docker image, imports into an empty cache, checks an app against both hosts, creates a release tagged `swift-host-<commit>` on `tobygodat/vphone-linux` and writes the checksums to `swift-host/prebuilt.json`. Review and commit that file. A change to the host or compiler disables the old match automatically.
+
+Each zip has a manifest, the project and dependency notices, and two copies (ordinary and waiting) of `SwiftUI.a`, `Batch.o`, `Combine.o`, `include/SwiftUI.swiftmodule` and `include/Combine.swiftmodule`. The Swift toolchain, app, static runtime and Apple SDKs are not included. Keep the two previous releases (four older zip files) for rollbacks. Older checkouts compile locally if their release is gone.
+
 ### Start a fresh Linux worker with a compiled host
 
 On the build machine, run `./swift-host/cache export hosts.zip`. This builds any missing modules for ordinary checks and for preview or `eventually`. Keep the archive private. It contains native code, not your app, app sources, Swift toolchain or a complete build cache.
@@ -380,6 +400,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
 | [`import AVFoundation`, `AVKit`, `AudioToolbox`, `Speech`](#sounds-films-and-speech) | Players, the audio engine, speech and the audio session, all silent. No recording, and an app finds no camera. |
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
+| [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -814,6 +835,15 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMe
 - There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Notifications
+
+An app that imports `UserNotifications` gets a stand-in. Other apps don't compile or link it. A check that reaches it prints a `Not real:` line.
+
+- **Permission is refused**, as if the person had tapped Don't Allow. The answer comes on the main thread after the call has returned, so wait for what it changes with [`eventually`](#check-your-own-code).
+- **`["did", "notification", "Drink water"]` checks that an app scheduled one**, by its title, or by its text if it has no title. No notification is shown, so the delegate is never called.
+- Requests with a trigger stay pending until the app removes them, also after their time. `add` gives no error, although permission is refused.
+- `registerForRemoteNotifications` gets no answer, and there are no notification extensions.
 
 ### Sheets, alerts and dialogs
 

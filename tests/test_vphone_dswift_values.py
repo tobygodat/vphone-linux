@@ -195,7 +195,7 @@ struct Root: View {
 }
 """, [["tap", "a button and no screens 0"], ["expect", "a button and no screens 1"]])
         app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"a button and no screens" in app.read_bytes())
-        for name in (b"NavigationMemory", b"NavigationStack"):
+        for name in (b"NavigationMemory", b"NavigationPath"):
             self.assertNotIn(name, app.read_bytes())
 
 
