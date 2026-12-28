@@ -86,7 +86,11 @@ public struct RoundedColor: Sendable {
     }
 }
 
-public enum UIKeyboardType: String, Sendable, Encodable { case `default`, numberPad, decimalPad }
+public enum UIKeyboardType: String, Sendable, Encodable {
+    case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad
+    case twitter, webSearch, asciiCapableNumberPad
+    public static let alphabet = asciiCapable
+}
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
 public struct RoundedBorderTextFieldStyle: Sendable {
     public init() {}

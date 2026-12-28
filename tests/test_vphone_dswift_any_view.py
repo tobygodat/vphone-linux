@@ -65,6 +65,21 @@ class AnyViews(unittest.TestCase):
             }
         """, [["expect", "App"]])
 
+    def test_fields_take_every_keyboard(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var text = ""
+                var body: some View {
+                    VStack {
+                        TextField("Amount", text: $text).keyboardType(.numbersAndPunctuation)
+                        TextField("Site", text: $text).keyboardType(.URL)
+                        TextField("Mail", text: $text).keyboardType(.emailAddress)
+                        TextField("Code", text: $text).keyboardType(.alphabet)
+                    }
+                }
+            }
+        """, [["enter", "Mail", "a@b.c"], ["value", "Site", "a@b.c"]])
+
     def test_a_color_name_alone_is_the_one_of_uikit(self):
         self.exercise("""
             struct Root: View {
