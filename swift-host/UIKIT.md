@@ -84,6 +84,8 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UIInterfaceOrientationMask`, `requestGeometryUpdate` | The phone stays upright. Asking for another way calls the error handler. |
 | `UIAlertController`, `UIAlertAction` | An app can make them, but `present` stops the app with a message. |
 | `modalPresentationStyle`, `modalTransitionStyle`, `isModalInPresentation`, `popoverPresentationController` | A controller keeps them, but `present` stops the app with a message. |
+| `CAEmitterLayer`, `CAEmitterCell` | They keep what an app puts in, but no particles are shown. `import QuartzCore` gives the layers and `CACurrentMediaTime()`. |
+| `additionalSafeAreaInsets` | A controller keeps them, but they move nothing. |
 | `preferredStatusBarStyle`, `prefersStatusBarHidden` | An app can override them. The host draws no status bar. |
 | `NSDataAsset` | Never found, because the host doesn't pack data sets. |
 

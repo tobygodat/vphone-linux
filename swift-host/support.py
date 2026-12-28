@@ -16,7 +16,7 @@ NEEDS = {
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
-    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b"
+    "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
                               r"|\.value\(\s*forKey\s*:|\.setValue\("),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
     "FoundationNetworking": re.compile(
@@ -62,6 +62,10 @@ NEEDS = {
     "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "CryptoKit": re.compile(r"\bimport\s+(?:\w+\s+)?CryptoKit\b"),
     "AuthenticationServices": re.compile(r"\bimport\s+(?:\w+\s+)?AuthenticationServices\b"),
+    "QuickLook": re.compile(r"\bimport\s+(?:\w+\s+)?QuickLook\b"),
+    "QuartzCore": re.compile(r"\bimport\s+(?:\w+\s+)?QuartzCore\b"),
+    "Accelerate": re.compile(r"\bimport\s+(?:\w+\s+)?Accelerate\b"),
+    "ActivityKit": re.compile(r"\bimport\s+(?:\w+\s+)?ActivityKit\b"),
     "BackgroundTasks": re.compile(r"\bimport\s+(?:\w+\s+)?BackgroundTasks\b"),
     "EventKit": re.compile(r"\bimport\s+(?:\w+\s+)?EventKit\b"),
     "EventKitUI": re.compile(r"\bimport\s+(?:\w+\s+)?EventKitUI\b"),
@@ -93,6 +97,7 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "MediaPlayer": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "QuickLook": ("UIKit", "CoreGraphics", "VPhoneAssets"), "QuartzCore": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MessageUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MultipeerConnectivity": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -128,6 +133,10 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "Compression": "frameworks/Compression/*.swift",
            "CryptoKit": "frameworks/CryptoKit/*.swift",
            "AuthenticationServices": "frameworks/AuthenticationServices/*.swift",
+           "QuickLook": "frameworks/QuickLook/*.swift",
+           "QuartzCore": "frameworks/QuartzCore/*.swift",
+           "Accelerate": "frameworks/Accelerate/*.swift",
+           "ActivityKit": "frameworks/ActivityKit/*.swift",
            "BackgroundTasks": "frameworks/BackgroundTasks/*.swift",
            "EventKit": "frameworks/EventKit/*.swift",
            "EventKitUI": "frameworks/EventKitUI/*.swift",
