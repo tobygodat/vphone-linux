@@ -34,7 +34,12 @@ struct MapDrawing: View {
 
     @ViewBuilder private func tappable(_ item: _MapItem) -> Group {
         if let select, let tag = item.tag {
-            Button { select(tag) } label: { titled(item) }.buttonStyle(.plain)
+            // Checks find it by its title, which is no part of the label because it hangs below.
+            if let title = item.title, !title.isEmpty {
+                Button { select(tag) } label: { titled(item) }.buttonStyle(.plain).accessibilityLabel(title)
+            } else {
+                Button { select(tag) } label: { titled(item) }.buttonStyle(.plain)
+            }
         } else {
             titled(item)
         }

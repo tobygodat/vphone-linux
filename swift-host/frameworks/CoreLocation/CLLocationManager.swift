@@ -129,17 +129,21 @@ open class CLLocationManager: NSObject {
 
     private func ask() {
         _reached("CLLocationManager", "there is no location")
-        guard Self.permission == .notDetermined else { return }
-        Self.permission = .denied
-        for box in Self.managers { box.manager?.reportPermission() }
+        // The answer comes after the call, so the delegate has heard of the first status by then.
+        later { _ in
+            guard Self.permission == .notDetermined else { return }
+            Self.permission = .denied
+            for box in Self.managers { box.manager?.tellPermission() }
+        }
     }
 
     /// Apple leaves out the older callback where the delegate has the newer one, which Swift on Linux can't tell.
     private func reportPermission() {
-        later {
-            $0.delegate?.locationManagerDidChangeAuthorization($0)
-            $0.delegate?.locationManager($0, didChangeAuthorization: Self.permission)
-        }
+        later { $0.tellPermission() }
+    }
+    private func tellPermission() {
+        delegate?.locationManagerDidChangeAuthorization(self)
+        delegate?.locationManager(self, didChangeAuthorization: Self.permission)
     }
 
     private func fail(_ call: String) {

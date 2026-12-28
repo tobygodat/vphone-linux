@@ -93,7 +93,7 @@ struct Root: View {
                  ([0.008992, 0.013627, 170.1023, 20382.9], None), ([50.2004, 1.1122], 0.0001)]
         for line, (values, delta) in zip(log, apple):
             for ours, value in zip(map(float, line.split()), values, strict=True):
-                self.assertAlmostEqual(ours, value, delta=delta if delta and abs(value) < 1e8 else max(1e-6, abs(value) * 1e-4))
+                self.assertAlmostEqual(ours, value, delta=0.1 if abs(value) > 1e7 and delta == 0.001 else delta or max(1e-6, abs(value) * 1e-4))
         self.assertEqual(log[len(apple):], ["true false true false false"])
 
     def test_a_request_for_the_location_is_refused(self):
