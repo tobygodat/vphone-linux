@@ -47,6 +47,8 @@ struct RowTraits {
     var mark: String?
     var isPicked = false
     var hasHandle = false
+    /// Makes the header of a section that closes into a button, in the sidebar style.
+    var folding: ((Node) -> Node)?
 }
 
 struct ListTraits {
@@ -125,6 +127,17 @@ extension Node {
                 child.changeLists(change)
                 return child
             }
+        }
+    }
+
+    /// Makes buttons of the headers of sections that close, in the lists of the sidebar style in this view.
+    fileprivate mutating func foldSections() {
+        guard !isList || listTraits?.style == "sidebar" else { return }
+        children = children?.map {
+            var child = $0
+            if isList || isSection { child = child.rowTraits?.folding?(child) ?? child }
+            if !isList || child.isSection { child.foldSections() }
+            return child
         }
     }
 
@@ -303,6 +316,40 @@ public struct List: View, Primitive {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
 
+    /// Rows that open to show their `children`. Those whose children are nil have no button.
+    public init<Data: RandomAccessCollection>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init { OutlineGroup(data, children: children, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
+    ) {
+        self.init { OutlineGroup(data, id: id, children: children, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, Value: Hashable>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<Value?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init(selection: selection) { OutlineGroup(data, children: children, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, Value: Hashable>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init(selection: selection) { OutlineGroup(data, children: children, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>, selection: Binding<Value?>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> Group
+    ) {
+        self.init(selection: selection) { OutlineGroup(data, id: id, children: children, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>, selection: Binding<Set<Value>>?,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> Group
+    ) {
+        self.init(selection: selection) { OutlineGroup(data, id: id, children: children, content: rowContent) }
+    }
+
     fileprivate static func make(_ content: Group, isForm: Bool = false, picks: Picks? = nil) -> Group {
         Group { tree in
             let spot = tree.scrollSpot()
@@ -379,6 +426,28 @@ public struct Section: View, Primitive {
     public init(@ViewBuilder content: () -> Group, @ViewBuilder header: () -> Group, @ViewBuilder footer: () -> Group) {
         self.init(content(), header(), footer())
     }
+    /// Its rows leave the list while it is closed. Only the sidebar style shows a button to close and open it, as on iOS.
+    public init(isExpanded: Binding<Bool>, @ViewBuilder content: () -> Group, @ViewBuilder header: () -> Group) {
+        let content = content()
+        self.init(Group { isExpanded.wrappedValue ? $0.render(content) : [] }, header().modify { node in
+            node.changeRow { $0.folding = { Self.fold($0, isExpanded) } }
+        })
+    }
+    @_disfavoredOverload public init(_ title: some StringProtocol, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Group) {
+        self.init(isExpanded: isExpanded, content: content) { Text(String(title)) }
+    }
+    private static func fold(_ header: Node, _ isExpanded: Binding<Bool>) -> Node {
+        guard !header.holdsControl else { return header }
+        var label = header
+        (label.row, label.cell, label.appears) = (nil, nil, nil)
+        let sign = Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right").font(.footnote.weight(.semibold))
+        let row = Node(kind: "row", children: [label, Node(kind: "spacer")] + sign.foregroundStyle(Color.accentColor).group.finished, ordered: true)
+        guard var button = Node.control("button", holding: [row]) else { return header }
+        (button.value, button.tap) = (nil, { isExpanded.wrappedValue.toggle() })
+        (button.row, button.cell, button.appears) = (header.row, header.cell, header.appears)
+        button.changeRow { $0.folding = nil }
+        return button
+    }
     public init(header: some View, footer: some View, @ViewBuilder content: () -> Group) {
         self.init(content(), header.group, footer.group)
     }
@@ -427,7 +496,10 @@ extension View {
 
     public func listStyle(_ style: some ListStyle) -> some View {
         let name = style._name
-        return lists { $0.style = $0.style ?? name }
+        return modify { node in
+            node.changeLists { $0.style = $0.style ?? name }
+            if name == "sidebar" { node.foldSections() }
+        }
     }
     public func scrollContentBackground(_ visibility: Visibility) -> some View {
         lists { $0.hidesBackground = $0.hidesBackground || visibility == .hidden }
