@@ -447,6 +447,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
 | `import Accelerate` | vDSP, vForce, and the BLAS and LAPACK calls that Swift packages make, with real results. No eigenvalues, vImage, BNNS or sparse matrices. |
+| `import CoreImage`, `CoreVideo` | QR codes, color filters, blends, masks, gradients, blur and pixel buffers, with real results. [What stays unchanged](#filters-and-pixels). |
 | `import Vision` | Requests run and find nothing: no text, rectangles, faces or barcodes. |
 | `import VisionKit` | No camera scans. `isSupported` is `false`, and a document camera names itself and has a Cancel button. |
 | `import QuickLook` | `QLPreviewController` and `quickLookPreview` name the file and don't open it. Done closes them. |
@@ -1049,6 +1050,20 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMe
 - There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
 `AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Filters and pixels
+
+An app that imports `CoreImage` or uses `CIImage`, `CIFilter` or `CIContext` gets filters that work. `CoreVideo` gives pixel buffers that hold real memory.
+
+- **QR codes** hold the message and have Apple's size. Where a message mixes words and long numbers, the pattern may differ from Apple's; Apple's own reader still read the one we tried. Small codes stay sharp when they are enlarged, also without `.interpolation(.none)`.
+- **These filters change the picture:** color controls, exposure, gamma, hue, color matrix, invert, sepia, monochrome, false color, temperature and tint, the Mono photo effect, Gaussian blur, scaling, cropping, blending with a mask, and most blend and composite modes. Colors were compared with macOS, not with an iPhone.
+- **Any other filter of Apple's** leaves the picture as it is and prints a `Not real:` line: vibrance, highlights and shadows, vignette, sharpening, the other photo effects and all distortions.
+- **`render(_:toBitmap:)` and `render(_:to:)` write real pixels** for pictures made of colors, gradients, codes and pixel buffers, and so does `CIAreaAverage`. The host reads no pixels from a PNG or JPEG file or a blur, so nothing is written then, with a `Not real:` line.
+- What a context makes from a picture file is a drawing for this host. `pngData()` gives its bytes, not a PNG file.
+- `CIDetector` finds nothing, and there are no kernels.
+- `CMSampleBuffer` can hold a pixel buffer. No camera or film delivers one.
+
+The QR encoder is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 
 ### Notifications
 
