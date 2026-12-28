@@ -271,7 +271,7 @@ private extension ViewTree {
     /// The root of an inner stack, or a screen that a value on its path opened. The next value opens on top of it.
     func innerScreen(_ content: Group, _ index: Int, _ known: [Way], _ path: PathAccess, _ memory: NavigationMemory) -> [Node] {
         let append = screen!.append
-        screen!.append = { if memory.types.contains(ObjectIdentifier(type(of: $0.base))) { path.append($0) } }
+        screen!.append = { if memory.types.contains(ObjectIdentifier(Swift.type(of: $0.base))) { path.append($0) } }
         defer { screen!.append = append }
         let start = reports.end, values = path.values()
         let nodes = render(content, id: index == 0 ? nil : values.indices.contains(index - 1) ? values[index - 1] : nil as AnyHashable?)
