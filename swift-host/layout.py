@@ -2408,10 +2408,11 @@ def layers(canvas, nodes, covered=False):
     if top is None:
         return content(canvas, nodes)
     style = top["presentation"]
+    dark = top["scheme"] == "dark" if "scheme" in top else canvas.dark
     if style == "cover":
-        if "dark" in top:
-            canvas.page = "#000" if top["dark"] else "#fff"
-        with canvas.scheme(top.get("dark", canvas.dark)):
+        if "scheme" in top:
+            canvas.page = "#000" if dark else "#fff"
+        with canvas.scheme(dark):
             return content(canvas, top["children"])
     start = len(canvas.lines)
     stacked = style == "sheet" and bool(top["backdrop"]) and top["backdrop"][0].get("presentation") == "sheet"
@@ -2420,7 +2421,7 @@ def layers(canvas, nodes, covered=False):
     canvas.lines[start:] = [re.sub(r' data-hit="[^"]*"', "", line) for line in canvas.lines[start:]]
     if style not in ("dialog", "menu") and not stacked:
         canvas.rect(Rect(0, 0, canvas.width, canvas.height), canvas.shade("#0003"))
-    with canvas.scheme(top.get("dark", canvas.dark)):
+    with canvas.scheme(dark):
         return over(canvas, top, style, covered)
 
 
@@ -2520,7 +2521,7 @@ BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "
 CHOICES = {
     "kind": {"text", "button", "field", "toggle", "row", "column", "layers", "scroll", "fill", "spacer", "divider", "progress", "skip", "dots",
              "slider", "presentation"},
-    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
+    "presentation": {"sheet", "cover", "alert", "dialog", "menu"}, "scheme": {"light", "dark"}, "fieldForm": {"secure", "editor", "tall", "search"}, "slot": {"leading", "title", "trailing", "bottom", "keyboard", "search", "lowSearch"},
     "role": {"destructive", "cancel", "confirm", "close"},
     "font": set(PHONE_TYPE), "fontDesign": set(FAMILIES), "style": {*CHROME, "plain", "borderless"},
     "picker": {"menu", "link", "segmented", "wheel", "row"}, "progressStyle": {"circular", "linear"}, "controlSize": {"mini", "small", "regular", "large", "extraLarge"},
