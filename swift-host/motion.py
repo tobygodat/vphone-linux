@@ -118,15 +118,17 @@ class MovingRows(lists.Rows):
         super().place(x, y, width, height, draw)
 
     def back(self, row, card, place, draw):
-        at = row.view.node_place
+        at = draw.row = row.view.node_place
+        card = draw.moved((*at, "row"), None, card)
         if at in self.cards:
             box = self.cards[at]
             draw.rect(box, draw.shade("#fff"), min(26 if self.style.margin else 0, box.h / 2))
         elif at[:-1] not in self.whole:
-            super().back(row, draw.moved((*at, "row"), None, card), place, draw)
+            super().back(row, card, place, draw)
 
     def line(self, row, card, place, starts, draw):
-        super().line(row, draw.moved((*row.view.node_place, "row"), None, card), place, starts, draw)
+        super().line(row, draw.moved((*draw.row, "row"), None, card), place, starts, draw)
+        draw.row = None
 
 
 class MovingEffect(Effect):
@@ -220,7 +222,7 @@ class Still(Canvas):
 
     def __init__(self, phone, dark):
         super().__init__(phone, dark)
-        self.shift = 0, 0
+        self.shift, self.row = (0, 0), None
         self.spots, self.seen_values, self.stands = {}, {}, {}
 
     @contextmanager
@@ -268,9 +270,12 @@ class Still(Canvas):
             self.look(node, env, box)
 
     def mark(self, node, box):
-        if self.cell and "at" in node:
-            self.cell = self.moved((*node["at"], "cell"), None, self.cell)
+        self.move_cell()
         super().mark(node, box)
+
+    def move_cell(self):
+        if self.cell and self.row:
+            self.cell = self.moved((*self.row, "row"), None, self.cell)
 
     @contextmanager
     def control(self, node, env, box, chrome):
@@ -588,8 +593,7 @@ def positions(motion):
 
     class Named(Between):
         def mark(self, node, box):
-            if self.cell and "at" in node:
-                self.cell = self.moved((*node["at"], "cell"), None, self.cell)
+            self.move_cell()
             box, self.cell = self.cell or box, None
             name = node.get("label", node.get("title"))
             if name is not None and "at" in node:

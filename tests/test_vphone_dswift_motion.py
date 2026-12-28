@@ -1,0 +1,154 @@
+"""Check the moments between two screens that a `pump` step shows."""
+
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+import motion  # noqa: E402
+
+SOURCE = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    @State private var beats = false
+    @State private var isShown = false
+    @State private var short = false
+    @State private var ends = 0
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } completion: { ends += 1 } }
+            Button("Beat") { beats = true }
+            Button("Show") { withAnimation(.linear(duration: 1)) { isShown.toggle() } }
+            Button("Cut") { withAnimation(.linear(duration: 1)) { short.toggle() } }
+            Button("Jump") { on.toggle() }
+            Text("ends \\(ends)")
+            Counter(value: on ? 100 : 0)
+            Text("box").frame(width: on ? 200 : 100, height: 20).offset(x: on ? 80 : 0)
+            Text("late").offset(x: on ? 80 : 0).animation(.linear(duration: 1).delay(0.5), value: on)
+            Text("quick").offset(x: on ? 80 : 0).animation(.linear(duration: 1).speed(2), value: on)
+            Text("still").offset(x: on ? 80 : 0).animation(nil, value: on)
+            Rectangle().trim(from: 0, to: on ? 1 : 0.5).fill(on ? Color(red: 1, green: 0, blue: 0) : Color(red: 0, green: 0, blue: 1))
+                .frame(width: 30, height: 30)
+            Counter(name: "beat", value: beats ? 10 : 0).animation(.linear(duration: 1).repeatForever(), value: beats)
+            ZStack(alignment: .leading) {
+                Text("floor")
+                if isShown {
+                    Text("guest").frame(width: 100).transition(.asymmetric(insertion: .move(edge: .leading), removal: .opacity))
+                }
+            }
+            List { ForEach(short ? [1, 3] : [1, 2, 3], id: \\.self) { Text("row \\($0)") } }.frame(height: 220)
+        }.frame(width: 300)
+    }
+}
+struct Counter: View, Animatable {
+    var name = "count"
+    var value: Double
+    nonisolated var animatableData: Double { get { value } set { value = newValue } }
+    var body: some View { Text("\\(name) \\(Int(value.rounded()))") }
+}
+"""
+CHECKS = {
+    "way": [["tap", "Go"], ["expect", "count 0"], ["pump", 250], ["expect", "count 25"], ["pump", 500], ["expect", "count 75"], ["expect", "ends 0"],
+            ["pump", 250], ["expect", "count 100"], ["expect", "ends 1"]],
+    "instant": [["tap", "Go"], ["expect", "count 100"], ["expect", "ends 1"]],
+    "rest": [["tap", "Go"], ["pump", 100], ["tap", "Beat"], ["expect", "count 100"]],
+    "back": [["tap", "Go"], ["pump", 500], ["tap", "Jump"], ["expect", "count 0"]],
+    "beat": [["tap", "Beat"], ["pump", 300], ["expect", "beat 3"], ["pump", 1000], ["expect", "beat 7"], ["pump", 1000], ["expect", "beat 3"]],
+    "come": [["tap", "Show"], ["pump", 250], ["expect", "guest"], ["pump", 1000], ["tap", "Show"], ["pump", 250], ["absent", "guest"]],
+    "list": [["tap", "Cut"], ["pump", 500], ["expect", "row 3"]],
+}
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+class SwiftMotion(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name)
+        (cls.base / "Root.swift").write_text(SOURCE)
+        (cls.base / "checks.json").write_text(json.dumps(CHECKS))
+        cls.result = subprocess.run(
+            [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+            cwd=cls.base, env=dict(os.environ, XDG_CACHE_HOME=str(cls.base / "cache")), capture_output=True, text=True, timeout=300)
+        report = json.loads((cls.base / "out/swift-host/report.json").read_text())
+        cls.results = {result["name"]: result for result in report["results"]}
+
+    def frames(self, name):
+        folder = self.base / "out/swift-host" / self.results[name]["directory"]
+        return {frame["step"]: frame for frame in json.loads((folder / "trace.json").read_text())["frames"]}
+
+    def left(self, frame, *names):
+        spots = dict(motion.positions(frame["motion"]))
+        return [spots[name][0] for name in names]
+
+    def test_scenarios(self):
+        for name, result in self.results.items():
+            self.assertIsNone(result.get("error"), name)
+
+    def test_views_are_between_their_two_places(self):
+        frames = self.frames("way")
+        start, quarter = (self.left(frames[step], "box", "late", "quick", "still") for step in (1, 3))
+        box, late, quick, still = (b - a for a, b in zip(start, quarter))
+        self.assertAlmostEqual(box, 0.25 * 80 + 0.25 * 50, delta=0.1)
+        self.assertAlmostEqual(late, 0, delta=0.1)
+        self.assertAlmostEqual(quick, 40, delta=0.1)
+        self.assertAlmostEqual(still, 0, delta=0.1)
+        self.assertIn("#4000bf", motion.draw(frames[3]["motion"]))
+
+    def test_without_pump_nothing_is_between(self):
+        for frame in self.frames("instant").values():
+            self.assertNotIn("motion", frame)
+        ended, whole = self.frames("way"), self.frames("instant")
+        self.assertEqual(ended[max(ended)]["tree"], whole[1]["tree"])
+
+    def test_a_view_moves_in_and_fades_out(self):
+        frames = self.frames("come")
+        here, = self.left(frames[2], "floor")
+        guest = dict(motion.positions(frames[2]["motion"]))["guest"]
+        self.assertLess(guest[0], here)
+        self.assertIn('opacity="0.75"', motion.draw(frames[6]["motion"]))
+
+    def test_rows_and_their_card_move_together(self):
+        frames = self.frames("list")
+        spots = dict(motion.positions(frames[2]["motion"]))
+        rows = [spots[f"row {number}"][1] for number in (1, 3)]
+        self.assertAlmostEqual(rows[1] - rows[0], 1.5 * 52, delta=0.1)
+        self.assertIn('height="130"', motion.draw(frames[2]["motion"]))
+
+    def test_a_replay_draws_the_moments_and_refuses_broken_ones(self):
+        moment = self.frames("way")[3]["motion"]
+        self.assertTrue(motion.checked(moment))
+        for change in (lambda m: m["updates"].clear(), lambda m: m["updates"][0].update(outside=9),
+                       lambda m: m["updates"][0]["parts"].__setitem__(0, "1"),
+                       lambda m: m["now"][0].update(transit=[[["url", "x"]], [], None, None])):
+            broken = copy.deepcopy(moment)
+            change(broken)
+            with self.assertRaises((ValueError, KeyError, TypeError)):
+                motion.checked(broken)
+        replay = subprocess.run([ROOT / "swift-host/replay", self.base / "out/swift-host", "--output", self.base / "replay.html"],
+                                capture_output=True, text=True)
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+
+
+class PumpStep(unittest.TestCase):
+    def test_the_time_is_checked(self):
+        import runpy
+
+        runner = runpy.run_path(str(ROOT / "swift-host/run"))
+        self.assertEqual(runner["plain"]([["pump", 250], ["pump", "16.5"], ["tap", "Go"]]), [["pump", "250"], ["pump", "16.5"], ["tap", "Go"]])
+        for value in ("-1", "60001", "soon", "1e3"):
+            with self.assertRaises(ValueError):
+                runner["validate_step"]("check", 1, ["pump", value])
+
+
+if __name__ == "__main__":
+    unittest.main()
