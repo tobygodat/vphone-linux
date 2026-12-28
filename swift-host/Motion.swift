@@ -287,8 +287,8 @@ final class Transit {
     /// Set while the screens for motion.py are written, which say more than those of the trace.
     nonisolated(unsafe) static var detail: ((Node) -> String)?
 
-    private func parts(of update: Update) -> String {
-        update.animations.map { "\($0.curve.part(at: Self.clock - update.start) ?? 1)" }.joined(separator: ",")
+    private func parts(of update: Update, at time: Double = Motion.clock) -> String {
+        update.animations.map { "\($0.curve.part(at: time - update.start) ?? 1)" }.joined(separator: ",")
     }
 
     /// What stays the same about a change, without the closing brace.
@@ -296,7 +296,10 @@ final class Transit {
         let springs = update.animations.map { animation in
             animation.curve.merging.map { "[\($0.stiffness / $0.mass),\($0.damping / $0.mass)]" } ?? "null"
         }.joined(separator: ",")
-        return "{\"build\":\(update.build),\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),"
+        // A spring stops the other animations where they are when it starts.
+        let hasSpring = update.animations.contains { $0.curve.merging != nil }
+        let earlier = updates.prefix { hasSpring && $0.build < update.build }.map { "[\($0.build),[\(parts(of: $0, at: update.start))]]" }.joined(separator: ",")
+        return "{\"build\":\(update.build),\"earlier\":[\(earlier)],\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),"
             + "\"before\":\(update.before),\"after\":\(update.after)"
     }
 
@@ -357,22 +360,25 @@ private final class Runs<Data: VectorArithmetic>: Mover {
         guard Motion.current?.holds == true, !runs.isEmpty, let animatable = view as? any Animatable else { return view }
         func open<A: Animatable>(_ view: A) -> Any {
             var (view, data) = (view, view.animatableData as! Data)
-            var rest = Data.zero, chain: [(spring: Spring, time: Double)] = [], isOver = false
-            var lefts: [(left: Double, joins: Bool)] = []
-            for (i, run) in runs.enumerated().reversed() {
-                let time = Motion.clock - run.start, part = run.animation.curve.part(at: time)
-                guard let spring = run.animation.curve.merging else {
-                    chain = []
-                    lefts.append((1 - (part ?? 1), false))
+            var rest = Data.zero, scale = 1.0, clock = Motion.clock, i = runs.count - 1
+            while i >= 0 {
+                let part = runs[i].animation.curve.part(at: clock - runs[i].start)
+                guard runs[i].animation.curve.merging != nil else {
+                    scale *= 1 - (part ?? 1)
+                    rest += runs[i].way.scaled(by: scale)
+                    i -= 1
                     continue
                 }
-                if chain.isEmpty { isOver = part == nil }
-                chain.insert((spring, time), at: 0)
-                let left = isOver ? 0 : chain.count == 1 ? 1 - part! : Curve.left(through: chain)
-                lefts.append((left, i > 0 && runs[i - 1].animation.curve.merging != nil))
-            }
-            for (run, (left, joins)) in zip(runs, lefts.reversed()) {
-                rest = joins ? rest + run.way.scaled(by: left) : (rest + run.way).scaled(by: left)
+                var chain: [(spring: Spring, time: Double)] = [], left = 0.0
+                while i >= 0, let spring = runs[i].animation.curve.merging {
+                    chain.insert((spring, clock - runs[i].start), at: 0)
+                    left = part == nil ? 0 : chain.count == 1 ? 1 - part! : Curve.left(through: chain)
+                    rest += runs[i].way.scaled(by: scale * left)
+                    i -= 1
+                }
+                // The spring stopped what was not a spring where it was.
+                scale *= left
+                clock = runs[i + 1].start
             }
             data -= rest
             view.animatableData = data as! A.AnimatableData
