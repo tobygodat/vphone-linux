@@ -125,12 +125,16 @@ In an app with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate` 
 
 | Setting | What it changes |
 | --- | --- |
-| `UINavigationBar` `scrollEdgeAppearance.backgroundColor`, `backgroundColor` | The bar, a large title and the area above it |
+| `UINavigationBar` `scrollEdgeAppearance`: its `backgroundColor`, or white after `configureWithOpaqueBackground()` | The bar, the room of a large title and the area above it. The large title itself is hidden behind it. |
+| `UINavigationBar` `backgroundColor` | The same |
+| `UINavigationBar` `isTranslucent = false` | A white bar, with the large title on it |
 | `UINavigationBar` title attributes, its own and those of an appearance object | Color and system font of small and large titles |
 | `UITabBar` `backgroundColor` | A strip behind the tab bar |
 | `UITabBar` `stackedLayoutAppearance.selected.iconColor` | The chosen tab |
 
-Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. Differences from Apple:
+Everything else is accepted and printed as `Ignored:`, with a note where iOS ignores it in SwiftUI too, such as `barTintColor` and every setting of `UITableView`. That a color hides the large title is [how iOS has worked since version 26](https://dev.classmethod.jp/en/articles/ios26-navigationstack-large-title-hidden-bug/), and a check prints it. Small titles stay visible.
+
+Differences from Apple:
 
 - The background of `standardAppearance` alone shows on an iPhone once content is scrolled under the bar. The host never shows it.
 - A setting changes the bars from their next build on. On an iPhone it reaches only bars made later.

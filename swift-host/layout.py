@@ -961,17 +961,27 @@ class TopBar(View):
 
 
 class BarFill(Wrapper):
-    """The row of a bar with a background, which goes on to the top of the screen, and below it over the rows that it covers."""
+    """The row of a bar with a background, which goes on to the top of the screen, and below it over the rows that it covers.
+    What is behind the background is drawn here, before it."""
 
-    def __init__(self, child, paint, covered=()):
+    def __init__(self, child, paint, covered=(), behind=None):
         super().__init__(child)
-        self.paint, self.covered = paint, covered
+        self.paint, self.covered, self.behind = paint, covered, behind
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
+        if self.behind:
+            self.behind.place(x, y + h, w, self.behind.size(w, None)[1], draw)
         box = Rect(x, draw.roof, w, y + h + sum(row.size(w, None)[1] for row in self.covered) - draw.roof)
         draw.rect(box, draw.ink({"paint": self.paint}, box))
         self.child.place(x, y, width, height, draw)
+
+
+class Room(Wrapper):
+    """The room of a view that another view draws."""
+
+    def place(self, x, y, width, height, draw):
+        pass
 
 
 class SearchRow(View):
@@ -1678,7 +1688,10 @@ class Builder:
             bars.append(Limits(Padding(name, 11 / 3 + drop, 16, 23 / 3 + tall - high - drop, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
         bars += search
         if "paint" in bar:
-            bars[0] = BarFill(bars[0], bar["paint"], bars[1:] if bar.get("coversTitle") else ())
+            behind = bars[1] if bar.get("hidesTitle") and title and not inline else None
+            bars[0] = BarFill(bars[0], bar["paint"], bars[1:] if bar.get("coversTitle") else (), behind)
+            if behind:
+                bars[1] = Room(behind)
         return bars
 
     def titled(self, node):
@@ -2676,7 +2689,7 @@ def positions(tree, typefaces=None):
 
 NAME = re.compile(r"[A-Za-z]{1,24}")
 FLAGS = {"ordered", "list", "section", "toolbar", "navigationLink", "isSymbol", "hidden", "anchor", "dark", "lazy", "tabs", "docked", "free",
-         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle"}
+         "selected", "prominent", "pages", "taps", "gesture", "link", "submenu", "redacted", "unlabeled", "disclosure", "coversTitle", "hidesTitle"}
 BLENDS = {"multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "soft-light", "hard-light", "difference",
           "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
 CHOICES = {

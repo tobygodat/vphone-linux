@@ -16,7 +16,9 @@
         return BarStyles.Title(color: (own[.foregroundColor] as? UIColor)?.drawn, font: (own[.font] as? UIFont).map { .system(size: $0.look.size, weight: $0.look.weight.swiftUI, design: $0.look.design) })
     }
     var styles = BarStyles()
-    styles.background = (bar.scrollEdgeAppearance?.backgroundColor ?? bar.backgroundColor)?.drawn
+    let own = bar.scrollEdgeAppearance.flatMap { $0.backgroundColor ?? ($0.background == .opaque ? .systemBackground : nil) }
+    styles.background = (own ?? bar.backgroundColor ?? (bar.isTranslucent ? nil : .systemBackground))?.drawn
+    styles.hidesLargeTitle = own != nil || bar.backgroundColor != nil
     styles.title = title(edge.titleTextAttributes, bar.titleTextAttributes)
     styles.largeTitle = title(edge.largeTitleTextAttributes, bar.largeTitleTextAttributes)
     styles.tabBackground = tabs.backgroundColor?.drawn
@@ -65,7 +67,7 @@ open class UINavigationBar: UIView {
     open override var backgroundColor: UIColor? { didSet { restyle() } }
     open var barTintColor: UIColor? { didSet { said("barTintColor", asOnApple: true) } }
     open override var tintColor: UIColor! { didSet { said("tintColor", asOnApple: true) } }
-    open var isTranslucent = true { didSet { said("isTranslucent") } }
+    open var isTranslucent = true { didSet { restyle() } }
     open var prefersLargeTitles = false { didSet { said("prefersLargeTitles") } }
     open var shadowImage: UIImage? { didSet { said("shadowImage") } }
     open var backIndicatorImage: UIImage? { didSet { said("backIndicatorImage") } }
@@ -110,7 +112,7 @@ open class UITabBar: UIView {
     open var isTranslucent = true { didSet { said("isTranslucent") } }
     open var shadowImage: UIImage? { didSet { said("shadowImage") } }
     open var backgroundImage: UIImage? { didSet { said("backgroundImage") } }
-    open override var tintColor: UIColor! { didSet { said("tintColor") } }
+    open override var tintColor: UIColor! { didSet { said("tintColor", asOnApple: true) } }
     open override var isHidden: Bool { didSet { said("isHidden") } }
 
     private func said(_ setting: String, asOnApple: Bool = false) { ignore("UITabBar.appearance().\(setting)", asOnApple: asOnApple) }
