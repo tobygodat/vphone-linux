@@ -99,7 +99,7 @@ SAMPLES = {
     ".buttonStyle": {"_": ".bordered"}, ".listStyle": {"_": ".plain"}, ".pickerStyle": {"_": ".segmented"},
     ".textFieldStyle": {"_": ".roundedBorder"}, ".toggleStyle": {"_": ".switch"}, ".labelStyle": {"_": ".iconOnly"},
     ".tabViewStyle": {"_": ".page"}, ".navigationViewStyle": {"_": ".stack"}, ".progressViewStyle": {"_": ".circular"},
-    ".datePickerStyle": {"_": ".graphical"}, ".menuStyle": {"_": ".automatic"}, ".listRowSeparator": {"_": ".hidden", "edges": ".top"},
+    ".datePickerStyle": {"_": ".graphical"}, ".menuStyle": {"_": ".automatic"}, ".inspectorColumnWidth": {"_": NUMBER}, ".listRowSeparator": {"_": ".hidden", "edges": ".top"},
     ".navigationTitle": {"_": '"b"'}, ".navigationBarTitle": {"_": '"b"', "displayMode": ".inline"},
     ".navigationBarTitleDisplayMode": {"_": ".inline"}, ".navigationBarHidden": {"_": "true"},
     ".navigationBarBackButtonHidden": {"_": "true"}, ".navigationBarItems": {"leading": TEXT, "trailing": TEXT},

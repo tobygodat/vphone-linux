@@ -41,6 +41,37 @@ class SwiftNavigation(unittest.TestCase):
         self.assertEqual(len({r["pid"] for r in results}), len(cases))
         return results
 
+    def test_a_function_gives_the_destination(self):
+        self.check({"push": [["tap", "Push"], ["expect", "Number 4"], ["tap", "Back"], ["tap", "Flag"], ["expect", "Plain"]],
+                    "sheet": [["tap", "Sheet"], ["expect", "Shown note"], ["tap", "vphone.dismiss"], ["tap", "Cover"], ["expect", "Plain"]]}, r"""
+struct Note: Identifiable { let id: String }
+struct Root: View {
+    @State private var path: [Int] = []
+    @State private var note: Note?
+    @State private var isPushed = false
+    @State private var isCovered = false
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack {
+                Button("Push") { path = [4] }
+                Button("Flag") { isPushed = true }
+                Button("Sheet") { note = Note(id: "note") }
+                Button("Cover") { isCovered = true }
+            }
+            .navigationDestination(for: Int.self, destination: number)
+            .navigationDestination(isPresented: $isPushed, destination: plain)
+            .sheet(item: $note, content: shown)
+            .fullScreenCover(isPresented: $isCovered, content: plain)
+        }
+    }
+    @ViewBuilder func number(_ value: Int) -> some View {
+        if value > 3 { Text("Number \(value)") } else { Text("Small") }
+    }
+    @ViewBuilder func shown(_ note: Note) -> some View { Text("Shown \(note.id)") }
+    func plain() -> some View { Text("Plain") }
+}
+""")
+
     def test_rows_keep_orders_but_pop_discards_draft(self):
         cases = json.loads((DARKROOM / "checks.json").read_text())
         result, = self.check(cases)

@@ -20,7 +20,7 @@ struct Line: Hashable, Sendable {
     let number: UInt16
     /// The lines of the app, which say where they are in a view without a guide for them. Their numbers follow the usual ones.
     nonisolated(unsafe) static var owners: [any OwnLine] = []
-    static let usual = 7
+    static let usual = 9
 
     var own: (any OwnLine)? { number < Self.usual ? nil : Self.owners[Int(number) - Self.usual] }
     var name: String {
@@ -32,6 +32,8 @@ struct Line: Hashable, Sendable {
         case 4: "bottom"
         case 5: "firstTextBaseline"
         case 6: "lastTextBaseline"
+        case 7: "listRowSeparatorLeading"
+        case 8: "listRowSeparatorTrailing"
         default: "@\(Int(number) - Self.usual)"
         }
     }

@@ -1,9 +1,17 @@
+/// Turns a menu's parts into its views. Without a `menuStyle`, apps don't link that code.
+@MainActor final class MenuMaker {
+    let make: (_ label: Group, _ items: Group, _ primary: (() -> Void)?) -> Group
+    init(_ make: @escaping (_ label: Group, _ items: Group, _ primary: (() -> Void)?) -> Group) { self.make = make }
+}
+
 /// A button that shows its items over the screen. Tapping one closes the menu, and `vphone.dismiss` closes it without a choice.
 public struct Menu: View {
     @State private var isOpen = false
     private let label: Group
     private let items: Group
     private let primary: (() -> Void)?
+
+    init(label: Group, items: Group, primary: (() -> Void)?) { (self.label, self.items, self.primary) = (label, items, primary) }
 
     public init(@ViewBuilder content: () -> Group, @ViewBuilder label: () -> Group) {
         (items, self.label, primary) = (content(), label(), nil)
@@ -24,6 +32,7 @@ public struct Menu: View {
 
     public var body: Group {
         Group { tree in
+            if let maker = tree.environment.menuMaker { return tree.render(maker.make(label, items, primary)) }
             // A menu inside another closes with it.
             let outer = tree.environment.menu
             let close = { @MainActor in
@@ -33,7 +42,7 @@ public struct Menu: View {
             let menu = OpenMenu(close: close)
             let button = Button.styled(role: nil, label: label, .anyViews) { if let primary { primary() } else { isOpen = true } }
             let content = Group { tree in Self.items(of: tree.render(items), close: close) }
-                .environment { ($0.menu, $0.buttonMaker) = (menu, nil) }
+                .environment { ($0.menu, $0.menuMaker, $0.buttonMaker) = (menu, nil, nil) }
             let nodes = tree.present(over: button, .menu, id: isOpen ? true : nil, close: close, content: content)
             guard outer != nil else { return nodes }
             return nodes.map { node in

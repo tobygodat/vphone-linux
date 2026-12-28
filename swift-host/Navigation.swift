@@ -384,6 +384,19 @@ public struct NavigationLink: View, Primitive {
     public func isDetailLink(_ isDetailLink: Bool) -> some View { self }
 }
 
+/// For a destination given as a function. The builder below can't take one, because it asks for its own type of view.
+extension View {
+    @_disfavoredOverload public func navigationDestination<D: Hashable>(for data: D.Type, destination: @escaping (D) -> some View) -> some View {
+        navigationDestination(for: data) { (value: D) -> Group in destination(value).group }
+    }
+    @_disfavoredOverload public func navigationDestination(isPresented: Binding<Bool>, destination: @escaping () -> some View) -> some View {
+        navigationDestination(isPresented: isPresented) { () -> Group in destination().group }
+    }
+    @_disfavoredOverload public func navigationDestination<D: Hashable>(item: Binding<D?>, destination: @escaping (D) -> some View) -> some View {
+        navigationDestination(item: item) { (value: D) -> Group in destination(value).group }
+    }
+}
+
 extension View {
     public func navigationDestination<D: Hashable>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> Group) -> some View {
         offers { $0.offer(.values(ObjectIdentifier(D.self))) { ($0?.base as? D).map(destination) ?? Group([]) } }

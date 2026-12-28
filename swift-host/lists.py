@@ -218,7 +218,9 @@ class Rows(View):
                 row.view.place(card.x + leading, at, room, None, draw)
                 draw.cell = None
                 if place:
-                    self.line(row, card, place, draw.texts[:1] or [card.x + leading], draw)
+                    ends = [row.view.guide(name, 0, room, None) if row.view.guided else None for name in ("listRowSeparatorLeading", "listRowSeparatorTrailing")]
+                    start, end = [None if at is None else card.x + leading + at for at in ends]
+                    self.line(row, card, place, (draw.texts[:1] or [card.x + leading])[0] if start is None else start, end, draw)
             drawn = sum(line.count("<text ") - line.count("<text data-aside") for line in draw.lines[start:])
             for _ in islice(leaves(self.node["children"]), drawn, None):
                 draw.lines.append(f'<g data-hit="{seen.x:g} {seen.y + seen.h:g} 0 0"><text/></g>')
@@ -239,13 +241,13 @@ class Rows(View):
             draw.painted(card, draw.shade("#fff"))
             draw.lines.append(f'<path d="{paint.path({"shape": "uneven", "corners": corners}, card)}" fill="{draw.shade("#fff")}"/>')
 
-    def line(self, row, card, place, starts, draw):
-        """Separators run from the row's first text to the edge of the row."""
+    def line(self, row, card, place, start, end, draw):
+        """Separators run from the row's first text to the edge of the row, or between the app's own guides."""
         first, last = place
-        end = card.x + card.w - (16 if self.style.margin else 0)
+        end = card.x + card.w - (16 if self.style.margin else 0) if end is None else end
         for edge, y, shown in (("top", card.y, first and not self.style.cards), ("bottom", card.y + card.h, not last or not self.style.cards)):
             if row.traits.get(edge, shown):
-                draw.rect(Rect(starts[0], y - 1 / 3, max(0, end - starts[0]), 1 / 3), draw.color(row.traits.get(edge + "Tint", draw.shade("#c6c6c8"))))
+                draw.rect(Rect(start, y - 1 / 3, max(0, end - start), 1 / 3), draw.color(row.traits.get(edge + "Tint", draw.shade("#c6c6c8"))))
 
 
 def skips(nodes):
