@@ -1123,6 +1123,16 @@ An app that imports `LinkPresentation` gets a stand-in. Other apps don't compile
 - **`MediaPlayer`:** `MPNowPlayingInfoCenter` keeps what the app gives it, and handlers of `MPRemoteCommandCenter` are never called, because there is no lock screen. `MPVolumeView` shows a slider that doesn't change the volume. The music library is refused and `MPMusicPlayerController` stays stopped. There are no media queries, collections or playlists.
 - **`Compression`:** zlib really works, through `compression_decode_buffer`, `compression_encode_buffer`, `InputFilter` and `OutputFilter`. Other algorithms fail and print a `Not real:` line. The `compression_stream` functions are missing.
 
+### Core Foundation and iCloud
+
+Linux has no toll-free bridging, so Core Foundation's types are Foundation's or Swift's: `CFString` is `String`, `CFDictionary` is `[AnyHashable: Any]`. An app that names them also gets `noErr`, `kCFAllocatorDefault`, `CFGetTypeID` with the ids of the common types, text encodings and `autoreleasepool`, which only calls its body. `CFNotificationCenterGetDarwinNotifyCenter()` tells only the app itself, and prints a `Not real:` line.
+
+Nobody is signed in to iCloud: `ubiquityIdentityToken` and `url(forUbiquityContainerIdentifier:)` are nil, and downloading a file from there fails. `NSUbiquitousKeyValueStore` keeps values for one run and prints a `Not real:` line.
+
+`import Darwin` gives Linux's C library, also as `Darwin.close(file)`. Inside a text, as in `"\(Darwin.close(file))"`, that name isn't found.
+
+Of what Darwin's library has and Linux's lacks, these work: `mach_absolute_time`, `clock_gettime_nsec_np`, `renamex_np`, `getxattr`, `setxattr` and `removexattr`, `memset_s`, `sysctlbyname` for a few names of the hardware and system, `task_info` with `TASK_VM_INFO`, the lengths in socket addresses, and `SOCK_STREAM` and `IPPROTO_TCP` as numbers. `SO_NOSIGPIPE` turns the signal off for the whole app. These don't tell the truth: `os_proc_available_memory` is always 1 GB, `kern.osversion` is `0A000`, and `task_threads` fails.
+
 ### CryptoKit
 
 An app that imports `CryptoKit` gets hashes (SHA-2, SHA-1, MD5), `HMAC`, `HKDF`, `AES.GCM`, `ChaChaPoly`, `Curve25519` and `P256`, all of which really compute. Other apps don't compile or link it. The code is for checks: nobody has reviewed it for secrets that matter. Without `P384`, `P521`, SHA-3, `HPKE` and the Secure Enclave.
