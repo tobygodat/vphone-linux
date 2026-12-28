@@ -709,6 +709,8 @@ While a field with `.focused` has the focus, a keyboard covers the lower 328 poi
 | `.interactively` | when the finger lifts at or below the top of the keyboard |
 | `.automatic`, `.never`, or none | never |
 
+`["drop", "Card", "Trash"]` drags one view onto another in one step. It works with `.draggable`, `.onDrag`, `.dropDestination` and `.onDrop`, also with a `DropDelegate`, which hears `validateDrop`, `dropEntered`, `dropUpdated` and then `performDrop`, or `dropExited` if it refuses. The views passed on the way hear nothing, the location is the middle of the target, and previews don't show. A view that doesn't take the type leaves the screen as it is. `NSItemProvider` hands over what it holds before a `load` call returns, where an iPhone answers later on another thread. Rows can't be dropped between the rows of a `ForEach`.
+
 A page adds `keyboard` to the `end` of a `pan` step if the finger lifts over the keyboard: `["pan", "1", "end keyboard"]`. The `scroll` step leaves the keyboard open.
 
 A field without `.focused` never opens it, and a field low in a list or scroll view does not scroll into view.

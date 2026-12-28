@@ -429,7 +429,7 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"].contains(op) {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan", "drop"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
                 let failure: String?
                 switch op {
@@ -437,6 +437,7 @@ extension Node {
                 #if VPHONE_EVENTUALLY
                 case "pan": failure = root.panning.map { $0.perform(step, in: tree, on: root) } ?? "Nothing to pan: this screen has no list or scroll view"
                 #endif
+                case "drop": failure = DropStep.perform.map { $0(step, tree, root) } ?? "Nothing to drop: no view of this screen can be dragged"
                 case "swipe", "move": failure = root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
                 case "taps", "press", "drag", "pinch", "rotate", "pointer", "spread":
                     var played = root.touching?.perform(step, in: tree, on: root)
@@ -599,7 +600,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "scroll", "slide", "adjust", "pick", "taps", "press", "drag", "pinch", "rotate", "pointer", "spread", "pan", "drop"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

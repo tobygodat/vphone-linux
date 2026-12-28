@@ -129,6 +129,9 @@ struct BarItem {
     func apply(_ bar: ToolbarPlacement, in items: [BarItem], to row: inout Node)
 }
 
+/// The step that drags one view onto another. Drops.swift sets it, so that only apps with such views link that file.
+@MainActor enum DropStep { static var perform: (([String], [Node], ViewTree) -> String?)? }
+
 /// What changes the look of every bar. BarStyles.swift sets it, so that only apps with such a setting link that file.
 @MainActor enum BarStyling {
     static var navigation: ((inout Node) -> Void)?, tabs: ((inout Node) -> Void)?
