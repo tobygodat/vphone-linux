@@ -138,6 +138,11 @@ function drawScreen({svg, phone: light, items, scrolls, failed}) {
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
+  for (const style of picture.querySelectorAll("style")) {
+    const [, name, url] = style.textContent.match(/font-family:"(\w+)";src:url\("([^"]+)"\)/);
+    if (![...document.fonts].some(font => font.family === name)) document.fonts.add(new FontFace(name, `url("${url}")`));
+    style.remove();
+  }
   const labels = picture.querySelectorAll("text:not([data-aside])");
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
