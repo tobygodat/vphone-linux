@@ -224,40 +224,42 @@ class Bars(unittest.TestCase):
         self.assertAlmostEqual(gap(second, "B1", "B2"), 20, delta=0.7)
 
     def test_a_subtitle_stands_under_the_title(self):
+        """The places are those of Subtitles."""
         _, trees = self.exercise("""
             struct Root: View {
-                @State private var isInline = false
+                @State private var page = 0
+                var next: some View { Button("Next") { page += 1 } }
                 var body: some View {
                     NavigationStack {
-                        List { Button("Turn") { isInline = true } }
-                            .navigationTitle("Title").navigationSubtitle(isInline ? "" : "First").navigationSubtitle("Second")
-                            .navigationBarTitleDisplayMode(isInline ? .inline : .large)
+                        switch page {
+                        case 0: List { next }.navigationTitle("Large").navigationSubtitle("Below large").navigationSubtitle("Outer")
+                        case 1: List { next }.navigationTitle("Inline").navigationSubtitle("Below inline").navigationBarTitleDisplayMode(.inline)
+                        case 2:
+                            List { next }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline)
+                                .navigationSubtitle(Text("A much longer subtitle that needs all of the room it can get").bold())
+                                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Save") {} } }
+                        case 3: List { next }.navigationSubtitle("Alone")
+                        default: List { Text("Row") }.navigationTitle("Outer").navigationSubtitle("")
+                        }
                     }
                 }
             }
-            """, [["expect", "First"], ["absent", "Second"], ["tap", "Turn"], ["absent", "First"]])
-        places = self.places(trees[0])
-        self.assertEqual(places["First"][0], places["Title"][0])
-        self.assertGreater(places["First"][1], places["Title"][1])
-        self.assertGreater(places["Turn"][1], places["First"][1] + places["First"][3])
-        self.assertNotIn("Second", self.places(list(trees.values())[-1]))
-
-    def test_an_inline_subtitle_shares_the_bar(self):
-        _, trees = self.exercise("""
-            struct Root: View {
-                var body: some View {
-                    NavigationStack {
-                        Text("Page").navigationTitle("Title").navigationSubtitle(Text("Below")).navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Save") {} } }
-                    }
-                }
-            }
-        """, [["expect", "Below"]])
-        places = self.places(trees[0])
-        title, below = places["Title"], places["Below"]
-        self.assertAlmostEqual(title[0] + title[2] / 2, below[0] + below[2] / 2, delta=0.7)
-        self.assertGreaterEqual(below[1] + 0.5, title[1] + title[3])
-        self.assertLess(below[1] + below[3], 116)
+        """, [["expect", "Below large"], ["absent", "Outer"], ["tap", "Next"], ["expect", "Below inline"], ["tap", "Next"], ["tap", "Next"], ["tap", "Next"]])
+        pages = [self.places(trees[step]) for step in sorted(trees)]
+        pages = [page for index, page in enumerate(pages) if not index or page != pages[index - 1]]
+        for page, apples in zip(pages, (
+            {"Large": (16, 122.67, 90, 40.67), "Below large": (16.17, 161, 62.33, 13.33), "Next": (16, 187.33, 370, 52)},
+            {"Inline": (181.67, 67.67, 38.67, 18.33), "Below inline": (167.33, 85.67, 67.33, 14.67), "Next": (16, 151, 370, 52)},
+            {"Title": (16, 67.67, 31.67, 18.33), "A much longer subtitle that needs all of the room it can get": (16, 85.67, None, 14.67)},
+            {"Next": (16, 97, 370, 52)},
+            {"Outer": (16, 119.67, 90.33, 40.67), "Row": (16, 168, 370, 52)},
+        ), strict=True):
+            for name, place in apples.items():
+                for ours, theirs in zip(page[name], place):
+                    # A text that is cut off ends up to 4 points earlier here.
+                    if theirs is not None:
+                        self.assertAlmostEqual(ours, theirs, delta=1.1, msg=name)
+        self.assertNotIn("Alone", pages[3])
 
     def test_a_bare_bar_item_reaches_the_margin(self):
         """The places are those of ToolbarGroups."""

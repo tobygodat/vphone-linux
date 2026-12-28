@@ -166,7 +166,7 @@ def convert(trace):
         for node in walk(frame["tree"]):
             bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
             items = bar.get("children", ())
-            for item in [*items, *(part for item in items if item.get("slot") == "title" for part in item.get("children", ()))]:
+            for item in [*items, *(part for item in items if item.get("slot") in ("title", "subtitle") for part in item.get("children", ()))]:
                 if item["kind"] == "text":
                     # `layout.positions` keeps the identifier, but not the bar.
                     item["identifier"] = "vphone.title"

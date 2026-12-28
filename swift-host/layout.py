@@ -1128,10 +1128,27 @@ class TopBar(View):
                 view.place(ends[0] if side == 0 else ends[1] - w, y, None, None, draw)
                 ends[side] += -w - 8 if side else w + 8
         if self.middle:
+            if isinstance(self.middle, Names) and self.sides[1]:
+                ends[1] -= 4
             room = max(0, ends[1] - ends[0])
             w, h = self.middle.size(room, None)
             at = max(ends[0], min(x + (width - w) / 2, ends[1] - w))
             self.middle.place(at, y + 22 - h / 2, room, None, draw)
+
+
+class Names(Stack):
+    """A title with a subtitle in the middle of a bar, as recorded in Subtitles. If they need all the room, both start at its left."""
+
+    def __init__(self, names):
+        super().__init__(1, names, 0, 0.5)
+
+    def measure(self, width, height):
+        # A text that is cut off may leave a little of its room.
+        return width if width is not None and self.size(None, None)[0] > width else super().measure(width, height)[0], super().measure(width, height)[1]
+
+    def place(self, x, y, width, height, draw):
+        self.alignment = 0 if width is not None and self.size(None, None)[0] > width else 0.5
+        super().place(x, y, width, height, draw)
 
 
 class BarFill(Wrapper):
@@ -1974,7 +1991,7 @@ class Builder:
         back = [Back(n) for n in nodes if n["kind"] == "button"]
         title = [n for n in nodes if n["kind"] == "text"]
         groups = {slot: [n for n in nodes if n.get("slot") == slot] for slot in ("leading", "title", "subtitle", "trailing", "search", "scopes")}
-        if not back and not title and not any(groups.values()):
+        if not back and not title and not any(groups[slot] for slot in groups if slot != "subtitle"):
             return []
         inline = node["navigationBar"] == "inline"
         search = [SearchRow([self.search_part(item, env) for item in group["children"]], 16 if self.draw.roof else 0, group["children"][0])
@@ -1991,11 +2008,12 @@ class Builder:
             middle = views[0] if len(views) == 1 else Stack(0, views, 8, 0.5)
         elif title and inline:
             middle = Label(title[0], {**env, "font": "headline", **self.titled(title[0])}, self.draw, lines=1)
-        # The sizes of a subtitle are estimates until they are recorded.
-        under = [Label(item, {**env, "font": "caption" if inline or not title else "subheadline", "foreground": "secondary"}, self.draw, lines=1)
-                 for group in groups["subtitle"][:1] for item in group["children"][:1] if item.get("title")]
-        if under and (inline or not title) and not groups["title"]:
-            middle = Stack(1, [middle, *under], 0, 0.5) if middle else under[0]
+        # As recorded in Subtitles, one without a title doesn't show.
+        under = [Label(item, {**env, "fontSize": 12 if inline else 11, "foreground": "secondary"}, self.draw, lines=1)
+                 for group in groups["subtitle"][:1] for item in group["children"][:1] if item.get("title") and title and not groups["title"]]
+        if under and inline:
+            name = Label(title[0], {**env, "fontSize": 15, "fontWeight": 600, **self.titled(title[0])}, self.draw, lines=1)
+            middle = Names([name, *under])
         leading = back + [part for n in groups["leading"] for part in self.glasses(n, env)]
         trailing = groups["trailing"]
         bars = [TopBar(leading, middle, [part for n in trailing for part in self.glasses(n, env)], 16 if self.draw.roof else 0)]
@@ -2008,7 +2026,8 @@ class Builder:
             drop = usual.baseline(None, None, False) - name.baseline(None, None, False)
             bars.append(Limits(Padding(name, 11 / 3 + drop, 16, 23 / 3 + tall - high - drop, 16), [None, None, math.inf, None, None, None], ("leading", "center")))
             if under:
-                bars[-1] = Stack(1, [bars[-1], Limits(Padding(under[0], 0, 16, 8, 16), [None, None, math.inf, None, None, None], ("leading", "center"))], -6, 0)
+                name = Padding(name, 20 / 3 + drop, 16, 0, 16)
+                bars[-1] = Limits(Stack(1, [name, Padding(under[0], 0, 16, 13, 16)], -7 / 3, 0), [None, None, math.inf, None, None, None], ("leading", "center"))
         bars += search
         if "paint" in bar:
             behind = bars[1] if bar.get("hidesTitle") and title and not inline else None
