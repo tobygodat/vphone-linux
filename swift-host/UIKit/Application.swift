@@ -22,6 +22,9 @@
     @preconcurrency @MainActor open var canBecomeFirstResponder: Bool { false }
     @discardableResult @preconcurrency @MainActor open func becomeFirstResponder() -> Bool { false }
     @discardableResult @preconcurrency @MainActor open func resignFirstResponder() -> Bool { Launch.endEditing() }
+
+    @preconcurrency @MainActor open var keyCommands: [UIKeyCommand]? { nil }
+    @preconcurrency @MainActor open func buildMenu(with builder: any UIMenuBuilder) {}
 }
 
 public struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable {
