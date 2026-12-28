@@ -15,6 +15,8 @@ SCALE = 3
 WIDTH, HEIGHT = 402, 874
 # Chromium draws no page higher than 16384 pixels.
 LIMIT = 5000
+# It leaves the lowest part of a picture empty, as high as the bars of its window.
+SPARE = 200
 ALLOWED = {"color": 8, "ink": 16}
 FONT = Path(__file__).resolve().parent.parent / "font/Inter.woff2"
 PAGE = """<!doctype html><meta charset="utf-8"><style>@font-face {{ font-family: Inter; font-weight: 100 900;
@@ -112,13 +114,13 @@ def shoot(tiles):
         folder = Path(temp)
         (folder / "page.html").write_text(SHEET.format(tiles="".join(parts)))
         done = subprocess.run([
-            browser(), "--headless", "--disable-gpu", "--disable-lcd-text", "--hide-scrollbars", f"--force-device-scale-factor={SCALE}", f"--window-size={WIDTH},{top}",
+            browser(), "--headless", "--disable-gpu", "--disable-lcd-text", "--hide-scrollbars", f"--force-device-scale-factor={SCALE}", f"--window-size={WIDTH},{top + SPARE}",
             f"--user-data-dir={folder / 'profile'}", "--virtual-time-budget=2000", "--force-color-profile=srgb",
             f"--screenshot={folder / 'page.png'}", (folder / "page.html").as_uri()], capture_output=True, text=True, timeout=120, check=False)
         if done.returncode or not (folder / "page.png").is_file():
             raise ValueError(f"Chromium couldn't draw the screens: {done.stderr.strip()[-300:]}")
         width, rows = pixels((folder / "page.png").read_bytes())
-    if (width, len(rows)) != (WIDTH * SCALE, top * SCALE):
+    if (width, len(rows)) != (WIDTH * SCALE, (top + SPARE) * SCALE):
         raise ValueError(f"Chromium drew {width} by {len(rows)} pixels")
     return rows
 

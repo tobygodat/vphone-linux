@@ -166,6 +166,10 @@ class Verdicts(unittest.TestCase):
         self.assertEqual((result["status"], result["wrong colors"]), ("differs", 2))
         self.assertEqual(result["difference"], {"text": "step 1 ['color', 'a', '-100 40']: Linux #ffffff, Apple #fff0ff", "step": 1,
                                                 "part": "color", "ours": "#ffffff", "apple": "#fff0ff"})
+        many = recording(*[[node("text", "a", (196, 431, 10, 20))]] * 31)
+        for step in many["steps"][1:]:
+            step.update(command=["ink", "a"], color="#000000")
+        self.assertEqual(self.judge(many, [leaf("text", "a")], completed=30)["status"], "match")
         early = look("#fff0ff", "#000000", [leaf("text", "b")])
         self.assertEqual((early["difference"]["part"], early["also"]), ("screen", []))
 
