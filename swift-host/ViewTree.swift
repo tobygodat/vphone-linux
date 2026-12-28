@@ -653,8 +653,12 @@ private final class ViewRecord<V: View>: Record {
 
     /// Light or dark for every view that does not choose for itself.
     func use(_ scheme: ColorScheme) {
-        guard environment.colorScheme != scheme else { return }
-        environment.colorScheme = scheme
+        if environment.colorScheme != scheme { pass { $0.colorScheme = scheme } }
+    }
+
+    /// Changes what every view on screen finds in the environment.
+    func pass(_ change: (inout EnvironmentValues) -> Void) {
+        change(&environment)
         root?.mark(.result)
     }
 
