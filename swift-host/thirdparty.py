@@ -285,7 +285,7 @@ class Packages(Builder):
     def identity(self):
         found = [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
         if self.resources:
-            found.append(self.language)
+            found += [self.language, hashlib.sha256((HERE / "resources.py").read_bytes()).hexdigest()]
         for key, entries in self.resources.items():
             names = [[str(path), name] for path, name in entries]
             found.append([*key, names, [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in watched(entries) if path.is_file()]])

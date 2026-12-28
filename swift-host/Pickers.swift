@@ -49,11 +49,19 @@ public struct Picker<Selection: Hashable>: View {
         self.init(label.title, selection: selection, content: content)
     }
 
+    /// The options in sections follow each other without the sections' titles or lines between them.
+    private func options(in nodes: [Node]) -> [Node] {
+        nodes.flatMap { node in
+            guard node.isSection else { return [node] }
+            return options(in: (node.children ?? []).filter { $0.rowTraits?.part == nil })
+        }
+    }
+
     /// An option is a text or a label. Only a segment can be a symbol alone, and it shows just the title of a label.
     private func options(in tree: ViewTree, symbols: Bool) -> [(Selection, Node)] {
         tree.namesRows = true
         defer { tree.namesRows = false }
-        return tree.render(content, id: "options").compactMap { node in
+        return options(in: tree.render(content, id: "options")).compactMap { node in
             guard var label = node.controlLabel(for: symbols || node.kind == "row" ? "button" : "picker") else {
                 Host.unsupported = "Picker needs one Text or Label per ForEach option."
                 return nil

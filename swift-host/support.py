@@ -51,7 +51,7 @@ NEEDS = {
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
     "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
     "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
-    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
+    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b|\bUN(?:UserNotificationCenter|MutableNotificationContent)\b"),
     "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
     "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
     "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),

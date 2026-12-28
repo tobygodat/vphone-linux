@@ -244,10 +244,10 @@ public struct Circle: InsettableShape, Primitive {
     nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }
 
-/// A rectangle, as on iOS outside of a widget and without `containerShape`, which the host does not have.
+/// The corners of the `containerShape` around it, or a rectangle without one. Its `path(in:)` is always a rectangle.
 public struct ContainerRelativeShape: InsettableShape, Primitive {
     nonisolated public init() {}
-    nonisolated public var _look: _Look { Rectangle()._look }
+    nonisolated public var _look: _Look { _Look(Outline(kind: .container)) }
     nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
     nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
 }

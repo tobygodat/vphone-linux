@@ -646,6 +646,40 @@ struct Root: View {
 }
 """)
 
+    def test_split_columns_in_views_of_their_own(self):
+        """The first build of a split view calls for a second, which skips the views of its columns."""
+        self.check({
+            "starts with a selection": [
+                ["expect", "orders list"], ["absent", "Menu"], ["tap", "Back"], ["expect", "Menu"], ["absent", "orders list"],
+                ["tap", "Donuts"], ["expect", "donuts list"], ["tap", "Order 8"], ["expect", "Order 8 here"],
+                ["tap", "Back"], ["expect", "donuts list"], ["tap", "Back"], ["expect", "Menu"]],
+        }, """
+enum Panel: String { case orders, donuts }
+struct Side: View {
+    @Binding var panel: Panel?
+    var body: some View {
+        List(selection: $panel) {
+            NavigationLink("Orders", value: Panel.orders)
+            NavigationLink("Donuts", value: Panel.donuts)
+        }
+        .navigationTitle("Menu")
+    }
+}
+struct Detail: View {
+    let panel: Panel?
+    var body: some View {
+        NavigationStack {
+            List { Text("\\(panel?.rawValue ?? "no") list"); ForEach(7..<9) { NavigationLink("Order \\($0)", value: $0) } }
+                .navigationDestination(for: Int.self) { Text("Order \\($0) here") }
+        }
+    }
+}
+struct Root: View {
+    @State private var panel: Panel? = .orders
+    var body: some View { NavigationSplitView { Side(panel: $panel) } detail: { Detail(panel: panel) } }
+}
+""")
+
     def test_the_preferred_column_of_a_split_view(self):
         self.check({
             "three": [

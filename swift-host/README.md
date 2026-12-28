@@ -404,6 +404,8 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | `Layout`, `LayoutValueKey`, `AnyLayout`, `HStackLayout`, `VStackLayout`, `ZStackLayout`, `GridLayout` | The app's code runs while the app does. `sizeThatFits` is also asked for a width or height of 0, where iOS doesn't always ask. The cache is made anew after each change. No `explicitAlignment`. |
 | `glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)`, `.glassProminent` | Glass takes the color that Apple gives it over what is behind it, without blur, bent edges or shadow. Colors of clear and tinted glass in dark mode, and of translucent tints, are estimates. Glass shapes never merge. |
 | [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
+| `Table` | As recorded on an iPhone: only the first column, as a plain list without headers. A touch selects a row, and a sort order set from code calls `onChange`. |
+| `ToolbarTitleMenu`, `toolbarRole`, `listItemTint`, `menuStyle` | An inline title opens the menu under `Title, Actions Menu`; a large one stays plain text. `listItemTint` tints controls in the rows too. `toolbarRole` and `menuStyle` change nothing. |
 | [`NavigationStack`, `NavigationSplitView`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | A split view is one stack, as on an iPhone. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
@@ -490,8 +492,8 @@ These work:
 
 - **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `transformEffect`, `projectionEffect` and a `GeometryEffect` of your own, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
 - **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
-- **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
-- **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
+- **Blending:** `blendMode` except `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`. `.plusDarker` draws as `.multiply`
+- **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`. A `ContainerRelativeShape` gets the corners of the `containerShape` around it, less the distance to its nearest edge, as recorded; its `path(in:)` is always a rectangle
 - **Styles:** linear, radial, elliptical, angular and [mesh](#mesh-gradients) gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`, `.background(.shadow(.drop(radius: 4)))`, `.fill` and `.fill.tertiary`
 
 The Phone layout agrees with 190 samples drawn by SwiftUI on iOS 27.2: every fifth pixel, within 8 of 255 in each color channel and one pixel at edges. `tests/fixtures/drawing` has the samples. A few results may surprise you, and all of them are Apple's:
@@ -1042,6 +1044,7 @@ An app that imports `StoreKit` gets a store that sells nothing. Other apps don't
 - **Nothing was bought.** `Transaction.currentEntitlements` and `all` end without an element. `updates` waits forever, as on an iPhone where nothing happens. `AppTransaction.shared` throws.
 - **No App Store sheet opens.** `manageSubscriptionsSheet`, `offerCodeRedemption` and `refundRequestSheet` close at once. `SKStoreReviewController` shows nothing either: check it with `["did", "review", "request"]`.
 - `SKCloudServiceController` answers as if the person refused access to Apple Music.
+- **No message from the App Store arrives.** `Message.messages` waits forever, and `storeMessagesDeferred` does nothing.
 - Without the older `SKProduct`, `SKPaymentQueue` and receipts.
 
 ### Widgets

@@ -237,13 +237,9 @@
     }
 }
 
-public enum UIModalPresentationStyle: Int, Sendable {
-    case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover
-}
-
 @preconcurrency @MainActor open class UIViewController: UIResponder {
-    /// Only for reading back: SwiftUI's own sheets and covers show every controller here.
-    open var modalPresentationStyle = UIModalPresentationStyle.automatic
+    /// Kept, but the host lays a controller out in the room that SwiftUI gives it.
+    open var additionalSafeAreaInsets = UIEdgeInsets.zero
     public var title: String? { didSet { viewIfLoaded?.changed() } }
     public var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified {
         didSet { Appearance.overrideWindow(dark: overrideUserInterfaceStyle == .unspecified ? nil : overrideUserInterfaceStyle == .dark) }

@@ -1,11 +1,11 @@
-import FoundationEssentials
+import Foundation
 
 /// An iPhone in portrait shows only a table's first column, as a plain list without headers.
 public struct Table: View {
     private let list: List
     private let columns: TableRowMaker
 
-    private init(_ columns: TableRowMaker?, _ list: List) { (self.columns, self.list) = (columns ?? TableRowMaker { _ in Group {} }, list) }
+    private init(_ columns: TableRowMaker?, _ list: List) { (self.columns, self.list) = (columns ?? TableRowMaker { _ in Group([]) }, list) }
 
     public var body: some View { list.listStyle(.plain).environment(\.tableRow, columns) }
 
@@ -80,7 +80,7 @@ struct TableRowMaker {
     let make: (Any) -> Group
 }
 private struct TableRowKey: EnvironmentKey {
-    static var defaultValue: TableRowMaker { TableRowMaker { _ in Group {} } }
+    static var defaultValue: TableRowMaker { TableRowMaker { _ in Group([]) } }
 }
 extension EnvironmentValues {
     fileprivate var tableRow: TableRowMaker {
@@ -103,9 +103,9 @@ public struct TableColumn<RowValue: Identifiable, Sort> {
         self.init(Text(String(title)), value: value)
     }
 
-    public init(_ title: Text, value: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard)
+    public init(_ title: Text, value: KeyPath<RowValue, String>, comparator: String.StandardComparator = .lexical)
         where Sort == KeyPathComparator<RowValue> { self.init(title) { Text($0[keyPath: value]) } }
-    @_disfavoredOverload public init(_ title: some StringProtocol, value: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard)
+    @_disfavoredOverload public init(_ title: some StringProtocol, value: KeyPath<RowValue, String>, comparator: String.StandardComparator = .lexical)
         where Sort == KeyPathComparator<RowValue> { self.init(Text(String(title)), value: value) }
 
     public init<V: Comparable>(_ title: Text, value: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Group)
