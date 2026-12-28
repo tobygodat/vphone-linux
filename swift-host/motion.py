@@ -300,6 +300,8 @@ def numbers(node, style, canvas, env):
             result[key] = list(node[key])
     if node["kind"] == "text" and not node.get("isSymbol"):
         result["size"] = canvas.typeface(env)[0]
+    if "gradient" in node:
+        result["gradient"] = [mixable(canvas.color(name)) for name in node["gradient"]["colors"]]
     solid = color(canvas, style, env)
     if solid:
         result["color"] = solid
@@ -349,7 +351,10 @@ class Between(Still):
             before, after = getattr(update.before, name).get(place), getattr(update.after, name).get(place)
             if before is None or after is None or before == after:
                 continue
-            left, is_spring = update.left(place)
+            moves = update.left(place)
+            if moves is None:
+                continue  # Without an animation, the ones that run go on around the new place.
+            left, is_spring = moves
             yield before, after, left, springs and is_spring
             springs = is_spring
 
@@ -396,6 +401,8 @@ class Between(Still):
         for key in ("radius", "line", "innerLine"):
             if key in node:
                 node[key] = max(0, node[key])
+        if "gradient" in own:
+            node["gradient"] = {**node["gradient"], "colors": [spell(color) for color in own["gradient"]]}
         if "color" in own and own["color"] != start.get("color"):
             env = {**env, "paint": None, "foreground": spell(own["color"])}
         if "stops" in own:
@@ -431,8 +438,10 @@ class Between(Still):
         if fade:
             before, lines, _ = old
             start = len(self.lines)
+            was_leaving, self.is_leaving = self.is_leaving, True
             with self.effect("opacity", [fade], box):
                 Canvas.label(self, before, lines, box._replace(w=before.size(None, None)[0]))
+            self.is_leaving = was_leaving
             self.lines[start:] = [ghostly(line) for line in self.lines[start:]]
         with self.effect("opacity", [1 - fade], box) if fade else layout.nullcontext():
             scale = size / own if size and size != own else 1
@@ -453,7 +462,7 @@ class Between(Still):
             old, new = (place in screen.members.get(place[:-1], {}) for screen in (update.before, update.after))
             here = new
             if old != new:
-                left, is_spring = update.passing(place, new)
+                left, is_spring = update.passing(place, new) or (0, False)
                 rest = rest + (old - new) * left if springs and is_spring else (rest + old - new) * left
                 transit = (update.after if new else update.before).members[place[:-1]][place][1] or transit
                 springs = is_spring
@@ -518,8 +527,8 @@ class Update:
         gather(self.after.tree, self.animations)
 
     def rest(self, animation):
-        """How much of the way is left, and whether a spring moves it."""
-        return (0, False) if animation is None else (1 - self.parts[animation], self.springs[animation])
+        """How much of the way is left, and whether a spring moves it. None if nothing does."""
+        return None if animation is None else (1 - self.parts[animation], self.springs[animation])
 
     def left(self, place):
         while place and place not in self.animations:

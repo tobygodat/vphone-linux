@@ -7,6 +7,7 @@ enum AnimationEnds {
     nonisolated(unsafe) private static var waiting: [End] = []
 
     static func add(_ action: @escaping () -> Void, after animation: Animation?, removed: Bool) {
+        if animation?.curve.isEndless == true { return }
         #if VPHONE_EVENTUALLY
         let length = animation.map { removed ? $0.curve.length : $0.curve.logicalLength } ?? 0
         waiting.append(End(action: action, due: Motion.clock + length))

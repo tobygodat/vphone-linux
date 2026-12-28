@@ -88,7 +88,7 @@ final class Transit {
         let outside = index(transaction.animation)
         construct()
         defer { hasScreen = true }
-        guard hasScreen, !animations.isEmpty || !updates.isEmpty else { return }
+        guard hasScreen, !animations.isEmpty else { return }
         let after = json(tree.shownNodes, .after)
         guard before != after else { return }
         if updates.count == 32 { updates.remove(at: updates.firstIndex(where: isOver) ?? 0) }
@@ -139,15 +139,11 @@ final class Transit {
     // MARK: Numbers of the app's own that move
 
     func retarget<V>(_ mover: inout Mover?, from old: V, to new: V, for record: Record) {
-        guard transaction.animation != nil || mover != nil, let old = old as? any Animatable, let new = new as? any Animatable else { return }
+        guard let animation = transaction.animation, let old = old as? any Animatable, let new = new as? any Animatable else { return }
         func open<A: Animatable>(_ old: A) {
             guard let new = new as? A, !(A.AnimatableData.self == EmptyAnimatableData.self) else { return }
             let way = new.animatableData - old.animatableData
             guard way != .zero else { return }
-            guard let animation = transaction.animation else {
-                movers[ObjectIdentifier(mover!)] = nil
-                return mover = nil
-            }
             let runs = mover as? Runs<A.AnimatableData> ?? Runs(record)
             runs.add(way, animation)
             mover = runs

@@ -212,6 +212,15 @@ indirect enum Curve: Hashable, Sendable {
         }
     }
 
+    /// Whether it repeats forever. Then iOS never runs its completion.
+    var isEndless: Bool {
+        switch self {
+        case .delay(let curve, _), .speed(let curve, _): curve.isEndless
+        case .repeats(let curve, let count, _): count == nil || curve.isEndless
+        default: false
+        }
+    }
+
     /// When a completion runs. A spring still settles after that, and says so in the first round if it repeats.
     var logicalLength: Double { logicalEnd ?? length }
 

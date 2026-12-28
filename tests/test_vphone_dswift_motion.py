@@ -27,6 +27,7 @@ struct Root: View {
         VStack(alignment: .leading, spacing: 0) {
             Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } completion: { ends += 1 } }
             Button("Beat") { beats = true }
+            Button("Endless") { withAnimation(.linear.repeatForever()) { beats = true } completion: { ends += 1 } }
             Button("Show") { withAnimation(.linear(duration: 1)) { isShown.toggle() } }
             Button("Cut") { withAnimation(.linear(duration: 1)) { short.toggle() } }
             Button("Jump") { on.toggle() }
@@ -68,6 +69,9 @@ CHECKS = {
     "beat": [["tap", "Beat"], ["pump", 300], ["expect", "beat 3"], ["pump", 1000], ["expect", "beat 7"], ["pump", 1000], ["expect", "beat 3"]],
     "come": [["tap", "Show"], ["pump", 250], ["expect", "guest"], ["pump", 1000], ["tap", "Show"], ["pump", 250], ["absent", "guest"],
              ["expect", "ends 0, gone 0"], ["pump", 750], ["expect", "ends 0, gone 1"]],
+    # Without an animation, the one that runs goes on around the new value.
+    "shifted": [["tap", "Go"], ["pump", 500], ["tap", "Jump"], ["pump", 0], ["expect", "count -50"], ["pump", 500], ["expect", "count 0"]],
+    "endless": [["tap", "Endless"], ["expect", "ends 0, gone 0"]],
     "again": [["tap", "Go"], ["pump", 500], ["tap", "Go"], ["expect", "count 50"], ["pump", 250], ["expect", "count 56"],
               ["pump", 500], ["expect", "count 25"], ["pump", 250], ["expect", "count 0"]],
     # The numbers of iOS 27.2, from a recording of the animations' own `animate`.

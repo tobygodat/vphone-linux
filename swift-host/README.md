@@ -439,7 +439,7 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 
 ### Animation
 
-Without `pump`, every change goes straight to its final screen, and a check costs what it did before. The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. If each end starts another animation, the scenario fails.
+Without `pump`, every change goes straight to its final screen, and a check costs what it did before. The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. With `repeatForever` it never runs. If each end starts another animation, the scenario fails.
 
 **`["pump", 250]` moves a clock by 250 milliseconds and shows that moment.** The clock stands still otherwise, so every run gives the same picture. A change keeps its start if `pump` comes before any other action:
 
@@ -449,9 +449,9 @@ Without `pump`, every change goes straight to its final screen, and a check cost
 
 The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
 
-**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; rows that move; the usual transitions; and a second change that interrupts the first. These follow recordings of animations that stand still part of the way.
+**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
 
-**What is not checked against Apple:** colors, opacity, trim and corners halfway; the picture of a text that changes, which fades from the old to the new here; the frames of a list's cards; and a spring that interrupts another animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here; the cards of a list; and a spring that interrupts another animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
 
 ### Markdown in string literals
 
