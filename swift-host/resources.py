@@ -200,6 +200,72 @@ def svg_size(data):
     raise ValueError("the SVG file has no size")
 
 
+PATH_PART = re.compile(r"([a-zA-Z])|(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
+# How many numbers each path command takes, and where among them its points are.
+PATH_POINTS = {"M": (2, [0]), "L": (2, [0]), "T": (2, [0]), "Q": (4, [0, 2]), "S": (4, [0, 2]), "C": (6, [0, 2, 4]), "A": (7, [5])}
+
+
+def path_box(d):
+    """The box around all points of an SVG path, control points included."""
+    parts, at, now, start, command, xs, ys = PATH_PART.findall(d), 0, (0.0, 0.0), (0.0, 0.0), "", [], []
+    while at < len(parts):
+        if parts[at][0]:
+            command, at = parts[at][0], at + 1
+        kind, (dx, dy) = command.upper(), now if command.islower() else (0, 0)
+        if kind == "Z":
+            now = start
+            continue
+        count, points = PATH_POINTS.get(kind, (1, []))
+        numbers = [float(number) for _, number in parts[at : at + count] if number]
+        if len(numbers) != count or kind not in "MLTQSCAHV":
+            raise ValueError("a path of the symbol can't be read")
+        at += count
+        found = [(numbers[i] + dx, numbers[i + 1] + dy) for i in points]
+        if kind == "H":
+            found = [(numbers[0] + dx, now[1])]
+        elif kind == "V":
+            found = [(now[0], numbers[0] + dy)]
+        now = found[-1]
+        if kind == "M":
+            start, command = now, "l" if command == "m" else "L"
+        xs += [x for x, _ in found]
+        ys += [y for _, y in found]
+    if not xs:
+        raise ValueError("the symbol has an empty path")
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def custom_symbol(data):
+    """The regular, medium-sized drawing of an SF Symbols template as an SVG at the size of body text."""
+    from xml.etree import ElementTree
+
+    if b"<!ENTITY" in data:
+        raise ValueError("the symbol defines entities")
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError as error:
+        raise ValueError(f"the symbol can't be read: {error}") from None
+    named = {item.get("id"): item for item in root.iter() if item.get("id")}
+    name = next((name for name in ("Regular-M", "Regular-S") if name in named), None)
+    if not name:
+        raise ValueError("the symbol has no Regular-M or Regular-S drawing")
+    paths = [item for item in named[name].iter() if item.tag.endswith("}path") and item.get("d")]
+    if not paths or any(item.get("transform") for item in named[name].iter() if item is not named[name]):
+        raise ValueError("the symbol is not made of plain paths")
+    boxes = [path_box(item.get("d")) for item in paths]
+    left, top, right, bottom = min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)
+    margins = [named.get(f"{side}-margin-{name}") for side in ("left", "right")]
+    if all(line is not None for line in margins):
+        middle, width = (left + right) / 2, float(margins[1].get("x1")) - float(margins[0].get("x1"))
+        left, right = min(left, middle - width / 2), max(right, middle + width / 2)
+    width, height = right - left, bottom - top
+    if not (0 < width < 1e5 and 0 < height < 1e5):
+        raise ValueError("the symbol has no size")
+    shapes = "".join(f'<path d="{" ".join(a or b for a, b in PATH_PART.findall(item.get("d")))}"/>' for item in paths)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width * 0.17:.3f}" height="{height * 0.17:.3f}" '
+            f'viewBox="{left:.3f} {top:.3f} {width:.3f} {height:.3f}">{shapes}</svg>').encode()
+
+
 def image_info(data):
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         kind, size = ".png", png_size(data)
@@ -326,20 +392,26 @@ class Catalogs:
     def image(self, directory):
         data = self.json(directory)
         if directory.suffix == ".symbolset":
-            raise ValueError("custom symbols are not supported. Add an SVG image set")
+            entry, _ = self.choose(data.get("symbols", []), "filename") or [None, None]
+            if not entry:
+                raise ValueError("no symbol file is set for iPhone")
+            return self.picture(custom_symbol(self.content(directory, entry)), 1, True)
         found = [self.choose(data.get("images", []), "filename", dark) for dark in (False, True)]
         light, dark = [self.variant(directory, data, own or other) for own, other in (found, found[::-1])] if any(found) else (None, None)
         if not light:
             raise ValueError("no image file is set for iPhone")
         return {**(dark if self.dark else light), "file": self.pair(light["file"], dark["file"])}
 
-    def variant(self, directory, data, found):
-        entry, scale = found
+    def content(self, directory, entry):
         name = entry["filename"]
         if not isinstance(name, str) or not name or "/" in name or name in (".", "..") or min(name) < " ":
             raise ValueError(f"unsafe file name {name!r}")
+        return read(directory / name, FILE_LIMIT)
+
+    def variant(self, directory, data, found):
+        entry, scale = found
         template = data.get("properties", {}).get("template-rendering-intent") == "template"
-        content = read(directory / name, FILE_LIMIT)
+        content = self.content(directory, entry)
         if self.pdf and content.startswith(b"%PDF-"):
             return {"file": self.store(content, ".pdf"), "scale": scale, "template": template}
         return self.picture(content, scale, template)

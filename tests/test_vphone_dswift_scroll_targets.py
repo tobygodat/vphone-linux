@@ -1,11 +1,13 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "tests/fixtures/scrolling"
 
 APP = '''import SwiftUI
 
@@ -76,6 +78,39 @@ struct Shelves: View {
         .scrollPosition(id: place)
     }
 }
+
+struct Left: View {
+    @State private var position = ScrollPosition(edge: .bottom)
+    var body: some View {
+        VStack {
+            Button("Up") { position.scrollTo(edge: .top) }
+            Text(verbatim: "edge \\(position.edge.map { "\\($0)" } ?? "none"), by hand \\(position.isPositionedByUser)")
+            ScrollView { VStack { ForEach(0..<30, id: \\.self) { Text("l \\($0)").frame(height: 40) } } }
+                .scrollPosition($position)
+                .onScrollPhaseChange { old, new in print("\\(old) to \\(new)") }
+                .frame(height: 300)
+        }
+    }
+}
+'''
+
+
+APP += '''
+struct Free: View {
+    let anchor: UnitPoint?
+    @State private var row: Int?
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(verbatim: "row \\(row ?? -1)")
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) { ForEach(0..<12, id: \\.self) { Text("s \\($0)").frame(width: 200, height: 200) } }.scrollTargetLayout()
+            }
+            .scrollPosition(id: $row, anchor: anchor)
+        }
+    }
+}
+struct Near: View { var body: some View { Free(anchor: nil) } }
+struct Middle: View { var body: some View { Free(anchor: .center) } }
 '''
 
 
@@ -106,9 +141,32 @@ class ScrollTargets(unittest.TestCase):
                 yield [round(value, 3) for value in node.get("offset", [0, 0])]
             yield from self.spots(node.get("children") or [])
 
+    def test_what_a_scroll_view_reports_is_what_apple_recorded(self):
+        """A person's scroll is left out: the recorder moved the content itself, and a check's `scroll` stands for a finger.
+        So is the one text whose width our font misses by a point."""
+        shutil.copy(FIXTURES / "ScrollNumbers.swift", self.work)
+        recorded = json.loads((FIXTURES / "numbers.json").read_text())
+        checks = {name: [step for action, texts in steps for step in [action, *(["expect", text] for text in texts)]] for name, steps in recorded.items()}
+        (self.work / "numbers.json").write_text(json.dumps(checks))
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", "ScrollNumbers.swift", "--view", "ScrollNumbers", "--checks", "numbers.json", "--output", "numbers"],
+            cwd=self.work, env=dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache")), capture_output=True, text=True, timeout=300,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_scroll_by_hand_has_phases_and_leaves_the_position(self):
+        _, log = self.run_view("Left", ["expect", "edge bottom, by hand false"], ["scroll", "-200"], ["expect", "edge none, by hand true"],
+                               ["tap", "Up"], ["expect", "edge top, by hand false"])
+        self.assertEqual(log, ["idle to idle", "idle to interacting", "interacting to decelerating", "decelerating to idle"])
+
     def test_a_short_swipe_turns_one_page(self):
         places, _ = self.run_view("Paging", ["scroll", "60"], ["scroll", "900"], ["scroll", "-60"], ["expect", "s 4"])
         self.assertEqual(places, [[[0, 0]], [[0, 300]], [[0, 600]], [[0, 300]]])
+
+    def test_the_position_is_the_nearest_view(self):
+        """As in Apple's ScrollStops recording: cards 200 wide and 10 apart, in a view 402 wide."""
+        self.run_view("Near", ["scroll", "49.67"], ["expect", "row 0"], ["scroll", "69.33"], ["expect", "row 1"], ["scroll", "-49.67"], ["expect", "row 0"])
+        self.run_view("Middle", ["scroll", "49.67"], ["expect", "row 1"], ["scroll", "69.33"], ["expect", "row 1"], ["scroll", "-49.67"], ["expect", "row 1"])
 
     def test_a_swipe_stops_where_a_view_starts(self):
         places, _ = self.run_view("Aligned", ["scroll", "230"], ["expect", "row 3"], ["scroll", "20"], ["expect", "row 4"],
