@@ -639,9 +639,9 @@ A `pan` step moves one scroll view as a finger, wheel or trackpad does. The [pre
 - **`by`** adds distances to the right and down, one pair after another, as a wheel does. **`to`** gives the whole distance from where the finger came down, so moving past the end and back works as on a phone. Positive numbers have the same direction as in `scroll`. The screen follows after each pair.
 - **`end`** lets go. Paging and aligned views then come to rest and update `scrollPosition(id:)`. An optional speed in points a second lets a short flick turn a page. A scroll view without such a rule stays where it is.
 
-The first movement decides which view moves until `end`: the innermost that scrolls in that direction and has room, or the one around it. Pulling a view with `.refreshable` down by 100 points at its top runs the action once. This works in every `ScrollView`, also in one that `scroll` can't move.
+The first movement decides which view moves until `end`: the innermost that scrolls in that direction and has room, or the one around it. As recorded on iOS 27.2, an exact diagonal goes to the one that scrolls sideways, and a view at its end passes nothing on until the next touch. Pulling a view with `.refreshable` down by 120 points at its top runs the action once, before the finger lifts. A page takes 10 points off what a finger moves, so that is 130 for a finger. On iOS it lies between 120 and 140. This works in every `ScrollView`, also in one that `scroll` can't move.
 
-A drag on a view with a gesture scrolls too, unless the gesture takes the finger within its first 10 points. A `DragGesture` does; a tap or a long press doesn't.
+A drag on a view with a gesture scrolls too, unless the gesture takes the finger within its first 10 points. A `DragGesture` does, also with `.simultaneousGesture`; a tap or a long press doesn't. The scroll view doesn't move by those 10 points.
 
 A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
 

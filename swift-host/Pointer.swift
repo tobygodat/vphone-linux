@@ -8,6 +8,8 @@ extension Toucher {
         #if VPHONE_EVENTUALLY
         /// Whether the finger scrolls, once it moved far enough to tell, and how far that was.
         var scrolls: Bool?
+        /// Whether a drag is among the gestures. It keeps the finger even as a simultaneous one, as on iOS.
+        var drags = false
         var slack = (x: 0.0, y: 0.0)
         #endif
     }
@@ -81,11 +83,12 @@ extension Toucher {
             panning.move(active.slack.x - x, active.slack.y - y, isTotal: true, on: root)
             return
         }
-        let distance = (x * x + y * y).squareRoot()
+        // The 10 points along the scroll are lost for good, as recorded on iOS 27.2.
+        let distance = max(abs(x), abs(y))
         guard distance >= 10 else { return }
         let ranked = active.listeners.filter { $0.rank != .simultaneous }
         active.scrolls = false
-        guard !ranked.contains(where: { $0.hears(active.play, 0).success != nil }) else { return }
+        guard !(active.drags ? active.listeners : ranked).contains(where: { $0.hears(active.play, 0).success != nil }) else { return }
         let slack = (x: x * 10 / distance, y: y * 10 / distance)
         // The direction counts even if the finger has only just left.
         guard panning.drag(around: mark, -x, -y, in: tree, on: root) else { return }
@@ -113,6 +116,9 @@ extension Toucher {
                 if index == number {
                     let play = Play(touches: [.init(down: 0, up: .infinity)], origin: (mark, x, y))
                     start = Pointer(target: step[1], listeners: listeners(play, target, on: root), play: play)
+                    #if VPHONE_EVENTUALLY
+                    start!.drags = target.marks.contains { $0.touches?.contains("drag") == true }
+                    #endif
                 }
             }
             guard let start else { return "No gesture at pointer target \(number)" }
