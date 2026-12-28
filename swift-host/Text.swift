@@ -1,3 +1,7 @@
+#if VPHONE_VIEW_LOCALE
+import FoundationEssentials
+#endif
+
 public struct Text: View, Primitive {
     public enum Case: Sendable { case uppercase, lowercase }
 
@@ -28,7 +32,28 @@ public struct Text: View, Primitive {
     public init(verbatim title: String) { self.title = title }
     @_spi(Resources) public var plain: String { title }
 
-    public var body: Group { return Group([node]) }
+    #if VPHONE_VIEW_LOCALE
+    var localized: ((Locale) -> Text)?
+
+    func resolved(in tree: ViewTree) -> Text {
+        guard let locale = tree.environment[.locale, default: nil as Locale?] else { return self }
+        return resolved(for: locale)
+    }
+
+    func resolved(for locale: Locale) -> Text {
+        guard let localized else { return self }
+        var text = localized(locale)
+        if let style { text = text.styled { $0.fill(from: style) } }
+        return text
+    }
+    #endif
+
+    public var body: Group {
+        #if VPHONE_VIEW_LOCALE
+        if localized != nil { return Group { [resolved(in: $0).node] } }
+        #endif
+        return Group([node])
+    }
 
     var node: Node {
         var node = Node(kind: "text", title: title)

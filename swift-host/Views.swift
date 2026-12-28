@@ -276,7 +276,13 @@ extension View {
 
     public func accessibilityIdentifier(_ id: String) -> some View { modify { $0.identifier = id } }
     @_disfavoredOverload public func accessibilityLabel(_ label: String) -> some View { modify { $0.label = label } }
-    public func accessibilityLabel(_ label: Text) -> some View { accessibilityLabel(label.title) }
+    public func accessibilityLabel(_ label: Text) -> some View {
+        #if VPHONE_VIEW_LOCALE
+        return modify(label) { $0.label = $1 }
+        #else
+        return accessibilityLabel(label.title)
+        #endif
+    }
     /// Only an accessibility service reads hints, so nothing shows them.
     @_disfavoredOverload public func accessibilityHint(_ hint: some StringProtocol) -> some View { self }
     public func accessibilityHint(_ hint: Text) -> some View { self }
@@ -356,7 +362,13 @@ extension View {
         modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = $0.navigationTitle ?? title } }
-    public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
+    public func navigationTitle(_ title: Text) -> some View {
+        #if VPHONE_VIEW_LOCALE
+        return modify(title) { $0.navigationTitle = $0.navigationTitle ?? $1 }
+        #else
+        return navigationTitle(title.title)
+        #endif
+    }
     public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
     @_disfavoredOverload public func navigationBarTitle(_ title: String) -> some View { navigationTitle(title) }
     public func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
