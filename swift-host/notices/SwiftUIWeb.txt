@@ -10,6 +10,9 @@ Changed here:
 - NSAttributeDescription has its newer type names. Managed objects are not Sendable.
 - The changes that swift-host/web/patches.py makes to the same files are included.
 
+swift-host/frameworks/AVFAudio/AVAudioSession.swift is adapted from Sources/AVFAudio/AVAudio.swift of the same commit.
+Changed here: it does not ask a browser for the microphone, which is always refused, and it has one output and no inputs.
+
 The project's NOTICE file:
 
 SwiftUIWeb

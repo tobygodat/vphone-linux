@@ -375,6 +375,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
+| [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -722,6 +723,18 @@ These differ from iOS:
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Sounds, films and speech
+
+An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox` or `CoreMedia` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
+
+- **`AVAudioPlayer` ends when the sound would.** The length comes from WAV and M4A files; any other sound counts as one second. A missing file throws, as on iOS.
+- **`AVPlayer` runs its time** for local WAV, MP4 and M4A files, and posts `AVPlayerItemDidPlayToEndTime`. A film from the web never starts, like on a phone without a network. `VideoPlayer` and `AVPlayerLayer` are black, without controls.
+- `AVSpeechSynthesizer` calls its delegate for the start and the end of each utterance. The time in between is a guess from the number of letters.
+- `AVAudioSession` keeps what you set. The microphone is refused, and there are no inputs or voices.
+- There is no `AVAudioEngine`, `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
+
+`AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 
 ### Sheets, alerts and dialogs
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// Keeps what the app sets. Nothing is heard, and the microphone is refused.
 public final class AVAudioSession: NSObject, @unchecked Sendable {
-    nonisolated(unsafe) private static let shared = AVAudioSession()
+    private static let shared = AVAudioSession()
     public static func sharedInstance() -> AVAudioSession { shared }
 
     public struct Category: Hashable, Sendable, RawRepresentable {
