@@ -857,7 +857,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. `ContentUnavailableView` has the sizes and spacing of Apple's recording. Checks see its picture and title as two elements, where Apple makes them one.
 
-`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior` and `.onHover` compile and change nothing, because the drawing has no indicators, nothing bounces and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`. `.scrollDisabled` and `.environment(\.isScrollEnabled, false)` stop [`pan` steps](#scroll-as-a-finger-does), but not `scroll` steps.
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. An app may have several scenes; an iPhone opens the first. `.commands`, `.defaultSize` and `.windowResizability` change nothing there, because it has no menu bar and its windows fill the screen. `.scrollIndicators`, `.scrollBounceBehavior`, `.onHover` and `.hoverEffect` compile and change nothing, because the drawing has no indicators, nothing bounces and an iPhone has no pointer. `.scrollEdgeEffectStyle`, `.scrollClipDisabled`, `.flipsForRightToLeftLayoutDirection` and a toolbar item's `.sharedBackgroundVisibility` change nothing either. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`. `.scrollDisabled` and `.environment(\.isScrollEnabled, false)` stop [`pan` steps](#scroll-as-a-finger-does), but not `scroll` steps.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -915,7 +915,7 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 
 - `@EnvironmentObject`, `@Environment` and custom `EnvironmentKey`s. The nearest value wins. An environment object that nobody passed stops the app with Apple's message. Built-in values are those of an iPhone in portrait. `colorScheme` follows [dark mode](#dark-mode). `editMode` is always nil.
 - `@Environment(\.dismiss)` and `presentationMode` close a pushed screen. On the first screen they do nothing.
-- `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
+- `ShaderLibrary` with `.colorEffect`, `.distortionEffect` and `.layerEffect`, also inside `.visualEffect`. The host can't run Metal: the view shows without the shader, and the report names it under `reached`.
 - `DynamicProperty`: property wrappers of your own, with `@State` or `@ObservedObject` inside. `update()` runs before each body of the view.
 - `ViewModifier`, with its own `@State`. `.id(value)` starts the view again when the value changes.
 - `$binding.member`, `$items[0].name`, `Binding($optional)`, `@Bindable` and `ForEach($items) { $item in ... }`.
@@ -1108,7 +1108,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 ### Tabs and tool bars
 
-`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. When a tab is hidden or comes back, `onDisappear` and `onAppear` run from the innermost view outwards, as recorded. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. A tab with `role: .search` stands last in the bar, and is called `Search` unless it has a label. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. When a tab is hidden or comes back, `onDisappear` and `onAppear` run from the innermost view outwards, as recorded. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
 
 `.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
 
