@@ -233,12 +233,12 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
         if let className = managedObjectClassName, className != "NSManagedObject" {
             let parts = className.split(separator: ".").map(String.init)
             let bare = parts.last ?? className
-            // An `@objc` name is not the class's own name. An app is always built as the module `app`.
-            if let names = _cdType(named: "_VPhoneClassNames", in: "app", kind: "O") as? _ObjCClassNames.Type, let type = names.classes[className] {
+            // An `@objc` name is not the class's own name.
+            if let names = _cdType(named: "_VPhoneClassNames", in: _cdAppModule, kind: "O") as? _ObjCClassNames.Type, let type = names.classes[className] {
                 _class = type
                 return type
             }
-            let modules = [parts.count > 1 && !parts[0].isEmpty ? parts[0] : nil, _module, "app"].compactMap { $0 }
+            let modules = [parts.count > 1 && !parts[0].isEmpty ? parts[0] : nil, _module, _cdAppModule].compactMap { $0 }
             for module in modules {
                 if let type = _cdType(named: bare, in: module, kind: "C") as? NSManagedObject.Type { _class = type; return type }
             }
@@ -459,6 +459,9 @@ open class NSManagedObjectModel: CustomStringConvertible, @unchecked Sendable {
 public protocol _GeneratedCoreDataModel {
     static var model: NSManagedObjectModel { get }
 }
+
+/// What swiftc calls the module of a program that is built without a module name.
+let _cdAppModule = "main"
 
 /// The managed object classes of an app that have another name in `@objc`.
 public protocol _ObjCClassNames {
