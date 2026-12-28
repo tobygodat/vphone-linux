@@ -102,7 +102,7 @@ struct Sample: PreviewProvider {
         trace = json.loads((self.host / passed["directory"] / "trace.json").read_text())
         field = trace["frames"][0]["tree"][0]["children"][0]
         self.assertEqual(field["keyboardType"], "decimalPad")
-        self.assertEqual(field["edgePadding"], {"top": 10})
+        self.assertEqual(field["steps"], [["padding", 10, 0, 0, 0]])
 
     def test_reject_composite_label_after_action(self):
         failed, = self.check("""
