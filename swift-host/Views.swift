@@ -202,6 +202,8 @@ struct Node {
     var ordered = false
     /// A button only for checks: it looks like the views that the gesture is on.
     var isGesture = false
+    /// Whether a disabled control is drawn fainter as a whole. Nil leaves it to the control's kind and style.
+    var fades: Bool?
     /// A dialog points at this view.
     var isAnchor = false
     /// `AnyHashable` drops the optional around a tag, but a list doesn't.

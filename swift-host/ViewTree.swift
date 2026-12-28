@@ -420,9 +420,6 @@ private final class ViewRecord<V: View>: Record {
     var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
-    /// Set once a view reads the scene phase before the first screen settles. See Environment.swift.
-    static var wake: (@MainActor (ViewTree) -> Void)?
-    nonisolated(unsafe) private(set) static var isAwake = false
     /// Set whenever the app says where the focus goes, also if it stays.
     var choseFocus = false
     weak var focus: FieldFocus? {
@@ -545,14 +542,7 @@ private final class ViewRecord<V: View>: Record {
             }
             let isOwn = mark()
             let isDue = windowing?.isDue == true
-            if let wake = Self.wake, !root.isMarked, !again, !isDue {
-                Self.wake = nil
-                wake(self)
-            }
-            guard root.isMarked || rebuildsAll && again || isDue else {
-                Self.isAwake = true
-                return screenNodes
-            }
+            guard root.isMarked || rebuildsAll && again || isDue else { return screenNodes }
             // Another thread may go on for as long as it likes. The next build shows what it does after this one.
             if again || isOwn || isDue { own += 1 } else { others += 1 }
             if others == 100 { return screenNodes }
@@ -695,11 +685,6 @@ private final class ViewRecord<V: View>: Record {
         return content()
     }
 
-    func changeEnvironment(_ change: (inout EnvironmentValues) -> Void) {
-        change(&environment)
-        root?.mark(.result)
-    }
-
     func render(_ group: Group, id: some Hashable) -> [Node] {
         var nodes = render(group, at: .id(AnyHashable(id)))
         for index in nodes.indices { nodes[index].cell = Cell(AnyHashable(id), of: nil, in: nodes[index].cell) }
@@ -708,8 +693,12 @@ private final class ViewRecord<V: View>: Record {
 
     /// Light or dark for every view that does not choose for itself.
     func use(_ scheme: ColorScheme) {
-        guard environment.colorScheme != scheme else { return }
-        environment.colorScheme = scheme
+        if environment.colorScheme != scheme { pass { $0.colorScheme = scheme } }
+    }
+
+    /// Changes what every view on screen finds in the environment.
+    func pass(_ change: (inout EnvironmentValues) -> Void) {
+        change(&environment)
         root?.mark(.result)
     }
 

@@ -25,7 +25,7 @@ FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle", "sectionTop"
 MARK, ROUND = 38, 22
 
 Row = namedtuple("Row", "view insets traits single", defaults=(False,))
-Section = namedtuple("Section", "header rows footer traits")
+Section = namedtuple("Section", "header rows footer traits env")
 Spot = namedtuple("Spot", "row y height place")
 
 
@@ -58,8 +58,7 @@ class Rows(View):
             left = x - draw.shift[0]
             self.beside([max(NEAR, self.style.margin - max(0, room)) for room in (left, draw.width - left - width)])
 
-    def row(self, item):
-        node, depth = item
+    def row(self, node, env, depth):
         traits = node.get("row", {})
         if node["kind"] == "skip":
             return Row(Skip(1, node["length"]), (0, 0, 0, 0), None)
@@ -70,9 +69,9 @@ class Rows(View):
             *actions, content = node["children"] if leads else node["children"][1:] + node["children"][:1]
             colors = [n.get("tint", n.get("foreground", "gray")) for n in actions]
             actions = [{**{k: v for k, v in n.items() if k != "paint"}, "foreground": "white"} for n in actions]
-            views = self.builder.views(actions, self.env)
-            return Row(Opened(self.builder.view(content, self.env, 0), list(zip(views, colors)), leads), insets, traits)
-        return Row(self.builder.view(node, self.env), insets, traits, self.names(node["children"][:1] if traits.get("handle") else [node]) == 1)
+            views = self.builder.views(actions, env)
+            return Row(Opened(self.builder.view(content, env, 0), list(zip(views, colors)), leads), insets, traits)
+        return Row(self.builder.view(node, env), insets, traits, self.names(node["children"][:1] if traits.get("handle") else [node]) == 1)
 
     def inset(self, node, usual):
         """The space around a row, header or footer: what it asks for, or else the usual."""
@@ -85,14 +84,14 @@ class Rows(View):
                 loose.append((node, depth))
                 continue
             if loose:
-                sections.append(Section([], self.edged(loose), [], {}))
+                sections.append(Section([], self.edged(loose), [], {}, self.env))
                 loose = []
             if node:
                 parts = {"header": [], None: [], "footer": []}
                 for child, depth in self.flat(node["children"]):
                     part = child.get("row", {}).get("part")
                     parts[part].append(child if part else (child, depth))
-                sections.append(Section(parts["header"], self.edged(parts[None]), parts["footer"], node.get("row", {})))
+                sections.append(Section(parts["header"], self.edged(parts[None]), parts["footer"], node.get("row", {}), self.builder.surroundings(node, self.env)))
         return sections
 
     def edged(self, rows):
@@ -121,8 +120,8 @@ class Rows(View):
                    for node in nodes if not node.get("hidden")) + sum(
                        self.names(step[2]) for node in nodes for step in node.get("steps", ()) if step[0] in ("front", "behind"))
 
-    def title(self, node, header=True):
-        env = {"foreground": "secondary", **{k: v for k, v in self.env.items() if k != "row"}}
+    def title(self, node, env, header=True):
+        env = {"foreground": "secondary", **{k: v for k, v in env.items() if k != "row"}}
         if node["kind"] == "skip":
             return Row(Skip(1, node["length"]), (0, 0, 0, 0), None)
         raised = node.get("row", {}).get("prominent")
@@ -162,18 +161,18 @@ class Rows(View):
             else:
                 # Each section brings half of its own spacing, and a header or footer takes the place of that half.
                 y += (0 if footed else gap / 2) + (0 if section.header else own / 2)
-            for row in map(self.title, section.header):
+            for row in [self.title(node, section.env) for node in section.header]:
                 high = tall(row, self.title_least or 0)
                 yield Spot(row, y, high, None)
                 y += high
-            for index, row in enumerate(map(self.row, section.rows)):
+            for index, row in enumerate(self.row(node, section.env, depth) for node, depth in section.rows):
                 if y - self.offset > MAX_HEIGHT:
                     break
                 high = tall(row, self.least)
                 yield Spot(row, y, high, (index == 0, index == len(section.rows) - 1))
                 # A footer that looks like a row keeps its distance like one.
                 y += high + self.node.get("rowSpacing", 0) * (index < len(section.rows) - 1 or bool(section.footer) and not style.notes)
-            for row in [self.title(node, False) for node in section.footer]:
+            for row in [self.title(node, section.env, False) for node in section.footer]:
                 high = tall(row, self.title_least if self.title_least is not None else 0 if style.notes else self.least)
                 yield Spot(row, y, high, None)
                 y += high
@@ -283,7 +282,7 @@ class Lazy(View):
     def read(self, nodes, builder, env, section=False):
         for node in nodes:
             if node.get("section"):
-                self.read(node["children"], builder, env, True)
+                self.read(node["children"], builder, builder.surroundings(node, env), True)
             else:
                 wide = node["kind"] == "skip" or section and "part" in node.get("row", {})
                 self.items.append((builder.view(node, env, self.axis), wide))

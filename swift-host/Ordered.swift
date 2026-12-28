@@ -30,6 +30,7 @@ extension String {
             }
             if node.isSpaced, let gap = node.gap { try appendNumber("gap", gap) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
+            if let fades = node.fades { self += ",\"fades\":\(fades)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let alignment = node.layerAlignment { try appendObject("alignment", alignment.names) }
             else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.line.told]) }

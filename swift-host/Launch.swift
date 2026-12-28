@@ -7,7 +7,15 @@
 
     static func root(_ view: any View) -> any View { begin?()(view) ?? view }
 
+    /// Makes the app active. Only set by views that read the scene phase before that, which see it change.
+    nonisolated(unsafe) static var activate: (@MainActor (ViewTree) -> Void)?
+    nonisolated(unsafe) private(set) static var isActive = false
+
     static func finish(_ root: ViewTree) {
+        // As recorded, views appear while the app is inactive.
+        _ = root.nodes
+        isActive = true
+        activate?(root)
         guard !shown.isEmpty else { return }
         _ = Host.settled(root)
         while !shown.isEmpty { shown.removeFirst()() }

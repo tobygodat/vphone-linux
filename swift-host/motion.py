@@ -116,9 +116,9 @@ class Moving(Builder):
 class MovingRows(lists.Rows):
     """A list whose cards grow and shrink with their rows."""
 
-    def row(self, item):
-        row = super().row(item)
-        row.view.node_place = item[0]["at"]
+    def row(self, node, env, depth):
+        row = super().row(node, env, depth)
+        row.view.node_place = node["at"]
         return row
 
     def place(self, x, y, width, height, draw):
