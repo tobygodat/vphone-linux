@@ -143,6 +143,14 @@ class Controls(unittest.TestCase):
                 .accessibilityIdentifier("rate")
         """, [["slide", "rate", "0.6"], ["value", "Pace", "60%"], ["slide", "Speed", "1"], ["value", "rate", "100%"]])
 
+    def test_a_slider_that_ignores_touches_does_not_hide_another(self):
+        log, _ = self.play("@State var first = 0.0; @State var second = 0.0", """
+            VStack { Slider(value: $first) { Text("Volume") } }.allowsHitTesting(false)
+            Slider(value: $second) { Text("Volume") }
+            Text("Levels \\(Int(first * 100)) \\(Int(second * 100))")
+        """, [["slide", "Volume", "0.75"], ["expect", "Levels 0 75"]])
+        self.assertEqual(log, [])
+
     def test_dates_and_colors(self):
         _, trees = self.play("""
             @State private var date = Date(timeIntervalSince1970: 1_790_000_000)
