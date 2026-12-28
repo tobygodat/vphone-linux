@@ -142,8 +142,11 @@ struct Scope {
 
     /// Leaves the animations of the next change unfinished, for a `pump` that follows.
     func hold(_ flag: Bool) {
-        if flag != holds { for mover in movers.values { mover.move() } }
+        guard flag != holds else { return }
         holds = flag
+        guard !movers.isEmpty else { return }
+        for mover in movers.values { mover.move() }
+        tree?.rebuild()
     }
 
     /// Moves the clock to the end of every animation that has one. The others go on, and only show once a check pumps.

@@ -9,6 +9,7 @@ import math
 from contextlib import contextmanager
 
 import layout
+import lists
 import paint
 from layout import Builder, Canvas, Effect, Paint, Rect, Wrapper
 
@@ -72,7 +73,8 @@ class Moving(Builder):
         return Passing(view, node["at"]) if node.get("at") in self.watched else view
 
     def plain(self, node, env, axis):
-        return self.haunted(super().plain(node, env, axis), node.get("children"))
+        view = MovingRows(node, self, env) if node.get("list") else super().plain(node, env, axis)
+        return self.haunted(view, node.get("children"))
 
     @staticmethod
     def haunted(view, nodes):
@@ -88,6 +90,43 @@ class Moving(Builder):
             elif type(view) is Paint:
                 view = MovingPaint(view, step)
         return view
+
+
+class MovingRows(lists.Rows):
+    """A list whose cards grow and shrink with their rows."""
+
+    def row(self, node):
+        row = super().row(node)
+        row.view.node_place = node["at"]
+        return row
+
+    def place(self, x, y, width, height, draw):
+        w, _ = self.size(width, height)
+        self.cards, self.whole, found = {}, set(), {}
+        for row, top, tall, place in self.layout(w)[:-1]:
+            if not place:
+                continue
+            at = row.view.node_place
+            if place[0]:
+                number = found[at[:-1]] = found.get(at[:-1], -1) + 1
+                first, start, own = at, top, False
+            own = own or "background" in row.traits
+            if place[1] and self.style.cards and not own:
+                box = Rect(x + self.style.margin, y + start, w - 2 * self.style.margin, top + tall - start)
+                self.whole.add(at[:-1])
+                self.cards[first] = draw.moved((*at[:-1], number, "card"), None, box)
+        super().place(x, y, width, height, draw)
+
+    def back(self, row, card, place, draw):
+        at = row.view.node_place
+        if at in self.cards:
+            box = self.cards[at]
+            draw.rect(box, draw.shade("#fff"), min(26 if self.style.margin else 0, box.h / 2))
+        elif at[:-1] not in self.whole:
+            super().back(row, draw.moved((*at, "row"), None, card), place, draw)
+
+    def line(self, row, card, place, starts, draw):
+        super().line(row, draw.moved((*row.view.node_place, "row"), None, card), place, starts, draw)
 
 
 class MovingEffect(Effect):
@@ -227,6 +266,11 @@ class Still(Canvas):
         if "at" in node:
             self.moved(node["at"], None, box)
             self.look(node, env, box)
+
+    def mark(self, node, box):
+        if self.cell and "at" in node:
+            self.cell = self.moved((*node["at"], "cell"), None, self.cell)
+        super().mark(node, box)
 
     @contextmanager
     def control(self, node, env, box, chrome):
@@ -544,6 +588,8 @@ def positions(motion):
 
     class Named(Between):
         def mark(self, node, box):
+            if self.cell and "at" in node:
+                self.cell = self.moved((*node["at"], "cell"), None, self.cell)
             box, self.cell = self.cell or box, None
             name = node.get("label", node.get("title"))
             if name is not None and "at" in node:
