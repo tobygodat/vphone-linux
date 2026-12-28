@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "swift-host"), *sys.path]):
+    import layout  # noqa: F401
     from render import COLORS, PHONE_COLORS, PHONE_TYPE, SIZES, is_dark, render
 
 

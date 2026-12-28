@@ -59,7 +59,7 @@ def item(node, disabled):
     return {
         "kind": node["kind"],
         "title": node["title"],
-        "target": node.get("identifier", node["title"]),
+        "target": node.get("identifier", node["title"] or node.get("label", "")),
         "value": node.get("value"),
         "disabled": disabled,
     }
