@@ -473,10 +473,10 @@ class ResponsesFile(Case):
         with patch.dict(self.env, PATH="/usr/bin:/bin"):
             summary = self.swift(self.base / "Probe.swift", "--view", "Root", "--responses", "bad.json",
                                  "--checks", "steps.json", status=2)
-            result = subprocess.run([ROOT / "vphone", "swift", "a.swift", "--checks", "steps.json", "--engine", "web",
+            result = subprocess.run([ROOT / "vphone", "swift", self.base / "Probe.swift", "--view", "Root", "--checks", "steps.json", "--engine", "web",
                                      "--responses", "bad.json"], cwd=self.work, env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn("--responses needs the default engine", result.stderr)
+        self.assertIn("bad.json, GET https://x.example/: '../secret' must stay inside", result.stderr)
         self.assertIn("bad.json, GET https://x.example/: '../secret' must stay inside", summary["error"])
 
 

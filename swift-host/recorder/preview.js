@@ -18,7 +18,6 @@ let revision;
 let live;
 let changed = false;
 let playing;
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -137,70 +136,18 @@ phone.onchange = () => {
   drawScreen(lastFrame);
 };
 
-/** Makes one picture look like the next and keeps the nodes that stay, so that images are not loaded again. */
-function morph(node, next) {
-  if (node.nodeType !== Node.ELEMENT_NODE || node.nodeName !== next.nodeName) {
-    if (!node.isEqualNode(next)) node.replaceWith(next);
-    return;
+/** Moves the fonts of a picture to the page, where they stay loaded. */
+function loadFonts(picture) {
+  for (const style of picture.querySelectorAll("style")) {
+    const [, name, url] = style.textContent.match(/font-family:"(\w+)";src:url\("([^"]+)"\)/);
+    if (![...document.fonts].some(font => font.family === name)) document.fonts.add(new FontFace(name, `url("${url}")`));
+    style.remove();
   }
-  for (const {name} of [...node.attributes]) if (!next.hasAttribute(name)) node.removeAttribute(name);
-  for (const {name, value} of next.attributes) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
-  const [old, fresh] = [[...node.childNodes], [...next.childNodes]];
-  fresh.forEach((child, i) => old[i] ? morph(old[i], child) : node.append(child));
-  old.slice(fresh.length).forEach(child => child.remove());
 }
 
 function stopFilm() {
-  if (!playing) return;
-  cancelAnimationFrame(playing.request);
-  $("#picture").replaceChildren(playing.end);
+  playing?.stop();
   playing = null;
-}
-
-/** Plays a movement that came with a screen. What repeats goes on until the next action. */
-function play(movement, end) {
-  const {shots, loop} = movement;
-  if (still.matches || shots.length < 2) return;
-  const parse = lines => new DOMParser().parseFromString(lines.join("\n"), "image/svg+xml").documentElement;
-  const film = playing = {end, film: movement};
-  let lines = shots[0];
-  let index = 0;
-  let begin;
-  let again;
-  const picture = parse(lines);
-  picture.style.pointerEvents = "none";
-  $("#picture").replaceChildren(picture);
-  const step = now => {
-    if (playing !== film) return;
-    begin ??= now;
-    let goal = Math.floor((now - begin) * 60 / 1000);
-    if (goal >= shots.length && loop === null) return stopFilm();
-    if (loop !== null && goal - index > 60) {
-      // The tab was in the background.
-      begin = now - index * 1000 / 60;
-      goal = index;
-    }
-    if (index < goal) {
-      while (index < goal) {
-        if (index + 1 === shots.length) {
-          begin += (index - loop) * 1000 / 60;
-          goal -= index - loop;
-          [index, lines] = [loop, [...again]];
-          continue;
-        }
-        const next = shots[++index];
-        if (Array.isArray(next)) lines = next;
-        else lines = lines.map((line, i) => next[i] ?? line);
-        if (index === loop) again = lines;
-      }
-      const next = parse(lines);
-      next.style.pointerEvents = "none";
-      morph(picture, next);
-    }
-    film.request = requestAnimationFrame(step);
-  };
-  if (loop === 0) again = lines;
-  film.request = requestAnimationFrame(step);
 }
 
 function drawScreen({svg, phone: light, items, failed}) {
@@ -208,6 +155,7 @@ function drawScreen({svg, phone: light, items, failed}) {
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
   const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
+  loadFonts(picture);
   const labels = picture.querySelectorAll("text:not([data-aside])");
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
@@ -363,10 +311,10 @@ function unavailable(label, detail, hint) {
 }
 
 function show(frame, elapsed, replay) {
-  const goesOn = playing && !frame.film && isCheck(steps.at(-1)?.[0]) ? playing.film : null;
+  const goesOn = playing?.film.loop != null && !frame.film && isCheck(steps.at(-1)?.[0]) ? playing.film : null;
   draw(frame);
   const film = frame.film ?? goesOn;
-  if (film && !frame.failed) play(film, $("#picture").firstElementChild);
+  if (film && !frame.failed) playing = {film, stop: playFilm($("#picture"), film, $("#picture").firstElementChild, loadFonts)};
   displaySteps(frame);
   if (frame.failed) {
     const step = steps[frame.failed - 1];

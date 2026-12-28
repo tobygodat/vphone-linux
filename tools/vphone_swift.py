@@ -172,8 +172,6 @@ and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host erro
         parser.error("--engine web always uses its own Docker image and can't be combined with --pack or --docker")
     if args.target and args.engine != "web":
         parser.error("--target needs --engine web; the default host accepts projects with one app target")
-    if args.engine == "web" and args.responses:
-        parser.error("--responses needs the default engine; --engine web can't answer requests yet")
     if args.demo:
         if args.sources or args.checks or args.view:
             parser.error("--demo supplies the sources, app entry point and checks")
@@ -567,6 +565,8 @@ def show(summary):
         print("Ignored:", call)
     for call in summary.get("reached", ()):
         print("Not real:", call)
+    for warning in summary.get("warnings", ()):
+        print("Warning:", warning)
     path = Path(summary["output"])
     passed = summary["scenarios"] - summary["failed"]
     build = "cached" if summary["build"] == "hit" else summary["build"]

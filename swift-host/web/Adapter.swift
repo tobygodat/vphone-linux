@@ -1,4 +1,5 @@
 import Foundation
+import FoundationNetworking
 import SwiftUI
 import SwiftUIWebCore
 import WebGraphics
@@ -45,6 +46,35 @@ private struct Outcome {
 @_silgen_name("vphone_reports") private func reports() -> [String]
 @_silgen_name("_dispatch_get_main_queue_handle_4CF") private func mainQueue() -> Int32
 
+private let hasAnswers = Bundle.main.url(forResource: "vphone-responses", withExtension: "json") != nil
+
+func requestForReport(_ request: String) -> String {
+    let method = request.prefix { $0 != " " }
+    guard var url = URLComponents(string: String(request.dropFirst(method.count + 1))) else { return String(method) }
+    func sensitive(_ name: String) -> Bool {
+        let key = (name.removingPercentEncoding ?? name).lowercased().filter(\.isLetter)
+        return ["key", "token", "secret", "password", "signature", "credential", "authorization", "auth", "sig", "appid"].contains {
+            key.hasSuffix($0)
+        }
+    }
+    var redact = false
+    url.percentEncodedPath = url.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).map { part in
+        defer { redact = sensitive(String(part)) }
+        return redact || part.count >= 20 ? "REDACTED" : String(part)
+    }.joined(separator: "/")
+    url.percentEncodedQueryItems = url.percentEncodedQueryItems?.map { item in
+        guard let value = item.value, sensitive(item.name) || value.count >= 20 else { return item }
+        return URLQueryItem(name: item.name, value: "REDACTED")
+    }
+    return "\(method) \(url.string ?? "REDACTED")"
+}
+
+private func answerNote(_ kind: Int32) -> String? {
+    guard hasAnswers, let text = note(kind) else { return nil }
+    defer { free(UnsafeMutablePointer(mutating: text)) }
+    return String(cString: text)
+}
+
 /// How often each other thread has slept and woken, or nil while one can run. Two equal results in a row mean that none ran in between.
 private func threads() -> [String: String]? {
     guard let names = try? FileManager.default.contentsOfDirectory(atPath: "/proc/self/task") else { return [:] }
@@ -59,7 +89,8 @@ private func threads() -> [String: String]? {
 }
 
 /// Runs the main queue until it is empty and every other thread sleeps. Returns whether the main queue had work.
-@MainActor private func rest(until end: TimeInterval) -> Bool {
+@MainActor private func rest(until end: TimeInterval, elapsed: Int) -> Bool {
+    if hasAnswers { return settle(Int32(elapsed)) > 1 }
     var worked = false
     repeat {
         let first = threads()
@@ -89,6 +120,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
     let size: CGSize
     var clock = 0.0
     var leaves: [Leaf] = []
+    var failure: String?
 
     init(_ runtime: any HostedScene) {
         self.runtime = runtime
@@ -96,20 +128,24 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         settle()
     }
 
-    func settle() {
+    func settle(elapsed: Int = 0) {
         let end = ProcessInfo.processInfo.systemUptime + 2
         var still = false
-        for _ in 0..<200 {
-            _ = rest(until: end)
+        for _ in 0..<(hasAnswers ? 1000 : 200) {
+            _ = rest(until: end, elapsed: elapsed)
             _vphoneCheckObservations()
             let animating = runtime.advanceFrame(elapsed: 0.05)
             runtime.layout(in: size)
             // Layout starts animations and the work of `.task` and `onAppear`, so look for more once it is done.
             // Only the next frame says that a UIKit view's animation runs.
-            let quiet = !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end)
-            if quiet && still { break }
+            let quiet = !animating && !runtime.isAnimating && !runtime.needsFrame && !rest(until: end, elapsed: elapsed)
+            if quiet && still {
+                leaves = read()
+                return
+            }
             still = quiet
         }
+        if hasAnswers { failure = "The app keeps loading or changing by itself, so its screen never settles." }
         leaves = read()
     }
 
@@ -229,6 +265,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
     }
 
     func apply(_ step: [String]) -> Outcome {
+        if let failure { return Outcome(failure: failure) }
         let op = step[0], target = step[1]
         if op == "expect" || op == "absent" {
             let matches = leaves.filter { $0.visible == target }
@@ -262,6 +299,7 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
             return Outcome(failure: "\(target) does not support \(op)")
         }
         settle()
+        if let failure { return Outcome(failure: failure) }
         return Outcome(lenient: lenient)
     }
 
@@ -270,22 +308,31 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         func elapsed() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
         let end = CombineClock.shared.start(milliseconds: milliseconds)
         var last: Int?
+        var advanced = 0
         defer { CombineClock.shared.stop(at: last) }
+        if hasAnswers { settle() }
         while true {
             let outcome = apply(["expect", text])
-            if outcome.failure == nil { return (outcome, elapsed()) }
-            if elapsed() >= milliseconds, CombineClock.shared.wait(before: end) == nil {
+            if outcome.failure == nil || failure != nil { return (outcome, elapsed()) }
+            if (hasAnswers ? advanced : elapsed()) >= milliseconds, CombineClock.shared.wait(before: end) == nil {
                 let visible = leaves.map(\.visible)
                 let failure = "eventually \(text.debugDescription) timed out after \(milliseconds) ms; visible: \(visible)"
                 return (Outcome(failure: failure), elapsed())
             }
+            let due = CombineClock.shared.wait(before: end)
+            let next = CombineClock.shared.next(before: end).map { ($0 - end + milliseconds * 1_000_000) / 1_000_000 } ?? milliseconds
             func turn(_ seconds: Double) {
                 // An app once hung on a busy machine in a run loop with a time limit, so wait for the main queue instead.
                 var main = pollfd(fd: mainQueue(), events: Int16(POLLIN), revents: 0)
                 _ = poll(&main, 1, Int32((seconds * 1000).rounded(.up)))
-                settle()
+                advanced = min(elapsed(), next)
+                settle(elapsed: advanced)
             }
-            let due = CombineClock.shared.wait(before: end)
+            if due == 0, hasAnswers, VphoneAdapter.settle(Int32(next)) == 3 {
+                advanced = next
+                settle(elapsed: next)
+                continue
+            }
             last = due == 0 ? CombineClock.shared.fire { turn(0) } : nil
             if due != 0 { turn(min(due ?? 0.01, 0.01)) }
         }
@@ -329,8 +376,13 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         }
         var trace: [String: Any] = ["completed": completed, "drawn": true, "frames": frames]
         if !lenient.isEmpty { trace["lenient"] = lenient }
-        if let failure { trace["failure"] = failure }
+        if let failure {
+            let note = screen.failure == nil ? answerNote(1) : nil
+            trace["failure"] = failure + (note.map { ". Requests " + $0 } ?? "")
+        }
+        if let unanswered = answerNote(0) { trace["unanswered"] = unanswered }
         if !reports().isEmpty { trace["reached"] = reports() }
+        if _vphoneBackgroundState { trace["warnings"] = ["The app changed @State on a background thread"] }
         let symbols = ["without_icon": OpenSymbol.withoutIcon, "missing_on_ios": OpenSymbol.missingOnIOS].filter { !$0.value.isEmpty }
         if !symbols.isEmpty { trace["symbols"] = symbols }
         let data = try JSONSerialization.data(withJSONObject: trace, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -375,9 +427,40 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
     return AssetCatalog(images: Dictionary(uniqueKeysWithValues: images), colors: colors)
 }
 
+@MainActor private final class LocalImages: _ImageLoading {
+    private weak var scene: (any HostedScene)?
+    private var requests: [String: Task<Void, Never>] = [:]
+    private var states: [String: _ImageLoadState] = [:]
+
+    init(_ scene: any HostedScene) { self.scene = scene }
+
+    func state(for url: String) -> _ImageLoadState {
+        if let state = states[url] { return state }
+        if requests[url] != nil { return .loading }
+        guard let address = URL(string: url), let scheme = address.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else { return .failed }
+        requests[url] = Task { [weak self] in
+            let answer = try? await URLSession.shared.data(from: address)
+            guard let self, !Task.isCancelled else { return }
+            if let (data, response) = answer, let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode), let size = painter.loadPNG(data, for: url) {
+                states[url] = .loaded(pixelSize: size)
+            } else {
+                states[url] = .failed
+            }
+            requests[url] = nil
+            scene?.imageLoadDidFinish()
+        }
+        return .loading
+    }
+
+    func cancel(_ url: String) { requests.removeValue(forKey: url)?.cancel() }
+}
+
 @MainActor private func prepare(_ scene: any HostedScene) {
     scene.textEngine = cairoText()
     scene.assetCatalog = assets()
+    if hasAnswers { scene.imageLoader = LocalImages(scene) }
 }
 
 @MainActor private func configureScreen() {
@@ -385,8 +468,46 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
     UIKitScene.shared._vphoneSafeArea(top: device.top, bottom: device.bottom)
 }
 
+private final class AppFont: VphoneFont {
+    struct Metrics: Decodable { let ascent, descent, gap: Double }
+    struct Index: Decodable { let choices: [String: [String]], metrics: [String: Metrics] }
+    let ascent, descent, gap: Double
+    private let font: OpaquePointer
+
+    init?(_ path: URL, _ metrics: Metrics) {
+        guard let font = vphone_open_font(path.path) else { return nil }
+        self.font = font
+        (ascent, descent, gap) = (metrics.ascent, metrics.descent, metrics.gap)
+    }
+
+    deinit { vphone_close_font(font) }
+
+    func contains(_ code: UInt32) -> Bool { vphone_has_glyph(font, code) != 0 }
+
+    func shape(_ text: String, size: Double, tabular: Bool, context: OpaquePointer?, x: Double, y: Double, spacing: Double) -> Double {
+        vphone_shape(font, text, size, tabular ? 1 : 0, context.map(UnsafeMutableRawPointer.init), x, y, spacing)
+    }
+
+    static func install() {
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("vphone-assets"),
+              let data = try? Data(contentsOf: folder.appendingPathComponent("web-fonts.json")),
+              let index = try? JSONDecoder().decode(Index.self, from: data) else { return }
+        var fonts: [String: AppFont] = [:]
+        for (file, metrics) in index.metrics {
+            fonts[file] = AppFont(folder.appendingPathComponent(file), metrics)
+        }
+        VphoneText.appFont = { name, weight, italic in
+            guard name != "system", let files = index.choices[name.lowercased()], files.count == 18 else { return nil }
+            let cut = (min(900, max(100, weight)) + 50) / 100 - 1
+            return fonts[files[cut + (italic ? 9 : 0)]]
+        }
+    }
+}
+
 @_cdecl("vphone_install") func install() {
+    if hasAnswers { start() }
     MainActor.assumeIsolated {
+        AppFont.install()
         prepare(UIKitScene.shared)
         configureScreen()
         _vphonePrepare = { runtime in
