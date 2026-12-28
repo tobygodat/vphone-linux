@@ -84,7 +84,7 @@ int swift_host_rest(void) {
 static int renew(struct dl_phdr_info *library, size_t size, void *parent) {
     const char *name = strrchr(library->dlpi_name, '/');
     if (!name || !library->dlpi_tls_data) return 0;
-    if (strcmp(name, "/libswiftCore.so") && strcmp(name, "/libswift_Concurrency.so") && strcmp(name, "/libdispatch.so")) return 0;
+    if (strcmp(name, "/libswiftCore.so") && strcmp(name, "/libswift_Concurrency.so")) return 0;
     for (int i = 0; i < library->dlpi_phnum; i++) {
         if (library->dlpi_phdr[i].p_type != PT_TLS) continue;
         for (size_t at = 0; at + sizeof(pid_t) <= library->dlpi_phdr[i].p_memsz; at += sizeof(pid_t)) {
@@ -95,8 +95,9 @@ static int renew(struct dl_phdr_info *library, size_t size, void *parent) {
     return 0;
 }
 
-/* Swift and Dispatch keep a thread's id for their locks and don't renew it after a fork. With the parent's id, two
-   threads that want the same lock can wait for each other forever. LivePool.c replaces this in packed apps. */
+/* Swift keeps a thread's id for its locks and doesn't renew it after a fork. With the parent's id, two threads that
+   want the same lock can wait for each other forever. Dispatch must keep the parent's id: it has already recorded it
+   as the main queue's owner, and stops the app if the two differ. LivePool.c replaces this in packed apps. */
 __attribute__((weak)) void swift_host_forked(pid_t parent) { dl_iterate_phdr(renew, &parent); }
 
 static void fail(const char *what) {
