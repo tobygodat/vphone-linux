@@ -74,15 +74,6 @@ public struct AnyTransition: Sendable {
 }
 
 #if VPHONE_EVENTUALLY
-final class Transit {
-    let arrival: [String], departure: [String]
-    let arrivalAnimation: Animation?, departureAnimation: Animation?
-    init(arrival: [String], departure: [String], arrivalAnimation: Animation?, departureAnimation: Animation?) {
-        (self.arrival, self.departure) = (arrival, departure)
-        (self.arrivalAnimation, self.departureAnimation) = (arrivalAnimation, departureAnimation)
-    }
-}
-
 extension AnyTransition.Look {
     @MainActor fileprivate func json(in tree: ViewTree) -> String {
         switch self {

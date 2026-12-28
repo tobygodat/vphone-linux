@@ -9,6 +9,16 @@ struct Scope {
     let animation: Animation?
 }
 
+/// The looks of a transition, as motion.py reads them.
+final class Transit {
+    let arrival: [String], departure: [String]
+    let arrivalAnimation: Animation?, departureAnimation: Animation?
+    init(arrival: [String], departure: [String], arrivalAnimation: Animation?, departureAnimation: Animation?) {
+        (self.arrival, self.departure) = (arrival, departure)
+        (self.arrivalAnimation, self.departureAnimation) = (arrivalAnimation, departureAnimation)
+    }
+}
+
 /// Moments between two screens, for checks that ask for them with `pump`. A virtual clock stands still until a check
 /// moves it. Each build that animates something keeps the screen before it and the one after it. motion.py lays out both
 /// and draws every view as far between them as its animation is.
