@@ -100,6 +100,37 @@ values.count >= 36 else {
             return
         }
 """),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "            list.append(fill(whole))\n",
+     "            list.append(fill(whole._vphoneClosedParts))\n"),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "        let knockout = RGBA(red: 1, green: 1, blue: 1, alpha: 1)\n", ""),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "            let first = paths(containerOps)\n",
+     """\
+            let first = paths(containerOps)
+            if layers?.rest == nil && !restOps.isEmpty { list.append(.beginGroup(opacity: 1)) }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "                list.append(.strokePath(paths(restOps), style: style, layers?.rest ?? knockout))\n",
+     """\
+                if let rest = layers?.rest {
+                    list.append(.strokePath(paths(restOps), style: style, rest))
+                } else {
+                    list._vphoneCutout(paths(restOps), style: style, in: bounds)
+                    list.append(.endGroup)
+                }
+"""),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", """\
+        case 1:
+            list.append(.fillPath(first, color))
+            list.append(.strokePath(first, style: stroke, color))
+            list.append(.fillPath(path, color))""",
+     """\
+        case 1:
+            list.append(.fillPath(first._vphoneClosedParts, color))
+            list.append(.strokePath(first, style: stroke, color))
+            list.append(.fillPath(path._vphoneClosedParts, color))"""),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", "        case 2:\n            list.append(.fillPath(first, color))",
+     "        case 2:\n            list.append(.beginGroup(opacity: 1))\n            list.append(.fillPath(first, color))"),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", "            list.append(.strokePath(path, style: stroke, RGBA.white))",
+     "            list._vphoneCutout(path, style: stroke, in: rect)\n            list.append(.endGroup)"),
     ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "        guard mode != .monochrome else { return nil }\n",
      """\
         guard mode != .monochrome else { return nil }

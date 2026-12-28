@@ -1,6 +1,37 @@
 import Synchronization
 import WebFoundation
 
+extension Path {
+    public var _vphoneClosedParts: Path {
+        var result = Path()
+        var part = Path()
+        var start: CGPoint?
+        for element in elements {
+            switch element {
+            case .move(let point):
+                if part.currentPoint == start { result.addPath(part) }
+                part = Path()
+                start = point
+                part.move(to: point)
+            case .line(let point): part.addLine(to: point)
+            case .quadCurve(let point, let control): part.addQuadCurve(to: point, control: control)
+            case .curve(let point, let a, let b): part.addCurve(to: point, control1: a, control2: b)
+            case .closeSubpath: part.closeSubpath()
+            }
+        }
+        if part.currentPoint == start { result.addPath(part) }
+        return result
+    }
+}
+
+extension DisplayList {
+    public mutating func _vphoneCutout(_ path: Path, style: StrokeStyle, in bounds: CGRect) {
+        append(.beginBlend(.destinationOut, bounds: bounds))
+        append(.strokePath(path, style: style, .black))
+        append(.endGroup)
+    }
+}
+
 public struct OpenSymbol: Sendable {
     private struct Part: Sendable {
         enum Paint: String { case line, solid, both }

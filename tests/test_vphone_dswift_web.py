@@ -378,6 +378,18 @@ class RealEngine(WebEngine):
         self.assertIn("<linearGradient", svg)
         self.assertEqual(svg.count('fill="rgb(92.941176%, 94.509804%, 93.72549%)"'), 2)
 
+    def test_open_symbol_lines_and_marks_inside_filled_circles(self):
+        checks = self.work / "symbols.json"
+        checks.write_text(json.dumps({"symbols": [["expect", "Symbols"]]}))
+        report = self.report(FIXTURE / "SymbolMarks.swift", "--checks", checks)
+        svg = Path(report["output"], "0001/000.svg").read_text()
+        red = "100%, 21.960784%, 23.529412%"
+        green = "20.392157%, 78.039216%, 34.901961%"
+        self.assertEqual(svg.count(f'fill="rgb({red})"'), 1)
+        self.assertEqual(svg.count(f'stroke="rgb({red})"'), 4)
+        self.assertEqual(svg.count(f'fill="rgb({green})"'), 2)
+        self.assertEqual(svg.count('stroke="rgb(100%, 100%, 100%)"'), 5)
+
     def test_screens_of_several_views_and_tasks(self):
         report = self.report(FIXTURE / "Screens.swift", "--checks", FIXTURE / "screens.json")
         self.assertNotIn("lenient_steps", report)
