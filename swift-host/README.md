@@ -405,6 +405,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`import WebKit`](#web-pages) | `WKWebView` names the page. No page is loaded and no script runs. |
 | `import AuthenticationServices` | Web sign-in, Sign in with Apple, saved passwords and passkeys. Nothing is shown, and every request ends as if the person had closed it. No security keys or credential extensions. |
 | `import BackgroundTasks`, `backgroundTask` | Requests are taken and can be listed. No task starts, because the app is always in front. |
+| `import EventKit`, `EventKitUI` | Events, reminders, alarms and repeat rules as values. Access is always refused, so nothing is found and saving fails. The event editor is a placeholder with Cancel. |
 | `import WeatherKit` | All the values and queries. Every request fails with `WeatherError.unknown`, and a check prints a `Not real:` line. |
 | [`import CoreBluetooth`, `MultipeerConnectivity`, `MessageUI`](#bluetooth-nearby-devices-and-mail) | Bluetooth is unsupported, no device is nearby, and mail and messages can't be sent. |
 | [`import UserNotifications`](#notifications) | Requests, triggers, categories and settings. Permission is refused and nothing is shown. |
@@ -858,7 +859,7 @@ An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their valu
 - Lines, polygons, overlays, map controls and styles are left out of the drawing. The camera never moves by itself, so `onMapCameraChange` never runs.
 - `CLGeocoder` and `MKGeocodingRequest` fail as they do without a network. `openInMaps` records the web link, which `["did", "open", url]` checks.
 - Distances and map points follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/LocationValues.main.json). `MKMapPoint.distance(to:)` gives the distance on the ground, 0.2% more than iOS between Paris and London.
-- There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
+- There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter` or `CLLocationUpdate`. A `MapProxy` converts points in the reader's own space or the screen's, not in a named one.
 
 The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
 

@@ -11,6 +11,10 @@ extension URL {
     public func stopAccessingSecurityScopedResource() {}
 }
 
+extension Data.WritingOptions {
+    public static var atomicWrite: Self { .atomic }
+}
+
 extension FileManager {
     /// A folder for the group among the app's own files. iOS gives nil without the entitlement, which the host doesn't read.
     public func containerURL(forSecurityApplicationGroupIdentifier identifier: String) -> URL? {
