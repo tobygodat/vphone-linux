@@ -1,0 +1,5 @@
+{
+    "main": [["tap", "Main"], ["expect", "Count: 1"]],
+    "queue": [["tap", "Queue"], ["expect", "Count: 2"], ["tap", "Main"], ["expect", "Count: 3"]],
+    "binding": [["tap", "Detached"], ["expect", "Count: 1"]]
+}
