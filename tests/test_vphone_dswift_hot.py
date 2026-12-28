@@ -1,14 +1,22 @@
 """Load edited function bodies into a running app, and compare its screens with a fresh build of the same source."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import hot
+import one_library
+
 SWIFT = [ROOT / "vphone", "swift"]
 SHOP = '''import SwiftUI
 
@@ -644,6 +652,34 @@ REBUILT = {
 }
 
 
+class WithoutTheLibraryTests(unittest.TestCase):
+    def test_the_app_gets_its_own_copy(self):
+        for error in (one_library.Unavailable("no linker"), one_library.Unlinked("missing name")):
+            with self.subTest(error):
+                asked = []
+
+                def build(args, runner, *, pooled=False):
+                    asked.append(pooled)
+                    if pooled:
+                        raise error
+                    return args.sources
+
+                session = hot.Hot(None, build)
+                with contextlib.redirect_stderr(io.StringIO()) as printed:
+                    self.assertEqual([session.make({"sources": n}) for n in (1, 2)], [1, 2])
+                self.assertEqual(asked, [True, False, False])
+                self.assertEqual(printed.getvalue().count("\n"), 1)
+                self.assertIn(str(error), printed.getvalue())
+
+    def test_an_error_in_the_app_is_not_built_twice(self):
+        def build(args, runner, *, pooled=False):
+            self.assertTrue(pooled)
+            raise ValueError("App.swift:1:1: error: missing")
+
+        with self.assertRaisesRegex(ValueError, "missing"):
+            hot.Hot(None, build).make({})
+
+
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class HotTests(unittest.TestCase):
     @classmethod
@@ -1198,6 +1234,15 @@ struct Ask: View {
             self.assertFalse(b'["reload",' in app.read_bytes())
         # A normal app holds only the host files that it uses. This one draws no gradient.
         self.assertFalse(all(b"AngularGradient" in app.read_bytes() for app in plain))
+
+    def test_apps_share_swift_and_the_host(self):
+        process, _ = self.start(self.write(), "--hot")
+        self.finish(process)
+        made = [path.parent for path in Path(self.env["XDG_CACHE_HOME"], "vphone-swift-host").glob("*/hot.json")]
+        self.assertTrue(made)
+        for folder in made:
+            self.assertIn(b"libvphone.so", (folder / "app").read_bytes())
+            self.assertLess((folder / "app").stat().st_size, 1_000_000)
 
     def test_nothing_is_left_behind(self):
         process, _ = self.start(self.write(), "--hot")
