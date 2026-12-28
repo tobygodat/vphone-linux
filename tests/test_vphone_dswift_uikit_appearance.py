@@ -46,6 +46,7 @@ struct Root: View {
         case "Tables":
             UITableView.appearance().backgroundColor = red
             UITableViewCell.appearance().backgroundColor = blue
+            UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = red
         default: break
         }
         // A bar keeps a copy, so this comes too late.
@@ -140,6 +141,7 @@ class Appearances(unittest.TestCase):
         for setting in ("UINavigationBar.appearance().barTintColor (iOS ignores it in SwiftUI too)",
                         "UINavigationBar.appearance().standardAppearance.backgroundColor (iOS shows it only while content is scrolled under the bar)",
                         "UITabBar.appearance().standardAppearance.backgroundColor (iOS ignores it in SwiftUI too)",
+                        "UIView.appearance(whenContainedInInstancesOf:).tintColor",
                         "UITableView.appearance().backgroundColor (iOS ignores it in SwiftUI too)"):
             self.assertIn(f"Ignored: {setting}", self.output)
         self.assertNotIn("UINavigationBar.appearance().backgroundColor", self.output)

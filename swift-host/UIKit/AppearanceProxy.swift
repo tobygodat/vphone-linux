@@ -191,3 +191,14 @@ private final class FieldProxy: UITextField {
 extension UITextField {
     public static func appearance() -> UITextField { FieldProxy.shared }
 }
+
+private final class ViewProxy: UIView {
+    static let shared = ViewProxy()
+    override var tintColor: UIColor! { didSet { said("tintColor") } }
+    override var backgroundColor: UIColor? { didSet { said("backgroundColor") } }
+    private func said(_ setting: String) { ignore("UIView.appearance(whenContainedInInstancesOf:).\(setting)") }
+}
+extension UIView {
+    /// Apps set the buttons of alerts with it.
+    public static func appearance(whenContainedInInstancesOf types: [AnyObject.Type]) -> UIView { ViewProxy.shared }
+}
