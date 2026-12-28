@@ -1168,7 +1168,7 @@ struct Bill: View {
 
 One `@FocusState` can name several fields: `@FocusState var focus: Field?` with `.focused($focus, equals: .name)` on each. Setting it moves the focus, `nil` leaves the field, and a child view can take `$focus` as `@FocusState.Binding`. A value whose field is not on screen goes back to `nil`.
 
-A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text` or `Label`; a segment can also be one `Image`. A segment shows only the title of a label, and a closed picker only the title of the chosen one. Use the option's text with `tap`. If two visible options share a title, neither can be tapped.
+A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. An option can be a `Text`, a `Label`, an `Image` or a stack of them, without controls inside. As recorded on iOS 27.2, a closed picker and its menu show the first image and the first text of an option, a segment shows only the title of a label, and a stack gives one segment for each text and image. A wheel and an `.inline` picker show everything. Use the option's text with `tap`, or the symbol's name if it has none. If two visible options share a title, neither can be tapped.
 
 `.pickerStyle` also works on a view around several pickers, and the innermost one counts:
 

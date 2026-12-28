@@ -570,14 +570,14 @@ private final class PairBox: Sized {
 
 /// A closed picker: the chosen value, and in a row the title before it.
 private final class ChoiceBox: Sized {
-    let title: Sized?, value: Sized, arrows: Double, pad: (Double, Double)
-    init(_ title: Sized?, _ value: Sized, isMenu: Bool) {
-        (self.title, self.value, arrows) = (title, value, isMenu ? 49.0 / 3 : 0)
+    let title: Sized?, value: Sized, icon: Sized?, isIconOnly: Bool, arrows: Double, pad: (Double, Double)
+    init(_ title: Sized?, _ value: Sized, icon: Sized?, isIconOnly: Bool, isMenu: Bool) {
+        (self.title, self.value, self.icon, self.isIconOnly, arrows) = (title, value, icon, isIconOnly, isMenu ? 49.0 / 3 : 0)
         pad = title == nil && isMenu ? (12, 7) : (0, 0)
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
-        let own = value.size(nil, nil)
-        let wide = own.width + arrows + 2 * pad.0, name = title?.size(nil, nil)
+        let own = value.size(nil, nil), text = isIconOnly ? 0 : own.width
+        let wide = text + (icon.map { $0.size(nil, nil).width + 7 } ?? 0) + arrows + 2 * pad.0, name = title?.size(nil, nil)
         return Size(width: name.map { max(wide + 8 + $0.width, width ?? 0) } ?? wide, height: max(own.height + 2 * pad.1, name?.height ?? 0))
     }
 }
@@ -1357,7 +1357,9 @@ extension Alignment {
         if node.picker == "menu" || node.picker == "link" {
             let title = !face.isInRow || node.hidesLabel ? nil : node.content.map { joined(views($0, face, isRow: true)) }
                 ?? TextBox([(node.title ?? "", face, nil)], face, limit: 1, in: self)
-            return ChoiceBox(title, TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self), isMenu: node.picker == "menu")
+            let text = TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self)
+            let icon = node.parts?.first?.first
+            return ChoiceBox(title, text, icon: icon.map { image($0, face) }, isIconOnly: icon != nil && icon?.title == node.value, isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"

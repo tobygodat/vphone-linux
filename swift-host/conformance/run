@@ -218,7 +218,8 @@ def give_positions(frame):
         if node.get("link") or node.get("fieldForm") == "editor":
             node["kind"] = "element"
         if node.get("picker") == "menu" and "value" in node:
-            node["title"] = f'{node["title"]}, {node.pop("value")}'
+            value = node.pop("value")
+            node["title"] = node["title"] if node.get("hasIcon") else f'{node["title"]}, {value}'
         if "label" in node and "children" not in node:
             node["title"] = node["label"]
             if node["kind"] in ("fill", "dots"):

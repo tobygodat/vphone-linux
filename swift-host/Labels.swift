@@ -22,7 +22,17 @@ public struct LabelStyleConfiguration {
     public let title: Title
     public let icon: Icon
 
-    @MainActor fileprivate var row: Group { HStack { icon; title }.body }
+    @MainActor fileprivate var row: Group {
+        Group { [body = HStack { icon; title }.body] tree in
+            let nodes = tree.render(body)
+            guard tree.namesRows else { return nodes }
+            return nodes.map { node in
+                var node = node
+                node.text.set("isLabel", "true")
+                return node
+            }
+        }
+    }
 }
 
 @preconcurrency @MainActor public protocol LabelStyle {

@@ -1240,15 +1240,28 @@ class Choice(View):
     """A closed picker: the chosen value, and in a row the title before it."""
 
     ARROWS = 49 / 3
+    # What an icon takes beside its own width, also without a text.
+    GAP = 7
 
-    def __init__(self, title, value, node, env):
+    def __init__(self, title, value, icon, node, env):
         super().__init__()
         self.title, self.value, self.env = title if env.get("row") and not node.get("unlabeled") else None, value, env
+        self.icon = icon
         self.arrows = self.ARROWS if node["picker"] == "menu" else 0
         self.pad = (0, 0) if self.title or not self.arrows else (12, 7)
 
+    def chosen(self):
+        """The room of the icon and of the text of the chosen option, and of both together."""
+        text = self.value.size(None, None)
+        if not self.icon:
+            return (0, 0), text, text
+        icon = self.icon.size(None, None)
+        if self.icon.node["title"] == self.value.node["title"]:
+            text = 0, text[1]
+        return icon, text, (icon[0] + self.GAP + text[0], text[1])
+
     def measure(self, width, height):
-        w, h = self.value.size(None, None)
+        w, h = self.chosen()[2]
         w += self.arrows + 2 * self.pad[0]
         if self.title:
             wide, high = self.title.size(None, None)
@@ -1257,8 +1270,8 @@ class Choice(View):
 
     def place(self, x, y, width, height, draw):
         w, h = self.size(width, height)
-        value = self.value.size(None, None)
-        end, top = x + w - self.pad[0], y + (h - value[1]) / 2
+        icon, text, value = self.chosen()
+        end, middle = x + w - self.pad[0], y + h / 2
         with draw.single(True):
             if self.title:
                 room = self.title.size(max(0, w - value[0] - self.arrows - 8), None)
@@ -1266,9 +1279,13 @@ class Choice(View):
                     draw.label(self.title, self.title.setting.set(room[0], None), Rect(x, y + (h - room[1]) / 2, *room))
                 else:
                     self.title.place(x, y + (h - room[1]) / 2, room[0], None, draw)
-            draw.label(self.value, self.value.setting.set(None, None), Rect(end - self.arrows - value[0], top, *value))
+            if self.icon:
+                with draw.aside():
+                    draw.symbol(self.icon.node, self.icon.env, Rect(end - self.arrows - value[0], middle - icon[1] / 2, *icon))
+            if text[0]:
+                draw.label(self.value, self.value.setting.set(None, None), Rect(end - self.arrows - text[0], middle - text[1] / 2, *text))
             if self.arrows:
-                draw.arrows(end - 5, top + value[1] / 2, self.env)
+                draw.arrows(end - 5, middle, self.env)
 
 
 class Badged(Wrapper):
@@ -1350,7 +1367,7 @@ class Wheel(View):
             vw, vh = view.size(max(0, w - 36), None)
             middle = y + h / 2 + (self.AWAY[far] if index > chosen else -self.AWAY[far])
             with draw.control(node, {"disabled": view.env.get("disabled")}, Rect(x + (w - vw) / 2, middle - vh / 2, vw, vh), False):
-                with draw.faded((1, 0.5, 0.3, 0.15)[far]):
+                with draw.faded((1, 0.5, 0.3, 0.15)[far]), draw.untitled() if "content" in node else nullcontext():
                     view.place(x + (w - vw) / 2, middle - vh / 2, max(0, w - 36), None, draw)
         for _ in range(sum(abs(i - chosen) >= len(self.AWAY) for i in range(len(self.options)))):
             draw.lines.append(f'<g data-hit="{x:g} {y + h:g} 0 0"><text/></g>')
@@ -1777,7 +1794,10 @@ class Builder:
             tint = env.get("tint", "accentColor") if not env.get("disabled") or self.fades(node, env) else DISABLED
             # How pale the value in a row gets is an estimate. The recording only has the title, which stays.
             pale["foreground"] = ("secondary@80" if env.get("disabled") and not self.fades(node, env) else "secondary") if env.get("row") else tint
-            return Choice(title, Label({"kind": "text", "title": node.get("value", "")}, pale, self.draw, lines=1), node, pale)
+            value, icon = Label({"kind": "text", "title": node.get("value", "")}, pale, self.draw, lines=1), None
+            if "parts" in node:
+                icon = Label({**node["parts"][0][0], "kind": "text"}, pale, self.draw)
+            return Choice(title, value, icon, node, pale)
         if node.get("picker") == "row":
             env = {"foreground": "primary", **env}
         elif node["kind"] == "button" and not node.get("gesture"):
@@ -2722,7 +2742,7 @@ class Canvas:
         """Counts everything drawn inside as one element with a title, or as none."""
         start = len(self.lines)
         yield
-        found = [index for index in range(start, len(self.lines)) if "<text " in self.lines[index]]
+        found = [index for index in range(start, len(self.lines)) if "<text " in self.lines[index] and "<text data-aside" not in self.lines[index]]
         for index in found[titled:]:
             self.lines[index] = unnamed(self.lines[index])
         if titled and not found:
@@ -3082,7 +3102,8 @@ def positions(tree, typefaces=None):
             if "children" not in node and ("title" in node or "label" in node):
                 node["place"] = len(found)
                 found.append({**{key: node[key] for key in ("kind", "title", "label", "value", "identifier", "isSymbol", "link", "fieldForm", "picker", "selected", "unlabeled") if key in node},
-                              "disabled": blocked, **({"unspoken": True} if quiet else {}), **({"kind": "text"} if node.get("gesture") else {})})
+                              "disabled": blocked, **({"hasIcon": True} if "picker" in node and "parts" in node else {}),
+                              **({"unspoken": True} if quiet else {}), **({"kind": "text"} if node.get("gesture") else {})})
             result.append(node)
         return result
 
