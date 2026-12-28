@@ -1,6 +1,9 @@
 @_spi(Resources) import SwiftUI
 
-@preconcurrency @MainActor open class UIEvent: NSObject {}
+@preconcurrency @MainActor open class UIEvent: NSObject {
+    public let timestamp: TimeInterval = 0
+    public var allTouches: Set<UITouch>? { nil }
+}
 
 extension UIApplication {
     /// Without a target, only `resignFirstResponder` works, which ends editing.

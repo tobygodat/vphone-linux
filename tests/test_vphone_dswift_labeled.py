@@ -123,6 +123,30 @@ class Labeled(unittest.TestCase):
         self.assertAlmostEqual(inside[1] - more[1] - more[3], 0, delta=0.02)
         self.assertAlmostEqual(end[1] - inside[1] - inside[3], 12, delta=0.02)
 
+    def test_group_boxes_and_scene_padding(self):
+        """The places are those of Apple's recording SmallNames."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    VStack(spacing: 20) {
+                        GroupBox { Text("alone") }
+                        GroupBox("Title") { Text("titled") }
+                        GroupBox { Color.gray.frame(height: 20).accessibilityLabel("wide") } label: { Text("Label") }
+                        Color.gray.frame(height: 20).accessibilityLabel("scene").scenePadding()
+                    }
+                }
+            }
+        """, [["expect", "alone"]])
+        self.named(trees[0])
+        places = self.places(trees[0])
+        top = places["alone"][1]
+        # In the recording, a button of 40 points is above these.
+        expected = {"alone": (180.33, 0, 41.33), "Title": (16, 72.33, 35), "titled": (181.67, 94.67, 38.67), "Label": (16, 167, 43.33),
+                    "wide": (16, 197.98, 370), "scene": (16, 269.98, 370)}
+        for name, (x, y, width) in expected.items():
+            for ours, theirs in zip((places[name][0], places[name][1] - top, places[name][2]), (x, y, width)):
+                self.assertAlmostEqual(ours, theirs, delta=1, msg=name)
+
     def test_old_navigation_view_shows_its_title_without_links(self):
         _, trees = self.exercise("""
             struct Root: View {

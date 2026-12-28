@@ -7,7 +7,10 @@ extension String {
         for (index, node) in nodes.enumerated() {
             if index != 0 { self += "," }
             self += "{\"kind\":\"\(node.kind)\""
-            if isRoot { self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true" }
+            if isRoot {
+                self += Appearance.isDark ? ",\"ordered\":true,\"dark\":true" : ",\"ordered\":true"
+                if let accent = Appearance.accent { self += ",\"accent\":\"\(accent)\"" }
+            }
             if let title = node.title { self += ",\"title\":" + (try quoted(title)) }
             if let value = node.value { self += ",\"value\":" + (try quoted(value)) }
             if let id = node.identifier { self += ",\"identifier\":" + (try quoted(id)) }
@@ -30,13 +33,15 @@ extension String {
             }
             if node.isSpaced, let gap = node.gap { try appendNumber("gap", gap) }
             if let disabled = node.disabled { self += ",\"disabled\":\(disabled)" }
+            if let fades = node.fades { self += ",\"fades\":\(fades)" }
             if let bold = node.bold { self += ",\"bold\":\(bold)" }
             if let alignment = node.layerAlignment { try appendObject("alignment", alignment.names) }
-            else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.rawValue]) }
-            else if let alignment = node.alignment { try appendObject("alignment", [alignment.rawValue, "center"]) }
+            else if let alignment = node.rowAlignment { try appendObject("alignment", ["center", alignment.line.told]) }
+            else if let alignment = node.alignment { try appendObject("alignment", [alignment.line.told, "center"]) }
             try appendFont(node)
             if node.font?.hasEqualDigits == true { self += ",\"monospacedDigit\":true" }
             if let weight = node.weight { self += ",\"weight\":\(weight.rawValue)" }
+            if let size = node.typeSize { self += ",\"typeSize\":\"\(size)\"" }
             for setting in node.text { self += ",\"\(setting.key)\":\(setting.value)" }
             if let parts = node.parts {
                 self += ",\"parts\":["
@@ -101,16 +106,17 @@ extension String {
             if let spot = node.spot, spot.x != 0 || spot.y != 0 { try appendObject("offset", [spot.x, spot.y]) }
             if let list = node.list { self += try list.json() }
             if let row = node.row { self += try row.json() }
-            if node.steps.contains(where: { !$0.isPlace }) {
+            if node.steps.contains(where: { $0.told != nil }) {
                 self += ",\"steps\":["
                 var comma = ""
-                for (index, step) in node.steps.enumerated() where !step.isPlace {
+                for (index, step) in node.steps.enumerated() {
+                    guard let step = step.told else { continue }
                     self += comma
                     try appendStep(step, hearing: heard(after: index + 1))
                     comma = ","
                 }
                 self += "]"
-                if let count = node.labelSteps { self += ",\"labelSteps\":\(node.steps.prefix(count).count { !$0.isPlace })" }
+                if let count = node.labelSteps { self += ",\"labelSteps\":\(node.steps.prefix(count).count { $0.told != nil })" }
             }
             #if VPHONE_EVENTUALLY
             if let detail = Motion.detail { self += detail(node) }
@@ -156,8 +162,13 @@ extension String {
 
 extension LayoutStep {
     var isPlace: Bool { if case .place = self { true } else { false } }
+    /// The step for `layout.py`, or nil if that needs to know nothing about it.
+    var told: LayoutStep? {
+        guard case .place(let mark) = self else { return self }
+        return MainActor.assumeIsolated { mark.told }.map { .effect($0) }
+    }
 }
 
 private extension Alignment {
-    var names: [String] { [horizontal.rawValue, vertical.rawValue] }
+    var names: [String] { [horizontal.line.told, vertical.line.told] }
 }

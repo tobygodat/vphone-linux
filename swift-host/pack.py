@@ -40,7 +40,7 @@ sys.path.insert(0, str(host))
 """
 MACHINES = {"x86_64-unknown-linux-gnu": "x86-64", "aarch64-unknown-linux-gnu": "Arm64"}
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "motion.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
+    "run", "live_pool.py", "render.py", "layout.py", "motion.py", "lists.py", "cells.py", "gauges.py", "mesh.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
     "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/film.js", "recorder/preview.js", "recorder/screen.js", "replay", "replay.html",
 )
 README = """Private Swift checks for {machine} Linux, not iOS or an IPA.
@@ -98,7 +98,8 @@ def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", "icons.py", "icons/icons.json", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
-            *(str(path.relative_to(HERE)) for path in sorted((HERE / "frameworks").rglob("*.swift"))), "web/modules/CoreLocationUI/CoreLocationUI.swift",
+            *(str(path.relative_to(HERE)) for path in sorted((HERE / "frameworks").rglob("*.swift"))),
+            *(f"web/modules/{name}/{name}.swift" for name in ("CoreBluetooth", "CoreLocationUI", "MessageUI", "MultipeerConnectivity")),
             *(f"{name}/{path.name}" for name in ("CoreData", "CoreData/ModelGen", "CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
     if folder := args.resources:

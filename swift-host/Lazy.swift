@@ -37,7 +37,7 @@ public struct GridItem: Sendable {
 
     fileprivate var json: String {
         let (kind, least, most) = parts
-        let place = alignment.map { "[\"\($0.horizontal.rawValue)\",\"\($0.vertical.rawValue)\"]" } ?? "null"
+        let place = alignment.map { "[\"\($0.horizontal.line.told)\",\"\($0.vertical.line.told)\"]" } ?? "null"
         return "[\"\(kind)\",\(Double(least)),\(most == .infinity ? "\"infinity\"" : "\(Double(most))"),\(Double(spacing ?? 8)),\(place)]"
     }
 
@@ -191,7 +191,7 @@ final class LazyBox: Sized {
                     line.spots = index..<line.spots.upperBound + 1
                 }
                 for (item, track) in zip(items[line.spots], tracks.tracks) {
-                    let part = track.alignment.map { isRow ? $0.part.1 : $0.part.0 } ?? 0.5
+                    let part = track.alignment.map { isRow ? $0.part.1 : $0.part.0 } ?? aside
                     if let view = item.view { line.views.append((view, track.start, track.width, part)) }
                 }
             } else if let view = items[index].view { line.views = [(view, 0, room, aside)] }
@@ -245,7 +245,7 @@ final class LazyBox: Sized {
         let shift = note.tracks == nil ? 0 : ((isRow ? own.height : own.width) - wide) * aside
         for line in lines where !line.spots.isEmpty {
             for index in line.spots {
-                guard let id = scene.sought, scene.target == nil, spots[index].has(id), let scroll = scene.scrolls.last(where: { $0.isPlacing }) else { continue }
+                guard let id = scene.sought, scene.target == nil, spots[index].has(id), let scroll = scene.seeker else { continue }
                 let box = isRow ? Box(x: x + line.start, y: y, width: line.length, height: own.height) : Box(x: x, y: y + line.start, width: own.width, height: line.length)
                 scene.target = (scroll, box, items[index].view != nil)
             }

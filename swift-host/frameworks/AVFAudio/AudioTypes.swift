@@ -75,6 +75,9 @@ open class AVAudioFormat: NSObject, @unchecked Sendable {
     }
     deinit { streamDescription.deallocate() }
 
+    /// Describes nothing, as Apple's does.
+    public convenience override init() { self.init(AudioStreamBasicDescription()) }
+
     public convenience init?(streamDescription asbd: UnsafePointer<AudioStreamBasicDescription>) {
         guard asbd.pointee.mChannelsPerFrame > 0 else { return nil }
         self.init(asbd.pointee)

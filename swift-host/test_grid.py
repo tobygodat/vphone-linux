@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -155,6 +156,52 @@ class WithoutTheLibraryTests(unittest.TestCase):
         self.assertIn("Two can't use the shared library", self.said.getvalue())
 
 
+class OneByOneTests(unittest.TestCase):
+    """Apps come alive as soon as they are built."""
+
+    def test_a_small_app_does_not_wait_for_a_large_one(self):
+        for builds in (1, 2):
+            with self.subTest(builds), tempfile.TemporaryDirectory() as folder:
+                sources = [Path(folder, name) for name in ("Large.swift", "Broken.swift", "Small.swift")]
+                for source, size in zip(sources, (900, 500, 100), strict=True):
+                    source.write_text("/" * size)
+                live, seen = threading.Event(), []
+
+                def build(options, run, *, portable, pooled):
+                    name = options.sources[0].stem
+                    if name == "Broken":
+                        raise ValueError("Broken.swift:1:1: error: slashes")
+                    if name == "Large":
+                        self.assertTrue(live.wait(10))
+                    return options.sources[0]
+
+                def ready(app):
+                    seen.append((app.name, bool(app.path), bool(app.error)))
+                    if app.name == "Small":
+                        live.set()
+
+                with (mock.patch.object(sys, "path", [str(HERE.parent / "tools"), *sys.path]), mock.patch("vphone_swift.build", build),
+                      mock.patch.object(grid, "side_by_side", return_value=builds), contextlib.redirect_stderr(io.StringIO())):
+                    apps = grid.build_apps(grid.options(list(map(str, sources))), pooled=True, ready=ready)
+                self.assertEqual([app.name for app in apps], ["Large", "Broken", "Small"])
+                self.assertEqual(sorted(seen), [("Broken", False, True), ("Large", True, False), ("Small", True, False)])
+                self.assertLess(seen.index(("Small", True, False)), seen.index(("Large", True, False)))
+
+    def test_nothing_runs_in_an_app_that_is_still_being_built(self):
+        apps = [grid.App(1, "Late")]
+        live = grid.Grid(apps, 1, 10, {})
+        session = live.sessions[1]
+        self.assertEqual(session.state, "building")
+        self.assertIn("still being built", live.compare([["tap", "Add"]]))
+        self.assertIn("not running", session.step(0, ["tap", "Add"], False))
+        session.stop()
+        self.assertEqual(session.state, "building")
+        apps[0].error = "Late.swift: no such type"
+        session.start()
+        self.assertEqual((session.state, session.error), ("failed", "Late.swift: no such type"))
+        live.close()
+
+
 @unittest.skipUnless(shutil.which("swiftc") and platform.machine() in ("x86_64", "aarch64"), "needs Linux x86-64 or Arm64 Swift")
 class GridTests(unittest.TestCase):
     @classmethod
@@ -190,6 +237,8 @@ class GridTests(unittest.TestCase):
         self.addCleanup(self.server.terminate)
         self.origin = self.server.stdout.readline().strip().rstrip("/")
         self.assertRegex(self.origin, r"^http://127\.0\.0\.1:\d+$")
+        # The page opens with the first app, and the compiler may take long for the others on a busy machine.
+        self.until(lambda: self.without("building"), 300)
 
     def request(self, path, body=None, status=200, **headers):
         connection = http.client.HTTPConnection(self.origin[7:], timeout=20)
@@ -203,18 +252,19 @@ class GridTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def until(self, check):
-        deadline = time.monotonic() + 20
+    def until(self, check, seconds=20):
+        deadline = time.monotonic() + seconds
         while not (result := check()):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.02)
         return result
 
     def settled(self):
-        def ready():
-            rows = self.request("/sessions")
-            return rows if all(row["state"] != "starting" for row in rows) else None
-        return self.until(ready)
+        return self.until(lambda: self.without("starting"))
+
+    def without(self, state):
+        rows = self.request("/sessions")
+        return rows if all(row["state"] != state for row in rows) else None
 
     def step(self, number, *step, revision=1, status=200):
         return self.request("/step", {"session": number, "revision": revision, "step": step}, status)
@@ -308,6 +358,15 @@ class GridTests(unittest.TestCase):
         self.assertEqual((look(1), look(2), look(3)), (before, before, foreign))
         self.finish()
 
+    def test_an_app_with_swift_data_shares_the_library(self):
+        self.serve(HERE / "examples/Greenhouse.swift", "--sessions", "2")
+        self.assertEqual([row["state"] for row in self.settled()], ["running"] * 2)
+        self.step(1, "enter", "New plant", "Fern")
+        self.assertIn("Fern: 0 l", self.titles(self.step(1, "tap", "Add", revision=2)))
+        self.assertNotIn("Fern: 0 l", self.titles(self.request("/screens/2")))
+        self.finish()
+        self.assertNotIn("own copy", self.server.stderr.read())
+
     def test_an_app_that_shares_the_library_stays_offline(self):
         radio = self.root / "Radio.swift"
         radio.write_text(RADIO)
@@ -349,6 +408,21 @@ class GridTests(unittest.TestCase):
         self.server.send_signal(signal.SIGINT)
         self.assertEqual(self.server.wait(10), 0)
         self.assertNotIn("shared library", self.server.stderr.read())
+
+    def test_an_app_can_show_a_picture_that_it_draws_itself(self):
+        source = self.root / "Drawn.swift"
+        source.write_text("""import SwiftUI
+import UIKit
+@main struct Drawn: App { var body: some Scene { WindowGroup { VStack { Text("Drawn"); Image(uiImage: square) } } } }
+@MainActor let square = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+    UIColor.red.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+}
+""")
+        self.serve(source, self.source, "--sessions", "2")
+        self.assertEqual([row["state"] for row in self.settled()], ["running", "running"])
+        self.assertEqual(self.titles(self.request("/screens/1"))[0], "Drawn")
+        self.finish()
 
     def test_a_new_launcher_takes_over(self):
         self.serve(self.source, self.folder, "--sessions", "3")

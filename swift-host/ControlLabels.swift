@@ -1,4 +1,19 @@
 extension Node {
+    /// Sets what checks read. A button with a short label keeps the name of its symbol in `value`, so its label becomes views first.
+    mutating func hold(_ text: String) {
+        if kind == "button", content == nil, !isSymbol {
+            var title = Node(kind: "text", title: self.title, ordered: true)
+            (title.parts, parts) = (parts, nil)
+            if let value {
+                let picture = Node(kind: "text", title: value, isSymbol: true, symbol: symbol, look: look, ordered: true)
+                title = Node(kind: "row", children: symbol?.leading == false ? [title, picture] : [picture, title], ordered: true)
+                (symbol, look) = (nil, nil)
+            }
+            (content, ordered) = ([title], true)
+        }
+        value = text
+    }
+
     var isControl: Bool { ["button", "toggle", "field"].contains(kind) }
 }
 

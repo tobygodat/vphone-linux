@@ -15,25 +15,38 @@ if str(HERE / "web") not in sys.path:
     sys.path.append(str(HERE / "web"))
 
 import source  # noqa: E402
+from adapted import ADAPTED, phone  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
-from fetch import first, named, normal, numbers, resolve  # noqa: E402
-from packages import Builder, Unusable, module  # noqa: E402
-from support import APPLE, SOURCES, Support  # noqa: E402
+from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
+from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
+from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
+from support import APPLE, SOURCES, Support, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
-OURS = {"SwiftUI", "Foundation", "Observation", "Dispatch", "Swift", *APPLE, *SOURCES}
+BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift", "Glibc"}
+OURS = {*BUILTIN, *APPLE, *SOURCES}
 
-
-# The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
-RETYPED = [(re.compile(r"\bcanImport\(Security\)"), "false")]
+# Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
+RETYPED = [
+    (re.compile(r"\bpthread_mutexattr_settype\((&\w+), *(PTHREAD_MUTEX_\w+)\)"), r"pthread_mutexattr_settype(\1, Int32(\2))"),
+    (re.compile(r"\bUnmanaged<CFString>"), "Unmanaged<NSString>"),
+    (re.compile(r"\bNSMutableString\(\)"), "NSMutableString(capacity: 0)"),
+    (re.compile(r"\bFoundation\.(?=URLSession|URLRequest\b|HTTPURLResponse\b)"), "FoundationNetworking."),
+    (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
+    # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
+    (re.compile(r"\bcanImport\(Security\)"), "false"),
+]
 
 
 def portable(path):
     """The text of a package's file as Linux can compile it. No edit moves a line."""
-    text = path.read_text(encoding="utf-8", errors="replace")
+    given = path.read_text(encoding="utf-8", errors="replace")
+    text = rewrite(given)
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
+    if "os_unfair_lock" in given and not re.search(r"#else|\b(Linux|Glibc)\b", given):  # Only for Darwin, but the host has these locks.
+        text = text.replace("canImport(Darwin)", "canImport(Glibc)")
     return text
 
 
@@ -55,11 +68,13 @@ def newer(wanted, recorded):
     """Take a release that compiles on Linux in place of an older one of the same major version. Return what to say about it."""
     notes, remote, pods, problems, pins = [], [], [], dict(wanted["problems"]), dict(wanted["pins"])
 
-    def swap(name, version):
+    def swap(name, version, limit):
         """The commit to use instead, None to keep the project's own, or False if nothing fits."""
         if name.lower() not in LINUX or not version or not re.search(r"\d", version):
             return None
         least, commit = LINUX[name.lower()]
+        if limit != version and (not limit or numbers(least) < numbers(limit)):
+            return None  # The newest it allows is no older.
         if numbers(version) >= numbers(least):
             return None
         if numbers(version)[0] != numbers(least)[0]:
@@ -70,21 +85,22 @@ def newer(wanted, recorded):
 
     for item in wanted["remote"]:
         asked, url = item["requirement"], item["url"].lower()
-        commit = swap(item["url"].rsplit("/", 1)[-1], recorded.get(url) or asked.get("minimumVersion") or first(asked.get("version")))
+        exact = recorded.get(url) or asked.get("version")
+        commit = swap(item["url"].rsplit("/", 1)[-1], *((exact, exact) if exact or url in pins else span(asked) or (None, None)))
         if commit:
             pins[url] = commit
         if commit is not False:
             remote.append(item)
-    for name, version, exact in wanted["pods"]:
-        commit = swap(name, version)
+    for name, version, limit in wanted["pods"]:
+        commit = swap(name, version, limit)
         if commit:
             remote.append({"url": f"https://github.com/{name}/{name}", "requirement": {"revision": commit}})
         elif commit is None:
-            pods.append((name, version, exact))
+            pods.append((name, version, limit))
     return dict(wanted, remote=remote, pods=pods, pins=pins, problems=problems), notes
 
 
-def prepare(root, references, sources, cache, container):
+def prepare(root, references, sources, cache, container, update=False):
     """Fetch the packages behind what the app imports. Return the file that `Packages` reads, or None if there are none."""
     names = {name for path in sources for name in source.imports(path.read_text(encoding="utf-8", errors="replace"))} - OURS
     if not names:
@@ -93,9 +109,17 @@ def prepare(root, references, sources, cache, container):
     if not any(wanted[kind] for kind in ("remote", "local", "pods", "problems")):
         return None
     wanted, notes = newer(wanted, versions(root))
+    if update:
+        Record(cache, wanted["root"]).forget()
     asked = [sorted(names), wanted["remote"], wanted["pods"], sorted(wanted["pins"].items()), sorted(wanted["problems"].items()), notes,
              [(str(path), (path / "Package.swift").read_text()) for path in wanted["local"]], Path(__file__).read_text()]
-    plan = cache / f"plan-{hashlib.sha256(json.dumps(asked).encode()).hexdigest()[:24]}.json"
+
+    def place():
+        """The plan for these questions and the versions chosen so far."""
+        text = json.dumps([asked, Record(cache, wanted["root"]).chosen])
+        return cache / f"plan-{hashlib.sha256(text.encode()).hexdigest()[:24]}.json"
+
+    plan = place()
     if plan.exists():
         return plan
     try:
@@ -109,6 +133,7 @@ def prepare(root, references, sources, cache, container):
             raise ValueError(f"package {name} {why}")
     text = json.dumps({"modules": modules, "problems": problems, "notes": notes,
                        "packages": {name: (str(folder), manifest) for name, (folder, manifest) in found.items()}})
+    plan = place()
     if not problems:  # What failed may work next time.
         plan.write_text(text)
         return plan
@@ -125,7 +150,7 @@ def targets(builder, name):
 class Packages(Builder):
     """The packages of one app, each after those it needs."""
 
-    def __init__(self, plan):
+    def __init__(self, plan, language=None):
         data = json.loads(plan.read_text())
         super().__init__({name: (Path(folder), manifest) for name, (folder, manifest) in data["packages"].items()},
                          data["problems"], None, [], [])
@@ -137,7 +162,12 @@ class Packages(Builder):
         except Unusable as error:
             raise ValueError(str(error)) from error
         self.sources = {key: self.swift(key) for key in self.order}
-        self.support = Support([path for files in self.sources.values() for path in files])
+        self.support = Support([path for files in self.sources.values() for path in files if path.suffix == ".swift"])
+        self.language = language or "en"
+        self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
+        self.support.add(name for found in self.resources.values() for path, _ in found
+                         if (name := {".xcassets": "VPhoneAssets", ".png": "VPhoneAssets", ".jpg": "VPhoneAssets", ".jpeg": "VPhoneAssets",
+                                      ".strings": "VPhoneStrings", ".stringsdict": "VPhoneStrings", ".xcstrings": "VPhoneStrings"}.get(path.suffix.lower())))
 
     def visit(self, key):
         if key in self.order:
@@ -150,41 +180,169 @@ class Packages(Builder):
         self.order.append(key)
 
     def swift(self, key):
-        files = [path for path in self.files(self.root(key), self.targets[key]) if path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
+        change = self.adaptation(key)
+        files = [path for path in self.files(self.root(key), self.targets[key]) if (not change or change.keeps(path)) and path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
+        if files and all(path.suffix == ".c" for path in files):
+            return files
         if other := next((path for path in files if path.suffix != ".swift"), None):
             raise ValueError(f"package {key[1]} is not only Swift: {other.name}")
-        if any(not item["path"].endswith(".xcprivacy") for item in self.targets[key].get("resources", [])):
-            raise ValueError(f"package {key[1]} has resources, which the default host can't give it yet")
         if not files:
             raise ValueError(f"package {key[1]} has no sources")
         return files
 
+    def resources_of(self, key):
+        """The files that go into the target's bundle, with their names there. Xcode adds asset catalogs and strings by itself."""
+        root, target = self.root(key), self.targets[key]
+        found, declared = [], set()
+        for item in target.get("resources", []):
+            path = root / item["path"]
+            if path.suffix == ".xcprivacy":
+                continue
+            declared.add(path)
+            if not path.exists():
+                raise ValueError(f"package {key[1]} has no {item['path']}, which its Package.swift names")
+            if not path.is_dir():
+                found.append((path, path.name))
+            elif "copy" in item.get("rule", {}):
+                found += folder(path, path.name)
+            elif path.suffix == ".xcassets":
+                found.append((path, path.name))
+            else:
+                found += entries_of(path, f"{path.name}/" if path.suffix == ".lproj" else "")
+        for path in self.files(root, target):
+            inside = [parent for parent in path.parents if parent.is_relative_to(root)]
+            if declared & {path, *inside}:
+                continue
+            if catalog := next((parent for parent in reversed(inside) if parent.suffix == ".xcassets"), None):
+                if (catalog, catalog.name) not in found:
+                    found.append((catalog, catalog.name))
+            elif path.parent.suffix == ".lproj":
+                found.append((path, f"{path.parent.name}/{path.name}"))
+            elif path.suffix == ".xcstrings":
+                found.append((path, path.name))
+        if model := next((path for path, _ in found if path.suffix in (".xcdatamodeld", ".xcdatamodel")), None):
+            raise ValueError(f"package {key[1]} has the Core Data model {model.name}, which the default host can't give it yet")
+        return found
+
+    def bundle(self, key):
+        return f"{self.packages[key[0]][1]['name']}_{key[1]}.bundle"
+
+    def compile_bundles(self, tmp):
+        """What each target finds in Bundle.module."""
+        for key, entries in self.resources.items():
+            out = tmp / "bundles" / self.bundle(key)
+            source = self.packages[key[0]][1].get("defaultLocalization") or "en"
+            try:
+                report = compile_resources(entries, out, language=self.language, source=source, fonts=[])
+            except ValueError as error:
+                raise ValueError(f"package {key[1]}: {error}") from error
+            for problem in report["skipped"]:
+                print(f"Not loaded: package {key[1]}: {problem}", file=sys.stderr)
+            # Assets.swift and Strings.swift tell this bundle by these two files from one they can't read.
+            for name, empty in (("assets", {"colors": {}, "images": {}, "problems": {}}), ("strings", {"language": self.language, "tables": {}})):
+                if not (path := out / "bundle" / f"vphone-{name}.json").exists():
+                    write_json(path, empty)
+
+    def install(self, target):
+        """Put the bundles beside the executable. Their pictures go to the app's own, where drawings look for them."""
+        if not self.resources:
+            return
+        app = target / "App.app"
+        if not app.exists():
+            app.mkdir()
+            (target / "app").rename(app / "app")
+            (target / "app").symlink_to("App.app/app")
+        for made in sorted((target / "bundles").iterdir()):
+            bundle = app / made.name
+            shutil.copytree(made / "bundle", bundle, ignore=shutil.ignore_patterns("vphone-assets"))
+            if (pictures := made / "bundle/vphone-assets").is_dir():
+                shutil.copytree(pictures, app / "vphone-assets", dirs_exist_ok=True)
+        shutil.rmtree(target / "bundles")
+
+    def adaptation(self, key):
+        return ADAPTED.get(self.packages[key[0]][1]["name"])
+
+    def changed(self, key):
+        """Each file of a package with the text that is compiled, and the files this host adds."""
+        name, change = self.packages[key[0]][1]["name"], self.adaptation(key)
+        if self.sources[key][0].suffix == ".c":
+            root = self.root(key)
+            return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
+        found = [(path, portable(path)) for path in self.sources[key]]
+        if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
+            found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
+        if change:
+            modules = {*BUILTIN, *SOURCES, *(module(other[1]) for other in self.order)}
+            found = [(path, change.apply(path, name, text, modules)) for path, text in found]
+            found += [(path, path.read_text(encoding="utf-8")) for path in change.files(name, [text for _, text in found])]
+        if key in self.resources:
+            found.append((Path("resource_bundle_accessor.swift"), bundle_accessor(self.bundle(key))))
+        return found
+
     def texts(self):
-        return [path.read_bytes() for files in self.sources.values() for path in files]
+        return [path.read_bytes() for files in self.sources.values() for path in files if path.suffix == ".swift"]
 
     def identity(self):
-        return [(*key, str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for key, files in self.sources.items() for path in files]
+        found = [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
+        if self.resources:
+            found.append(self.language)
+        for key, entries in self.resources.items():
+            names = [[str(path), name] for path, name in entries]
+            found.append([*key, names, [(str(path), hashlib.sha256(path.read_bytes()).hexdigest()) for path in watched(entries) if path.is_file()]])
+        return found
 
-    def build(self, run, once, flags, library, shared, cache, tmp):
+    def build(self, run, once, clang, flags, library, shared, cache, tmp):
         """Compile each package once for all apps that use it. Return the folders with what the linker and the app's imports read."""
+        self.compile_bundles(tmp)
         found = []
-        for key, files in self.sources.items():
+        for key in self.sources:
+            files = self.changed(key)
             name, manifest = module(key[1]), self.packages[key[0]][1]
+            if self.sources[key][0].suffix == ".c":
+                found.append(self.build_c(run, once, clang, key, files, [folder for folder in found if (folder / "module.modulemap").exists()], cache, tmp))
+                continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             options = [*flags, *self.options(self.targets[key], manifest), "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
                        "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
-            contents = [(path.name, hashlib.sha256(portable(path).encode()).hexdigest()) for path in files]
+            contents = [(path.name, hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
+
+    def build_c(self, run, once, clang, key, files, others, cache, tmp):
+        """Compile a C target. Its public headers go beside the library, so that one folder is all that Swift needs."""
+        name, target, root = module(key[1]), self.targets[key], self.root(key)
+        options = ["-Os", "-fPIC", "-w", "-DSWIFT_PACKAGE", *(f"-D{value}" if kind == "define" else f"-I{root / value}"
+                   for kind, value in self.settings(target, ("c",)) if kind in ("define", "headerSearchPath")),
+                   *(f"-I{folder}" for folder in others)]
+        contents = [(str(path.relative_to(root)), hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
+        digest = hashlib.sha256(json.dumps([name, str(clang), options, contents]).encode()).hexdigest()
+
+        def compile():
+            work = tmp / f"package-{name}"
+            headers = root / (target.get("publicHeadersPath") or "include")
+            if not headers.is_dir():
+                raise ValueError(f"package {key[1]} has no public headers")
+            shutil.copytree(headers, work)
+            if not (work / "module.modulemap").exists():
+                umbrella = f'umbrella header "{name}.h"' if (work / f"{name}.h").exists() else 'umbrella "."'
+                (work / "module.modulemap").write_text(f"module {name} {{\n    {umbrella}\n    export *\n}}\n")
+            objects = []
+            for number, path in enumerate(self.sources[key]):
+                objects.append(tmp / f"{name}-{number}.o")
+                run([clang, *options, f"-I{headers}", "-c", path, "-o", objects[-1]])
+            run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *objects])
+            return work
+
+        return once(cache / f"package-{digest}", compile)
 
     def compile_package(self, run, key, options, files, work):
         name = module(key[1])
         (work / "objects").mkdir(parents=True)
         copies = []
-        for number, path in enumerate(files):  # Files in different folders may share a name.
+        for number, (path, text) in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
-            copies[-1].write_text(portable(path), encoding="utf-8")
+            copies[-1].write_text(text, encoding="utf-8")
         try:
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])

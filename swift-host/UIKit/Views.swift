@@ -2,6 +2,11 @@
 
 /// A view that SwiftUI can show through `UIViewRepresentable`. The host turns it into the views that SwiftUI itself
 /// draws, so UIKit's own layout and drawing never run.
+/// The gestures of a view, once it has some. This keeps SwiftUI's gestures out of apps that add no recognizer.
+@MainActor class ViewGestures {
+    func attached(to shown: Group) -> Group { shown }
+}
+
 @preconcurrency @MainActor open class UIView: UIResponder {
     public enum ContentMode: Int, Sendable {
         case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight
@@ -24,7 +29,19 @@
         set { frame.origin = CGPoint(x: newValue.x - frame.width / 2, y: newValue.y - frame.height / 2) }
     }
     open var isHidden = false { didSet { changed() } }
-    open var alpha: CGFloat = 1 { didSet { changed() } }
+    open var alpha: CGFloat = 1 {
+        willSet { if Self.isAnimating, !fades { keepOpacity() } }
+        didSet { changed() }
+    }
+    static var isAnimating = false
+    /// Whether the view shows its opacity even when it is 1.
+    private var fades = false
+    /// An animation needs an opacity to start from, so the screen is built once more with it before the change.
+    private func keepOpacity() {
+        fades = true
+        withTransaction(Transaction(animation: nil)) { changed() }
+        Hosted.willChange()
+    }
     open var isOpaque = true
     public var tag = 0
     /// Apple's distances from the screen's edges on this iPhone.
@@ -142,6 +159,7 @@
     // MARK: Drawing
 
     var host: Hosted?
+    var recognizers: ViewGestures?
 
     public final func changed() {
         var view = self
@@ -184,17 +202,20 @@
         let size = intrinsicSize
         let owns = (width: hasOwnSize.width || size.width != nil, height: hasOwnSize.height || size.height != nil)
         var shown = content ?? Group(any: Color.clear)
-        if size.width != nil || size.height != nil {
-            shown = Group(any: shown.frame(idealWidth: size.width, idealHeight: size.height))
+        // SwiftUI's ideal size of a view without a size of its own is zero, not the 10 points of a color.
+        let ideal = (width: size.width ?? (fills == nil && !owns.width ? 0 : nil), height: size.height ?? (fills == nil && !owns.height ? 0 : nil))
+        if ideal.width != nil || ideal.height != nil {
+            shown = Group(any: shown.frame(idealWidth: ideal.width, idealHeight: ideal.height))
         }
         for view in placedSubviews { shown = Group(any: shown.overlay(alignment: .topLeading) { view.placed(in: self) }) }
         func may(_ fill: Bool?, _ owns: Bool, _ priority: UILayoutPriority) -> Bool { !owns || fill ?? (priority <= .defaultLow) }
         shown = shown.ownSize(grows: (may(fills?.width, owns.width, hugging.width), may(fills?.height, owns.height, hugging.height)),
                               shrinks: (may(fills?.width, owns.width, resistance.width), may(fills?.height, owns.height, resistance.height)), isElement: isElement)
         shown = layer.dress(shown, fill: backgroundColor.map { Color($0) })
+        if let recognizers { shown = recognizers.attached(to: shown) }
         if let accessibilityLabel { shown = Group(any: shown.accessibilityLabel(accessibilityLabel)) }
         if let accessibilityIdentifier { shown = Group(any: shown.accessibilityIdentifier(accessibilityIdentifier)) }
-        if isHidden || layer.isHidden { shown = Group(any: shown.hidden()) } else if alpha < 1 { shown = Group(any: shown.opacity(Double(alpha))) }
+        if isHidden || layer.isHidden { shown = Group(any: shown.hidden()) } else if alpha < 1 || fades { shown = Group(any: shown.opacity(Double(alpha))) }
         return isUserInteractionEnabled ? shown : Group(any: shown.disabled(true))
     }
 
@@ -255,6 +276,22 @@
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
     open func loadViewIfNeeded() { _ = view }
+
+    open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
+    open var shouldAutorotate: Bool { true }
+    open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
+
+    open var modalPresentationStyle = UIModalPresentationStyle.automatic
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical
+    open var isModalInPresentation = false
+    private var popover: UIPopoverPresentationController?
+    open var popoverPresentationController: UIPopoverPresentationController? {
+        if popover == nil, modalPresentationStyle == .popover { popover = UIPopoverPresentationController(self) }
+        return popover
+    }
+    open var preferredStatusBarStyle: UIStatusBarStyle { .default }
+    open var prefersStatusBarHidden: Bool { false }
+    open func setNeedsStatusBarAppearanceUpdate() {}
 
     open func addChild(_ child: UIViewController) {
         child.removeFromParent()

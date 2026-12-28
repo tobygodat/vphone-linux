@@ -1,6 +1,50 @@
 import FoundationEssentials
 
-public enum VerticalAlignment: String, Sendable { case top, center, bottom, firstTextBaseline, lastTextBaseline }
+/// Where a view lines up with others. AlignmentGuides.swift adds the app's own.
+public struct HorizontalAlignment: Hashable, Sendable {
+    let line: Line
+    public static var leading: Self { Self(line: Line(number: 0)) }
+    public static var center: Self { Self(line: Line(number: 1)) }
+    public static var trailing: Self { Self(line: Line(number: 2)) }
+}
+public struct VerticalAlignment: Hashable, Sendable {
+    let line: Line
+    public static var top: Self { Self(line: Line(number: 3)) }
+    public static var center: Self { Self(line: Line(number: 1)) }
+    public static var bottom: Self { Self(line: Line(number: 4)) }
+    public static var firstTextBaseline: Self { Self(line: Line(number: 5)) }
+    public static var lastTextBaseline: Self { Self(line: Line(number: 6)) }
+}
+
+struct Line: Hashable, Sendable {
+    let number: UInt16
+    /// The lines of the app, which say where they are in a view without a guide for them. Their numbers follow the usual ones.
+    nonisolated(unsafe) static var owners: [any OwnLine] = []
+    static let usual = 7
+
+    var own: (any OwnLine)? { number < Self.usual ? nil : Self.owners[Int(number) - Self.usual] }
+    var name: String {
+        switch number {
+        case 0: "leading"
+        case 1: "center"
+        case 2: "trailing"
+        case 3: "top"
+        case 4: "bottom"
+        case 5: "firstTextBaseline"
+        case 6: "lastTextBaseline"
+        default: "@\(Int(number) - Self.usual)"
+        }
+    }
+    static var first: Self { Self(number: 5) }
+    static var last: Self { Self(number: 6) }
+    /// The name for `layout.py`. A line of the app comes with the places it had.
+    var told: String { own.map { own in MainActor.assumeIsolated { own.told } } ?? name }
+}
+/// The object is a view of Measure.swift.
+@MainActor protocol OwnLine: AnyObject, Sendable {
+    func place(in view: AnyObject, _ width: Double?, _ height: Double?) -> Double
+    var told: String { get }
+}
 
 public struct Alignment: Hashable, Sendable {
     public let horizontal: HorizontalAlignment
@@ -20,6 +64,27 @@ public struct Alignment: Hashable, Sendable {
     public static let bottomLeading = Alignment(horizontal: .leading, vertical: .bottom)
     public static let bottom = Alignment(horizontal: .center, vertical: .bottom)
     public static let bottomTrailing = Alignment(horizontal: .trailing, vertical: .bottom)
+}
+
+extension Node {
+    /// Overlays, backgrounds and masks don't take the style of the view they are on, only one that is set after they are.
+    mutating func changeLayers(_ change: (inout Node) -> Void) {
+        func changed(_ nodes: [Node]) -> [Node] {
+            nodes.map { node in
+                var node = node
+                change(&node)
+                return node
+            }
+        }
+        for index in steps.indices {
+            switch steps[index] {
+            case .front(let nodes, let alignment): steps[index] = .front(changed(nodes), alignment)
+            case .behind(let nodes, let alignment): steps[index] = .behind(changed(nodes), alignment)
+            case .mask(let nodes, let alignment): steps[index] = .mask(changed(nodes), alignment)
+            default: break
+            }
+        }
+    }
 }
 
 /// One modifier that changes layout or paint. A node lists them from the inside out, in the order the app wrote them.
@@ -50,6 +115,8 @@ enum LayoutStep {
 @MainActor class PlaceMark: Source {
     var isReady = false
     weak var waiting: Record?
+    /// The JSON of a step, if drawing needs one.
+    var told: String? { nil }
     /// The steps that a gesture on the view hears. See Touch.swift.
     nonisolated var touches: [String]? { nil }
 }
@@ -162,14 +229,15 @@ extension View {
         }
     }
 
-    public func aspectRatio(_ aspectRatio: Double? = nil, contentMode: ContentMode) -> some View {
-        modify {
-            if let aspectRatio, !(aspectRatio.isFinite && aspectRatio > 0) {
+    public func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View {
+        let ratio = aspectRatio.map { Double($0) }
+        return modify {
+            if let ratio, !(ratio.isFinite && ratio > 0) {
                 Host.unsupported = "Use a finite, positive aspect ratio."
                 return
             }
-            $0.steps.append(.aspect(aspectRatio, contentMode))
-            if aspectRatio == nil, $0.symbol?.file != nil {
+            $0.steps.append(.aspect(ratio, contentMode))
+            if ratio == nil, $0.symbol?.file != nil {
                 $0.symbol?.fit = contentMode == .fill ? .fill : nil
                 $0.sizePicture(nil, nil)
             } else { $0.ordered = true }
@@ -203,12 +271,5 @@ extension View {
                 return node
             }
         }
-    }
-}
-
-public struct ZStack: View, Primitive {
-    public let body: Group
-    public init(alignment: Alignment = .center, @ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "layers", children: $0, layerAlignment: alignment)] }
     }
 }

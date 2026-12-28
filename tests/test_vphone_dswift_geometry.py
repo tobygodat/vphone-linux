@@ -67,6 +67,128 @@ class Geometry(unittest.TestCase):
             for name in (b"7ListBoxC", b"7LazyBoxC", b"7WindowsC"):
                 self.assertEqual(name in app, uses_rows, name)
 
+    def test_a_geometry_effect_moves_its_view_and_what_reads_its_place(self):
+        log, trees = self.play("""
+            struct Shake: GeometryEffect {
+                var amount: CGFloat
+                var animatableData: CGFloat { get { amount } set { amount = newValue } }
+                func effectValue(size: CGSize) -> ProjectionTransform {
+                    ProjectionTransform(CGAffineTransform(translationX: size.width * amount, y: 0))
+                }
+            }
+            struct Grow: GeometryEffect {
+                func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(scaleX: 2, y: 2)) }
+            }
+            struct Root: View {
+                @State private var amount: CGFloat = 0
+                var body: some View {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button("Shake") { withAnimation(.linear(duration: 1)) { amount = 0.5 } }
+                        Sizes("moved").frame(width: 80, height: 20).modifier(Shake(amount: amount))
+                        Sizes("ignored").frame(width: 80, height: 20).modifier(Shake(amount: amount).ignoredByLayout())
+                        Color.red.frame(width: 10, height: 10).modifier(Grow())
+                        Color.red.frame(width: 10, height: 10).transformEffect(CGAffineTransform(translationX: 5, y: 6))
+                    }.frame(width: 200, alignment: .leading)
+                }
+            }
+        """, [["tap", "Shake"], ["pump", 500], ["expect", "Shake"], ["pump", 500], ["expect", "Shake"]])
+        def places(name):
+            return [float(line.split()[2]) for line in log if line.startswith(f"frame {name} ")]
+        moved = places("moved")
+        self.assertEqual((moved[0], moved[-1]), (101, 141))
+        self.assertIn(121, moved)
+        self.assertEqual(set(places("ignored")), {101})
+        text = json.dumps(trees)
+        self.assertIn('["map", 2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0]', text)
+        self.assertIn('["map", 1.0, 0.0, 5.0, 0.0, 1.0, 6.0, 0.0, 0.0, 1.0]', text)
+
+    def test_a_projection_can_be_undone(self):
+        log, _ = self.play("""
+            struct Root: View {
+                var body: some View {
+                    let _ = {
+                        var one = ProjectionTransform(CGAffineTransform(a: 2, b: 1, c: 0, d: 4, tx: 5, ty: 6))
+                        one.m13 = 0.5
+                        let both = one.concatenating(one.inverted())
+                        let rows = [both.m11, both.m12, both.m13, both.m21, both.m22, both.m23, both.m31, both.m32, both.m33]
+                        print("rows", rows.map { "\\(Int(($0 * 1000).rounded()))" }.joined(separator: " "))
+                        var flat = ProjectionTransform(CGAffineTransform(scaleX: 0, y: 1))
+                        print("kinds", one.isAffine, ProjectionTransform().isIdentity, flat.invert())
+                    }()
+                    Text("done")
+                }
+            }
+        """, [["expect", "done"]])
+        self.assertIn("rows 1000 0 0 0 1000 0 0 0 1000", log)
+        self.assertIn("kinds false true false", log)
+
+    def test_spaces_at_the_end_of_a_text_have_a_width(self):
+        log, _ = self.play("""
+            struct Width: View {
+                let name: String, text: String
+                var body: some View {
+                    Text(verbatim: text).font(.system(size: 40, design: .monospaced)).fixedSize()
+                        .background(GeometryReader { p in let _ = print("frame", name, p.size.width); Color.clear })
+                }
+            }
+            struct Root: View {
+                var body: some View { VStack {
+                    Width(name: "blank", text: "    ")
+                    Width(name: "letters", text: "abcd")
+                    Width(name: "ending", text: "ab  ")
+                    Text(verbatim: "ab" + String(repeating: " ", count: 40)).font(.system(size: 40, design: .monospaced))
+                        .background(GeometryReader { p in let _ = print("frame", "long", p.size.width, p.size.height); Color.clear })
+                        .frame(width: 200)
+                } }
+            }
+        """, [["expect", "abcd"]])
+        frames = self.frames(log)
+        self.assertGreater(frames["letters"][0], 80)
+        self.assertEqual(frames["blank"], frames["letters"])
+        self.assertEqual(frames["ending"], frames["letters"])
+        self.assertEqual(frames["long"][0], 200)
+        self.assertLess(frames["long"][1], 60)
+
+    def test_anchors_become_places_in_the_reader(self):
+        log, _ = self.play("""
+            struct Marks: PreferenceKey {
+                static let defaultValue: [Anchor<CGRect>] = []
+                static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
+            }
+            struct Dots: PreferenceKey {
+                static let defaultValue: Anchor<[CGPoint]>? = nil
+                static func reduce(value: inout Anchor<[CGPoint]>?, nextValue: () -> Anchor<[CGPoint]>?) { value = value ?? nextValue() }
+            }
+            struct Root: View {
+                @State private var gap = 0.0
+                var body: some View {
+                    VStack(spacing: gap) {
+                        Box("wide").frame(width: 100, height: 40).anchorPreference(key: Marks.self, value: .bounds) { [$0] }
+                        Box("small").frame(width: 60, height: 20)
+                            .anchorPreference(key: Marks.self, value: .bounds) { [$0] }
+                            .transformAnchorPreference(key: Marks.self, value: .rect(CGRect(x: 1, y: 2, width: 3, height: 4))) { $0.append($1) }
+                            .anchorPreference(key: Dots.self, value: .init([.center, .bottomTrailing, .point(CGPoint(x: 3, y: 4))])) { $0 }
+                    }
+                    .overlayPreferenceValue(Marks.self) { marks in
+                        GeometryReader { proxy in
+                            let _ = print("marks", marks.map { [proxy[$0].minX, proxy[$0].minY, proxy[$0].width, proxy[$0].height] })
+                        }
+                    }
+                    .backgroundPreferenceValue(Dots.self) { dots in
+                        GeometryReader { proxy in
+                            if let dots { let _ = print("dots", proxy[dots].map { [$0.x, $0.y] }) }
+                        }
+                    }
+                    Button("Spread") { gap = 10 }
+                }
+            }
+        """, [["expect", "Spread"], ["tap", "Spread"]])
+        first, last = "marks [[0.0, 0.0, 100.0, 40.0], [20.0, {}, 60.0, 20.0], [21.0, {}, 3.0, 4.0]]", "dots [[50.0, {}], [80.0, {}], [23.0, {}]]"
+        self.assertIn(first.format("40.0", "42.0"), log)
+        self.assertIn(last.format("50.0", "60.0", "44.0"), log)
+        self.assertEqual([line for line in log if line.startswith("marks")][-1], first.format("50.0", "52.0"))
+        self.assertEqual([line for line in log if line.startswith("dots")][-1], last.format("60.0", "70.0", "54.0"))
+
     def test_scroll_transitions_move_the_views_that_apple_moves(self):
         """The places are from ScrollTransitions in swiftui-reference: x, or y for the cards, of views near an edge."""
         _, trees = self.play("""

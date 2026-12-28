@@ -177,6 +177,28 @@ class SwiftLayout(unittest.TestCase):
                 ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#34c759")
                 self.assertEqual([ring.get(k) for k in ("width", "height", "stroke-width")], ["37", "37", "3"])
 
+    def test_styles_behind_or_over_a_screen_fill_its_safe_area(self):
+        fade = "LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)"
+        full, inside = ("0", "874"), ("62", "778")
+        forms = [(f"({fade})", full), ("(.thickMaterial)", full), (f"({fade}, ignoresSafeAreaEdges: .top)", ("0", "840")),
+                 (f"({fade}, ignoresSafeAreaEdges: [])", inside), ("(Color.red, ignoresSafeAreaEdges: [])", inside),
+                 (f" {{ {fade} }}", inside), (f"({fade}, in: Rectangle())", inside)]
+        forms = [(way + form, place) for way in (".background", ".overlay") for form, place in forms]
+        pages = "".join(f"case {index}: screen{form}\n" for index, (form, _) in enumerate(forms))
+        trees = self.run_app(f"""import SwiftUI
+            struct Root: View {{
+                @State private var page = 0
+                private var screen: some View {{ Button("Next") {{ page += 1 }}.frame(maxWidth: .infinity, maxHeight: .infinity) }}
+                var body: some View {{ switch page {{ {pages}default: screen }} }}
+            }}""", "Root", [["expect", "Next"], *[["tap", "Next"]] * len(forms)])
+        for (form, place), tree in zip(forms, trees):
+            with self.subTest(form):
+                back = [r for r in ET.fromstring(render(tree, phone=True)).findall(".//{*}rect") if r.get("width") == "402"][-1]
+                self.assertEqual((back.get("y"), back.get("height")), place)
+                # As recorded in StyleEdges, the gradient has the same colors at the same places whether or not it goes on outside.
+                for shade in ET.fromstring(render(tree, phone=True)).findall(".//{*}linearGradient"):
+                    self.assertEqual((shade.get("y1"), shade.get("y2")), ("62", "840"))
+
     def test_padding_keeps_its_place_among_backgrounds(self):
         (tree,) = self.exercise("""
             VStack(spacing: 0) {
@@ -324,6 +346,87 @@ class SwiftLayout(unittest.TestCase):
         self.assertEqual({item["label"]: item["rect"][2] for item in layout.positions(tree) if "label" in item},
                          {"last": 50, "first": 60, "second": 90, "over a spacer": 30})
         self.exercise('Color.red.layoutPriority(.infinity)', [["expect", "x"]], error="Use a layout priority")
+
+    def test_views_that_grow_fill_a_column_without_a_width(self):
+        """ScrollCards on iOS 27.2: a strip with a spacer gets as wide as the long name below it, and the picture is centered above the name."""
+        tree = self.exercise("""
+            VStack {
+                ScrollView(.horizontal) { HStack(spacing: 0) { card("A"); card("B") } }
+                ScrollView(.horizontal) { LazyHStack(spacing: 0) { card("D"); card("E") } }
+                card("F").fixedSize()
+                strip("G").fixedSize()
+            } }
+            func strip(_ name: String) -> some View { HStack { Text("\\(name) 4"); Spacer(); Text("\\(name) 30 min") } }
+            func card(_ name: String) -> some View {
+                VStack(alignment: .leading) {
+                    ZStack(alignment: .bottom) {
+                        Color.blue.frame(width: 155, height: 100).accessibilityElement().accessibilityLabel("\\(name) picture")
+                        strip(name)
+                    }
+                    Text("\\(name) has a name that is much longer than its picture").font(.caption)
+                }
+                .padding(.leading, 15)
+            """, [["expect", "G 4"]])[0]
+        boxes = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
+        for name in "ABDEF":
+            left, _, wide, _ = boxes[f"{name} has a name that is much longer than its picture"]
+            picture, first, last = (boxes[f"{name} {part}"] for part in ("picture", "4", "30 min"))
+            self.assertAlmostEqual(wide, 276, delta=2)
+            self.assertAlmostEqual(first[0], left, delta=0.4)
+            self.assertAlmostEqual(last[0] + last[2], left + wide, delta=0.4)
+            self.assertAlmostEqual(picture[0] + 77.5, left + wide / 2, delta=0.4)
+        self.assertAlmostEqual(boxes["G 30 min"][0] - boxes["G 4"][0] - boxes["G 4"][2], 8, delta=0.4)
+
+    def test_views_that_grow_are_as_tall_as_a_row_without_a_height(self):
+        """The frames of RowFills on iOS 27.2."""
+        tree = self.exercise("""
+            VStack(spacing: 20) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack { bar("A bar").frame(width: 4); words("A") }
+                        HStack { words("B"); VStack { Text("B short") }.frame(maxHeight: .infinity).background(bar("B behind")) }
+                        HStack(alignment: .top) { bar("C bar").frame(width: 4); words("C"); bar("C wide") }
+                    }
+                }.frame(height: 240)
+                ScrollView { LazyVStack(alignment: .leading, spacing: 10) { HStack { bar("D bar").frame(width: 4); words("D") } } }.frame(height: 80)
+                HStack { bar("E bar").frame(width: 4); words("E") }.fixedSize()
+                HStack { bar("F bar").frame(width: 4); words("F") }.fixedSize(horizontal: false, vertical: true)
+                VStack { words("G"); bar("G line").frame(height: 4) }.fixedSize()
+            } }
+            func bar(_ name: String) -> some View { Color.blue.accessibilityElement().accessibilityLabel(name) }
+            func words(_ name: String) -> some View {
+                Text("\\(name) one\\n\\(name) two\\n\\(name) three")
+            """, [["expect", "B short"]])[0]
+        boxes = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
+        for name, apple in {"A bar": (0, 147.33, 4, 64.33), "B behind": (63, 221.67, 55, 64.33), "B short": (63, 243.67, 55, 20.33),
+                            "C bar": (0, 296, 4, 64.33), "C wide": (76, 296, 326, 64.33), "D bar": (0, 407.33, 4, 64.33),
+                            "E bar": (168, 507.33, 4, 64.33), "F bar": (168.33, 591.67, 4, 64.33), "G line": (173, 750.67, 56.33, 4)}.items():
+            for value, other in zip(boxes[name], apple):
+                self.assertAlmostEqual(value, other, delta=1, msg=f"{name}: {boxes[name]} on Apple {apple}")
+
+    def test_layers_do_not_take_the_color_of_the_view_they_are_on(self):
+        tree = self.exercise("""
+            VStack {
+                Color.yellow.frame(height: 20).overlay { part("on a color") }
+                Rectangle().fill(.yellow).frame(height: 20).overlay { part("on a shape") }
+                Text("Red words").foregroundStyle(.red).background { part("behind a text") }
+                Text("Words").overlay { part("styled later") }.foregroundStyle(.red)
+                Text("Words").overlay { part("faint later") }.foregroundStyle(.secondary)
+                Text("Words").background { part("colored later") }.foregroundColor(.red)
+                HStack { Color.yellow.overlay { part("in a red row") } }.foregroundStyle(.red)
+                Color.yellow.border(.quaternary, width: 4).frame(height: 20)
+            } }
+            func part(_ name: String) -> some View {
+                Rectangle().frame(width: 9, height: 9).accessibilityElement().accessibilityLabel(name)
+            """, [["expect", "on a color"]])[0]
+        list(layout.checked(tree))
+        seen = {}
+        with patch.object(layout.Canvas, "fill", lambda draw, node, env, box: seen.setdefault(node.get("label", node.get("innerLine")), env)):
+            layout.draw(tree, phone=True)
+        looks = {name: env.get("paint") or env.get("foreground", "primary") for name, env in seen.items()}
+        self.assertEqual(looks, {
+            "on a color": "primary", "on a shape": "primary", "behind a text": "primary", "styled later": "red", "colored later": "red",
+            "in a red row": "red", "faint later": {"kind": "level", "level": 2}, 4: {"kind": "level", "level": 4}, None: "yellow"})
 
     def test_labels_name_controls_and_shapes(self):
         tree = self.exercise("""

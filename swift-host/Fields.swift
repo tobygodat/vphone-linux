@@ -11,7 +11,7 @@ public struct SecureField: View, Primitive {
     /// Traces hold the text itself, and only the drawing hides it.
     public var body: Group {
         Group { _ in
-            var node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }, ordered: true)
+            var node = Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 }), ordered: true)
             node.fieldForm = .secure
             return [node]
         }
@@ -24,7 +24,7 @@ public struct TextEditor: View, Primitive {
     /// It has no title of its own, so checks find it by an accessibility label or identifier.
     public var body: Group {
         Group { _ in
-            var node = Node(kind: "field", title: "", value: text.wrappedValue, enter: { text.wrappedValue = $0 }, ordered: true)
+            var node = Node(kind: "field", title: "", value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 }), ordered: true)
             node.fieldForm = .editor
             return [node]
         }
@@ -42,7 +42,7 @@ extension TextField {
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, prompt: Text? = nil, axis: Axis) {
         let title = prompt?.title ?? String(title)
         self.init(node: {
-            var node = Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }, ordered: axis == .vertical)
+            var node = Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 }), ordered: axis == .vertical)
             if axis == .vertical { node.fieldForm = .tall }
             return node
         })

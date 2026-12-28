@@ -1,5 +1,7 @@
 """Swift packages on the default host: which version is built, what is refused, and an app that uses one."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -66,7 +68,7 @@ class PackageTests(unittest.TestCase):
         self.source = self.work / "Hello.swift"
         self.source.write_text(APP)
 
-    def package(self, **files):
+    def package(self, resources=(), **files):
         """A plan for a package with two targets, as prepare() would leave it."""
         folder = self.work / "greetings"
         for name, text in {"Sources/Greetings/One/Text.swift": "import Words\npublic struct Greeting {\n    let count: Int\n"
@@ -79,21 +81,22 @@ class PackageTests(unittest.TestCase):
         manifest = {"name": "greetings", "toolsVersion": {"_version": "5.5.0"}, "dependencies": [],
                     "products": [{"name": "Greetings", "targets": ["Greetings"]}],
                     "targets": [{"name": "Greetings", "type": "regular", "dependencies": [{"byName": ["Words", None]}]},
-                                {"name": "Words", "type": "regular"}, {"name": "Tests", "type": "test"}]}
+                                {"name": "Words", "type": "regular", "resources": list(resources)}, {"name": "Tests", "type": "test"}]}
         plan = self.work / "plan.json"
         plan.write_text(json.dumps({"modules": ["Greetings"], "problems": {}, "notes": [], "packages": {"greetings": [str(folder), manifest]}}))
         return plan
 
-    def run_app(self, plan, name):
+    def run_app(self, plan, name, *options, steps=(["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"])):
         checks = self.work / "checks.json"
-        checks.write_text('{"count": [["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"]]}')
-        result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, "--output", self.work / name],
+        checks.write_text(json.dumps({"count": steps}))
+        result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, *options, "--output", self.work / name],
                                 capture_output=True, text=True, check=False)
         return json.loads(result.stdout)
 
     def test_an_old_alamofire_is_replaced_and_said(self):
         least, commit = thirdparty.LINUX["alamofire"]
-        for given, recorded in ((wanted(remote=[remote(minimumVersion="5.0.0")]), {}), (wanted(pods=[("Alamofire", "5.1", False)]), {}),
+        for given, recorded in ((wanted(remote=[remote(kind="upToNextMinorVersion", minimumVersion="5.0.0")]), {}),
+                                (wanted(pods=[("Alamofire", "5.1", "5.2")]), {}),
                                 (wanted(remote=[remote(minimumVersion="5.0.0")], pins={remote()["url"].lower(): "a" * 40}),
                                  {remote()["url"].lower(): "5.4.3"})):
             with self.subTest(given):
@@ -101,11 +104,47 @@ class PackageTests(unittest.TestCase):
                 item = chosen["remote"][0]
                 self.assertEqual(chosen["pins"].get(item["url"].lower()) or item["requirement"].get("revision"), commit)
                 self.assertRegex(notes[0], rf"^Alamofire {least} in place of 5\.")
-        kept = wanted(remote=[remote(minimumVersion="5.9.1")], pods=[("Other", "0.1", True)])
+        kept = wanted(remote=[remote(minimumVersion="5.0.0")], pods=[("Other", "0.1", "0.1"), ("Alamofire", "5.1", "6")])
         self.assertEqual(thirdparty.newer(kept, {}), (kept, []))
-        chosen, notes = thirdparty.newer(wanted(pods=[("Alamofire", "4.9.0", True)]), {})
+        chosen, notes = thirdparty.newer(wanted(pods=[("Alamofire", "4.9.0", "4.9.0")]), {})
         self.assertEqual((chosen["pods"], chosen["remote"], notes), ([], [], []))
         self.assertIn("4.9.0 does not compile on Linux", chosen["problems"]["Alamofire"])
+
+    def test_the_newest_allowed_version_is_chosen_once(self):
+        tags = {f"refs/tags/{tag}": f"{number:040x}" for number, tag in enumerate(
+            ["1.9.0", "v1.10.0", "1.11.0-beta.2", "1.11.0-beta.10", "2.0.0", "2.1.0", "nightly"], 1)}
+        listing = mock.Mock(returncode=0, stdout="".join(f"{commit}\t{ref}\n" for ref, commit in {**tags, "refs/heads/main": "f" * 40}.items()))
+        url, major = "https://example.com/Kit", {"kind": "upToNextMajorVersion", "minimumVersion": "1.2.0"}
+
+        def choose(requirement, record=None):
+            commit = fetch.revision(url, requirement, record)
+            return next((ref.removeprefix("refs/tags/") for ref, known in tags.items() if known == commit), commit)
+
+        with mock.patch.object(fetch, "git", return_value=listing) as git:
+            for requirement, expected in (
+                (major, "v1.10.0"), ({"kind": "upToNextMinorVersion", "minimumVersion": "1.9.0"}, "1.9.0"),
+                ({"kind": "upToNextMajorVersion", "minimumVersion": "1.11.0-beta.1"}, "1.11.0-beta.10"),
+                ({"kind": "versionRange", "minimumVersion": "1.0.0", "maximumVersion": "2.1.0"}, "2.0.0"),
+                (fetch.between("1.0"), "2.1.0"), ({"range": [{"lowerBound": "1.0.0", "upperBound": "2.0.0"}]}, "v1.10.0"),
+                ({"kind": "exactVersion", "version": "1.10.0"}, "v1.10.0"), ({"exact": ["2.0.0"]}, "2.0.0"),
+                ({"kind": "branch", "branch": "main"}, "f" * 40), ({"kind": "upToNextMajorVersion", "minimumVersion": "3.0.0"}, None),
+            ):
+                with self.subTest(requirement):
+                    self.assertEqual(choose(requirement), expected)
+            cache, said = self.work / "cache", io.StringIO()
+            with contextlib.redirect_stderr(said):
+                choose(major, fetch.Record(cache, "/apps/one"))
+                choose({"kind": "exactVersion", "version": "2.0.0"}, fetch.Record(cache, "/apps/two"))
+            self.assertRegex(said.getvalue(), r"\APackage: Kit 1\.10\.0 is the newest from 1\.2\.0 up to 2, 0{12}\. Later runs keep it\..*\n\Z")
+            tags["refs/tags/1.12.0"] = "e" * 40
+            listing.stdout += f"{'e' * 40}\trefs/tags/1.12.0\n"
+            git.reset_mock()
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "v1.10.0")
+                git.assert_not_called()
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/three")), "1.12.0")
+                fetch.Record(cache, "/apps/one").forget()
+                self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "1.12.0")
 
     def test_an_app_without_packages_fetches_nothing(self):
         (self.work / "Podfile").write_text("pod 'Alamofire', '~> 5.1'\n")
@@ -119,21 +158,106 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package Alamofire 4.9.0 does not compile on Linux"):
             thirdparty.prepare(self.work, [], [self.source], self.work / "cache", None)
 
+    def test_a_license_in_the_readme_counts_only_in_full(self):
+        grant = "Permission is hereby granted, free of\ncharge, to any person"
+        for files, good in (({"LICENSE": grant}, True), ({"README.md": f"# Kit\n{grant}"}, True), ({"README.md": "MIT, Apache License"}, False),
+                            ({"README.md": grant, "LICENSE": "All rights reserved"}, False), ({}, False)):
+            with self.subTest(files), tempfile.TemporaryDirectory() as tmp:
+                for name, text in files.items():
+                    Path(tmp, name).write_text(text)
+                with contextlib.nullcontext() if good else self.assertRaisesRegex(fetch.Unusable, "no permissive license"):
+                    fetch.check_license(Path(tmp))
+
     def test_the_project_reader_accepts_packages_and_cocoapods(self):
         bundle = self.work / "Hello.xcodeproj"
         bundle.mkdir()
         seen = []
         (bundle / "project.pbxproj").write_text(PROJECT)
-        sources, _ = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
+        sources, project = xcode_sources.resolve(bundle, visit=lambda project, target: seen.extend(project.packages))
         self.assertEqual(sources, [self.source])
         self.assertEqual(fetch.named(self.work, seen)["remote"], [remote(kind="upToNextMajorVersion", minimumVersion="5.4.0")])
-        for old, new, message in (("[CP] Check", "Check", "PBXShellScript"), ("Pods-Hello.release", "Mine", "baseConfiguration"),
-                                  ("Pods_Hello.framework", "Closed.framework", "linked frameworks"),
-                                  ("XCRemoteSwift", "Other", "packageReferences")):
+        self.assertNotIn("left_out", project)
+        for old, new, left_out in (("[CP] Check", "Check", "script Check Pods Manifest.lock"), ("Pods-Hello.release", "Mine", "settings in Mine.xcconfig"),
+                                   ("Pods_Hello.framework", "Closed.framework", "linked Closed.framework")):
             with self.subTest(new):
                 (bundle / "project.pbxproj").write_text(PROJECT.replace(old, new))
-                with self.assertRaisesRegex(ValueError, message):
-                    xcode_sources.resolve(bundle)
+                self.assertEqual(xcode_sources.resolve(bundle)[1]["left_out"], [left_out])
+        (bundle / "project.pbxproj").write_text(PROJECT.replace("XCRemoteSwift", "Other"))
+        with self.assertRaisesRegex(ValueError, "packageReferences"):
+            xcode_sources.resolve(bundle)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_gets_what_only_it_asks_for(self):
+        """The app itself uses neither Combine nor SystemConfiguration."""
+        plan = self.package(**{"Sources/Words/Delegate.swift": """import Darwin.C
+import Foundation
+let half = cos(Float.pi / 3)
+final class URLSessionDelegate: NSObject {}
+extension URLSessionDelegate: Foundation.URLSessionDelegate {}
+""", "Sources/Words/Locks.swift": """#if canImport(Darwin)
+import Darwin
+typealias FastLock = os_unfair_lock_t
+extension UnsafeMutablePointer where Pointee == os_unfair_lock_s {
+    init() {
+        self = .allocate(capacity: 1)
+        initialize(to: os_unfair_lock())
+    }
+    func isFree() -> Bool {
+        guard os_unfair_lock_trylock(self) else { return false }
+        defer { os_unfair_lock_unlock(self) }
+        return !os_unfair_lock_trylock(self)
+    }
+}
+#endif
+""", "Sources/Words/Words.swift": """import Combine
+import SwiftUI
+import SystemConfiguration
+
+final class Counter: ObservableObject {
+    let changes = PassthroughSubject<Int, Never>()
+    @objc func send(_ n: Int) { changes.send(n) }
+}
+final class Lock {
+    var attributes = pthread_mutexattr_t()
+    init() {
+        pthread_mutexattr_init(&attributes)
+        pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE)
+    }
+}
+struct Pair<Content: View>: View {
+    let spacing: CGFloat?
+    let content: Content
+    var body: some View { VStack(spacing: spacing) { HStack(spacing: spacing) { content; Spacer(minLength: spacing) } } }
+}
+func isOnline() -> Bool {
+    var address = sockaddr()
+    address.sa_len = UInt8(MemoryLayout<sockaddr>.size)
+    address.sa_family = sa_family_t(AF_INET)
+    guard let target = SCNetworkReachabilityCreateWithAddress(nil, &address) else { return false }
+    var context = SCNetworkReachabilityContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: { (_: UnsafeRawPointer) -> Unmanaged<CFString> in
+        let name = "words"
+        return Unmanaged.passRetained(name as CFString)
+    })
+    let callback: SCNetworkReachabilityCallBack = { _, _, info in _ = info }
+    guard SCNetworkReachabilitySetCallback(target, callback, &context) else { return false }
+    var flags = SCNetworkReachabilityFlags()
+    return SCNetworkReachabilityGetFlags(target, &flags) && flags.contains(.reachable) && !flags.contains(.isWWAN) && !flags.contains(.connectionAutomatic)
+}
+public func word(_ n: Int) -> String {
+    let counter = Counter()
+    var last = -1
+    let watch = counter.changes.sink { last = $0 }
+    counter.send(n)
+    watch.cancel()
+    _ = (Lock(), Pair(spacing: nil, content: EmptyView()), URLSessionDelegate())
+    let text = NSMutableString()
+    text.append("Hello \\(last)")
+    guard FastLock().isFree() else { return "locked" }
+    return isOnline() ? text as String : "offline"
+}
+"""})
+        built = self.run_app(plan, "asked")
+        self.assertTrue(built["ok"], built)
 
     def test_a_package_takes_its_way_without_security(self):
         self.source.write_text("#if canImport(Security) && canImport(Combine)\nimport Security\n#endif\n")
@@ -142,6 +266,31 @@ class PackageTests(unittest.TestCase):
     def test_what_is_not_swift_is_refused(self):
         with self.assertRaisesRegex(ValueError, "package Words is not only Swift: words.c"):
             thirdparty.Packages(self.package(**{"Sources/Words/words.c": "int n;"}))
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_has_targets_in_c(self):
+        """One without a module map, whose header needs that of the other."""
+        plan = self.package(**{"Sources/Greetings/One/Text.swift": """import Words
+import Counting
+public struct Greeting {
+    let count: Int
+    public init(count: Int) { self.count = count }
+    public var text: String { String(cString: word()) + " \\(twice(Int32(count)) / 2)" }
+}
+""", "Sources/Words/src/words.c": '#include "words.h"\n#include "private.h"\nconst char *word(void) { return HELLO; }\n',
+                               "Sources/Words/src/private.h": '#define HELLO "Hello"\n', "Sources/Words/include/words.h": "const char *word(void);\n",
+                               "Sources/Words/include/module.modulemap": 'module Words { header "words.h" export * }\n',
+                               "Sources/Counting/counting.c": '#include "counting.h"\nint twice(int n) { return word()[0] == \'H\' ? FACTOR * n : 0; }\n',
+                               "Sources/Counting/include/counting.h": "#include <words.h>\nint twice(int n);\n"})
+        (self.work / "greetings/Sources/Words/Words.swift").unlink()
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[0]["dependencies"].append({"byName": ["Counting", None]})
+        targets.append({"name": "Counting", "type": "regular", "dependencies": [{"byName": ["Words", None]}],
+                        "settings": [{"tool": "c", "kind": {"define": {"_0": "FACTOR=2"}}}]})
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "c")
+        self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_an_app_uses_a_package(self):
@@ -176,6 +325,187 @@ public func word(_ n: Int) -> String {
 """})
         built = self.run_app(plan, "names")
         self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_an_app_and_its_package_have_swift_data_models(self):
+        """The app and the package each have a model. The app keeps both, in a normal build and while --hot patches it."""
+        notes = """import Foundation
+import SwiftData
+@Model public final class Note {
+    @Attribute(.unique) public var text: String
+    public var stars = 0
+    public init(_ text: String) { self.text = text }
+}
+public func starred(_ context: ModelContext) throws -> [Note] {
+    try context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.stars > 0 }, sortBy: [SortDescriptor(\\Note.text)]))
+}
+"""
+        app = """import Greetings
+import SwiftData
+import SwiftUI
+@Model final class Plant {
+    var name: String
+    init(_ name: String) { self.name = name }
+}
+@main struct Hello: App {
+    var body: some Scene { WindowGroup { Root() }.modelContainer(for: [Plant.self, Note.self], inMemory: true) }
+}
+struct Root: View {
+    @Query private var plants: [Plant]
+    @Query(sort: \\Note.text) private var notes: [Note]
+    @Environment(\\.modelContext) private var context
+    private var summary: String { "\\(plants.count) plants, \\(notes.map(\\.text)), \\(try! starred(context).count) starred" }
+    var body: some View {
+        VStack {
+            Text(summary)
+            Button("Add") { context.insert(Plant("Fern")); context.insert(Note("water it")); try! context.save() }
+            Button("Star") { notes[0].stars += 1 }
+        }
+    }
+}
+"""
+        only = "import Greetings\nimport SwiftUI\n@main struct Hello: App { var body: some Scene { WindowGroup { Text(Note(\"kept\").text) } } }\n"
+        plan = self.package(**{"Sources/Greetings/One/Text.swift": notes, "Sources/Words/Words.swift": "public let word = 1\n"})
+        checks = self.work / "checks.json"
+
+        def run(steps, name):
+            checks.write_text(json.dumps({"check": steps}))
+            result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, "--output", self.work / name],
+                                    capture_output=True, text=True, check=False)
+            built = json.loads(result.stdout)
+            self.assertTrue(built["ok"], built)
+
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
+            self.source.write_text(only)
+            run([["expect", "kept"]], "package only")
+            self.source.write_text(app)
+            run([["expect", "0 plants, [], 0 starred"], ["tap", "Add"], ["expect", '1 plants, ["water it"], 0 starred'],
+                 ["tap", "Star"], ["expect", '1 plants, ["water it"], 1 starred']], "both")
+            start = ("import sys; from pathlib import Path; sys.path[:0] = sys.argv[1:3]; import vphone_swift; plan = Path(sys.argv[3]); "
+                     "vphone_swift.package_plan = lambda args: (plan, [plan]); sys.argv[1:] = ['explore', '--live', '--hot', sys.argv[4]]; "
+                     "sys.exit(vphone_swift.main())")
+            process = subprocess.Popen([sys.executable, "-c", start, ROOT / "tools", ROOT / "swift-host", plan, self.source],
+                                       text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+            def stop():
+                # Killed, it would leave behind the compiler it keeps ready, which then still writes into the test's folder.
+                try:
+                    process.communicate(timeout=60)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+
+            self.addCleanup(stop)
+
+            def send(*step):
+                process.stdin.write(json.dumps(step) + "\n")
+                process.stdin.flush()
+                return json.loads(process.stdout.readline() or json.dumps({"ended": process.stderr.read()}))
+
+            self.assertTrue(json.loads(process.stdout.readline() or json.dumps({"ok": process.stderr.read()}))["ok"] is True)
+            self.assertTrue(send("tap", "Add")["ok"])
+            self.source.write_text(app.replace(" plants, ", " in pots, "))
+            self.assertEqual(send("reload").get("reload"), "patched")
+            self.assertTrue(send("expect", '1 in pots, ["water it"], 0 starred')["ok"])
+            self.source.write_text(app.replace("var name: String\n", "var name: String\n    var age = 0\n"))
+            self.assertEqual(send("reload").get("reload"), "restarted")
+            self.assertTrue(send("expect", "0 plants, [], 0 starred")["ok"])
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_lock_taken_twice_stops_the_app(self):
+        self.source.write_text("""import os
+import SwiftUI
+@main struct Locks: App {
+    let lock = os_unfair_lock_t.allocate(capacity: 1)
+    init() { lock.initialize(to: os_unfair_lock()) }
+    var body: some Scene {
+        WindowGroup {
+            Button("Once") { os_unfair_lock_lock(lock); os_unfair_lock_unlock(lock) }
+            Button("Twice") { os_unfair_lock_lock(lock); os_unfair_lock_lock(lock) }
+            Button("Never") { os_unfair_lock_unlock(lock) }
+        }
+    }
+}
+""")
+        checks = self.work / "checks.json"
+        for name, message in (("Once", None), ("Twice", "already held by this thread"), ("Never", "not held by this thread")):
+            with self.subTest(name):
+                checks.write_text(json.dumps({"lock": [["tap", name], ["tap", name], ["expect", "Once"]]}))
+                result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--output", self.work / name],
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(json.loads(result.stdout)["ok"], message is None, result.stdout)
+                if message:
+                    self.assertNotIn("Timed out", result.stdout)
+                    self.assertIn(message, next((self.work / name).rglob("app.log")).read_text())
+
+    def test_a_package_without_a_side_for_linux_is_built_for_a_phone(self):
+        check = "#if os(iOS) || os(macOS)\nlet phone = true\n#elseif targetEnvironment(simulator)\n#endif\n"
+        for more, expected in (("", check.replace("os(iOS)", "os(Linux)").replace("targetEnvironment(simulator)", "os(Linux)")),
+                               ("#if os(Linux)\n#endif\n", check + "#if os(Linux)\n#endif\n")):
+            with self.subTest(more):
+                packages = thirdparty.Packages(self.package(**{"Sources/Words/Words.swift": check + more}))
+                self.assertEqual([text for _, text in packages.changed(("greetings", "Words"))], [expected])
+
+    @unittest.skipUnless(shutil.which("swiftc") and os.getenv("VPHONE_TEST_PACKAGES") == "1", "needs Swift and VPHONE_TEST_PACKAGES=1")
+    def test_a_project_whose_package_has_resources(self):
+        """The web engine's example, whose package reads its prices from a file."""
+        example, checks = ROOT / "tests/fixtures/web", self.work / "checks.json"
+        checks.write_text(json.dumps({"order": json.loads((example / "orders.json").read_text())["order"],
+                                      "about": [["tap", "About"], ["expect", "3 teas cost 7.5"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", example / "Orders.xcodeproj", "--checks", checks, "--output", self.work / "orders"],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_finds_its_own_resources(self):
+        """Its bundle has a color and strings that the app lacks, and the files are where its Package.swift puts them."""
+        contents = '{"info": {"author": "xcode", "version": 1}'
+        plan = self.package([{"path": "Data", "rule": {"process": {}}}, {"path": "Rules", "rule": {"copy": {}}}], **{
+            "Sources/Words/Data/deep/word.txt": "Hello",
+            "Sources/Words/Rules/deep/end.txt": "!",
+            "Sources/Words/en.lproj/Localizable.strings": '"greeting" = "Hello";\n',
+            "Sources/Words/fr.lproj/Localizable.strings": '"greeting" = "Bonjour";\n',
+            "Sources/Words/Looks.xcassets/Contents.json": contents + "}",
+            "Sources/Words/Looks.xcassets/Kit/Contents.json": contents + ', "properties": {"provides-namespace": true}}',
+            "Sources/Words/Looks.xcassets/Kit/ink.colorset/Contents.json": contents + ', "colors": [{"idiom": "universal", "color": '
+                '{"color-space": "srgb", "components": {"red": "0x12", "green": "0x34", "blue": "0x56", "alpha": "1.000"}}}]}',
+            "Sources/Words/Looks.xcassets/mark.imageset/Contents.json": contents + ', "images": [{"idiom": "universal", "filename": "mark.svg"}]}',
+            "Sources/Words/Looks.xcassets/mark.imageset/mark.svg":
+                '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><rect width="12" height="8"/></svg>',
+            "Sources/Words/Words.swift": """import SwiftUI
+public func word(_ n: Int) -> String {
+    let bundle = Bundle.module
+    let file = bundle.url(forResource: "word", withExtension: "txt")!
+    let end = bundle.url(forResource: "end", withExtension: "txt", subdirectory: "Rules/deep")!
+    return "\\(try! String(contentsOf: file, encoding: .utf8)) \\(n)\\(try! String(contentsOf: end, encoding: .utf8))"
+}
+public struct Mark: View {
+    public init() {}
+    public var body: some View {
+        Text("greeting", bundle: .module).foregroundColor(Color("Kit/ink", bundle: .module))
+        Text(String(localized: "greeting", bundle: .module) + "?")
+        Text(String(localized: "missing", bundle: .module))
+        Image("mark", bundle: .module)
+    }
+}
+"""})
+        self.source.write_text(APP.replace("import Greetings", "import Greetings\nimport Words").replace("            Button", "            Mark()\n            Button"))
+        data = json.loads(plan.read_text())
+        data["modules"].append("Words")
+        plan.write_text(json.dumps(data))
+        for name, options, word in (("plain", (), "Hello"), ("french", ("--package-language", "fr"), "Bonjour")):
+            with self.subTest(name):
+                result = self.run_app(plan, name, *options, steps=[["expect", text] for text in ("Hello 0!", "missing", word, f"{word}?")])
+                self.assertTrue(result["ok"], result)
+                trace = json.loads(next((self.work / name).rglob("trace.json")).read_text())
+                shown = json.dumps(trace["frames"][-1]["tree"])
+                self.assertIn("#123456", shown)
+                self.assertRegex(shown, r'"file": "[0-9a-f]{24}\.svg"')
+                self.assertEqual(len(list((self.work / name / "assets").glob("*.svg"))), 1)
+        data["packages"]["greetings"][1]["targets"][1]["resources"].append({"path": "Gone", "rule": {"process": {}}})
+        plan.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "package Words has no Gone"):
+            thirdparty.Packages(plan)
 
 
 if __name__ == "__main__":

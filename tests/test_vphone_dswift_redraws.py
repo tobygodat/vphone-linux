@@ -226,6 +226,32 @@ struct Gap: View {
 }
 """
 
+# From PlainFields in swiftui-reference.
+PLAIN = """import SwiftUI
+
+final class Plain: ObservableObject {
+    var name = "one"
+    var note = ""
+    var secret = ""
+    var on = true
+    var price = 1.0
+    @Published var turns = 0
+}
+struct Fields: View {
+    @StateObject private var model = Plain()
+    var body: some View {
+        let _ = print("Fields")
+        TextField("Name", text: $model.name)
+        TextField("Tall", text: $model.note, axis: .vertical)
+        SecureField("Secret", text: $model.secret)
+        TextField("Price", value: $model.price, format: .currency(code: "USD"))
+        Toggle("Switch", isOn: $model.on)
+        Text("Reads \\(model.name) \\(model.on ? "on" : "off")")
+        Button("Turn") { model.turns += 1 }
+    }
+}
+"""
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Redraws(unittest.TestCase):
@@ -251,7 +277,7 @@ class Redraws(unittest.TestCase):
     def test_apps_link_only_the_state_files_they_use(self):
         """A type that shared host code names belongs in Shared.swift. Otherwise every app links all of the file it is in."""
         names = {b"OpenURLAction": "Environment", b"ViewTask": "Changes", b"PreferenceReader": "Preferences", b"6StoredC": "Stored",
-                 b"Adjuster": "Adjust", b"PageTabViewStyle": "Pages", b"WheelPickerStyle": "Pickers",
+                 b"Adjuster": "Adjust", b"PageTabViewStyle": "Pages", b"WheelPickerStyle": "Pickers", b"RedactionReasons": "Redaction", b"DismissSearchAction": "Search",
                  b"PrimitiveStyled": "CustomButtonStyles", b"label can't hold another control": "RichLabels"}
         with tempfile.TemporaryDirectory() as temp:
             uses = Path(temp) / "Uses.swift"
@@ -266,7 +292,7 @@ class Redraws(unittest.TestCase):
                         TabView {
                             Picker("p", selection: $n) { Text("b").tag(0) }.pickerStyle(.wheel)
                             Button { n += 1 } label: { VStack { Text("a") } }.buttonStyle(Wide())
-                        }.tabViewStyle(.page).task {}.onPreferenceChange(Sum.self) { _ in }
+                        }.tabViewStyle(.page).searchable(text: .constant("")).redacted(reason: .placeholder).task {}.onPreferenceChange(Sum.self) { _ in }
                     }
                 }
                 @main struct Uses: App { var body: some Scene { WindowGroup { Root() } } }
@@ -359,6 +385,14 @@ class Redraws(unittest.TestCase):
         for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
             with self.subTest(name):
                 self.assertEqual(log, first + bodies)
+
+    def test_a_control_shows_a_property_that_tells_nobody_and_the_rest_waits(self):
+        logs = self.run_app(PLAIN, "Fields", {"main": [
+            ["enter", "Name", "two"], ["value", "Name", "two"], ["expect", "Reads one on"], ["enter", "Tall", "a\nb"], ["value", "Tall", "a\nb"],
+            ["enter", "Secret", "hush"], ["value", "Secret", "hush"], ["enter", "Price", "2.5"], ["value", "Price", "$2.50"], ["tap", "Switch"], ["value", "Switch", "off"], ["expect", "Reads one on"],
+            ["tap", "Turn"], ["expect", "Reads two off"], ["value", "Name", "two"], ["value", "Switch", "off"],
+        ]})
+        self.assertEqual(logs, [["Fields", "Fields"]])
 
     def test_changes_on_other_threads_reach_the_screen(self):
         check = [["tap", "Start"], ["eventually", "Model 3,000", "20000"], ["eventually", "Store 3,000", "20000"]]

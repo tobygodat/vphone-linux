@@ -44,7 +44,12 @@
         (tree.tabs, tree.tag, tree.badge) = (nil, nil, nil)
         defer { (tree.tabs, tree.tag, tree.badge) = outer }
         return tree.hiding(unless: { isSelected }, hasAppeared: pages.map { pages in { pages.appeared.contains(index) } }) {
-            guard !tree.hasBars else { return content() }
+            guard !tree.hasBars else {
+                let isInTab = tree.screen?.isInTab
+                tree.screen?.isInTab = true
+                defer { if let isInTab { tree.screen?.isInTab = isInTab } }
+                return content()
+            }
             let start = tree.reports.end
             return tree.docked(content(), since: start)
         }
@@ -111,7 +116,9 @@ public struct TabView: View, Primitive {
                     after = pages.finish(&column, in: tree)
                 } else if !content.contains(where: { $0.hides(.tabBar) }) {
                     column.isTabs = true
-                    column.children!.append(Node(kind: "row", children: state.tabs.flatMap(\.button)))
+                    var row = Node(kind: "row", children: state.tabs.flatMap(\.button))
+                    BarStyling.tabs?(&row)
+                    column.children!.append(row)
                 }
                 guard !state.found, let last = state.tabs.indices.last else { return [column] + after }
                 // No tab was right, which is known only now. The next build shows another one.

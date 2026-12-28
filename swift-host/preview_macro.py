@@ -8,6 +8,11 @@ import sys
 def respond(message):
     if "getCapability" in message:
         return {"getCapabilityResult": {"capability": {"protocolVersion": 7}}}
+    if attached := message.get("expandAttachedMacro"):
+        macro = attached["macro"]
+        if (macro["moduleName"], macro["typeName"], attached["macroRole"]) != ("VPhonePreviews", "Previewable", "peer"):
+            raise ValueError("Unsupported Swift macro request")
+        return {"expandMacroResult": {"expandedSource": "", "diagnostics": []}}
     request = message["expandFreestandingMacro"]
     macro = request["macro"]
     if (macro["moduleName"], macro["typeName"], macro["name"], request["macroRole"]) != (

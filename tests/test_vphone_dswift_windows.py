@@ -236,6 +236,79 @@ struct Root: View {
 }
 """
 
+GAUGES = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Told: GaugeStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+        configuration.currentValueLabel
+        Text(long)
+    }
+}
+struct Root: View {
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<72, id: \\.self) { n in
+                VStack {
+                    sample(n % 3, n / 3 % 6)
+                    Text("Row \\(n)")
+                }
+            }
+        }
+    }
+    @ViewBuilder func sample(_ form: Int, _ style: Int) -> some View {
+        switch style {
+        case 0: gauge(form)
+        case 1: gauge(form).gaugeStyle(.accessoryLinear)
+        case 2: gauge(form).gaugeStyle(.accessoryLinearCapacity)
+        case 3: gauge(form).gaugeStyle(.accessoryCircular)
+        case 4: gauge(form).gaugeStyle(.accessoryCircularCapacity)
+        default: gauge(form).gaugeStyle(Told())
+        }
+    }
+    @ViewBuilder func gauge(_ form: Int) -> some View {
+        switch form {
+        case 0: Gauge(value: 0.5) { Text("Plain") }
+        case 1: Gauge(value: 0.5) { Text(long) } currentValueLabel: { Text("5") }
+        default: Gauge(value: 0.5) { Text("All") } currentValueLabel: { Text(long) } minimumValueLabel: { Text("0") } maximumValueLabel: { Text("10") }
+        }
+    }
+}
+"""
+
+SIZED = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Root: View {
+    @State private var name = "Name"
+    @State private var isOn = true
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<12, id: \\.self) { part in
+                Section {
+                    ForEach(part * 7..<part * 7 + 7, id: \\.self) { n in
+                        VStack(alignment: .leading) {
+                            Text("Row \\(n)").font(.headline)
+                            switch n % 7 {
+                            case 0: Text(long)
+                            case 1: Text(long).font(.caption).lineLimit(2)
+                            case 2: Text(long).font(.system(size: 15))
+                            case 3: Text(long).font(.custom("Missing", size: 15, relativeTo: .title))
+                            case 4: TextField("Name", text: $name)
+                            case 5: Toggle("On", isOn: $isOn).font(.title2.weight(.light))
+                            default: HStack { Image(systemName: "star.fill"); Text("small").dynamicTypeSize(.xSmall) }
+                            }
+                        }
+                    }
+                    Text("Row 9\\(part + 100)")
+                } header: { Text("Head \\(part)") } footer: { Text(long) }
+            }
+        }.listStyle(STYLE).dynamicTypeSize(SIZE)
+    }
+}
+"""
+
 PLAIN = """import SwiftUI
 struct Root: View {
     var body: some View {
@@ -265,7 +338,10 @@ struct Root: View {
     var body: some View {
         NavigationStack { List {
             Text("Short")
-            DisclosureGroup("Group", isExpanded: $isOpen) { ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") } }
+            DisclosureGroup("Group", isExpanded: $isOpen) {
+                ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") }
+                DisclosureGroup("Inner", isExpanded: $isOpen) { Text(long); Text(long).padding(.trailing, 25) }
+            }
             ForEach(0..<72, id: \\.self) { n in
                 sample(n % 12)
                 Text("Row \\(n)")
@@ -420,6 +496,36 @@ class Windows(unittest.TestCase):
             yield node
             yield from self.nodes(node.get("children", ()))
 
+    def test_a_scroll_view_starts_and_stays_at_its_anchor(self):
+        """The places before the first scroll and those of short content are those of Apple's recording ScrollAnchors."""
+        source = """import SwiftUI
+struct Root: View {
+    @State private var count = 40
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack { Button("More") { count += 5 }; Button("Few") { count = 2 } }
+            ScrollView { STACK(spacing: 0) { ForEach(0..<count, id: \\.self) { Text("r\\($0)").frame(height: 40) } } }
+                .frame(height: 400).ANCHOR
+        }
+    }
+}
+"""
+        steps = [["expect", "More"], ["tap", "More"], ["scroll", "-300"], ["tap", "More"], ["scroll", "5000"], ["tap", "More"], ["tap", "Few"]]
+        for stack in ("LazyVStack", "VStack"):
+            for anchor, expected in (
+                ("defaultScrollAnchor(.bottom)", [1200, 1400, 1100, 1100, 1600, 1800, -320]),
+                ("defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)", [1200, 1400, 1100, 1100, 1600, 1800, 0]),
+                ("defaultScrollAnchor(.center, for: .initialOffset)", [600, 700, 400, 400, 1600, 1600, 0]),
+                ("defaultScrollAnchor(.bottom, for: .sizeChanges)", [0, 0, 0, 0, 1600, 1800, 0]),
+            ):
+                with self.subTest(stack=stack, anchor=anchor):
+                    run = self.run_app(source.replace("STACK", stack).replace("ANCHOR", anchor), {"all": steps})["all"]
+                    self.assertTrue(run["ok"], run.get("error"))
+                    found = [next(node for node in self.nodes(tree) if node["kind"] == "scroll").get("offset", [0, 0])[1] for tree in run["trees"]]
+                    self.assertEqual(len(found), len(expected))
+                    for ours, theirs in zip(found, expected):
+                        self.assertAlmostEqual(ours, theirs, delta=0.5)
+
     def test_rows_in_grids_and_sections_keep_their_state(self):
         grid = """ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 100)), GridItem(.fixed(50))], spacing: 10) {
             ForEach(0..<count, id: \\.self) { Row(name: "r\\($0)", height: 90) } } }.frame(height: 400)"""
@@ -570,6 +676,14 @@ struct Root: View {
     def test_places_in_a_plain_list_with_sections_match_those_that_are_drawn(self):
         self.places_match(PLAIN)
 
+    def test_places_of_gauges_match_those_that_are_drawn(self):
+        self.places_match(GAUGES)
+
+    def test_places_at_other_text_sizes_match_those_that_are_drawn(self):
+        for size, style in ((".xSmall", ".insetGrouped"), (".xxxLarge", ".insetGrouped"), (".accessibility2", ".insetGrouped"), (".xxLarge", ".plain")):
+            with self.subTest(size, style=style):
+                self.places_match(SIZED.replace("SIZE", size).replace("STYLE", style))
+
     def test_places_under_margins_and_minimum_heights_match_those_that_are_drawn(self):
         modifiers = ".contentMargins(.vertical, 30).contentMargins(.leading, 60, for: .scrollContent)"
         content = """ForEach(0..<20, id: \\.self) { part in Section {
@@ -583,6 +697,36 @@ struct Root: View {
             with self.subTest(name):
                 heights = ".environment(\\.defaultMinListRowHeight, 90).environment(\\.defaultMinListHeaderHeight, 60)"
                 self.places_match(f"import SwiftUI\n{long}struct Root: View {{ var body: some View {{ {view}{modifiers}{heights} }} }}\n")
+
+    def test_cards_keep_off_the_edges_of_the_screen_as_recorded(self):
+        """As recorded on iOS 27.2 in the case ListSides: 16 points off the screen's edge, and at least 8 off the list's."""
+        for view, sides in (
+            ("LIST", (16, 386)), ("LIST.padding(.leading, 30)", (38, 386)), ("LIST.padding(.horizontal, 1)", (16, 386)),
+            ("LIST.padding(.horizontal, 10)", (18, 384)), ("LIST.padding(.horizontal, 20)", (28, 374)), ("LIST.frame(width: 300)", (59, 343)),
+            ("LIST.contentMargins(.leading, 60, for: .scrollContent).padding(.horizontal, 20)", (80, 374)),
+        ):
+            with self.subTest(view):
+                rows = "List { ForEach(0..<40, id: \\.self) { n in Color.gray.frame(height: 30).accessibilityLabel(\"r\\(n)\") } }"
+                source = "import SwiftUI\nstruct Root: View { var body: some View { " + view.replace("LIST", rows) + " } }\n"
+                run = self.run_app(source, {"all": [["expect", "r0"], ["scroll", "300"]]})["all"]
+                self.assertTrue(run["ok"], run.get("error"))
+                for tree in run["trees"]:
+                    boxes = [item["rect"] for item in layout.positions(tree) if item.get("label", "").startswith("r")]
+                    self.assertGreater(len(boxes), 5)
+                    for box in boxes:
+                        # The recording has a row's whole cell.
+                        self.assertAlmostEqual(box[0], sides[0], delta=0.5)
+                        self.assertAlmostEqual(box[0] + box[2], sides[1], delta=0.5)
+
+    def test_places_in_a_list_off_the_edge_match_those_that_are_drawn(self):
+        self.places_match("""import SwiftUI
+let long = "A long note that takes more than one line in a row that is narrower than the screen by its margins."
+struct Root: View {
+    var body: some View {
+        List { Text("Short"); ForEach(0..<60, id: \\.self) { n in VStack { Text("Row \\(n)"); if n % 3 == 1 { Text(long) } } } }.padding(.leading, 12)
+    }
+}
+""")
 
     def test_margins_of_scroll_views_have_apples_numbers(self):
         """As recorded on iOS 27.2 in the case ScrollNumbers: a row scrolled to the top stops below the margin, and the end above it."""

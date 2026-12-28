@@ -27,7 +27,7 @@ class Selection:
         self.entries = collect(args.resource_paths)
         self.folders = [f for path in args.resource_paths if path.is_dir() for f in (path, *path.rglob("*")) if f.is_dir()]
         self.missing = []
-        self.info = self.fonts = None
+        self.info = self.fonts = self.accent = None
         self.packages = None  # The plan that swift-host/thirdparty.py makes for an app that imports packages.
         self.project = None
         self.source = "en"
@@ -40,12 +40,8 @@ class Selection:
         region = project.root.get("developmentRegion", "en")
         self.source = region if isinstance(region, str) else "en"
         plist = settings.get("INFOPLIST_FILE", "").replace("$(SRCROOT)/", "").replace("$(PROJECT_DIR)/", "")
-        groups = optional_refs(app, "fileSystemSynchronizedGroups")
-        if groups:
-            root = project.path_for(groups[0], SYNC_GROUP)
-            excluded = {root / name for ref in optional_refs(project.obj(groups[0]), "exceptions")
-                        for name in field(project.obj(ref), "membershipExceptions", list)}
-            self.entries += self.synchronized(root, excluded, project.observe)
+        for group in optional_refs(app, "fileSystemSynchronizedGroups"):
+            self.entries += self.synchronized(project.path_for(group, SYNC_GROUP), project.excluded(group, target), project.observe)
         self.entries += self.phase(project, app)
         for ref in project.models:
             path = project.path_for(project.obj(ref)["fileRef"], "XCVersionGroup")
@@ -55,6 +51,7 @@ class Selection:
         for path, _ in self.entries:
             project.observe(path)
         self.info = self.information(project, settings, plist)
+        self.accent = settings.get("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
 
     def adopt(self, reader, info):
         """Take the resources that swift-host/web/project.py found."""
@@ -77,7 +74,7 @@ class Selection:
         observe(directory)
         self.folders.append(directory)
         for path in sorted(directory.iterdir()):
-            if path in excluded or path.name.startswith(".") or path.suffix in CODE and path.suffix not in MODELS:
+            if path in excluded or path.name.startswith(".") or path.suffix == ".icon" or path.suffix in CODE and path.suffix not in MODELS:
                 continue
             if not path.is_dir() or path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, prefix + path.name
@@ -181,7 +178,8 @@ class Selection:
                 sys.path.insert(0, str(HOST))
             from thirdparty import prepare
 
-            self.packages = prepare(*self.project, sources, package_folder(), read_manifest)
+            self.packages = prepare(*self.project, sources, package_folder(), read_manifest,
+                                    update=getattr(self.args, "update_packages", False))
 
     def files(self):
         found = [*self.folders, *watched(self.entries)]
@@ -202,7 +200,7 @@ class Selection:
             web = getattr(self.args, "engine", "host") == "web"
             report = compile_resources(
                 self.entries, out, language=self.args.language or self.source, source=self.source,
-                dark=self.args.dark if web else None, info=self.info, fonts=self.fonts, sources=sources, pdf=web,
+                dark=self.args.dark if web else None, info=self.info, fonts=self.fonts, sources=sources, pdf=web, accent=self.accent,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:

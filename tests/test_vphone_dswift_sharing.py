@@ -3,11 +3,15 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "swift-host"))
+
+import layout
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
@@ -44,7 +48,7 @@ struct Root: View {
                 ShareLink(items: ["One", "Two"]) { Text("Both") }
                 ShareLink(item: "Hi", preview: SharePreview("Hello")) { Label("Mine", systemImage: "star") }
                 Button("Rate") { requestReview() }
-                ScrollView { Text("Rows") }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDisabled(true).onHover { _ in }
+                ScrollView { Text("Rows") }.scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .top).scrollClipDisabled().scrollBounceBehavior(.basedOnSize).scrollDisabled(true).onHover { _ in }
             }
         }
     }
@@ -57,6 +61,43 @@ struct Root: View {
             ["tap", "Rate"], ["did", "review", "request"],
         ], "--view", "Root")
 
+    def test_empty_states_have_the_places_apple_recorded(self):
+        """Within a point of the EmptyStates recording. The width of long texts differs less than that."""
+        trace = self.run_app(r"""
+struct Root: View {
+    @State private var page = 0
+    var body: some View {
+        VStack(spacing: 20) {
+            Button("Next") { page += 1 }
+            switch page {
+            case 0:
+                ContentUnavailableView {
+                    Label("Offline", systemImage: "wifi.slash")
+                } description: {
+                    Text("Check the connection and try again, or read what is saved on this phone.")
+                } actions: {
+                    Button("Retry") {}
+                    Button("Saved") {}
+                }
+            default: ContentUnavailableView.search
+            }
+        }
+    }
+}
+""", [["expect", "Offline"], ["tap", "Next"], ["expect", "No Results"]], "--view", "Root")
+        # Apple's title and picture are one element, so only its bottom edge is compared.
+        for frame, title, places in (
+            (0, ("Offline", 450.67), {"Check the connection and try again, or read what is saved on this phone.": (32, 453.67, 338, 49),
+                                      "Retry": (182.67, 532.67, 36.67, 18), "Saved": (180, 565.67, 42, 18)}),
+            (-1, ("No Results", 487.33), {"Check the spelling or try a new search.": (32, 490.33, 338, 24)}),
+        ):
+            ours = {item["title"]: item["rect"] for item in layout.positions(trace["frames"][frame]["tree"])}
+            _, y, _, height = ours[title[0]]
+            self.assertAlmostEqual(y + height, title[1], delta=1)
+            for name, place in places.items():
+                for found, apple in zip(ours[name], place):
+                    self.assertAlmostEqual(found, apple, delta=1.01, msg=name)
+
     def test_modifiers_on_a_scene(self):
         self.run_app(r"""
 @Observable final class Store { var count = 1; var seen = 0 }
@@ -67,7 +108,7 @@ struct Root: View {
         WindowGroup { Screen() }
             .onChange(of: store.count) { old, new in store.seen += new * 10 + old }
             .onChange(of: store.count, initial: true) { store.seen += 1000 }
-            .onChange(of: phase) { _, _ in store.seen = -1 }
+            .onChange(of: phase) { _, new in store.seen += new == .active ? 10000 : 50000 }
             .environment(store)
             .environment(\.lineLimit, 7)
     }
@@ -83,8 +124,82 @@ struct Screen: View {
         ContentUnavailableView("Nothing for \(name)", systemImage: "tray")
     }
 }
-""", [["expect", "Seen 1,000, limit 7"], ["tap", "Add"], ["expect", "Seen 2,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
+""", [["expect", "Seen 61,000, limit 7"], ["tap", "Add"], ["expect", "Seen 62,021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
+
+    def test_the_app_becomes_active_after_its_first_screen(self):
+        """The log is the one in the LaunchPhase recording."""
+        self.run_app(r"""
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var log: [String] = []
+    @State private var late = false
+    var body: some View {
+        Text("Log " + log.joined(separator: " "))
+        Text("Now \(name(phase))")
+        Button("Next") { log.append("tap"); late = true }
+        if late { Inside() }
+        Text("Watch")
+            .onAppear { log.append("appear-" + name(phase)) }
+            .onChange(of: phase, initial: true) { old, new in log.append(name(old) + ">" + name(new)) }
+    }
+}
+struct Inside: View {
+    @Environment(\.scenePhase) private var phase
+    var body: some View { Text("Inside \(name(phase))") }
+}
+func name(_ phase: ScenePhase) -> String { phase == .active ? "active" : phase == .inactive ? "inactive" : "background" }
+""", [["expect", "Log appear-inactive inactive>inactive inactive>active"], ["expect", "Now active"], ["tap", "Next"],
+              ["expect", "Log appear-inactive inactive>inactive inactive>active tap"], ["expect", "Inside active"]], "--view", "Root")
+
+    def test_an_app_hears_of_its_scene_before_the_views_do(self):
+        """The lines are those of the PhaseStart recording."""
+        self.run_app(r"""
+@MainActor @Observable final class Log { static let shared = Log(); var lines: [String] = [] }
+@MainActor func note(_ line: String) { Log.shared.lines.append(line) }
+@main struct PhaseStart: App {
+    @Environment(\.scenePhase) private var phase
+    var body: some Scene {
+        WindowGroup {
+            Root().onChange(of: phase) { old, new in note("app, on the view: \(name(old)) to \(name(new))") }
+        }
+        .onChange(of: phase) { old, new in note("app, on the scene: \(name(old)) to \(name(new))") }
+    }
+}
+struct Root: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var sheet = false
+    @State private var late = false
+    @State private var shown: [String] = []
+    var body: some View {
+        VStack {
+            Button("Show") { shown = Log.shared.lines; Log.shared.lines = [] }
+            Button("Late") { late = true }
+            Button("Sheet") { sheet = true }
+            Text(shown.joined(separator: "\n"))
+            if late { Inside(place: "late") }
+        }
+        .onAppear { note("view appears \(name(phase))") }
+        .task { note("view task \(name(phase))") }
+        .onChange(of: phase) { old, new in note("view: \(name(old)) to \(name(new))") }
+        .sheet(isPresented: $sheet) { Inside(place: "sheet") }
+    }
+}
+struct Inside: View {
+    let place: String
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        Text("\(place) \(name(phase))")
+            .onAppear { note("\(place) appears \(name(phase))") }
+            .onChange(of: phase, initial: true) { old, new in note("\(place): \(name(old)) to \(name(new))") }
+    }
+}
+func name(_ phase: ScenePhase) -> String { phase == .active ? "active" : phase == .inactive ? "inactive" : "background" }
+""", [["tap", "Show"], ["expect", "\n".join((
+                "app, on the scene: background to inactive", "view appears inactive", "view task inactive",
+                "app, on the scene: inactive to active", "view: inactive to active", "app, on the view: inactive to active"))],
+              ["tap", "Late"], ["tap", "Show"], ["expect", "late appears active\nlate: active to active"],
+              ["tap", "Sheet"], ["expect", "sheet active"]])
 
     def test_values_that_apple_converts(self):
         """Swift alone doesn't choose between UIColor and CGColor, and doesn't convert an optional or an array of CGFloat."""
