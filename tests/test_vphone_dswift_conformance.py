@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "swift-host/conformance/run"
 runner = runpy.run_path(str(RUN))
+CHROMIUM = shutil.which("chromium")
 try:
     reference, offline = runner["fetch"](), None
 except ValueError as error:
@@ -56,13 +57,13 @@ class Verdicts(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
-        self.compare, _ = runner["modules"](reference)
+        self.compare, self.record = runner["modules"](reference)
 
     def judge(self, apple, *screens, printed="", status="ok", error=None, **trace):
         frames = [{"step": i, "tree": tree} for i, tree in enumerate(screens)]
         (self.work / "trace.json").write_text(json.dumps({"completed": len(screens) - 1, "frames": frames, **trace}))
         (self.work / "printed.txt").write_text(printed)
-        return runner["judge"]({"status": status, "error": error, "seconds": 1}, self.work, apple, self.compare)
+        return runner["judge"]({"status": status, "error": error, "seconds": 1}, self.work, apple, self.compare, self.record)
 
     def test_first_difference_of_screens_and_printed_lines(self):
         apple = recording([node("text", "1")], [node("text", "2")], printed=["body"])
@@ -81,7 +82,7 @@ class Verdicts(unittest.TestCase):
         result = self.judge(apple, same, completed=0, failure="no control")
         self.assertEqual((result["status"], result["difference"]["part"]), ("differs", "stopped"))
         (self.work / "trace.json").unlink()
-        result = runner["judge"]({"status": "ok", "seconds": 1}, self.work, apple, self.compare)
+        result = runner["judge"]({"status": "ok", "seconds": 1}, self.work, apple, self.compare, self.record)
         self.assertEqual(result["status"], "crashed")
 
     def test_agreement_on_a_few_labels_is_not_a_match(self):
@@ -151,6 +152,22 @@ class Verdicts(unittest.TestCase):
         self.assertFalse(lost(full, result))
         self.assertFalse(lost(result, full))
         self.assertTrue(lost(result, differs))
+
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_colors_are_read_where_the_recorder_read_them(self):
+        """On a white screen, a point beside the text is white and the text itself black."""
+        def look(point, letters, *screens):
+            apple = recording(*[[node("text", "a", (196, 431, 10, 20))]] * 3)
+            apple["steps"][1].update(command=["color", "a", "-100 40"], color=point)
+            apple["steps"][2].update(command=["ink", "a"], color=letters)
+            return self.judge(apple, *(screens or ([leaf("text", "a")],)), completed=2)
+        self.assertEqual(look("#fffaf8", "#0c0c0c")["status"], "match")
+        result = look("#fff0ff", "#ff0000")
+        self.assertEqual((result["status"], result["wrong colors"]), ("differs", 2))
+        self.assertEqual(result["difference"], {"text": "step 1 ['color', 'a', '-100 40']: Linux #ffffff, Apple #fff0ff", "step": 1,
+                                                "part": "color", "ours": "#ffffff", "apple": "#fff0ff"})
+        early = look("#fff0ff", "#000000", [leaf("text", "b")])
+        self.assertEqual((early["difference"]["part"], early["also"]), ("screen", []))
 
     def test_missing_names_come_from_the_compiler(self):
         errors = ("a.swift:3:4: error: type 'Color' has no member 'gray'\na.swift:5:1: error: cannot find type 'Wide' in scope\n"
