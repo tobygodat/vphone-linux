@@ -240,6 +240,37 @@ class Points(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+LOOKS = """
+import SwiftUI
+struct Root: View {
+    @State private var on = false
+    var body: some View {
+        Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } }
+        Color.red.frame(width: 100, height: 40).brightness(on ? 0.6 : 0).rotation3DEffect(.degrees(on ? 120 : 0), axis: (x: 0, y: 1, z: 0))
+        Color.red.frame(width: 100, height: 40).blendMode(on ? .multiply : .screen)
+    }
+}
+"""
+
+
+class Looks(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_color_effects_move_and_a_blend_mode_changes_at_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(LOOKS)
+            (work / "checks.json").write_text(json.dumps({"a": [["tap", "Go"], ["pump", 500], ["expect", "Go"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            picture, = work.glob("out/swift-host/*/002.svg")
+            drawn = picture.read_text()
+            self.assertIn('feColorMatrix values="1 0 0 0 0.3 ', drawn)
+            self.assertIn("mix-blend-mode:multiply", drawn)
+            self.assertIn("<use ", drawn)
+
+
 class UnusedCode(unittest.TestCase):
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
     def test_an_app_without_animations_holds_none_of_this(self):
