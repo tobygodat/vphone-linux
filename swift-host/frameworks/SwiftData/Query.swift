@@ -47,7 +47,7 @@ extension View {
     ) -> some View { modifier(WithContainer(types: types, inMemory: inMemory, autosaves: isAutosaveEnabled, setUp: onSetup)) }
 }
 
-private struct StoredScene: Scene { let content: Group }
+private struct StoredScene: Scene { let _window: Group }
 extension Scene {
     @MainActor public func modelContext(_ context: ModelContext) -> some Scene { environment(\.modelContext, context) }
     @MainActor public func modelContainer(_ container: ModelContainer) -> some Scene { modelContext(container.mainContext) }
@@ -59,7 +59,7 @@ extension Scene {
         for types: [any PersistentModel.Type], inMemory: Bool = false, isAutosaveEnabled: Bool = true, isUndoEnabled: Bool = false,
         onSetup: @escaping (Result<ModelContainer, any Error>) -> Void = { _ in }
     ) -> some Scene {
-        StoredScene(content: Group { content.modelContainer(for: types, inMemory: inMemory, isAutosaveEnabled: isAutosaveEnabled, onSetup: onSetup) })
+        StoredScene(_window: Group { _window.modelContainer(for: types, inMemory: inMemory, isAutosaveEnabled: isAutosaveEnabled, onSetup: onSetup) })
     }
 }
 

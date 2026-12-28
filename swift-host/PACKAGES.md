@@ -32,4 +32,6 @@ Requests get their answers from [`--responses`](RESOURCES.md#answer-requests-fro
 
 A package's macros are compiled once and then run inside the compiler, with the rights of the build, which are those the app runs with too. Only macros that the app's packages need are built, and the output names them. They use the SwiftSyntax of the toolchain, whatever version the package asks for, so a macro may stop with an error if it needs a much older or newer one.
 
+A package that watches a key of `UserDefaults` hears of a change when the action that made it has ended, not at once, and `UserDefaults.didChangeNotification` is never sent.
+
 These stop with a message: binary packages, and C++ and Objective-C sources. Apps with packages can't be packed with `--pack` yet, and plain Swift files can't name packages.

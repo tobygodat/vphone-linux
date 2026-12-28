@@ -28,19 +28,29 @@ extension App {
 }
 
 @preconcurrency @MainActor public protocol Scene {
+    associatedtype Body: Scene
+    @SceneBuilder var body: Body { get }
     /// The views of the scene's window.
-    var content: Group { get }
+    var _window: Group { get }
+}
+extension Scene where Body == Never {
+    public var body: Never { fatalError() }
+}
+extension Never: Scene {
+    /// Also that of the other protocols. It is here because every app has scenes, and would get the file it is in.
+    public var body: Never { fatalError("Never has no body.") }
+    public var _window: Group { fatalError() }
 }
 
 public struct WindowGroup: Scene {
-    public let content: Group
-    public init(@ViewBuilder content: () -> Group) { self.content = content() }
+    public let _window: Group
+    public init(@ViewBuilder content: () -> Group) { _window = content() }
 }
 
 /// The app at the root of the tree, so that it can have state of its own.
 private struct AppRoot<Content: App>: View {
     let app: Content
-    var body: Group { app.body.content }
+    var body: Group { app.body._window }
 }
 
 struct Frame {

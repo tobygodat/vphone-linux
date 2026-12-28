@@ -20,7 +20,7 @@ from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
 from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
 from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
-from support import APPLE, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
+from support import APPLE, BUILT_ON, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
@@ -28,6 +28,15 @@ COMPILER_PLUGIN = HERE / "packages/CompilerPlugin.swift"
 BUILTIN = {"SwiftUI", "Combine", "Foundation", "Observation", "Dispatch", "Swift", "Glibc"}
 OURS = {*BUILTIN, *APPLE, *SOURCES}
 NAMED = set(SOURCES) - APPLE  # Packages of which the host has the names. Another package that needs one gets those.
+
+# The host's Environment is a class, whose other initializers need a word more.
+ENVIRONMENT = re.compile(r"^([ \t]*)extension Environment\b[^\n]*\{\n.*?^\1\}", re.M | re.S)
+WATCHES = re.compile(r"\boverride\s+(?:public\s+)?func\s+observeValue\(")
+
+# Apple's compiler has checked a package for data races, and against the host's types the check can find what isn't one. This is Swift 6 without it.
+AS_SWIFT_6 = ["5", *(flag for name in ("ConciseMagicFile", "ForwardTrailingClosures", "ImplicitOpenExistentials", "BareSlashRegexLiterals",
+                                       "DisableOutwardActorInference", "InferSendableFromCaptures", "IsolatedDefaultValues",
+                                       "GlobalActorIsolatedTypesUsability") for flag in ("-enable-upcoming-feature", name))]
 
 # Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
 RETYPED = [
@@ -38,6 +47,8 @@ RETYPED = [
     (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
     # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
     (re.compile(r"\bcanImport\(Security\)"), "false"),
+    # A file opened only for hearing of its changes. Linux has no such way to open one.
+    (re.compile(r"\bO_EVTONLY\b"), "O_RDONLY"),
     # The host's modules bring in Foundation without this word, and Swift 6 then refuses these C variables.
     (re.compile(r"(?=@preconcurrency import Foundation\b(?s:.*)\bstd(?:err|out)\b)"), "@preconcurrency import SwiftGlibc; "),
 ]
@@ -49,6 +60,9 @@ def portable(path):
     text = rewrite(given)
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
+    text = ENVIRONMENT.sub(lambda block: re.sub(r"(?<![.\w`])init(?=[<(])", "convenience init", block[0]), text)
+    if WATCHES.search(text):
+        text = re.sub(r"(\bclass \w+\s*:\s*)NSObject\b(?=[^{}]*\{(?:(?!\n\}).)*?" + WATCHES.pattern + ")", r"\1_KeyPathObserver", text, flags=re.S)
     if "os_unfair_lock" in given and not re.search(r"#else|\b(Linux|Glibc)\b", given):  # Only for Darwin, but the host has these locks.
         text = text.replace("canImport(Darwin)", "canImport(Glibc)")
     return text
@@ -225,6 +239,8 @@ class Packages(Builder):
             if NEEDS["CoreData"].search(text):
                 self.managed[key] = managed_names(text, module(key[1]))
         self.support.managed = [module(key[1]) for key, text in self.managed.items() if "_VPhoneClassNames_" in text]
+        if any(WATCHES.search(path.read_text(encoding="utf-8", errors="replace")) for files in self.sources.values() for path in files if path.suffix == ".swift"):
+            self.support.add(["VPhoneKeyPaths", *BUILT_ON["VPhoneKeyPaths"]])
         self.language = language or "en"
         self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
         self.support.add(name for found in self.resources.values() for path, _ in found
@@ -385,6 +401,9 @@ class Packages(Builder):
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
         found = [(path, portable(path)) for path in self.sources[key]]
+        if "InternalImportsByDefault" in self.options(self.targets[key], self.packages[key[0]][1]):
+            # What Dispatch itself gives a public declaration on iOS comes from the host's Combine.
+            found = [(path, re.sub(r"^([ \t]*)(?=import Combine\b)", r"\1public ", text, flags=re.M)) for path, text in found]
         if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
             found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
         if change:
@@ -423,6 +442,8 @@ class Packages(Builder):
                 continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             language = self.options(self.targets[key], manifest)
+            if language[1] == "6" and not manifest.get("own"):
+                language[1:2] = AS_SWIFT_6
             if manifest.get("own"):
                 language = language[:2] + (["-default-isolation", "MainActor"] if manifest["isolation"] == "MainActor" else [])
             options = [*flags, *self.macros_for(key), *language, "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",

@@ -94,7 +94,6 @@ extension Gesture where Body == Never {
 extension Never: Gesture {
     public typealias Value = Never
     public typealias Body = Never
-    public var body: Never { fatalError("Never has no body.") }
     public func _recognizer() -> _Recognizer<Never> { _Recognizer(steps: []) { _, _ in _Moments() } }
 }
 
