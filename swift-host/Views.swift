@@ -639,7 +639,7 @@ public struct Divider: View, Primitive {
 private struct RepeatedID: Hashable { let index: Int }
 
 public struct ForEach: View, Primitive {
-    let rows: [(AnyHashable, Group)]
+    @_spi(Resources) public let rows: [(AnyHashable, Group)]
     private(set) var tagsAreOffsets = false
     var edits: RowMarking?
 

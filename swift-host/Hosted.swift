@@ -60,6 +60,12 @@ extension View {
         return modify { $0.order(step) }
     }
 
+    /// Takes all the room there is, and puts the anchor of the view at a fraction of it. The size is a fraction as well,
+    /// or the view's own.
+    @_spi(Resources) public func spot(_ point: UnitPoint, anchor: UnitPoint, size: (width: Double, height: Double)?) -> Group {
+        effect("spot", [point.x, point.y, anchor.x, anchor.y] + (size.map { [$0.width, $0.height] } ?? []))
+    }
+
     /// Lets a check type into a text that is not a `TextField`.
     @_spi(Resources) public func editing(_ enter: @escaping (String) -> Void) -> Group { modify { $0.enter = enter } }
 }
