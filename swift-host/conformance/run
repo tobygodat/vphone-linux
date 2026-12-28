@@ -97,12 +97,18 @@ def plan(reference, recordings, record):
             "source": text, "swift": str(recording["swiftMode"]), "module": f"Case{name}",
             "script": not own_main and not record.is_view(text),
             "view": None if own_main or not roots else roots[-1], "scenarios": {}})
-        # A finger on the middle of an element. Here a check finds the element by name, as `tap` does.
-        case["scenarios"][scenario] = [["tap", *step[1:]] if step[0] == "touch" and len(step) == 2 else step for step in steps[scenario]]
+        case["scenarios"][scenario] = [translated(step, *recording["steps"][index:index + 2]) for index, step in enumerate(steps[scenario])]
     if "Studio" in cases:
         (wrong,) = json.loads((reference / "checks/wrong/Studio.json").read_text()).values()
         cases["Studio"]["scenarios"]["wrong"] = wrong
     return cases
+
+
+def translated(step, before, after):
+    """A finger on an element or a selected row is a `tap` here. A row that iOS doesn't select can't be tapped."""
+    if step[0] == "select" and before["nodes"] == after["nodes"]:
+        return ["expect", step[1]]
+    return ["tap", *step[1:]] if step[0] in ("touch", "select") and len(step) == 2 else step
 
 
 def play(cases, folder, args):
@@ -132,13 +138,17 @@ def play(cases, folder, args):
 def convert(trace):
     """Give each node the kind, and each element with a position the place, that the reference's recorder would give it."""
     for frame in trace["frames"]:
-        if not trace.get("drawn"):
-            give_positions(frame)
         for node in walk(frame["tree"]):
             bar = node["children"][0] if "navigationBar" in node and node.get("children") else {}
             for item in bar.get("children", ()):
                 if item["kind"] == "text":
-                    item["kind"] = "title"
+                    # `layout.positions` keeps the identifier, but not the bar.
+                    item["identifier"] = "vphone.title"
+        if not trace.get("drawn"):
+            give_positions(frame)
+        for node in walk(frame["tree"]):
+            if node.get("identifier") == "vphone.title":
+                node["kind"] = "title"
         if trace.get("drawn"):
             frame["placed"] = True
             frame["tree"] = [node for node in frame["tree"] if node.get("role") != "drawn"]
@@ -161,7 +171,7 @@ def give_positions(frame):
             node["title"] = f'{node["title"]}, {node.pop("value")}'
         if "label" in node and "children" not in node:
             node["title"] = node["label"]
-            if node["kind"] in ("fill", "dots") or node.get("isSymbol"):
+            if node["kind"] in ("fill", "dots") or node.get("isSymbol") and node["kind"] != "button":
                 node["kind"] = "element"
 
 

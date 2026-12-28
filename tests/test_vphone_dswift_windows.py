@@ -194,6 +194,68 @@ struct Root: View {
 }
 """
 
+MIXED = """import SwiftUI
+import UIKit
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Tag: UIViewRepresentable {
+    let text: String
+    func makeUIView(context: Context) -> UILabel { let label = UILabel(); label.numberOfLines = 0; return label }
+    func updateUIView(_ label: UILabel, context: Context) { label.text = text }
+}
+struct Root: View {
+    @State private var name = ""
+    @State private var pick = 1
+    @State private var isOpen = true
+    var body: some View {
+        NavigationStack { List {
+            Text("Short")
+            DisclosureGroup("Group", isExpanded: $isOpen) { ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") } }
+            ForEach(0..<72, id: \\.self) { n in
+                sample(n % 12)
+                Text("Row \\(n)")
+            }
+        }.navigationTitle("Title").searchable(text: $name, placement: .navigationBarDrawer) }
+    }
+    @ViewBuilder func sample(_ n: Int) -> some View {
+        if n < 6 {
+            switch n {
+            case 0: LabeledContent("Name", value: long)
+            case 1: LabeledContent { Text(long) } label: { Text("Title"); Text("Below") }
+            case 2: Toggle("On", isOn: .constant(true)).labelsHidden()
+            case 3: VStack { Toggle("On", isOn: .constant(true)); Text("under") }
+            case 4: Text(long).badge(3)
+            default: Label("Mail", systemImage: "envelope").font(.title).badge("Many new")
+            }
+        } else {
+            switch n {
+            case 6: Button(long) {}.badge(12)
+            case 7: NavigationLink(long) { Text("There") }.badge(7)
+            case 8: Picker("Kind", selection: $pick) { Text("First").tag(1) }.labelsHidden()
+            case 9: VStack { Text("above"); Tag(text: long); Text("under") }
+            case 10: HStack { Tag(text: "Side"); Text(long).redacted(reason: .placeholder) }
+            default: VStack { DisclosureGroup("Inner", isExpanded: $isOpen) { Text(long) }; Text("under") }
+            }
+        }
+    }
+}
+"""
+
+EDITED = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Root: View {
+    @State private var rows = Array(0..<60)
+    @State private var picked = Set<Int>()
+    var body: some View {
+        List(selection: $picked) {
+            Text("Short")
+            ForEach(rows, id: \\.self) { n in
+                VStack(alignment: .leading) { Text("Row \\(n)"); Text(long) }.badge(n % 3).deleteDisabled(n % 4 == 0).moveDisabled(n % 5 == 0)
+            }.onDelete { rows.remove(atOffsets: $0) }.onMove { rows.move(fromOffsets: $0, toOffset: $1) }
+        }.environment(\\.editMode, .constant(.active))
+    }
+}
+"""
+
 TEXTS = [
     "Short", "Notifications are off, so you will not hear about new messages.", "Kjøkken og bad", "12:45 to 18:30 on 24/12/2026",
     "A long paragraph that takes several lines, to see that both sides break it at the same words and count the same lines.",
@@ -312,6 +374,33 @@ class Windows(unittest.TestCase):
                 run = self.rows(content, {"all": [["tap", "r1 0"], ["scroll", "r50 0"], ["tap", "r50 0"], ["scroll", "r1 1"], ["scroll", "r50 1"], ["expect", "r50 1"]]})["all"]
                 self.assertNotIn("r1", self.names(run["trees"][2]))
 
+    def test_repeated_ids_show_the_first_row_with_that_id(self):
+        """As recorded on iOS 27.2 in the case RepeatedIDs."""
+        source = """import SwiftUI
+struct Item: Identifiable { let id: Int?; let name: String }
+struct Root: View {
+    @State private var items = [Item(id: nil, name: "Salt"), Item(id: nil, name: "Oil"), Item(id: 3, name: "Rice"), Item(id: nil, name: "Egg"), Item(id: 3, name: "Peas")]
+    @State private var kind = 0
+    var body: some View {
+        VStack {
+            HStack { ForEach(0..<3, id: \\.self) { n in Button("Kind \\(n)") { kind = n } }; Button("Remove first") { items.removeFirst() } }
+            switch kind {
+            case 0: VStack { rows }
+            case 1: List { rows }
+            default: ScrollView { LazyVStack { rows } }
+            }
+        }
+    }
+    var rows: some View { ForEach(items) { item in Text(item.name).onAppear { print("appear \\(item.name)") } } }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "Rice"], ["tap", "Kind 1"], ["tap", "Kind 2"], ["tap", "Remove first"], ["tap", "Kind 1"], ["tap", "Kind 0"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        shown = [[item["title"] for item in layout.positions(tree) if item["kind"] == "text"] for tree in run["trees"]]
+        first, later = ["Salt", "Salt", "Rice", "Salt", "Rice"], ["Oil", "Rice", "Oil", "Rice"]
+        self.assertEqual(shown, [first, first, ["Salt", "Rice"], ["Oil", "Rice"], later, later])
+        self.assertEqual([run["log"].count(f"appear {name}") for name in ("Salt", "Rice", "Oil", "Egg", "Peas")], [3, 5, 2, 0, 0])
+
     def test_a_grid_settles_when_its_rows_share_lines(self):
         source = """import SwiftUI
 struct Trio: View { let n: Int; var body: some View { Text("a\\(n)"); Text("b\\(n)"); Color.red.frame(width: 90, height: 60) } }
@@ -345,6 +434,9 @@ struct Root: View {
             ("item", 788, f'NavigationStack {{ {rows}.toolbar {{ Button("Item") {{}} }}{bottom} }}'),
             ("tabs", 791, f'TabView {{ {rows}.tabItem {{ Text("One") }}; Text("two").tabItem {{ Text("Two") }} }}'),
             ("both", 743, f'TabView {{ NavigationStack {{ {rows}.navigationTitle("Title"){bottom} }}.tabItem {{ Text("One") }} }}'),
+            ("search", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), placement: .navigationBarDrawer) }}'),
+            ("searching", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), isPresented: .constant(true), placement: .navigationBarDrawer) }}'),
+            ("low", 788, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant("")) }}'),
             ("sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
         ):
             with self.subTest(name):
@@ -379,6 +471,12 @@ struct Root: View {
 
     def test_places_of_pickers_pages_and_fields_match_those_that_are_drawn(self):
         self.places_match(PICKERS)
+
+    def test_places_of_badges_uikit_views_and_open_groups_match_those_that_are_drawn(self):
+        self.places_match(MIXED)
+
+    def test_places_of_rows_being_edited_match_those_that_are_drawn(self):
+        self.places_match(EDITED)
 
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
