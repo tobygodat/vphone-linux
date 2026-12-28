@@ -37,6 +37,12 @@
 
     func content(of view: UIView) -> Group? { pieces[ObjectIdentifier(view)]?.view }
 
+    /// Whether the view is as wide as its own text or picture on one line.
+    func hasOwnWidth(_ view: UIView) -> Bool {
+        guard view.hasOwnSize.width, let width = natural(view).width else { return false }
+        return abs(width - Double(view.frame.width)) < 0.34
+    }
+
     /// The size that the view likes best along each axis, or nil if any will do. A width makes a text wrap.
     private func natural(_ view: UIView, width: Double? = nil) -> (width: Double?, height: Double?) {
         let (own, intrinsic) = (view.hasOwnSize, view.intrinsicContentSize)

@@ -230,8 +230,11 @@
     /// A view inside another, at the frame it has.
     private func framed(_ arranging: Arranging) -> Group {
         var shown = sized(arranging.content(of: self), isInside: true)
+        // The app's measure of a text can be a little less than what the drawing needs, which would cut the text.
+        let isWhole = arranging.hasOwnWidth(self)
+        if isWhole { shown = Group(any: shown.fixedSize(horizontal: true, vertical: false)) }
         if !subviews.isEmpty { shown = Group(any: shown.overlay(alignment: .topLeading) { inside(arranging) }) }
-        shown = finished(Group(any: shown.frame(width: Double(frame.width), height: Double(frame.height))))
+        shown = finished(Group(any: shown.frame(width: Double(frame.width), height: Double(frame.height), alignment: isWhole ? .leading : .center)))
         return Group(any: shown.offset(x: Double(frame.minX), y: Double(frame.minY)))
     }
 

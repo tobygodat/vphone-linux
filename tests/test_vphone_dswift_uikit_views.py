@@ -403,6 +403,7 @@ struct Root: View { var body: some View { VStack(spacing: 10) {
         found = self.places(trace["frames"][0])
         left, top = 51, found["Pinned"][1] - 10
         self.near(found["Pinned"][:2], [left + 20, top + 10])
+        self.assertNotIn("Pinn…", (self.host / "0001/000.svg").read_text())
         self.near(found["dot"], [left + 20 + found["Pinned"][2] + 8, found["Pinned"][1] + 4.17, 300 - 36 - found["Pinned"][2], 12])
         self.near(found["middle"], [left + 75, top + 62.5, 150, 37.5])
         self.near(inner[0], [146, top + 115, 110, 34])
