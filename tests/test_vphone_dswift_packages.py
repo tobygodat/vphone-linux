@@ -152,6 +152,18 @@ class PackageTests(unittest.TestCase):
             broken = self.package(**{"Sources/Words/Words.swift": "public func word(_ n: Int) -> Strin { }\n"})
             self.assertRegex(self.run_app(broken, "four")["error"], r"package Words does not compile: 1 errors, first Words\.swift:1: cannot find type 'Strin'")
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_gets_icu_if_it_may_ask_it(self):
+        """The app's own files name nothing that needs ICU, and the linker doesn't see that a URL does."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import Foundation
+public func word(_ n: Int) -> String {
+    let host = URL(string: "https://b\u00fccher.example")?.host()
+    return host == "xn--bcher-kva.example" ? "Hello \\(n)" : host ?? "no host"
+}
+"""})
+        built = self.run_app(plan, "names")
+        self.assertTrue(built["ok"], built)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -151,7 +151,8 @@ def options(worker):
   ./vphone swift Notes.swift --view Notes --checks notes.json --output runs/notes
   ./vphone swift Notes.swift --view Notes --checks login.yaml -e USER=ana  # Maestro flow
 
-By default, use swiftc on PATH and download nothing. Each scenario runs in
+Use swiftc on PATH and a verified host if available. Set VPHONE_HOST_DOWNLOAD=0
+to build it locally without downloading. Each scenario runs in
 a fresh process. See swift-host/README.md for the synchronous SwiftUI subset
 and check format. Exit 0: pass, 1: failed scenario, 2: input, build or host error.""",
     )
@@ -407,6 +408,7 @@ def docker(inputs, output):
     command = [
         "docker", "run", "--rm", "--init", "--network=none", "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}",
+        "-e", "VPHONE_HOST_DOWNLOAD=0",
         "-e", "HOME=/cache", "-e", "XDG_CACHE_HOME=/cache", *(("-e", "VPHONE_DARK=1") if "VPHONE_DARK" in os.environ else ()),
     ]
     command.extend(mount(HOST, readonly=True))

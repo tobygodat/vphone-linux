@@ -15,6 +15,7 @@ import vm
 
 HERE = Path(__file__).resolve().parent
 MAX_REQUEST = 32 * 1024
+MAX_APP_MIB = 64
 
 
 class ReplayError(ValueError):
@@ -25,10 +26,17 @@ class ReplayError(ValueError):
 
 
 def build(reuse_guests):
+    app = HERE / "aarch64"
+    size = app.stat().st_size
+    if size > MAX_APP_MIB << 20:
+        raise ValueError(
+            f"Arm executable is {size} bytes, over the {MAX_APP_MIB} MiB guest limit. "
+            "The boot archive and unpacked app must fit in guest RAM together."
+        )
     Path("dev").mkdir()
     Path("proc").mkdir()
     Path("tmp").mkdir()
-    shutil.copy(HERE / "aarch64", "app")
+    shutil.copy(app, "app")
     subprocess.run(
         [
             "aarch64-linux-gnu-gcc",
