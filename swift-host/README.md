@@ -695,6 +695,24 @@ The first values of an `.onReceive` arrive before any `.onAppear`, except in two
 
 One difference is known: iOS runs the `body` of views in a `ScrollView` before those of its siblings, from last to first. Here they run in the order of the code.
 
+### The keyboard
+
+While a field with `.focused` has the focus, a keyboard covers the lower 328 points of the phone. The safe area ends above it, so the content moves up, a `GeometryReader` gets less room, and `.keyboard` toolbar items stand on top. These places were recorded on iOS 27.2 with the default keyboard; other kinds take the same room here. A tap on the field or `enter` opens it, and clearing the `@FocusState` closes it.
+
+`.scrollDismissesKeyboard` decides what a `drag` step or a finger or wheel on a page does to it:
+
+| Mode | The keyboard closes |
+| --- | --- |
+| `.immediately` | as soon as the list or scroll view starts to move |
+| `.interactively` | when the finger lifts at or below the top of the keyboard |
+| `.automatic`, `.never`, or none | never |
+
+A page adds `keyboard` to the `end` of a `pan` step if the finger lifts over the keyboard: `["pan", "1", "end keyboard"]`. The `scroll` step leaves the keyboard open.
+
+A field without `.focused` never opens it, and a field low in a list or scroll view does not scroll into view.
+
+Text with `.textSelection(.enabled)` keeps a long press for itself, as on iOS, so an `onLongPressGesture` on it doesn't run. Taps still reach the gestures and buttons around it. Nothing shows a selection or the Copy menu.
+
 ### Scroll as a finger does
 
 A `pan` step moves one scroll view as a finger, wheel or trackpad does. The [preview](PREVIEW.md) and an open [grid](GRID.md) app record these steps when you scroll:
@@ -833,7 +851,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views. The label 
 
 `Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. `.menuStyle` takes the system's styles and your own `MenuStyle`; `.menuIndicator` changes nothing on an iPhone. Order, sizes and places are those recorded on iOS 27. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
 
-`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `selection:` tells where the insertion point is, which `enter` leaves at the end of the text. A selection isn't drawn. `.onSubmit` runs when a check presses Return with `["submit", "Name"]`. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
+`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `selection:` tells where the insertion point is, which `enter` leaves at the end of the text. A selection isn't drawn. `.onSubmit` runs when a check presses Return with `["submit", "Name"]`. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
 
 `.searchable` puts a search field at the bottom of a navigation stack's screen. With the placement `.navigationBarDrawer`, it is under the title. Entering text in the field, which has the prompt as its title or `Search` without one, starts a search. Then the title goes away, a button named `close`, or `Close` with that placement, appears beside the field, and `isSearching` is true. The button and `dismissSearch` empty the text and end the search. As on iOS, nothing appears without a navigation stack. `.automatic` and `.navigationBarDrawer(displayMode: .always)` were recorded. In a tab of a `TabView`, the field of `.automatic` is hidden above the content until someone pulls it down, as recorded; entering text in it works at once, and pulling doesn't show it. The other placements look like `.automatic`. On iOS the first screen can start with the small title; here it starts with the large one. Scopes, suggestions and tokens are unsupported.
 

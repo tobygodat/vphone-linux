@@ -122,6 +122,7 @@ extension View {
                 else { field.draft = nil }
             }
             node.focus = field
+            if field.active { node.text.append(TextSetting(key: "keyboard", value: "true")) }
             node.tap = { field.active = true }
             node.enter = { input in
                 field.active = true
