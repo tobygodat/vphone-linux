@@ -493,6 +493,7 @@ struct Root: View {
             ("search", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), placement: .navigationBarDrawer) }}'),
             ("searching", 840, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant(""), isPresented: .constant(true), placement: .navigationBarDrawer) }}'),
             ("low", 788, f'NavigationStack {{ {rows}.navigationTitle("Title").searchable(text: .constant("")) }}'),
+            ("lower", 840, f'VStack {{ Button("Top") {{}}; NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
             ("sheet", 840, f'Text("Behind").sheet(isPresented: .constant(true)) {{ NavigationStack {{ {rows}.navigationTitle("Title") }} }}'),
         ):
             with self.subTest(name):
@@ -501,6 +502,31 @@ struct Root: View {
                 self.assertTrue(run["ok"], run.get("error"))
                 last = next(item["rect"] for item in layout.positions(run["trees"][-1]) if item["title"] == "r59")
                 self.assertAlmostEqual(last[1] + last[3], end, delta=1)
+
+    def test_a_bar_below_other_views_has_apples_place(self):
+        """As recorded on iOS 27.2 in the case NavInTabs. At the top of the screen or a sheet, a bar has another place."""
+        source = """import SwiftUI
+struct Root: View {
+    @State private var path: [Int] = []
+    var body: some View {
+        TabView {
+            VStack {
+                Button("Sheet") {}
+                NavigationStack(path: $path) {
+                    VStack { Text("First root"); Button("Go 1") { path = [1] } }.navigationTitle("First")
+                        .navigationDestination(for: Int.self) { VStack { Text("leaf"); Button("Add") {} }.navigationTitle("Leaf \\($0)") }
+                }
+            }.tabItem { Label("One", systemImage: "star") }
+        }
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "First root"], ["tap", "Go 1"], ["expect", "leaf"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        first, second = ({item["title"]: item["rect"][1] for item in layout.positions(run["trees"][index])} for index in (0, -1))
+        for boxes, name, apple in ((first, "First", 160.67), (first, "First root", 478.67), (first, "Go 1", 501),
+                                   (second, "Back", 103), (second, "Leaf 1", 160.67), (second, "leaf", 478.67), (second, "Add", 501)):
+            self.assertAlmostEqual(boxes[name], apple, delta=0.7, msg=name)
 
     def test_widths_match_those_that_are_drawn(self):
         """The app measures without kerning, so its widths differ a little."""

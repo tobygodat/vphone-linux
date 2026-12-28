@@ -256,6 +256,8 @@ struct EdgeKind: OptionSet {
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
     private var roof = 0.0
+    /// Where the content of the screen starts, below the bars around it.
+    fileprivate var edge = 0.0
 
     init(_ nodes: [Node], finding id: AnyHashable?) {
         sought = id
@@ -271,6 +273,7 @@ struct EdgeKind: OptionSet {
                 roof = Self.screen.height - min(812, nodes[0].sheetOptions?.detent?.height ?? 812)
                 safe = Box(x: 0, y: roof, width: 402, height: 840 - roof)
             } else { (roof, safe) = (0, Box(x: 0, y: 62, width: 402, height: 778)) }
+            edge = safe.y
             let size = root.size(safe.width, safe.height)
             root.put(safe.x + (safe.width - size.width) / 2, safe.y + (safe.height - size.height) / 2, safe.width, safe.height, in: self)
         }
@@ -781,17 +784,21 @@ private final class LayersBox: Sized {
 
 /// A navigation or tool bar, and the rest of the screen centered below it.
 private final class ScreenBox: Sized {
-    let bar: Double, content: Sized
-    init(bar: Double, isBelowTitle: Bool, _ content: Sized) {
-        (self.bar, self.content) = (bar, content)
+    let bar: Double, drop: Double?, content: Sized
+    /// `drop` is how far the items of a navigation bar start below its top. It is different when other views are above the bar.
+    init(bar: Double, drop: Double? = nil, isBelowTitle: Bool, _ content: Sized) {
+        (self.bar, self.drop, self.content) = (bar, drop, content)
         var top = content
         while let inside = (top as? StackBox)?.children ?? (top as? LayersBox)?.children, inside.count == 1 { top = inside[0] }
         if isBelowTitle { (top as? ListBox)?.isBelowTitle = true }
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
-        let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
+        let bar = if let drop, abs(y - scene.edge) >= 0.5 { bar - drop + 10 } else { bar }
+        let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar)), outer = scene.edge
+        scene.edge = room.y
         center(content, in: room, room.width, room.height, (0.5, 0.5), scene)
+        scene.edge = outer
     }
 }
 
@@ -1066,7 +1073,7 @@ extension Alignment {
             let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
             let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54)
             let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
-            return ScreenBox(bar: height, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
+            return ScreenBox(bar: height, drop: isShown ? isInSheet ? 16 : 0 : nil, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }
         let isRow = node.kind == "row"
         let alignment = isRow ? Alignment(horizontal: .center, vertical: node.rowAlignment ?? .center).part.1
