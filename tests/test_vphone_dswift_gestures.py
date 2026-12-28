@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,20 @@ class Gestures(unittest.TestCase):
         out = self.run_host(state, 'Button("mark") { print("--") }\nText("log")\n' + body, {"check": marked}) / "0001"
         subprocess.run([ROOT / "swift-host/replay", out.parent, "--output", out / "replay.html"], check=True, capture_output=True)
         return [part.split("\n")[1:-1] for part in ("\n" + (out / "app.log").read_text()).split("--")[1:]], json.loads((out / "trace.json").read_text())["frames"]
+
+    def test_explore_does_not_count_controls_that_ignore_touches(self):
+        screen = runpy.run_path(str(ROOT / "swift-host/run"))["screen"]
+        button = {"kind": "button", "title": "Add"}
+        slider = {"kind": "slider", "title": "", "value": "50%", "fraction": 0.5}
+        off, add, behind, disabled, active = screen([
+            dict(button, touch=[]), button, dict(slider, touch=[]), dict(slider, disabled=True), slider,
+        ])
+        for item in (off, behind):
+            self.assertTrue(item["disabled"])
+            self.assertIsNone(item["target"])
+        self.assertEqual((add["action"], add["target"]), ("tap", "Add"))
+        self.assertEqual(disabled["target"], "Slider 1")
+        self.assertEqual((active["action"], active["target"]), ("slide", "Slider 2"))
 
     def test_each_gesture(self):
         steps = [["tap", "tap"], ["tap", "twice"], ["taps", "twice", "2"], ["tap", "both"], ["taps", "both", "2"], ["taps", "both", "3"],

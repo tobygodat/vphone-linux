@@ -438,6 +438,9 @@ def screen(tree):
         item["disabled"] = disabled
         if "value" in node:
             item["value"] = node["value"]
+        if node.get("touch") == []:
+            item["target"] = None
+            continue
         keys = [node[k] for k in ("identifier", "label", "title") if k in node]
         candidates = {key: unicodedata.normalize("NFC", key) for key in keys}
         controls.append((item, candidates, node["kind"] != "text" or "tap" in node["touch"]))
