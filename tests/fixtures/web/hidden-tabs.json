@@ -1,0 +1,13 @@
+{
+    "tabs": [
+        ["absent", "Drafts"],
+        ["tap", "Show bar"],
+        ["tap", "Drafts"],
+        ["expect", "Draft messages"],
+        ["tap", "Inbox"],
+        ["tap", "Hide bar"],
+        ["absent", "Drafts"],
+        ["tap", "Show bar"],
+        ["expect", "Drafts"]
+    ]
+}

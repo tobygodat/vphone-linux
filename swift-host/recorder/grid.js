@@ -8,6 +8,7 @@ let current;
 let loading = false;
 let comparison;
 let listing = 0;
+let stopFilm = () => {};
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -169,7 +170,7 @@ function apply({session: number, change, revision, state, error, step}) {
 }
 
 /** Draws what the server sent. Sessions with the same screen share one drawing. */
-function show({sessions: states, drawings}) {
+function show({sessions: states, drawings, film}) {
   const pictures = new Map();
   for (const state of states) {
     apply(state);
@@ -181,7 +182,7 @@ function show({sessions: states, drawings}) {
     picture.style.cssText = "display:block;width:100%;height:auto";
     session.picture.shadowRoot.replaceChildren(picture);
     session.drawn = state.revision;
-    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items);
+    if (session === current) showCurrent(pictures.get(state.drawing).cloneNode(true), drawing.items, film);
   }
   count();
 }
@@ -228,7 +229,8 @@ async function run(session) {
         break;
       }
       say(session, "");
-      const response = await post("/step", {session: session.number, revision: session.revision, step});
+      const film = session === current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const response = await post("/step", {session: session.number, revision: session.revision, step, film});
       const result = await response.json();
       if (!response.ok) {
         session.queue.length = 0;
@@ -270,12 +272,28 @@ function control(item) {
   return node;
 }
 
-function showCurrent(picture, items) {
+/** Plays the movement to this picture. The earlier one stays until it is here, but the tile and the controls don't wait. */
+async function play({number, revision}, picture) {
+  let stopped = false;
+  stopFilm = () => {
+    stopped = true;
+    $("#picture").replaceChildren(picture);
+  };
+  const response = await fetch(`/film/${number}/${revision}`).catch(() => {});
+  const film = response?.ok && await response.json().catch(() => {});
+  if (stopped) return;
+  if (film) stopFilm = playFilm($("#picture"), film, picture);
+  else stopFilm();
+}
+
+function showCurrent(picture, items, film) {
   const labels = picture.querySelectorAll("text:not([data-aside])");
   const old = new Map([...controls.children].map(node => [node.dataset.key, node]));
   current.items = items;
   listSteps(current);
-  $("#picture").replaceChildren(picture);
+  stopFilm();
+  if (film) play(current, picture);
+  else $("#picture").replaceChildren(picture);
   const nodes = [];
   if (labels.length === items.length) {
     items.forEach((item, i) => {
@@ -310,6 +328,7 @@ function route() {
   if (next === current) return;
   current = next;
   controls.replaceChildren();
+  stopFilm();
   $("#picture").replaceChildren();
   $("#message").textContent = "";
   if (!current) {
