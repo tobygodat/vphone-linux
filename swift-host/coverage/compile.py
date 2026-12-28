@@ -20,7 +20,8 @@ def main(folder):
     module.mkdir()
     for name, files in ("Combine", sorted(HOST.glob("Combine/*.swift"))), ("SwiftUI", sorted(HOST.glob("*.swift"))), \
             ("VPhoneStorage", [HOST / "support/Storage.swift"]), ("CoreGraphics", sorted(HOST.glob("CoreGraphics/*.swift"))), \
-            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("VPhoneStrings", module_files("VPhoneStrings")), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))):
+            ("VPhoneAssets", [HOST / "support/Assets.swift"]), ("VPhoneStrings", module_files("VPhoneStrings")), ("UIKit", sorted(HOST.glob("UIKit/*.swift"))), \
+            ("VPhoneAsyncImage", [HOST / "support/AsyncImage.swift"]):
         subprocess.run(
             ["swiftc", *FLAGS, "-D", "VPHONE_COMBINE", "-Onone", "-wmo", "-I", module, "-module-name", name, "-emit-module", "-emit-module-path",
              module / f"{name}.swiftmodule", *files], check=True, cwd=module)
@@ -37,7 +38,7 @@ def main(folder):
     named = {file for file in probes if NEEDS["VPhoneStrings"].search(file.read_text())}
 
     def once(files):
-        modules = ["VPhoneStorage", "VPhoneAssets", *(["VPhoneStrings"] if files[0] in named else [])]
+        modules = ["VPhoneStorage", "VPhoneAssets", "VPhoneAsyncImage", *(["VPhoneStrings"] if files[0] in named else [])]
         support = [flag for name in modules for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
         result = subprocess.run(["swiftc", *FLAGS, "-typecheck", "-wmo", "-suppress-warnings", "-I", module, *support, *shared, *files, last],
                                 capture_output=True, text=True, check=False)

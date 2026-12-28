@@ -177,6 +177,28 @@ class SwiftLayout(unittest.TestCase):
                 ring = next(r for r in svg.findall(".//{*}rect") if r.get("stroke") == "#34c759")
                 self.assertEqual([ring.get(k) for k in ("width", "height", "stroke-width")], ["37", "37", "3"])
 
+    def test_styles_behind_or_over_a_screen_fill_its_safe_area(self):
+        fade = "LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)"
+        full, inside = ("0", "874"), ("62", "778")
+        forms = [(f"({fade})", full), ("(.thickMaterial)", full), (f"({fade}, ignoresSafeAreaEdges: .top)", ("0", "840")),
+                 (f"({fade}, ignoresSafeAreaEdges: [])", inside), ("(Color.red, ignoresSafeAreaEdges: [])", inside),
+                 (f" {{ {fade} }}", inside), (f"({fade}, in: Rectangle())", inside)]
+        forms = [(way + form, place) for way in (".background", ".overlay") for form, place in forms]
+        pages = "".join(f"case {index}: screen{form}\n" for index, (form, _) in enumerate(forms))
+        trees = self.run_app(f"""import SwiftUI
+            struct Root: View {{
+                @State private var page = 0
+                private var screen: some View {{ Button("Next") {{ page += 1 }}.frame(maxWidth: .infinity, maxHeight: .infinity) }}
+                var body: some View {{ switch page {{ {pages}default: screen }} }}
+            }}""", "Root", [["expect", "Next"], *[["tap", "Next"]] * len(forms)])
+        for (form, place), tree in zip(forms, trees):
+            with self.subTest(form):
+                back = [r for r in ET.fromstring(render(tree, phone=True)).findall(".//{*}rect") if r.get("width") == "402"][-1]
+                self.assertEqual((back.get("y"), back.get("height")), place)
+                # As recorded in StyleEdges, the gradient has the same colors at the same places whether or not it goes on outside.
+                for shade in ET.fromstring(render(tree, phone=True)).findall(".//{*}linearGradient"):
+                    self.assertEqual((shade.get("y1"), shade.get("y2")), ("62", "840"))
+
     def test_padding_keeps_its_place_among_backgrounds(self):
         (tree,) = self.exercise("""
             VStack(spacing: 0) {

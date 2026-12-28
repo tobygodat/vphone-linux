@@ -1,0 +1,30 @@
+{
+  "water": [
+    ["expect", "0 thirsty, watered 0 times"],
+    ["enter", "New plant", "Fern"],
+    ["tap", "Add"],
+    ["enter", "New plant", "Agave"],
+    ["tap", "Add"],
+    ["expect", "2 thirsty, watered 0 times"],
+    ["tap", "Water Fern"],
+    ["tap", "Water Fern"],
+    ["expect", "Fern: 1 l"],
+    ["expect", "1 thirsty, watered 2 times"]
+  ],
+  "same name": [
+    ["enter", "New plant", "Fern"],
+    ["tap", "Add"],
+    ["tap", "Water Fern"],
+    ["enter", "New plant", "Fern"],
+    ["tap", "Add"],
+    ["expect", "1 thirsty, watered 1 times"]
+  ],
+  "delete": [
+    ["enter", "New plant", "Fern"],
+    ["tap", "Add"],
+    ["tap", "Water Fern"],
+    ["swipe", "Fern: 0.5 l", "left"],
+    ["tap", "Delete"],
+    ["expect", "0 thirsty, watered 0 times"]
+  ]
+}
