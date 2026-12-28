@@ -255,7 +255,7 @@ print("later")
         digests = {key: hashlib.sha256((self.copy / "cases" / f"Program.{suffix}").read_bytes()).hexdigest()
                    for key, suffix in (("sourceSha256", "swift"), ("stepsSha256", "json"))}
         (self.copy / "recordings/Program.main.json").write_text(json.dumps(
-            {**recording([], printed=("10.0 4.0", "later")), "case": "Program", "scenario": "main", "swiftMode": 6, **digests}))
+            {**recording([], printed=("10.0 4.0", "later")), "window": None, "case": "Program", "scenario": "main", "swiftMode": 6, **digests}))
         text, _ = self.run_tool("Program", "--reference", self.copy, "--json", status=0)
         self.assertEqual(json.loads(text)["results"]["Program.main"]["status"], "match", text)
 
